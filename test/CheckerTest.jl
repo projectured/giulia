@@ -630,6 +630,30 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         end
     end
 
+    @testset "a method declares which exceptions can leave it" begin
+        find_messages, none = find_check_messages, NO_MESSAGES
+        declare(declaration, line = "return values[1]") = "function f(values::Vector{Int})\n declares($declaration)\n $line\nend\n"
+        errors(message) = Dict("f(Vector{Int})" => [(2, message)])
+        @test find_check_errors(declare("throws_nothing, BoundsError")) == errors("`throws_nothing` takes no value")
+        @test find_check_errors(declare("throws")) ==
+              errors("`throws` names the types of the exceptions that can leave the method, as in `declares(throws, BoundsError)`")
+        @test find_check_errors(declare("throws, type = 1")) == errors("a value of `throws` has no name")
+        @test find_check_errors(declare("throws, Missing")) == errors("there is no type Missing")
+        @test find_check_errors("function f(a::Int)\n declares(throws, DivideError)\n declares(throws_nothing)\n return div(1, a)\nend") ==
+              Dict("f(Int)" => [(3, "the method declares the fact of `throws_nothing` in a `declares` before this one")])
+        # The compiler can not say that the run comes to a step, so each declaration without this type counts, also beside an `error`.
+        for (declaration, line) in (("throws_nothing", "return values[1]"), ("throws, DivideError", "return values[1]"), ("throws_nothing", "error(\"never\")"),
+                                    ("throws, BoundsError", "return div(values[1], values[2])"))
+            @test find_messages(declare(declaration, line), "f(Vector{Int})") == none
+        end
+        not_needed = (; errors = [], warnings = [(2, "the compiler finds what the method can throw, so this `declares` is not needed")])
+        for (declaration, line) in (("throws_nothing", "return length(values)"), ("throws, BoundsError", "return values[1]"), ("throws, DivideError, BoundsError", "return values[1]"),
+                                    ("throws, Exception", "return div(values[1], values[2])"), ("throws, Union{DivideError, BoundsError}", "return values[1]"),
+                                    ("throws, Any", "return values[1]"))
+            @test find_messages(declare(declaration, line), "f(Vector{Int})") == not_needed
+        end
+    end
+
     @testset "a method declares what it changes" begin
         counter = "mutable struct Counter\n total::Int\n count::Int\nend\n"
         # Two methods of which a call selects one when the program runs. So nothing is known about a method that calls them with a shape.

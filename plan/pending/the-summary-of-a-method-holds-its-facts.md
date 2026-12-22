@@ -1526,6 +1526,9 @@ one decision; and a test that the rule for a kept result did not change.
 Fact 3 says which exceptions can leave a call of a method. Since 2026-12-22 each fault of a program is an exception with a type, and a `catch` takes it
 ([the exceptions](the-program-gets-its-memory-back.md#17-the-design-of-step-3)). So the kinds of faults of section 8 are types of exceptions. The design below is
 **a proposal** of the assistant, inside section 8. It changes section 8 in one place: a full stack and full memory are no part of the fact (part 1). Step 6 has four parts.
+*Parts 1 and 2 are done (2026-12-22), on the branch `fault-facts`.* In the language tests, each exception that ends a run must be in the list that the compiler
+finds. This check found two faults of the facts since step 1, and the branch of step 4 has their correction: a call that selects a method of a struct counted as a
+plain new value, and the value of `new(...)` counted as a value that holds nothing.
 
 ```julia
 function get_part(values::Vector{Int}, index::Int, count::Int)     # fact 3, by the compiler: can throw `BoundsError` and `DivideError`

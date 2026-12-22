@@ -717,7 +717,11 @@ end
 
 function check_declared_values!(reader::PathReader, statement::Node, assigned::Vector{Bool})
     for value in statement.children
-        check_expression!(reader, get_argument(value), assigned)
+        if value.kind != NODE_KEYWORD && get_text(reader.reading.names, statement.name) == THROWS_WORD
+            check_inner_type!(reader, value)
+        else
+            check_expression!(reader, get_argument(value), assigned)
+        end
     end
     check_no_closure!(reader, statement)
 end

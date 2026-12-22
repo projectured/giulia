@@ -547,6 +547,30 @@ end
         @test (slot, Compiler.read_fact_value(fact), Compiler.read_fact_types(fact), cause.kind) ==
               (slot, isempty(types) ? Compiler.FACT_YES : Compiler.FACT_UNKNOWN, types, kind)
     end
+    # A declaration counts where the compiler finds a type that it does not have. Then each caller gets the types of the declaration.
+    "The value and the types of the fact for a method and for a caller of it, when the method has a declaration."
+    function declare(name, declaration, caller)
+        slot = slots[name]
+        number = Compiler.get_number!(program.names, slot)
+        text = get_answer(program, Compiler.ASK_SOURCE, slot)
+        Compiler.set_definition!(program, number, replace(text, "\n return" => "\n declares($declaration)\n return"; count = 1))
+        Compiler.update_program!(program)
+        facts = [get_answer(program, Compiler.ASK_THROWS_NOTHING, slots[other]) for other in (name, caller)]
+        Compiler.set_definition!(program, number, text)
+        Compiler.update_program!(program)
+        return [(Compiler.read_fact_value(fact), Compiler.read_fact_types(fact)) for fact in facts]
+    end
+    yes, unknown, declared_yes, declared_no = Compiler.FACT_YES, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES, Compiler.FACT_DECLARED_NO
+    @test declare("read", "throws_nothing", "read_twice") == [(declared_yes, []), (unknown, ["DivideError"])]
+    @test declare("read", "throws, NotFound", "read_twice") == [(declared_no, ["NotFound"]), (unknown, ["DivideError", "NotFound"])]
+    @test declare("read", "throws, Exception", "read_twice") == [(unknown, ["BoundsError"]), (unknown, ["BoundsError", "DivideError"])]
+    @test declare("select", "throws, NotFound, BoundsError", "select") == fill((declared_no, ["BoundsError", "NotFound"]), 2)
+    # In a cycle of calls, the declaration of one method takes the type from each method of the cycle, but not what another method throws itself.
+    @test declare("odd", "throws_nothing", "even") == [(declared_yes, []), (unknown, ["BoundsError"])]
+    # A broken `provides` is a fault of the method, so the declaration is about it too. A broken `requires` is a fault of the caller, so the
+    # declaration says nothing about it.
+    @test declare("limit", "throws_nothing", "use_limit") == [(declared_yes, []), (yes, [])]
+    @test declare("find_first", "throws_nothing", "use_first") == [(yes, []), (unknown, ["BoundsError", "ConditionError"])]
     # The exceptions before the body are a list of their own.
     read_start(name) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slots[name])).start_thrown
     @test (read_start("find_first"), read_start("limit"), read_start("walk")) == (["BoundsError", "ConditionError"], [], ["DivideError"])

@@ -721,20 +721,23 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
 end
 
 # Check a fact that a method declares. The word names a fact that takes a declaration, and the method declares a fact one time. `writes` takes
-# what the method can change, as values without a name. `ends` takes one value with the name `measure`, which gives an `Int`. Each other word
+# what the method can change, as values without a name, and `throws` the types of the exceptions that can leave it. `ends` takes one value with the name `measure`, which gives an `Int`. Each other word
 # takes no value. Each other value is an expression that reads the arguments, and it has its own errors.
 function check_declaration!(checker::FunctionChecker, statement::Node)
     word = get_text(checker.program.names, statement.name)
     fact = find_declared_fact(word)
     is_writes = word == WRITES_WORD
     is_ends = word == ENDS_WORD
+    is_throws = word == THROWS_WORD
     if fact == 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` is no fact that a method can declare"]))
     elseif is_writes && length(statement.children) == 0
         add_check_error!(checker, statement, "`writes` names what the method can change, as in `declares(writes, counter)`")
+    elseif is_throws && length(statement.children) == 0
+        add_check_error!(checker, statement, "`throws` names the types of the exceptions that can leave the method, as in `declares(throws, BoundsError)`")
     elseif is_ends && !has_only_measure(checker, statement)
         add_check_error!(checker, statement, "`ends` takes a measure, as in `declares(ends, measure = count)`")
-    elseif !is_writes && !is_ends && length(statement.children) > 0
+    elseif !is_writes && !is_ends && !is_throws && length(statement.children) > 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` takes no value"]))
     elseif has_earlier_declaration(checker, statement, fact)
         add_check_error!(checker, statement, combine_texts(["the method declares the fact of `", word, "` in a `declares` before this one"]))
@@ -745,11 +748,13 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
     for value in statement.children
         if is_writes && value.kind != NODE_KEYWORD
             check_written_place!(checker, value)
+        elseif is_throws && value.kind == NODE_NAME
+            find_type!(checker, value.name, value)
         elseif is_ends && is_measure(checker, value)
             check_type_of!(checker, get_argument(value), NAME_INT, "the measure")
         else
-            if is_writes
-                add_check_error!(checker, value, "a value of `writes` has no name")
+            if is_writes || is_throws
+                add_check_error!(checker, value, combine_texts(["a value of `", word, "` has no name"]))
             end
             find_value_type!(checker, get_argument(value))
         end

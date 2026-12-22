@@ -48,6 +48,7 @@ mutable struct LocalFacts
     declared::Vector{Int}                    # for each fact, what the method declares: `FACT_YES`, `FACT_NO`, or 0 for no declaration
     declared_objects::Int                    # the objects of the arguments that a `writes` of the method names, each with its parts
     declared_fields::Vector{String}          # the fields that a `writes` of the method names, in order
+    declared_types::Vector{String}           # the types that a `throws` of the method names, in order
     # While the steps come together; an answer does not hold them.
     open_types::Vector{Int}                  # the types of the exceptions that have a step in the block of the last open `try` with a `catch`, or outside
                                              # of each one
@@ -82,6 +83,10 @@ const MEASURE_WORD = "measure"
 # The word for the fact "the same result each time", a yes. Such a method has no effect outside of the program, so the word says this too, and
 # `outside_effect` says a no about this fact.
 const SAME_RESULT_WORD = "same_result"
+# The words for the fact "throws nothing": a yes, and a no, which names the types of all exceptions that can leave the method. A type stands for each type
+# under it.
+const THROWS_NOTHING_WORD = "throws_nothing"
+const THROWS_WORD = "throws"
 
 # The objects are known as a whole, and "reads only" is unknown when they are not, because the objects are its data. Each other fact has an
 # unknown of its own, and a step that shows a no is stronger than a call about which nothing is known. The facts "ends" and "throws nothing" have
@@ -120,7 +125,7 @@ mutable struct FactSolution
 end
 
 function make_local_facts(argument_count::Int, value_count::Int)
-    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], String[], fill_facts(0), 0, String[], Int[], 0)
+    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], String[], fill_facts(0), 0, String[], String[], Int[], 0)
 end
 
 # One number for each fact.
@@ -142,6 +147,8 @@ function find_declared_fact(word::String)
         return FACT_ENDS
     elseif word == SAME_RESULT_WORD
         return FACT_SAME_RESULT
+    elseif word == THROWS_NOTHING_WORD || word == THROWS_WORD
+        return FACT_THROWS_NOTHING
     end
     return 0
 end
@@ -154,7 +161,7 @@ end
 # The value that a word of a `declares` gives its fact.
 function get_declared_value(word::String)
     requires(find_declared_fact(word) != 0)
-    if word == OUTSIDE_EFFECT_WORD || word == WRITES_WORD
+    if word == OUTSIDE_EFFECT_WORD || word == WRITES_WORD || word == THROWS_WORD
         return FACT_NO
     end
     return FACT_YES
@@ -254,6 +261,10 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         add_declared_writes!(facts, checker, tree.children[3])
     end
     facts.declared[FACT_ENDS] = find_declared_value(program.names, tree.children[3], FACT_ENDS)
+    facts.declared[FACT_THROWS_NOTHING] = find_declared_value(program.names, tree.children[3], FACT_THROWS_NOTHING)
+    for type in list_declared_exceptions(program.names, tree.children[3])
+        add_sorted_text!(facts.declared_types, get_text(program.names, type))
+    end
     if program.needed != 0
         facts.is_known = false
         return facts
@@ -329,6 +340,21 @@ function add_declared_writes!(facts::LocalFacts, checker::FunctionChecker, body:
     end
 end
 
+# The types that the `throws` of a body names.
+function list_declared_exceptions(names::TextTable, body::Node)
+    types = Int[]
+    for statement in body.children
+        if statement.kind == NODE_DECLARES && get_text(names, statement.name) == THROWS_WORD
+            for value in statement.children
+                if value.kind == NODE_NAME
+                    push!(types, value.name)
+                end
+            end
+        end
+    end
+    return types
+end
+
 function write_local_facts(program::Program, facts::LocalFacts)
     bytes = UInt8[]
     append_flag!(bytes, facts.is_known)
@@ -338,10 +364,8 @@ function write_local_facts(program::Program, facts::LocalFacts)
         append_number_field!(bytes, facts.declared[fact])
     end
     append_number_field!(bytes, facts.declared_objects)
-    append_number_field!(bytes, length(facts.declared_fields))
-    for field in facts.declared_fields
-        append_field!(bytes, field)
-    end
+    append_texts!(bytes, facts.declared_fields)
+    append_texts!(bytes, facts.declared_types)
     append_number_field!(bytes, length(facts.kinds))
     for step in 1:length(facts.kinds)
         append_number_field!(bytes, facts.kinds[step])
@@ -367,10 +391,8 @@ function read_local_facts(program::Program, text::String)
         facts.declared[fact] = read_number_field!(reader)
     end
     facts.declared_objects = read_number_field!(reader)
-    field_count = read_number_field!(reader)
-    for index in 1:field_count
-        push!(facts.declared_fields, read_field!(reader))
-    end
+    facts.declared_fields = read_texts!(reader)
+    facts.declared_types = read_texts!(reader)
     count = read_number_field!(reader)
     for step in 1:count
         kind = read_number_field!(reader)
@@ -845,7 +867,11 @@ function compute_summary(program::Program, slot::Int)
     end
     solution = make_fact_solution(facts)
     solve_local_facts!(solution, facts, summaries)
-    return write_summary(make_summary(facts, solution))
+    summary = make_summary(program, facts, solution)
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    end
+    return write_summary(summary)
 end
 
 function write_summary(summary::Summary)
@@ -930,7 +956,7 @@ end
 
 # The summary that a solution gives. An unknown has the call of the method about which nothing is known as its cause, or none when the method
 # itself has an error.
-function make_summary(facts::LocalFacts, solution::FactSolution)
+function make_summary(program::Program, facts::LocalFacts, solution::FactSolution)
     summary = make_unknown_summary()
     if solution.is_known
         arguments = solution.arguments
@@ -957,6 +983,11 @@ function make_summary(facts::LocalFacts, solution::FactSolution)
     if length(summary.thrown) > 0
         summary.values[FACT_THROWS_NOTHING] = FACT_UNKNOWN
     end
+    if facts.declared[FACT_THROWS_NOTHING] != 0 && !is_each_type_under(program, summary.thrown, facts.declared_types)
+        # The compiler finds a type that the declaration does not have, so the declaration counts.
+        summary.thrown = copy(facts.declared_types)
+        summary.values[FACT_THROWS_NOTHING] = get_declared_form(facts.declared[FACT_THROWS_NOTHING])
+    end
     summary.values[FACT_ENDS] = FACT_UNKNOWN
     summary.causes[FACT_ENDS] = solution.unknown_causes[FACT_ENDS]
     if solution.is_end_known
@@ -969,6 +1000,31 @@ function make_summary(facts::LocalFacts, solution::FactSolution)
         end
     end
     return summary
+end
+
+# The value of a fact that comes from a declaration: `FACT_DECLARED_YES` for a yes, and `FACT_DECLARED_NO` for a no.
+function get_declared_form(value::Int)
+    requires(value == FACT_YES || value == FACT_NO)
+    if value == FACT_YES
+        return FACT_DECLARED_YES
+    end
+    return FACT_DECLARED_NO
+end
+
+# Whether each type of a list is one of the types of another list or under one of them.
+function is_each_type_under(program::Program, types::Vector{String}, others::Vector{String})
+    for type in types
+        is_under = false
+        for other in others
+            if type == other || is_subtype(program, get_number!(program.names, type), get_number!(program.names, other))
+                is_under = true
+            end
+        end
+        if !is_under
+            return false
+        end
+    end
+    return true
 end
 
 # The value of a fact that is a no when a step shows it, with its cause. A no is stronger than a call about which nothing is known. A declaration
@@ -984,10 +1040,8 @@ function set_stepped_value!(summary::Summary, facts::LocalFacts, solution::FactS
     elseif solution.unknown_causes[fact] != 0
         summary.values[fact] = FACT_UNKNOWN
         summary.causes[fact] = solution.unknown_causes[fact]
-        if facts.declared[fact] == FACT_YES
-            summary.values[fact] = FACT_DECLARED_YES
-        elseif facts.declared[fact] == FACT_NO
-            summary.values[fact] = FACT_DECLARED_NO
+        if facts.declared[fact] != 0
+            summary.values[fact] = get_declared_form(facts.declared[fact])
         end
     end
 end
@@ -1779,6 +1833,23 @@ function check_declared_facts!(checker::FunctionChecker, is_test::Bool)
     end
     if checker.program.needed == 0
         check_loop_measures!(checker)
+    end
+    if checker.program.needed == 0
+        check_declared_exceptions!(checker)
+    end
+end
+
+# A `declares` about the exceptions that the compiler does not need, because it finds no type that the declaration does not have, gets a warning. No step
+# is an error against the declaration: the compiler can not say that the run comes to a step that throws, and the run of level 2 checks it.
+function check_declared_exceptions!(checker::FunctionChecker)
+    program = checker.program
+    body = checker.tree.children[3]
+    if find_declared_value(program.names, body, FACT_THROWS_NOTHING) == 0
+        return
+    end
+    text = ask(program, ASK_SUMMARY, checker.slot)
+    if program.needed == 0 && !is_declared_value(read_summary(text).values[FACT_THROWS_NOTHING])
+        add_declaration_warning!(checker, body, FACT_THROWS_NOTHING, "the compiler finds what the method can throw, so this `declares` is not needed")
     end
 end
 

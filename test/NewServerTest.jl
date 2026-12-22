@@ -936,6 +936,41 @@ end
             function test_is_even()
                 return is_even(4) && use_even(2) == 2
             end
+            struct NotFound <: Exception
+                place::Int
+            end
+            function find_part(values::Vector{Int}, index::Int)
+                requires(index > 0)
+                if index > length(values)
+                    throw(NotFound(index))
+                end
+                return values[index]
+            end
+            function use_part(values::Vector{Int})
+                return find_part(values, 1)
+            end
+            function get_half(values::Vector{Int})
+                requires(length(values) > 0)
+                declares(throws_nothing)
+                return div(find_part(values, 1), 2)
+            end
+            function use_half(values::Vector{Int})
+                return get_half(values)
+            end
+            function show_part(shape::Shape)
+                declares(throws, NotFound)
+                return describe(shape)
+            end
+            function use_show(box::Box)
+                return show_part(box)
+            end
+            function find_again(values::Vector{Int})
+                try
+                    return find_part(values, 1)
+                catch
+                    rethrow()
+                end
+            end
             """
         write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
                                                          for (method, line, step) in steps), ", "), "]")
@@ -961,7 +996,13 @@ end
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
             with_new_server(folder) do send
-                explain(method) = send("explain", "main", method, "--facts")
+                # The exceptions that can leave a method have checks of their own below, so the text of the other facts comes without them.
+                throws_fact = r", \"throws_nothing\": (\{(?:[^{}]|(?1))*\})"
+                function explain(method)
+                    code, answer = send("explain", "main", method, "--facts")
+                    return code, replace(answer, throws_fact => "")
+                end
+                explain_throws(method) = [found[1] for found in eachmatch(throws_fact, last(send("explain", "main", method, "--facts")))]
                 set_answer = last(send("set", "main"; input = program))
                 push_step = ("add(Vector{Int}, Int)", 3, "`push!` changes a value")
                 call_of_add(method, line) = (method, line, "calls add(Vector{Int}, Int)")
@@ -1081,6 +1122,25 @@ end
                 @test explain("is_odd") == write_answer(write_facts("is_odd(Int)", yes, yes,
                                                                     by_measure(("is_odd(Int)", 5, "calls is_even(Int), which is in the same cycle of calls"))))
                 @test explain("use_even") == write_answer(write_facts("use_even(Int)", yes, yes, yes))
+                # The fact about the exceptions has the types that can leave the method, and its cause is the first step that throws.
+                throws(value, types, steps...) = ["{\"value\": \"$value\", \"types\": $(write_list(types)), $(write_cause(steps))}"]
+                declares_throws(value, types, steps...) =
+                    ["{\"value\": \"$value\", \"from\": \"the declaration\", $(isempty(types) ? "" : "\"types\": $(write_list(types)), ")$(write_cause(steps))}"]
+                throw_step, throw_in_part = ("find_part(Vector{Int}, Int)", 4, "can throw `NotFound`"), ("get_half(Vector{Int})", 4, "calls find_part(Vector{Int}, Int)")
+                @test explain_throws("add") == ["{$yes}"]
+                @test explain_throws("find_part") == throws("unknown", ("BoundsError", "NotFound"), throw_step)
+                # The caller also has the exception of the `requires`, which is its own fault.
+                @test explain_throws("use_part") ==
+                      throws("unknown", ("BoundsError", "ConditionError", "NotFound"), ("use_part(Vector{Int})", 2, "calls find_part(Vector{Int}, Int)"), throw_step)
+                @test explain_throws("get_half") == declares_throws("yes", (), throw_in_part, throw_step)
+                @test explain_throws("use_half") ==
+                      throws("unknown", ("ConditionError",), ("use_half(Vector{Int})", 2, "calls get_half(Vector{Int}), which can throw before its body, as for a broken `requires`"))
+                @test explain_throws("show_part") == declares_throws("no", ("NotFound",), selects("show_part(Shape)")...)
+                @test explain_throws("use_show") ==
+                      throws("unknown", ("NotFound",), ("use_show(Box)", 2, "calls show_part(Shape)"), ("show_part(Shape)", 0, "declares `throws`"))
+                @test explain_throws("find_again") ==
+                      throws("unknown", ("BoundsError", "ConditionError", "NotFound"), ("find_again(Vector{Int})", 5, "`rethrow()` throws an exception of its `try` again"))
+                @test explain_throws("broken") == throws("unknown", ("Any",), ("broken(Vector{Int})", 0, "has an error"))
                 @test contains(set_answer, "\"tests\": {\"passed\": 1, \"problems\": []")
                 @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
                 @test explain("Bundle.left") == (1, "{\"error\": \"the branch main has no method Bundle.left\"}\n")

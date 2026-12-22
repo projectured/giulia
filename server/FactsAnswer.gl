@@ -195,6 +195,10 @@ function describe_declared_value(program::Program, slot::Int, fact::Int, value::
         word = SAME_RESULT_WORD
     elseif fact == FACT_ENDS
         word = ENDS_WORD
+    elseif fact == FACT_THROWS_NOTHING && value == FACT_DECLARED_NO
+        word = THROWS_WORD
+    elseif fact == FACT_THROWS_NOTHING
+        word = THROWS_NOTHING_WORD
     elseif fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
         word = WRITES_WORD
     elseif fact == FACT_READS_ONLY
