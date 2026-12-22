@@ -1517,3 +1517,72 @@ one decision; and a test that the rule for a kept result did not change.
   2bb1785 shows no change, so the compiler does not work more for the same program. One row had another cause: a build without an edit needed 14.5 % more,
   because the table of the conditions parsed the text of each method two times. It parses it one time now.
 - **Open:** a new seed, all test files and the exact measures. They come after the merge with `main`, because each merge needs a new seed.
+
+## 20. Step 6: the design in the work
+
+Fact 3 says which exceptions can leave a call of a method. Since 2026-12-22 each fault of a program is an exception with a type, and a `catch` takes it
+([the exceptions](the-program-gets-its-memory-back.md#17-the-design-of-step-3)). So the kinds of faults of section 8 are types of exceptions. The design below is
+**a proposal** of the assistant, inside section 8. It changes section 8 in one place: a full stack and full memory are no part of the fact (part 1). Step 6 has four parts.
+
+```julia
+function get_part(values::Vector{Int}, index::Int, count::Int)     # fact 3, by the compiler: can throw `BoundsError` and `DivideError`
+    return div(values[index], count)
+end
+
+function find_part(values::Vector{Int}, index::Int, count::Int)    # can throw nothing: the `catch` takes each exception of its `try`
+    try
+        return get_part(values, index, count)
+    catch
+        return 0
+    end
+end
+
+function get_half(values::Vector{Int}, index::Int)
+    requires(index >= 1 && index <= length(values))
+    declares(throws_nothing)                                       # a yes by the declaration; the caller gets only the `ConditionError` of the `requires`
+    return get_part(values, index, 2)                              # at level 2, an exception that leaves `get_half` ends the run with the declaration as the reason
+end
+```
+
+**Part 1: the data of fact 3.**
+
+- **The data are the types of the exceptions, by their names and in order.** The fact is a yes when the list is empty. Else it is unknown and has the list. The
+  compiler gives no "no", because it can not say that the run comes to a step, as for the fact "ends". A `throw` of a value with an abstract type gives this
+  type. A `throw` of an `Any` gives `Any`, and so does a call about which nothing is known, so `Any` is the largest list and needs no rule of its own.
+- **A new step, `STEP_THROW`,** has the type of the exception. Each operation that can throw makes one: an index, `pop!`, a division, a conversion of a number, `sqrt`, `^`,
+  `Char`, `Symbol`, the code point of a character, `throw`, `error`, and a call of a C function, which can be missing. A type has one step in a method, at the
+  first place that throws it, so a method with 100 indexes has one step more and not 100.
+- **A `try` with a `catch` is a step, `STEP_TRY`,** with the last step of its body, as a `for` has. The exceptions of these steps do not leave the method. `rethrow()`
+  is a step, `STEP_RETHROW`, with the step of its `try`, and it throws the exceptions of this body again. A `finally` takes no exception.
+- **The start of a call has a list of its own.** A caller that breaks a `requires` gets a `ConditionError`, and this is the fault of the caller, not of the method. So
+  the exceptions of the conditions `requires` and of the measure, which run before the body, are a second list of the summary. The fact of the method does not have them. The fact
+  of a caller has both lists. So a proof of stage 4 that a caller keeps the `requires` takes only the second list away. A broken `provides` is a fault of the method, in the
+  first list. **Rejected:** one list with both. Then no method with a `requires` can declare that it throws nothing.
+- **The list does not depend on the safety level.** It has the `ConditionError` of a condition at each level, because a fact is data of the program, and the level is a setting of a run.
+- **A full stack and full memory are no part of the fact.** They depend on the calls before this one and on the machine: each method, also one with no call, can meet a
+  full stack. So with them no method has a yes. Fact 7 has the depth of the calls and the memory. Decision 140 says the same for fact 4. The two limits of the
+  language that end the run and that no `catch` takes, an exponent of a float outside of its range and `free_address!` of a value without a fix, are no
+  exceptions, so the fact does not have them either.
+
+**Part 2: the declaration.**
+
+- **Two words:** `declares(throws_nothing)` says a yes. `declares(throws, BoundsError, NotFound)` says a no with the types that remain. A type stands for each type under it, so
+  `throws, Exception` is right for each exception of the language. The two words are to each other as `reads_only` and `writes`.
+- **The declaration takes types away.** Where the compiler finds a type that the declaration does not have, the callers get the list of the declaration. Where each type that the compiler
+  finds is under a declared one, the callers get the list of the compiler, and the word gives the warning that the compiler does not need it.
+- **No step is an error.** `declares(throws_nothing)` beside an `error("...")` says that the run never comes there, which the compiler can not say. Level 2 checks it.
+- **A type in a declaration is a use of the type,** so a new name of the type changes only the text that an agent sees.
+
+**Part 3: the check at level 2.**
+
+- **A record in the frame of the call,** as the check of a measure has: the slot of the method, the address of a constant with the declared types, and the record before it. The machine has
+  one word more, the newest record. The code writes its record after the conditions and before the body, and takes it away at each end of the method.
+- **The machine reads the records only when something throws.** The exception leaves each call whose frame is below its handler, or each call when no `try` waits. When one of these calls
+  declares and its types do not have the exception, the run ends there with `FAULT_DECLARES`, the slot of the method, the number of the fact and the name of the type. So the run
+  ends at the place of the throw, and the calls that wait are still there for the reason. A `try` in a declared method that takes the exception is no fault.
+- **Rejected: a hidden `try` around the body,** which tests the type and throws the exception again. It needs no new word of the machine, but each call pays for a handler, and the run ends after the throw,
+  where the place of the exception is lost.
+- **A full stack** goes by each record without a check, as part 1 says.
+
+**Part 4: the proof of step 6.** The comparison `questions` compares the fact and its declaration. The comparison `conditions` gets the proof that the list is complete: each exception that ends a test
+must be under a type of the list of this test. It also gets methods that declare `throws` and `throws_nothing`, against stock Julia at level 2. Then measures 1, 3 and 4, a new seed, and the documents with one decision.
