@@ -787,7 +787,7 @@ end
     @test (summary.given, summary.held, summary.values) == (with_struct.given, with_struct.held, with_struct.values)
     # A tuple of numbers holds no object.
     summary = read_summary("count_both$both")
-    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, [Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, fill(Compiler.FACT_YES, Compiler.FACT_COUNT))
     read_changed(slot) = (summary = read_summary(slot); (summary.is_known, summary.changed, summary.fields))
     @test read_changed("change_part!$both") == (true, first, ["Counter.total"])
     @test read_changed("change_named!$both") == (true, second, ["Counter.total"])
