@@ -94,7 +94,7 @@ end
 
 # The methods that the definition in a slot calls. A call that leaves out an argument or that names a keyword goes to a slot that is made from the definition
 # of the called method. A call that selects its method when the program runs goes to a slot that calls each method that it can select. A call such as `a != b`
-# goes to a slot of the language that calls the method of `==`.
+# goes to a slot of the language that calls the method of `==`. A function of the language as a value, as in `apply(length, x)`, can call each of its methods.
 function list_called_methods(bound::BoundProgram, slot::Int)
     program = bound.program
     methods = make_distinct_numbers()
@@ -102,9 +102,14 @@ function list_called_methods(bound::BoundProgram, slot::Int)
     add_number!(slots, slot)
     place = 1
     while place <= length(slots.numbers)
-        for called in list_called_slots(bound, slots.numbers[place])
+        for called in list_reached_slots(bound, slots.numbers[place])
             method = find_made_method(program, called)
-            if method == slot || has_made_code(program.names, called) || has_slot_start(program.names, called, LANGUAGE_SLOT_START)
+            function_name = get_language_value(program.names, called)
+            if function_name != 0
+                for index in load_members!(bound, get_thing!(bound, function_name))
+                    add_number!(methods, index)
+                end
+            elseif method == slot || has_made_code(program.names, called) || has_slot_start(program.names, called, LANGUAGE_SLOT_START)
                 add_number!(slots, called)
             else
                 if method == 0
@@ -119,6 +124,33 @@ function list_called_methods(bound::BoundProgram, slot::Int)
         place = place + 1
     end
     return methods.numbers
+end
+
+# The slots that the function in a slot calls, those that its closures call, and the slot of each function that it has as a value.
+function list_reached_slots(bound::BoundProgram, slot::Int)
+    if has_made_code(bound.program.names, slot)
+        return list_called_slots(bound, slot)
+    end
+    answer = ask_function_answer(bound, slot)
+    slots = Int[]
+    for list in [answer.called_slots, answer.value_slots]
+        for called in list
+            push!(slots, called)
+        end
+    end
+    return slots
+end
+
+# The function of the language whose value has a slot such as `type Typeof{length}`, or 0. The text of a definition names each other function.
+function get_language_value(names::TextTable, slot::Int)
+    if !is_type_slot(names, slot)
+        return 0
+    end
+    type = get_slot_type(names, slot)
+    if !is_function_type(names, type) || is_closure_type(names, type) || !takes_methods(get_named_function(names, type))
+        return 0
+    end
+    return get_named_function(names, type)
 end
 
 # Whether both programs have a definition with the same text and the same side parts.
@@ -367,9 +399,11 @@ function list_possible_callers(bound::BoundProgram, slot::Int)
         for read in list_call_questions!(program, slots.numbers[place])
             for reader in load_readers!(program, read)
                 question = program.questions[reader]
-                if question.kind == ASK_BODY && is_made_slot(program.names, question.name)
+                if question.kind != ASK_BODY || is_closure_slot(program.names, question.name)
+                    # The method that has the closure reads the question too.
+                elseif is_made_slot(program.names, question.name)
                     add_number!(slots, question.name)
-                elseif question.kind == ASK_BODY
+                else
                     caller = find_slot_thing(bound, question.name)
                     if caller != 0 && load_thing!(bound, caller).kind == NODE_FUNCTION
                         add_number!(callers, caller)

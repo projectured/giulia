@@ -363,6 +363,20 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             @test contains(ask("merge", "alice", "carol", "--only", "length(Color)"), "\"source_tests\": [\"test_total()\"], ")
             answer = ask("merge", "alice", "bob", "--only", "is_other", "measure", "--with-used")
             @test is_good(answer) && contains(answer, "\"missing\": [], ") && contains(show("bob"), "function Base.length(a::Shape)")
+            # A closure is a part of its method, and a function as a value can need each of its methods.
+            ask("set", "alice"; input = "function apply(action::Function, x::Any)\n    return action(x)::Int\nend\n" *
+                                        "function hide(x::Int)\n    add = y::Int -> length(Color(y)) + total(y)\n    return add(x)\nend\n" *
+                                        "function pass(x::Disk)\n    return apply(length, x) + apply(total, 1)\nend\n" * make_test("hide", "hide(1) == 2") * "\n" *
+                                        make_test("pass", "pass(Disk(1)) == 6")), foreach(name -> ask("branch", name, "main"), ("dan", "eve", "finn"))
+            @test read_report(ask("merge", "alice", "dan", "--only", "hide", "pass")) ==
+                  make_report(; only = ["hide(Int)" => "from alice", "pass(Disk)" => "from alice"],
+                              missing_things = ["apply(Function, Any)" => ["pass(Disk)"], "length(Color)" => ["hide(Int)", "pass(Disk)"], "length(Shape)" => ["pass(Disk)"],
+                                                "total" => ["pass(Disk)"], "total(Int)" => ["hide(Int)"]],
+                              source_tests = ["test_hide()", "test_pass()"], with_used = 4, still_open = 12)
+            @test contains(ask("merge", "alice", "eve", "--only", "length(Shape)"), "\"source_tests\": [\"test_measure()\", \"test_pass()\"], ")
+            @test contains(ask("merge", "alice", "finn", "--only", "length(Color)"), "\"source_tests\": [\"test_hide()\", \"test_pass()\", \"test_total()\"], ")
+            answer = ask("merge", "alice", "dan", "--only", "hide", "pass", "test_hide", "test_pass", "--with-used")
+            @test is_good(answer) && contains(answer, "\"missing\": [], ") && contains(answer, "\"passed\": 2, \"problems\": []")
         end
     end
 

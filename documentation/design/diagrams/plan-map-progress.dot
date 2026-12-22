@@ -14,7 +14,7 @@ digraph plan_map_progress {
   J [label="Operations\n2 of 7 done", group=J];
   E [label="E · tasks and files\n1 of 7 done", group=E];
   W [label="Window, C libraries\n2 of 4 done", group=W];
-  PR [label="Print of plain values\n0 of 4 done", group=PR];
+  PR [label="Print of plain values\n1 of 4 done", group=PR];
   H [label="Struct as a function,\nfirst item of a list\n0 of 3 done", group=H];
   P [label="Port of the editor\n0 of 6 done", group=P];
   M [label="Macros\n1 of 6 done", group=M];
@@ -23,21 +23,25 @@ digraph plan_map_progress {
   N [label="No Julia\n3 of 6 done", group=N];
   T [label="Tools of an agent\n6 of 7 done", group=T];
   L [label="Update of a live program\n1 of 7 done", group=L];
-  V [label="Copy of a live program\n2 of 6 done", group=V];
+  V [label="Copy of a live program\n3 of 6 done", group=V];
   I [label="New version of\na store\n0 of 3 done", group=I];
   O [label="Copy between two stores\n1 of 6 done", group=O];
   Q [label="Small merge\n3 of 6 done", group=Q];
   U [label="Common program\nof a team\n1 of 6 done", group=U];
-  Z [label="Test results between\ntwo stores\n2 of 5 done", group=Z];
+  Z [label="Test results between\ntwo stores\n3 of 5 done", group=Z];
   F [label="Facts of a method\n6 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
   R [label="Restrictions\n0 of 4 done", group=R];
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
   G [label="Measures\n4 of 7 done", group=G];
-  Y [label="Tests of a land\nrun on GitHub\n1 of 5 done", group=Y];
+  Y [label="Tests of a land\nrun on GitHub\n2 of 5 done", group=Y];
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  PR1 [label="1 · output\nin a test", group=PR];
+  Z3 [label="3 · key of\na result", group=Z];
+  V3 [label="3 · change\nof places", group=V];
+  Y2 [label="2 · command", group=Y];
   J2 [label="2 · brackets and\noperations", group=J];
   Y1 [label="1 · workflow", group=Y];
   F6 [label="6 · faults", group=F];
@@ -94,26 +98,24 @@ digraph plan_map_progress {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   J3 [label="3 · keywords,\ninvoke\n(done on a branch)", group=J];
   I1 [label="1 · two kinds\nof tables\n(done on a branch)", group=I];
-  Z3 [label="3 · key of\na result\n(done on a branch)", group=Z];
-  PR1 [label="1 · output\nin a test\n(done on a branch)", group=PR];
   W3 [label="3 · memory of C\n(done on a branch)", group=W];
-  V3 [label="3 · change\nof places\n(done on a branch)", group=V];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  PR2 [label="2 · texts\nwith values\n(in work)", group=PR];
+  H1 [label="1 · popfirst!\n(in work)", group=H];
   F7 [label="7 · allocation\n(in work)", group=F];
-  Y2 [label="2 · command\n(in work)", group=Y];
   U2 [label="2 · git branch\nthat follows\n(in work)", group=U];
   R1 [label="1 · set on a method\n1 of 4 parts done\n(in work)", group=R];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
   A4 [label="4 · texts, print\n(part 1 of 5\non a branch)", group=A];
   D2 [label="2 · open uses\n(in work)", group=D];
-  B2 [label="2 · abstract types\n6.3 on a branch\n(in work)", group=B];
-  C4 [label="4 · scoped values,\ndictionaries\n(part 1 on a branch)", group=C];
+  B2 [label="2 · abstract types\n6.4 needs a\nquiet machine", group=B];
+  C4 [label="4 · scoped values,\ndictionaries\n(part 2 can start)", group=C];
   T7 [label="7 · comparison\nwith agents\n(on a branch)", group=T];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
-  B3 [label="3 · closures\n1 of 5 parts done\n(2 to 4 on a branch)", group=B];
+  B3 [label="3 · closures\n4 of 5 parts done\n(5, the proof, later)", group=B];
   C3 [label="3 · exceptions\n3 of 6 parts done\n(part 4 on a branch)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
 
@@ -123,7 +125,6 @@ digraph plan_map_progress {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   Q4 [label="4 · git\n(can start now)", group=Q];
-  H1 [label="1 · popfirst!\n(can start now)", group=H];
   S1 [label="1 · probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
@@ -154,7 +155,6 @@ digraph plan_map_progress {
   E6 [label="6 · instances\nwith tasks", group=E];
   E7 [label="7 · proof", group=E];
   W4 [label="4 · Ref", group=W];
-  PR2 [label="2 · texts\nwith values", group=PR];
   PR3 [label="3 · println", group=PR];
   PR4 [label="4 · parse,\ntryparse", group=PR];
   P2 [label="2 · the plans\nA to E", group=P];

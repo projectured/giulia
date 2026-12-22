@@ -166,6 +166,9 @@ function read_functions(text)
 end
 
 remove_small_numbers(text) = replace(text, r"[₀-₉]+" => "")
+
+"A report with the results of the named functions in the order of their names. The server sorts a name with its small number, which the model does not know."
+sort_results(report) = replace(report, r"(?<=^\"only\": \[)[^\]]*" => results -> join(sort!(split(results, r", (?=\{)")), ", "))
 read_program_number(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
 
 """
@@ -253,7 +256,7 @@ function run_random_steps!(counts, random, step_count, send, send_other)
         # The name of a function that went away has its small number when another one still calls it.
         given_report = remove_small_numbers(read_report(answer))
         report = is_small ? make_model_report(programs, merge, texts, given, source, target) : given_report
-        given_report == report || fail("the merge of $source $from into $target $into with $words says\n$given_report\nand the model\n$report")
+        sort_results(given_report) == sort_results(report) || fail("the merge of $source $from into $target $into with $words says\n$given_report\nand the model\n$report")
         number = read_program_number(answer)
         if !is_small && (from in find_model_ancestors(programs, into, :all) || into in find_model_ancestors(programs, from, :all))
             is_moved = !(from in find_model_ancestors(programs, into, :all))
