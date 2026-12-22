@@ -93,9 +93,9 @@ typedef struct Call {
     int64_t number;                     // how many calls of changed functions started until this one, or 0 for a function that did not change
 } Call;
 
-// The handler of a `try` in the frame of its function. The code fills the first three words as `llvm.eh.sjlj.setjmp` needs them: the frame
-// pointer, the place where the code continues, and the stack pointer. The handler before it in the list of the machine follows. Two words that
-// only the code reads and writes come after it.
+// The handler of a `try` in the frame of its function. The code fills the second and the third word as `llvm.eh.sjlj.setjmp` needs them: the
+// place where the code continues, and the stack pointer. The handler before it in the list of the machine follows. Two words that only the code
+// reads and writes come after it.
 typedef struct Handler {
     void *registers[5];
     struct Handler *before;

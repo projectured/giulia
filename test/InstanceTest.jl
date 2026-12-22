@@ -417,14 +417,7 @@ function add_needed_slots!(instance::TestInstance, slots)
 end
 
 "Put a block of code at the end of the code file, and return its offset."
-function add_code_block!(compiled::CompiledProgram, llvm_text)
-    return open(compiled.code_path, "a") do file
-        write(file, zeros(UInt8, mod(-position(file), 64)))
-        offset = position(file)
-        write(file, make_block(llvm_text))
-        offset
-    end
-end
+add_code_block!(compiled::CompiledProgram, llvm_text) = open(file -> append_block!(file, llvm_text), compiled.code_path, "a")
 
 write_instance_text(io, text) = (write(io, Int64(ncodeunits(text))); write(io, text))
 read_instance_text(io) = String(read(io, read(io, Int64)))

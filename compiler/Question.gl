@@ -35,7 +35,8 @@ const ASK_READS_ONLY = 28                    # the fact that the method in a slo
 const ASK_NO_OUTSIDE_EFFECT = 29             # the fact that the method in a slot has no effect outside of the program
 const ASK_GROUP_METHODS = 30                 # an input: the slots of the methods of a group, one in each line; its name is the number of the group
 const ASK_GROUP_CALLS = 31                   # the calls of each method of a group
-const KIND_COUNT = 31
+const ASK_CALL_NODES = 32                    # the number of the expression of each call in the text for LLVM of the function in a slot, one in each line
+const KIND_COUNT = 32
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -779,7 +780,7 @@ function get_layer(kind::Int)
     provides(result -> result >= 1 && result <= LAYER_COUNT)
     if kind == ASK_CYCLES
         return 2
-    elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT
+    elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_CALL_NODES
         return 3
     end
     return 1
@@ -889,6 +890,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_caller(program, name)
     elseif kind == ASK_TRACED_CODE
         return compute_traced_code(program, name)
+    elseif kind == ASK_CALL_NODES
+        return compute_call_nodes(program, name)
     elseif kind == ASK_COMPILER_PARTS
         return compute_compiler_parts(program, name)
     elseif kind == ASK_NAME_ROLE

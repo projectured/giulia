@@ -103,7 +103,7 @@ end
                      "@value = internal global i64 1\n" * head * " %y = atomicrmw add ptr @value, i64 %x monotonic\n ret i64 %y\n}",
                      "@value = external global i64\n@table = internal constant [2 x ptr] [ptr @value, ptr null]\n" * head *
                      " %e = getelementptr ptr, ptr @table, i64 %x\n %a = load ptr, ptr %e\n %y = ptrtoint ptr %a to i64\n ret i64 %y\n}")
-            @test_throws Giulia.CodeBlockException compile(text)
+            @test_throws ErrorException compile(text)
         end
         @test_throws Giulia.LlvmException compile("no LLVM text")
         @test_throws Giulia.LlvmException compile(head * " ret i64 %y\n}")

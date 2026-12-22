@@ -113,12 +113,12 @@ function make_code_image(program::Program, reached::Vector{Int}, signatures::Vec
         index = find_value(places, number)
         if index != 0
             push!(numbers, number)
-            push!(offsets, add_block!(code, store, file, use.keys[index], use.places[index], target.machine))
+            push!(offsets, add_block!(code, file, use.places[index]))
         end
     end
     callers = Int[]
     for index in 1:length(use.callers)
-        push!(callers, add_block!(code, store, file, use.caller_keys[index], use.callers[index], target.machine))
+        push!(callers, add_block!(code, file, use.callers[index]))
     end
     return CodeImage(code, use.numbers, numbers, offsets, callers, largest, use.compiled, "")
 end
@@ -133,16 +133,13 @@ function find_code_file(store::Store, number::Int)
     error("the request does not hold the code file")
 end
 
-# Put a block at the end of some code, at a place that a block can have. Return the place.
-function add_block!(code::Vector{UInt8}, store::Store, file::Int, key::Int, place::Int, machine::Int)
+# Put the block at a place of a code file at the end of some code, at a place that a block can have. The code gets no size and no table. Return the place.
+function add_block!(code::Vector{UInt8}, file::Int, place::Int)
     offset = BLOCK_ALIGNMENT * div(length(code) + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
     while length(code) < offset
         push!(code, UInt8(0))
     end
-    statement = prepare_query!(store, QUERY_CODE_SIZE, "SELECT size FROM code WHERE answer = ? AND machine = ?")
-    bind_number!(statement, 1, key)
-    bind_number!(statement, 2, machine)
-    append_bytes!(code, read_at(file, place, take_number!(statement)))
+    append_bytes!(code, read_at(file, place, read_number(read_at(file, place - BLOCK_START_SIZE, BLOCK_START_SIZE), 0, BLOCK_START_SIZE)))
     return offset
 end
 
@@ -233,7 +230,7 @@ end
 # The hash of the groups that make a block of machine code. A block in the store holds only for their version.
 function compute_blocks_hash(bound::BoundProgram)
     texts = String[]
-    for name in ["server/Llvm.gl", "server/CodeBlock.gl"]
+    for name in ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.gl"]
         group = find_group_by_name(bound, name)
         if group == 0
             error(combine_texts(["the server has no group ", name]))

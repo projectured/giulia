@@ -60,7 +60,6 @@
 
 # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
 # each page of it, so that a full stack always reaches the pages without access at its end.
-# Only a function with a `try` keeps its frame pointer, because its handler holds the address of the frame.
 const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\" }\n"
 
 # Why a run ended. `runtime/Runtime.h` has the same numbers.
@@ -143,8 +142,8 @@ const HELPER_COUNT_DOWN = 42
 const HELPER_COMPUTE_OPEN_OBJECT_ID = 43
 const HELPER_COMPUTE_CONTENT = 44
 const HELPER_THROW = 45
-const HELPER_FRAME_ADDRESS = 46               # the frame pointer, the stack pointer and the start of a handler, which LLVM declares
-const HELPER_STACK_SAVE = 47
+const HELPER_TAKE_EXCEPTION = 46
+const HELPER_STACK_SAVE = 47                  # the stack pointer and the start of a handler, which LLVM declares
 const HELPER_SET_JUMP = 48
 const HELPER_COUNT = 48
 
@@ -155,7 +154,7 @@ function get_helper_name(helper::Int)
              "@is_same_value", "@has_method", "@compute_float_power", "@compute_single_power", "@compute_whole_power", "@llvm.sqrt.f64", "@llvm.sqrt.f32",
              "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@is_character_start", "@llvm.ctlz.i32",
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
-             "@compute_open_object_id", "@compute_content", "@throw", "@llvm.frameaddress.p0", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp"]
+             "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp"]
     return names[helper]
 end
 
@@ -281,8 +280,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_THROW
         return combine_texts(["define internal void @throw(ptr %table, ptr %exception) cold noinline noreturn #0 {\n", read_machine(32),
             "  call void %f(ptr %table, ptr %exception)\n  unreachable\n}\n"])
-    elseif helper == HELPER_FRAME_ADDRESS
-        return "declare ptr @llvm.frameaddress.p0(i32)\n"
+    elseif helper == HELPER_TAKE_EXCEPTION
+        return combine_texts(["define internal ptr @take_exception(ptr %table, ptr %types) alwaysinline #0 {\n", read_machine(34),
+            "  %exception = call ptr %f(ptr %table, ptr %types)\n  ret ptr %exception\n}\n"])
     elseif helper == HELPER_STACK_SAVE
         return "declare ptr @llvm.stacksave.p0()\n"
     elseif helper == HELPER_SET_JUMP

@@ -65,7 +65,7 @@ ends as `stack_full`, with the reason `the stack is full`.
 ```
 
 - **The code of the program** can use the 8 MB and the reserve. It touches each page of its frames, so it always reaches the page without access.
-  The signal handler `handle_full_stack` of [Call.c](../../../runtime/Call.c) then writes the frame pointer, the place and the stack pointer of the
+  The signal handler `handle_full_stack` of [Call.c](../../../runtime/Call.c) then writes the place and the stack pointer of the
   last handler into the registers of the signal, and returns. So the run continues at the `catch`, as after a `throw`.
 - **A function of the machine** must not stop in the middle of its work, because a list or a table can then be wrong. So the code calls it through an
   entry that uses no stack: it compares the stack pointer with `stack_limit`, and below it, it reads the page without access. The same signal

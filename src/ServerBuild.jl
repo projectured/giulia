@@ -3,7 +3,7 @@
 
 const ROOT_FOLDER = dirname(@__DIR__)
 # The files that make a block of machine code from a text for LLVM. A block holds only for their version.
-const BLOCK_FILES = ["Llvm", "CodeBlock"]
+const BLOCK_FILES = ["server/Llvm.gl", "server/CodeBlock.gl", "server/CallTable.gl"]
 const SERVER_FOLDER = joinpath(ROOT_FOLDER, "server")
 
 # The functions of the compiler have the slots before this one, so that a new one changes no number of the server.
@@ -90,7 +90,7 @@ function write_server(folder::String)
                                                    for slot in type_slots])
     write_file!(joinpath(folder, "seed", "code"), code)
     write_file!(joinpath(folder, "seed", "table"), take!(table_bytes))
-    block_source = bytes2hex(sha256(join(read(joinpath(SERVER_FOLDER, "$name.gl"), String) for name in BLOCK_FILES)))
+    block_source = bytes2hex(sha256(join(read(joinpath(ROOT_FOLDER, name), String) for name in BLOCK_FILES)))
     # The tests never start the server of a clone from this seed, so it names the build as its maker.
     head = "program $(bytes2hex(sha256(source)))\nmaker the build of the tests\nblocks $block_source\n"
     write_file!(joinpath(folder, "seed", "source"), codeunits(head * write_parts(program, numbers, part_slots, part_count)))

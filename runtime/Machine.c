@@ -90,12 +90,12 @@ static bool is_exception(int64_t kind) {
     }
 }
 
-// Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the frame pointer of its first word, the
-// stack pointer of its third word, and at the place of its second word.
+// Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the stack pointer of its third word, and at
+// the place of its second word. The code there reads no other register.
 _Noreturn static void jump_to_handler(Machine *machine) {
     Handler *handler = machine->handler;
     machine->handler = handler->before;
-    __asm__ volatile("movq 8(%0), %%rcx\n\tmovq (%0), %%rbp\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
+    __asm__ volatile("movq 8(%0), %%rcx\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
     __builtin_unreachable();
 }
 

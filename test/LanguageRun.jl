@@ -1,7 +1,7 @@
 # Compiles programs of the whole language, and runs them in the run process. A program has functions that get a
 # text and give a text, so the tests compare these texts with those of stock Julia.
 
-using Giulia: compile_llvm_text, make_code_block, with_target_machine
+using Giulia: compile_stored_block, with_target_machine
 
 load_helpers("StockJulia")
 
@@ -65,9 +65,21 @@ end
 
 const TEXT_SLOT = Compiler.TYPE_SLOT_START * "String"
 
-# The blocks of code by their texts for LLVM, because many programs have the same functions.
+# The blocks of code by their texts for LLVM, because many programs have the same functions. Each one has its size before it, and the table of its
+# calls behind it.
 const CODE_BLOCKS = Dict{String,Vector{UInt8}}()
-make_block(llvm_text) = get!(() -> make_code_block(with_target_machine(machine -> compile_llvm_text(llvm_text, machine))), CODE_BLOCKS, llvm_text)
+make_stored_block(llvm_text) = get!(() -> with_target_machine(machine -> compile_stored_block(llvm_text, machine)), CODE_BLOCKS, llvm_text)
+
+"The block of a text for LLVM alone."
+make_block(llvm_text) = (block = make_stored_block(llvm_text); block[9:8+only(reinterpret(Int, block[1:8]))])
+
+"Write the block of a text for LLVM at the end of a code file, and return its offset."
+function append_block!(file, llvm_text)
+    write(file, zeros(UInt8, mod(-8 - position(file), 64)))
+    offset = position(file) + 8
+    write(file, make_stored_block(llvm_text))
+    return offset
+end
 
 function compile_program(text::String; settings...)
     program = ask_about(text; settings...)
@@ -79,21 +91,15 @@ function compile_program(text::String; settings...)
     code_path = tempname()
     caller_offset = 0
     open(code_path, "w") do file
-        function add_block!(llvm_text)
-            write(file, zeros(UInt8, mod(-position(file), 64)))
-            offset = position(file)
-            write(file, make_block(llvm_text))
-            return offset
-        end
         # Each argument is a text, so the run process needs the number of its type.
         slots = [filter(endswith(')'), get_slots(program)); TEXT_SLOT]
         for slot in slots
             code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
-            offsets[slot] = add_block!(Compiler.fill_slot_numbers(code.text, numbers))
+            offsets[slot] = append_block!(file, Compiler.fill_slot_numbers(code.text, numbers))
             append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
         end
-        caller_offset = add_block!(get_answer(program, Compiler.ASK_CALLER, "String\nString"))
+        caller_offset = append_block!(file, get_answer(program, Compiler.ASK_CALLER, "String\nString"))
     end
     return CompiledProgram(program, code_path, slot_numbers, offsets, caller_offset)
 end

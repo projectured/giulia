@@ -25,30 +25,34 @@ function find_code(store::Store, key::String)
     return isempty(rows) ? nothing : store.code_offsets[key] = only(only(rows))::Int
 end
 
-"Put a block into the first place of the code file that is large enough. Return its offset."
+"""
+Put a block with its size and the table of its calls, as `make_stored_block` gives it, into the first place of the code file that is large enough. Return
+the offset of its code.
+"""
 function add_code!(store::Store, key::String, block::Vector{UInt8})
     isempty(store.free_places) && append!(store.free_places, find_free_places(store))
     size = round_to_alignment(length(block))
     index = findfirst(place -> length(place) >= size, store.free_places)::Int
     place = store.free_places[index]
-    offset = first(place)
-    length(place) == size ? deleteat!(store.free_places, index) : (store.free_places[index] = offset+size:last(place))
-    seek(store.code_file, offset)
+    start = first(place)
+    length(place) == size ? deleteat!(store.free_places, index) : (store.free_places[index] = start+size:last(place))
+    seek(store.code_file, start)
     write(store.code_file, block)
     flush(store.code_file)
-    run_query!(store.database, "INSERT INTO code VALUES (?, ?, ?, ?)", key, offset, length(block), bytes2hex(sha256(block)))
+    offset = start + BLOCK_START_SIZE
+    run_query!(store.database, "INSERT INTO code VALUES (?, ?, ?, ?)", key, offset, length(block) - BLOCK_START_SIZE, bytes2hex(sha256(block)))
     return store.code_offsets[key] = offset
 end
 
 round_to_alignment(size::Int) = BLOCK_ALIGNMENT * cld(size, BLOCK_ALIGNMENT)
 
-"The parts of the code file without code, in their order. The last one goes on behind the end of the file."
+"The parts of the code file without code, in their order. The last one goes on behind the end of the file. Each one starts with the size of a block."
 function find_free_places(store::Store)
     places = UnitRange{Int}[]
-    start = 0
+    start = BLOCK_ALIGNMENT - BLOCK_START_SIZE
     for (offset, size) in run_query!(store.database, "SELECT offset, size FROM code ORDER BY offset")
-        start < offset && push!(places, start:offset-1)
-        start = offset + round_to_alignment(size)
+        start < offset - BLOCK_START_SIZE && push!(places, start:offset-BLOCK_START_SIZE-1)
+        start = offset - BLOCK_START_SIZE + round_to_alignment(BLOCK_START_SIZE + size)
     end
     return push!(places, start:typemax(Int)÷2)
 end
@@ -57,8 +61,8 @@ end
 # makes this code again.
 function remove_damaged_code!(store::Store)
     for (key, offset, size, hash) in run_query!(store.database, "SELECT key, offset, size, hash FROM code")
-        seek(store.code_file, offset)
-        bytes2hex(sha256(read(store.code_file, size))) == hash || run_query!(store.database, "DELETE FROM code WHERE key = ?", key)
+        seek(store.code_file, offset - BLOCK_START_SIZE)
+        bytes2hex(sha256(read(store.code_file, BLOCK_START_SIZE + size))) == hash || run_query!(store.database, "DELETE FROM code WHERE key = ?", key)
     end
 end
 
@@ -123,7 +127,7 @@ function start_works(works::Vector{CompileWork})
             while (index = Threads.atomic_add!(next_index, 1)) <= length(works)
                 work = works[index]
                 work.result = try
-                    make_code_block(compile_llvm_text(work.write_text(), machine))
+                    compile_stored_block(work.write_text(), machine)
                 catch exception
                     exception
                 end

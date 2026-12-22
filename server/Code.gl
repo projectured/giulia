@@ -1,5 +1,5 @@
 # The machine code of the functions of a program. It lies in the code file of the store, whose number the table `code_file` has, and the table `code` has the
-# place of each block. The key of a block is the number of the answer `ASK_CODE` of its slot, or `ASK_CALLER` of its signature, with the number of the
+# place of each block. Before each block lies its size, and behind it the table of its calls, as `make_stored_block` gives them. The key of a block is the number of the answer `ASK_CODE` of its slot, or `ASK_CALLER` of its signature, with the number of the
 # machine. The numbers of the slots that the code calls never change in a store, so the answer gives all bytes of the block.
 
 const CODE_FILE_START = "code-"
@@ -291,25 +291,30 @@ function add_blocks!(store::Store, works::Vector{CodeWork}, blocks::Vector{Vecto
     # Only `collect` makes a new code file, and it writes too. So the file of this state is the newest one until the end of the transaction.
     file = check_call(open_file(make_code_path(read_code_file_number(store)), OPEN_READ_WRITE | OPEN_CREATE), "open the code file")
     statement = prepare_query!(store, QUERY_CODE_END, "SELECT MAX(place + size) FROM code")
-    place = take_number!(statement)
+    last = take_number!(statement)
     for index in 1:length(works)
         if find_code_place(store, works[index].key, machine) < 0
-            place = BLOCK_ALIGNMENT * div(place + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
-            write_at(file, place, blocks[index])
+            place = compute_next_place(last)
+            write_at(file, place - BLOCK_START_SIZE, blocks[index])
             statement = prepare_query!(store, QUERY_ADD_CODE, "INSERT INTO code VALUES (?, ?, ?, ?, ?)")
             bind_number!(statement, 1, works[index].key)
             bind_number!(statement, 2, machine)
             bind_number!(statement, 3, place)
-            bind_number!(statement, 4, length(blocks[index]))
+            bind_number!(statement, 4, length(blocks[index]) - BLOCK_START_SIZE)
             bind_number!(statement, 5, compute_stored_hash(make_text(blocks[index])))
             run_statement!(statement)
-            place = place + length(blocks[index])
+            last = place + length(blocks[index]) - BLOCK_START_SIZE
         end
     end
     # The rows must not tell of a block that the file does not have yet.
     ccall((:fdatasync, LIBC), Int32, (Int32,), Int32(file))
     end_writing!(store)
     close_file(file)
+end
+
+# The place of the next block in the code file, where the last one ends at `last` with its table. The size of a block stands before its place.
+function compute_next_place(last::Int)
+    return BLOCK_ALIGNMENT * div(last + BLOCK_START_SIZE + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
 end
 
 # ----------------------------------------------------------------------------------------------------------------------------- code files
@@ -423,7 +428,7 @@ function write_blocks(output::Int, works::Vector{CodeWork}, share::Int, count::I
     bytes = UInt8[]
     index = share
     while index <= length(works)
-        block = make_code_block(compile_llvm_text(works[index].text, machine))
+        block = compile_block(works[index].text, machine)
         append_word!(bytes, length(block))
         append_bytes!(bytes, block)
         index = index + count

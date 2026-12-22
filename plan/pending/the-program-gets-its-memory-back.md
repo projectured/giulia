@@ -11,7 +11,7 @@
 > **Step 2 is done on 2026-12-19,** without weak references and `@noinline`, which come after part 2 of step 2 of the plan of the calls. The proof holds for
 > 1,000 random programs. Measures 1, 9 and 10 hold, and measure 4 takes 22 % more in place of 5 %, as part 5 of section 16 says.
 >
-> **Step 3, the exceptions, starts on 2026-12-20,** as the owner said. [Section 17](#17-the-design-of-step-3) has its design, its parts and four questions, of which the last one is open.
+> **Step 3, the exceptions, starts on 2026-12-20,** as the owner said. [Section 17](#17-the-design-of-step-3) has its design, its parts and the four questions that the owner answered.
 > Part 1, `try`, `catch`, `finally`, `throw` and `rethrow()`, is done on 2026-12-20. Measures 5 and 6 hold.
 >
 > **The design of step 4, the scoped values and the dictionaries, is written and approved by the owner on 2026-12-22,** in [section 18](#18-the-design-of-step-4), with the weak references as its part 1.
@@ -744,7 +744,7 @@ They are part 1 of step 4 ([section 18](#18-the-design-of-step-4)).
 ## 17. The design of step 3
 
 These points are proposals of the assistant. The sections above do not decide them. The owner said yes to the start of step 3 on 2026-12-20. The owner answered
-the first three questions at the end of this section, and question 4 is open.
+the four questions at the end of this section.
 
 **The map of the faults now.** A check of the code calls `@stop` of [LlvmHelper.gl](../../compiler/LlvmHelper.gl) with the kind of the fault and two numbers. `stop` of
 [Machine.c](../../runtime/Machine.c) writes the reason, and the run goes back to its caller with `setcontext` and the outcome `stopped`. Some C functions of the machine call
@@ -1005,6 +1005,18 @@ call that it leaves. An exception that only one of the two runs has is a differe
     - **Rejected: no jump at the end of a function.** The list then has each function, but each such call costs more, and a chain of such calls fills the stack.
     - **The order of the work,** one commit for each step: the table beside each block in both servers; the walk and the list in the answers; `catch_backtrace()`, and the
       lists that a `finally` and a `rethrow()` keep.
+  - [x] **Step 1: the table beside each block, in both servers, on 2026-12-22.** [machine-code.md](../../documentation/package/compiler/machine-code.md#the-table-of-the-calls)
+    describes the result. What the work decided and found, all by the assistant:
+    - **The numbers go to LLVM through its C interface, and not in the text.** The compiler marks each function that has expressions with the attribute `expressions`. The
+      server gives each call a line before the optimizer, and after it the place of its chain. So a text has one form for both servers, and its key stays the text.
+    - **The table has 95.7 bytes for 1,000 bytes of code,** and not 109. It names a chain at its call and has no row for an instruction that pops a register at the end of a
+      function. The 18,418 call rows of the compiler have no call without a number.
+    - **One implementation.** The Julia package includes `server/CodeBlock.gl` and `server/CallTable.gl`, so `src/CodeBlock.jl` is gone.
+    - **A function must not have an `alloca` after its first call.** At the safety level 2, the check of a declared `writes` made its memory in the middle of the function, and
+      LLVM took a frame pointer. The memory now stands in the start block, and a block with a frame pointer is an error of the server.
+    - **The question `ASK_CALL_NODES` gives the expression of each call.** Its numbers are right for all 13,843 calls of the compiler. 1,109 of them have no
+      expression: the first call of a function, which looks whether its test must stop.
+    - **The form of the store** does not change in the server in the language, because an old block has another key. The store of the server in Julia has the version 7.
 - [ ] **Part 5: the report of a fault compares exceptions.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). *Done when* a random fault that throws in one of two runs gives a report that names the changed function or
   one that calls it, 100 of 100 times.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). Random programs with `try`, `catch`, `finally` and `throw` in the comparisons with stock Julia, and measures 4, 5, 6 and 10.
@@ -1033,6 +1045,7 @@ call that it leaves. An exception that only one of the two runs has is a differe
    them yet. Proposal of the assistant: the value is closed. A program can keep it, pass it on and print it, and nothing else. It holds the function and the call of each
    entry, and no address, so each run gives the same value. The call is only allowed in the text of a `catch`, as `rethrow()`. The text comes with `showerror`, in the
    library.
+   **The owner, 2026-12-22: "yes, the closed value, build part 4".**
 
 ## 18. The design of step 4
 

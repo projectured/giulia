@@ -74,7 +74,6 @@ static void handle_full_stack(int number, siginfo_t *information, void *context)
     const char *instruction = (const char *)registers[REG_RIP];
     const Handler *handler = is_program_code(call.program, instruction) || is_full_stack_access(instruction) ? take_full_stack_handler(call.program) : NULL;
     if (handler) {
-        registers[REG_RBP] = (greg_t)handler->registers[0];
         registers[REG_RIP] = (greg_t)handler->registers[1];
         registers[REG_RSP] = (greg_t)handler->registers[2];
         return;

@@ -54,6 +54,7 @@ server/OpenProgram.gl
 server/Library.gl
 server/Llvm.gl
 server/CodeBlock.gl
+server/CallTable.gl
 server/Code.gl
 server/TestRun.gl
 server/ShowAnswer.gl

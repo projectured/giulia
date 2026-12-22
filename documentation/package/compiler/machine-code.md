@@ -14,7 +14,8 @@ Each function gets the address of the **program table** as a hidden first argume
 - The mark of slot `n` is the byte at `table - n`. A function writes 1 there when it starts.
 - A call loads the address from the entry of the slot.
 
-A block starts at a multiple of 64 bytes in the code file. Other programs reach a function through a small
+A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code, and
+[the table of its calls](#the-table-of-the-calls) follows the code. Other programs reach a function through a small
 piece of code for its signature, which reads the arguments from memory and writes the result there.
 
 The code holds no address. Each address that it needs comes from the table: of another function, of a description, of a C function, and of the
@@ -109,8 +110,8 @@ The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with t
 numbers in `LlvmHelper.gl` and in `Machine.c`.
 
 A function with a large frame touches each page of the frame. So a full stack always reaches the page without access at its end, and the signal handler
-throws a `StackOverflowError` ([runtime.md](../runtime/runtime.md#a-full-stack)). Only a function with a `try` keeps a frame pointer, because its handler holds the address of the frame. A frame pointer in
-each function costs up to 14 % more instructions in a program with many small calls. The code calls no function of the C library by itself, because it can hold no address.
+throws a `StackOverflowError` ([runtime.md](../runtime/runtime.md#a-full-stack)). No function keeps a frame pointer, because it costs up to 14 % more instructions in
+a program with many small calls. [The table of the calls](#the-table-of-the-calls) says where the frame of a function ends. The code calls no function of the C library by itself, because it can hold no address.
 
 ## The entries of the machine
 
@@ -265,10 +266,10 @@ the exception of a `catch`, and then its type is wider. So the start of the func
 
 ## Exceptions
 
-A `try` keeps a handler of 8 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the frame pointer, the
-place where the code continues, and the stack pointer. The sixth word holds the handler that waited before, and the entry `handler` of the
+A `try` keeps a handler of 8 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the second word is the
+place where the code continues, and the third one is the stack pointer. The first word is for a frame pointer, and nobody fills it. The sixth word holds the handler that waited before, and the entry `handler` of the
 machine then points to the new one. Each way out of the `try` puts the handler before it back into the machine. The entry `throw` takes the
-last handler from the machine and continues at its place, with its frame pointer and its stack pointer, as `llvm.eh.sjlj.longjmp` does.
+last handler from the machine and continues at its place with its stack pointer, as `llvm.eh.sjlj.longjmp` does.
 
 A throw jumps over the ends of the methods that it leaves, and each of them would write the old value of its active declaration back. So at
 the safety level 2, the last two words of a handler keep `active_declaration` and `active_writes_declaration` at the start of the `try`, and the
@@ -312,6 +313,35 @@ not change. The box is in the memory of the run, so it lives on after the jump o
 fault: the slot of the method and the place of the condition. The run needs it for the reason of a `rethrow()`. The compiler refuses to read it,
 and no print, `objectid` or report shows it, because two stores give one method different slots (`count_shown_fields` of
 [Type.gl](../../../compiler/Type.gl)).
+
+## The table of the calls
+
+Behind the code of a block lies a table. With it, the run process can walk from a call over the calls that wait for it, and name the expression that each one is.
+The code itself does nothing for this. The table answers two questions about a place in the code ([CallTable.gl](../../../server/CallTable.gl) has its form):
+
+- **How many words lie between the stack pointer and the return address of the function.** LLVM writes it into the section `.eh_frame` of the object file.
+- **Which call is this?** The answer is a chain, because a small function can lie in the block as a copy. The chain has the call of the function itself, and then
+  the slot of each copy with the call in it.
+
+```text
+function check_twice(x::Int)               the return address behind the second `throw` in the block:
+    return check(x) + check(x * 2)           check_twice(Int), call 3      check(x * 2)
+end                                          check(Int), call 2            throw(Oops(x))
+```
+
+A call has the number of its place among the calls in the text for LLVM of its function, from 1. The text itself does not have these numbers. The server gives them to LLVM as
+the lines of a debugger, before LLVM copies a function into another, and LLVM keeps the chain of each instruction that it copies
+([Llvm.gl](../../../server/Llvm.gl)). Two things keep the numbers right: the attribute `nomerge` of each call keeps LLVM from making one call from two, and the
+attribute `expressions` in the text says which functions have numbers. The callers, the helpers and the code of a made slot have the number 0.
+
+`ASK_CALL_NODES` gives the expression of each number: the compiler writes the text of the function again and notes the innermost expression at each call
+(`list_call_nodes`). So the names and the expressions stay out of the code file, and an edit of a comment changes no block.
+
+Two calls are not in a list. A call at the end of a function can be a jump, and then the function has no frame any more. The first call of a function, which looks
+whether its test must stop, belongs to no expression. The table has about 96 bytes for each 1,000 bytes of code.
+
+A function must not have a frame of a size that the program computes. Then LLVM needs a frame pointer, and the server refuses the block. So each `alloca` of the text
+stands at the start of the function, before the first call.
 
 ## The code for two machines
 
