@@ -365,11 +365,12 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 7. Risks
 
-- **The window in a copy.** A thread of the graphics driver does not exist in a copy, and a draw then waits without an end. One way opens a window, and it
-  works 6 to 15 times in a row ([section 9.3](#93-the-window)). A backup that takes the place counts too, so the
-  answer of the plan of stage 4 for a request that fails decides how many are left for this plan.
+- **The window in a copy.** A thread of the graphics driver does not exist in a copy, and a draw then waits without an end. With
+  proposal 18, the program closes its window before the copy ([section 9.3](#93-the-window)). An application that leaves a part of the library open still has
+  this risk. Proposal 23 of the plan of stage 4 looks for the threads that stay, and refuses the copy.
 - **A C library ends the process** when its connection closes. The probe saw this with SDL2: the next request for events ends the old process, and the newer
-  data is lost. Its tasks are held, so this needs a task that the agent continues, or a request that draws. Proposal 18 closes the window first.
+  data is lost. With proposal 18, the program closes its window first. A program that does not work any more can not do this. Its data then
+  stays as long as no task and no request in it uses the library.
 - **A test can end the desktop of a person.** A process that gives the graphics card a wrong state reaches each program of the computer. So each test of a
   window in a copy runs without the card ([section 9.3](#93-the-window)).
 - **The program needs more memory while a copy lives,** because a search moves no value out of a shared page. In the worst case of the probe, the two
@@ -451,19 +452,24 @@ For a program with a window, this needs 1 to 3 ms. The copy then can not write i
 
 ### 9.3 The window
 
-**A copy can open a window in one way only.** It gives up the outside, loads the window library one more time into a namespace of its own (`dlmopen`), and
-opens a new window there. This needs 72 to 85 ms, as the first window does. The program does not notice it, and draws on.
+**A copy can open a window in two ways.** In the first one, the program closes its window and ends the library before the copy. The program and the copy then
+use the same library again, and each one opens a window. In the second one, the window of the program stays open. The copy gives up the outside, loads the
+library one more time into a namespace of its own (`dlmopen`), and opens its window there.
 
 | Way | Result |
 |---|---|
+| **end the library before the copy, and start it again after it** | **works each time:** in a line of ten copies, for four changes of places, and after a kill of the program |
 | draw with the library as it is | no end in 8 s |
-| end the library and start it again, or only start it again | no end in 8 s |
+| end the library in the copy and start it again, or only start it again | no end in 8 s |
 | close the library with `dlclose` and load it again | works one time in one of the settings, and then fails |
-| **load it one more time with `dlmopen`** | **works,** with the software renderer and with OpenGL, for two changes of places, for a copy of a copy, and after the program ended with a crash or a kill |
+| **load it one more time with `dlmopen`** | **works 6 times in a row,** with the software renderer and with OpenGL, for two changes of places, for a copy of a copy, and after the program ended with a crash or a kill |
 
+- **The first way has no limit and needs no second load.** To open the window again needs 24 to 31 ms without a graphics card. The application must
+  close all of the library. The probe of the plan of stage 4 did it 400 times.
+- **With `dlmopen`, the window opens in 72 to 85 ms,** as the first window does. The program does not notice it, and draws on.
 - **`dlmopen` alone crashes.** glibc ends the process when a library in the namespace calls `dlopen` with `RTLD_GLOBAL`, as SDL2 does, and it refuses the
   call of LLVM that asks for the program itself. The probe replaces `dlopen` in each library of the namespace.
-- **It works 6 times in a row,** and 15 times with `glibc.rtld.nns=16`. The probe of the plan of stage 4 found the same limit for the backup. A copy that
+- **`dlmopen` works 6 times in a row,** and 15 times with `glibc.rtld.nns=16`. The probe of the plan of stage 4 found the same limit for the backup. A copy that
   closes the library of its program with `dlclose` before it loads its own has the same limit.
 - **The old process can lose the newer data.** When the connection of its window closes, the next request for events calls `exit(1)`, and a draw crashes.
 - **`exit` does not end a copy.** The graphics driver waits there for threads that the copy does not have. An instance of today ends through `exit`, in
@@ -510,7 +516,7 @@ These are proposals of the assistant.
 | 15 | **The copy searches its own memory at its start** and gives back the free pages. `copy-instance` answers after this, about 0.1 s later. The program does not wait for it. | No search: the copy then costs 262 to 453 MB in place of 9 to 356. A search in the program before the copy: the program stands still for 109 ms. |
 | 16 | **Measure 3 gets two limits:** 75 MB when 10 of the 79 documents change, and 2.5 times the live data, 375 MB, when all change. Proposal 11 refuses a copy when the memory is not there, and `giulia instances` shows the cost of each copy. | One limit of 150 MB. It needs a search that moves the values out of the shared pages, and the copy then costs these pages at once. |
 | 17 | **The rules of section 9.2 go into section 3.4.** Shared memory of a C library becomes memory of the copy, so it is no limit any more. | Only the rows of today: 14 of the 18 tests are right only with rules for all of them. |
-| 18 | **The window stays in the program.** The code of `--then` loads the window library one more time, as in section 9.3, and the command that starts the program sets `glibc.rtld.nns=16`. So 15 copies in a row can take the place and open the window. A copy without a window does not count. After that, `--then` fails, the names go back as in section 3.5, and the program runs on. When the program still works, the code of `--before` closes its window, so the old process has no connection that can end it. | A window in a process of its own. The owner said on 2026-12-22 for the plan of stage 4: "separating the window in a probe is fine but not in the editor". A copy that closes the old library first: glibc does not give the place back, and the limit is the same. |
+| 18 | **The application says how to close and how to open its window,** with the two codes `--close` and `--open` of an instance, as in decision F of the plan of stage 4. `copy-instance` runs `--close`, makes the copy, and runs `--open` in the program again. So the window goes away for a moment. `exchange-instances` runs `--close` in the program and `--open` in the copy. `--open` takes the place of `--restore` in the sections 3.2, 3.5 and 3.7, and `--then` runs before it. An application without a window needs no code. | The window library one more time in each copy (`dlmopen`): it works 6 to 15 times in a row. A window in a process of its own: the owner said on 2026-12-22 for the plan of stage 4 that this "is fine but not in the editor". |
 | 19 | **An instance ends with `_exit`,** after it ran its own ends. | `exit`, as today. A copy with a graphics driver then stays for ever. |
 | 20 | **When `--then` fails and the program does not live any more, the copy keeps the name,** with all its tasks held. The command prints the fault. A request can then look at the data and correct it. | The names go back. The name then leads to nobody. |
 | 21 | **An application with cells has a function that gives its data without them,** and the agent calls it, as in `evaluate before 'get_content(document)'`. The system gets nothing new, and proposal 14 stays. | A print of the system that knows `Cell`. Or a print that calls a function of the application: this is a new mechanism, and the call in the request does the same. |

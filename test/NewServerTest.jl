@@ -85,9 +85,18 @@ function stop_process(process_id)
 end
 
 """
+Wait between two looks at the processes of the server, so that a loop sees a process that lives for less than a millisecond. The request task can send its
+input. The short sleep gives the core away: on a machine with one free core, the system then wakes the loop while the process works, and a loop that keeps
+the core sees nearly no short process.
+"""
+function pause_look()
+    yield()
+    Libc.systemsleep(0.00005)
+end
+
+"""
 Wait for a process under the server that `is_target` takes, and send `SIGKILL` to it. A process that the loop sees can have ended its work and wait for its
-parent, so the loop stops it first. Return the process, or `nothing` when the request task ended. The loop yields only so that the task can send its input,
-so it sees a process that lives for less than a millisecond.
+parent, so the loop stops it first. Return the process, or `nothing` when the request task ended.
 """
 function kill_first_process(is_target, server, request)
     while !istaskdone(request)
@@ -97,7 +106,7 @@ function kill_first_process(is_target, server, request)
                 return process
             end
         end
-        yield()
+        pause_look()
     end
     return nothing
 end
@@ -119,7 +128,7 @@ function kill_first_writer(folder, depth, server, request)
                 ccall(:kill, Cint, (Cint, Cint), process.id, 18)                  # `SIGCONT`
             end
         end
-        yield()
+        pause_look()
     end
     return nothing
 end

@@ -108,8 +108,8 @@ Decisions 18 to 26 are proposals of the assistant. The owner approved them on 20
 |---|---|---|
 | 18 | A version has a name that is equal in each store. The name comes from the data of the store: the things of the program, the version of each of their parts, and the names of the versions that it was made from. | The number that the store gives a program. Two stores then name one version in two ways, and no store can check a copy. Also rejected: the hash of the files of `giulia save`. A new printer would then change the name of an old version. |
 | 19 | A copy only adds. It adds versions, and the record of a branch of the other store. It changes nothing, it removes nothing, and it moves no branch of the store that gets it. | A copy that also merges. A merge is a new version, and it is the work of a person or of an agent. |
-| 20 | Only the store of a branch moves it. Another store can ask for a move. The store accepts when the new version has all edits of the branch, which is the rule of `giulia load` today. | Two stores that move one branch. They can then name two versions for one branch, and a rule must choose between two persons. |
-| 21 | The common program of a team is a branch in one store that each member reaches. This store compiles a version and runs its tests before the move. | A kind of its own for a common program. Also rejected: a move that trusts the results of the member. That is stage 10. |
+| 20 | Only the store of a branch moves it. Another store can ask for a move. The store of the branch then merges the version into the branch. The owner decided this on 2026-12-22. Until then, the store accepted only a version with all edits of the branch, and the member made the merge. | Two stores that move one branch. They can then name two versions for one branch, and a rule must choose between two persons. |
+| 21 | The common program of a team is a branch in one store that each member reaches. This store compiles a version and runs its tests before the move. The branch declares what the tests must show, for each command that moves it, and which git branch follows it. The owner decided this on 2026-12-22. | A kind of its own for a common program. Also rejected: a move that trusts the results of the member. That is stage 10. |
 | 22 | A program has no long number. A branch names a line of versions, and a version names the versions that it was made from. | A long number, as a function has it. A call names a function and not a version, so a function needs one. Nothing names a program in this way. With a long number, each fork and each merge of two programs needs a rule that says which program the result is. |
 | 23 | A library is a program with a branch of its own, and a program that uses it merges it. Decisions [56](../../documentation/design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) and [87](../../documentation/design/architecture-decisions.md#87-the-tools-are-a-program-of-their-own) use this for the branches `library` and `tools`. | A library as a kind of thing inside a program. That is a module system, which decision 87 rejected. |
 | 24 | A take is a small merge: it merges only the definitions that it names. The new program notes the other one as an origin of these definitions. The owner decided this on 2026-12-22. Until then, the proposal was an edit that records no origin. | A merge of a part that notes an origin of the whole program. The next merge of the whole programs then reads the other program as known, and deletes each thing that the take left out. |
@@ -337,10 +337,12 @@ A store records a branch of another store as the name of that store, the name of
 copy changes this record.
 
 - **One person with two computers** needs no more. Each store has its own branches and the records of the other store.
-- **A team** has a common program, in a store that each member reaches. A member asks this store to move the branch to a version (proposals 20
-  and 21). The store copies the version, checks that it has all edits of the branch, compiles it and runs its tests. Then it moves the branch.
-- **Two members ask at the same time.** One move passes. The other one is refused, because its version does not have the new edits. This member
-  copies the new version, merges it and asks again.
+- **A team** has a common program, in a store that each member reaches. A member asks this store for a move (proposals 20 and 21). The store
+  copies the version of the member, merges it into the branch, compiles the result and runs its tests. Then it moves the branch, and commits the
+  program to the git branch that follows it.
+- **Two members ask at the same time.** Both moves pass, one after the other. A member gets work only for a conflict or for a test that fails.
+
+[The plan of stage 8](a-team-has-a-common-program.md) has the design.
 
 ### 5.9 The take
 
@@ -457,10 +459,13 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
   its own way. Then each version has the same name and the same data in both stores, no copy changed what a store had, no merge gave a thing a
   new small number, each store runs a version of the other one with the same outcomes of the tests, the time of a copy follows what is new, and
   a merge finds its common versions after a `collect` in both stores.
-- [ ] **Stage 8: the common program of a team.** Section 5.8: the branches that a store shares, and the request for a move.
-  *Plans:* a new plan.
-  *Done when* two members ask the store of the common program for a move at the same time. One move passes, and the other one passes after a
-  copy and a merge. A version with a test that fails does not become the common program, and a member sees no branch that is not shared.
+- [ ] **Stage 8: the common program of a team.** Section 5.8: the git branch that follows a branch, what the tests must show before a move, the
+  branches that a store shares, and the request for a move.
+  *Plans:* [a team has a common program](a-team-has-a-common-program.md), approved by the owner on 2026-12-22. It starts with a probe of git after a
+  crash, of tests with two outcomes, and of the time of a move.
+  *Done when* two members ask the store of the common program for a move at the same time, and both moves pass without work of a member. With a
+  conflict, the second one passes after a decision. A version with a new failed test does not become the common program, git has one commit for
+  each move, and a member sees no branch that is not shared.
 - [ ] **Stage 9: a part of a program.** Section 5.9.
   *Plans:* [a merge brings single definitions](a-merge-brings-single-definitions.md), approved by the owner on 2026-12-22. It starts with a probe of
   the origins, of their time, and of what a definition needs.
@@ -483,7 +488,7 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
 | 5 | stage 4 and step 6 of plan E, for steps 4 to 6 of its plan. Steps 1 to 3 need no other plan: the copy of an instance of an agent, and the change of places. |
 | 6 | stages 4 and 5; the plans of the language |
 | 7 | step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), after which the server in the language is the server of the agents. This is a choice and not a need: the name is a new form of the store, and two servers would need it two times. |
-| 8 | stage 7 |
+| 8 | stage 7, only for steps 4 to 6 of its plan: the shared branches, the request of another store, and the proof. Steps 1 to 3 need no other plan. |
 | 9 | stage 7, only for the last step of its plan, the store of another computer. The part for git waits for step 6 of the plan of the compiler. This is a choice and not a need. |
 | 10 | stage 7, and for a team stage 8 |
 
