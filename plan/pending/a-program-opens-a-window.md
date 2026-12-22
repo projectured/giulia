@@ -154,9 +154,10 @@ A `Bool` stays out of the memory of C, because a byte of C can hold another valu
 The store keeps the result of a test only when the result can not change without an edit. A test that reached a C function without the pure
 declaration runs each time.
 
-With proposal 1, a program gets each address from a C function. So a test that reads the memory of C reached such a function before, and it runs each time.
-No new rule is necessary, and no new part of the record of a test. The pure declaration of a function that gives an address stays a promise of the program, as
-today.
+Proposal 1 is not enough for a read of the memory of C, which step 3 found. `C_NULL + 8` is an address that no C function gave, and a C function with the pure
+declaration can give one too. A test that reads memory with such an address reached no C function that counts, so the store would keep its result. So each
+of `unsafe_load`, `unsafe_store!` and `unsafe_string` has a slot with its name, and this slot counts as that of a C function without the pure declaration. A test that reached one of
+them runs each time. The record of a test needs no new part for it.
 
 **A read of numbers from own bytes** needs no address. SDL writes an event into an array of 56 bytes, and `read_int32(event, 20)` makes a number from
 four of them. The 7 lines of the editor that use `pointer` for this get such a function in Julia first. This is the first way of section 3 of the port.
