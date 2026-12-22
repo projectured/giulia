@@ -1590,7 +1590,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [x] **Part 2: closures and functions as values.** Done on 2026-12-22, see [what part 2 decided](#what-part-2-decided). `Function`, the check in place, `ASK_CLOSURES`, the slots, the descriptions, a direct call, a call of a value of an open type, and
   `value::Type`. *Done when* each rule above without shared variables has a test that compares with stock Julia, also for the faults.
 - [x] **Part 3: shared variables and local functions.** Done on 2026-12-22, see [what part 3 decided](#what-part-3-decided). *Done when* closures that change one variable, closures from a loop, and a local function that calls itself give the result of stock Julia.
-- [ ] **Part 4: the servers.** The record of a test, the facts, the report of a fault, an instance with its update, a request, and an executable. *Done when* both servers give the same answers, and an
+- [x] **Part 4: the servers.** Done on 2026-12-22, see [what part 4 decided](#what-part-4-decided). The record of a test, the facts, the report of a fault, an instance with its update, a request, and an executable. *Done when* both servers give the same answers, and an
   update with a moved closure is refused.
 - [ ] **Part 5: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
 
@@ -1719,7 +1719,7 @@ answers of both servers. This comparison found that the server in Julia told the
 
 ### What part 4 decided
 
-The part is not complete. These points are decisions of the assistant.
+These points are decisions of the assistant.
 
 **The comparison of the closures** follows the design above. The text of a closure is its tree, so a comment is no change. An update also walks into the variables of a closure that stays,
 because one of them can hold a struct that changed. A method with an error in the newer program has no closures to compare. The update is then refused with this reason, and not with the
@@ -1740,6 +1740,12 @@ of many lines ends after the first line of the closure.
 
 **A fault in part 2** came up here: when a test stopped in the code of a closure, `explain` looked for a condition of the closure and gave a fault of the server. No test had this case. The
 correction is a commit of part 2.
+
+**A survey of all commands** followed, with programs that have closures, in both servers: `set` with the shown text, `rename`, `move`, `delete`, `uses`, `list`, `compare`, `merge` with a
+conflict and with `--only`, `test` with a run that stops, throws, takes too long or fills the stack, `explain`, the facts, conditions, `declares`, the safety levels, `save`, `load`,
+`collect`, `build`, `run`, an instance with a copy, and a server that starts again. It found one more fault, which is in part 2: `explain` did not follow the call of a value. All other
+answers were right. A state of `giulia run` can hold no function, and both servers refuse it with the same words. The cases without a test got one in
+[NewServerTest.jl](../../test/NewServerTest.jl).
 
 **Two differences from the REPL of Julia** come from the rule that a request is a function: a closure keeps the value of a variable, and an assignment in a closure changes the variable of the
 request. [instance.md](../../documentation/package/runtime/instance.md) names them.
