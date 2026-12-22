@@ -63,13 +63,13 @@ rejected "a land that waits for GitHub". A session now waits for GitHub, but it 
 The command is a shell script with `git` and `gh`, because Giulia moves away from Julia:
 
 ```
-sh .github/land.sh facts --compare conditions,proof
+.github/land.sh facts --compare conditions,proof
 ```
 
 1. **The merge.** The script takes a lock, reads the branches `queue/*` of GitHub, and merges the branch with the last entry, or with `main` when the queue is empty.
    It uses `git merge-tree` and `git commit-tree`, so it needs no checkout. A conflict ends the script with the names of the files.
 2. **The push.** It pushes the merge as `queue/<number>-<branch>` and gives the lock back. The message of the merge has the line `Comparisons: conditions proof`.
-3. **The tests.** GitHub runs the workflow for this commit. The script asks for the result each 20 s.
+3. **The tests.** GitHub runs the workflow for this commit. The script asks for the result each 30 s.
 4. **The land.** When the entry and all entries before it are green, the script pushes the commit to `main` without `--force`, compares `main` of GitHub with
    the commit, and removes the temporary branch.
 5. **The failure.** When the entry is red, the script removes it, prints the tests that failed, and ends with exit code 1.
@@ -126,8 +126,8 @@ Branches with a new seed must land one after the other. The session "Giulia coor
 
 Each push of a step, also one to a branch `queue/*`, needs the word of the owner.
 
-- [ ] **Step 1: the workflow.** The start for `queue/**`, the three parts, the job for the comparisons, no second run on `main`, and the limit of the night. Proof: one push to a
-  branch `queue/0-try` shows the time of each part, and the parts together have all test files and all checks.
+- [x] **Step 1: the workflow.** The start for `queue/**`, the three parts, the job for the comparisons, no second run on `main`, and the limit of the night. Proof: one push to a
+  branch `queue/0-try` shows the time of each part, and the parts together have all test files and all checks. On `main` since 2026-12-22 (56c9e782); section 11 has the results.
 - [ ] **Step 2: the command.** `.github/land.sh` and the test file `LandTest`. The test uses a git repository in a temporary folder in place of GitHub, and a file in place of
   the results. It has one test for each row of section 4: a conflict, a red entry, a red entry before this one, a green chain, a `main` that moved, a script that stopped, and
   a GitHub without an answer. Its limit is 0.3 % of the budget.
@@ -153,3 +153,20 @@ Each push of a step, also one to a branch `queue/*`, needs the word of the owner
 - **A fault that only this machine shows** is found after the land. The sessions run the files that their change reaches here, which finds most of them.
 - **The budget goes over 100 % between two days.** P8 says who corrects it, and the number can be higher for one day.
 - **A temporary branch is public** before its tests pass. The owner approved the land before, and the repository is public.
+
+## 11. What step 1 gave
+
+The branch `queue/0-try` had the merge of step 1 with `main`, and the comparison `proof`. All jobs were green, and `main` moved to exactly this commit, 56c9e782.
+
+| Job | Files or rounds | Checks | Build | Tests | Whole job |
+|---|---|---|---|---|---|
+| `runtests.jl --part 1/3` | 15 files | 7,396 | 58 s | 144 s | 223 s |
+| `runtests.jl --part 2/3` | 15 files | 1,716 | 56 s | 140 s | 214 s |
+| `runtests.jl --part 3/3` | 15 files | 20,771 | 37 s | 101 s | 155 s |
+| `run-comparisons.jl proof` | 8 rounds | | 47 s | 201 s | 267 s |
+
+- **The parts together have all 45 files** and 29,883 checks.
+- **The time from the push to the result was 4 minutes 53 s,** and 4 minutes 9 s without the comparison. A complete run on one runner took 6 to 9 minutes on that day.
+- **A comparison is the longest job.** `proof` takes 30 s with 8 free cores here, and 201 s on a runner with 4 cores.
+- **The push of the tested commit to `main`** started only the check of the documents, and the delete of the branch started nothing.
+- **The number of an entry** is the count of the commits in its history, so no place must keep the last number.

@@ -30,7 +30,7 @@ digraph plan_map_language {
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
   D2 [label="D2 · open uses\n(in work)", group=D];
-  B2 [label="B2 · abstract types\npart 6.4, the measures,\nneeds a quiet machine\n(in work)", group=B];
+  B2 [label="B2 · abstract types\npart 6.3 is on a branch,\n6.4 needs a quiet machine\n(in work)", group=B];
   B3 [label="B3 · closures\npart 1 of 5 is done,\nparts 2 to 4 are on a branch", group=B];
   C3 [label="C3 · exceptions\nparts 1 to 3 of 6 are\ndone, 4 is on a branch", group=C];
 

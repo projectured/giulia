@@ -109,7 +109,7 @@ digraph plan_map_progress {
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
   A4 [label="4 · texts, print\n(part 1 of 5\non a branch)", group=A];
   D2 [label="2 · open uses\n(in work)", group=D];
-  B2 [label="2 · abstract types\npart 6.4 is open\n(in work)", group=B];
+  B2 [label="2 · abstract types\n6.3 on a branch\n(in work)", group=B];
   C4 [label="4 · scoped values,\ndictionaries\n(part 1 on a branch)", group=C];
   T7 [label="7 · comparison\nwith agents\n(on a branch)", group=T];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];

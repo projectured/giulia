@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 22:51. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 22:50. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 26 open plans in [plan/pending/](../../plan/pending/) have 151 steps: 50 are done and on `main`, and 101 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
@@ -131,7 +131,7 @@ those of `main`.
 
 | Branch | Step | State |
 | --- | --- | --- |
-| no branch yet | B2, part 6.4 | Part 6.3 is on `main`: the edits of a program with selections in the real server. Part 6.4, the limits of the selection, needs a quiet machine and is planned for 2026-12-23. |
+| `rows-of-an-edit` | B2, parts 6.3 and 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. Part 6.4, the limits of the selection, needs a quiet machine and is planned for 2026-12-23. |
 | `closures`, `closures-shared` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Parts 2 to 4 are done on the branches: their code, the variables that closures share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
 | `type-parameters` | B4, part 1 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. It lands after the closures. Part 2, the exact types and their code, is next. |
 | `plain-tuples` | A2, part 6.1 | Done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. It lands after the closures. |

@@ -550,7 +550,7 @@
 <title>B2</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M372,-1447.2C372,-1447.2 291.6,-1447.2 291.6,-1447.2 285.6,-1447.2 279.6,-1441.2 279.6,-1435.2 279.6,-1435.2 279.6,-1416 279.6,-1416 279.6,-1410 285.6,-1404 291.6,-1404 291.6,-1404 372,-1404 372,-1404 378,-1404 384,-1410 384,-1416 384,-1416 384,-1435.2 384,-1435.2 384,-1441.2 378,-1447.2 372,-1447.2"/>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-1435.22" font-family="Helvetica,sans-Serif" font-size="10.00">2 · abstract types</text>
-<text xml:space="preserve" text-anchor="middle" x="331.8" y="-1422.47" font-family="Helvetica,sans-Serif" font-size="10.00">part 6.4 is open</text>
+<text xml:space="preserve" text-anchor="middle" x="331.8" y="-1422.47" font-family="Helvetica,sans-Serif" font-size="10.00">6.3 on a branch</text>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-1409.72" font-family="Helvetica,sans-Serif" font-size="10.00">(in work)</text>
 </g>
 <!-- B1&#45;&gt;B2 -->
