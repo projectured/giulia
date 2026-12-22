@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 99 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 100 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -58,10 +58,12 @@
 #                                                        method of the group with a measure that did not end yet, or 0. A record is in
 #                                                        the frame of its call: the slot of the method, the measure, and the address of
 #                                                        the record of the group before it
-# The code of a method that declares which exceptions can leave it uses the last one:
+# The code of a method that declares which exceptions can leave it uses the next one:
 #   99     active_throws                                 the address of the record of the newest call of such a method that did not end yet, or
 #                                                        0. A record is in the frame of its call: the address of a constant with the slot of the
 #                                                        method and the declared types, and the address of the record before it
+# `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes uses the last one:
+#   100    move_to_start(table, array, size)             each element goes to the place of the one before it
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -78,7 +80,7 @@ const FAULT_ERROR = 1                        # `error(text)`
 const FAULT_INDEX = 2                        # an index outside of an array: the index, and the address of the array
 const FAULT_DIVISION = 3
 const FAULT_NUMBER = 4                       # the number that does not fit, and 1 when its type has as many bits as the other type
-const FAULT_EMPTY_ARRAY = 5                  # `pop!` of an array without elements
+const FAULT_EMPTY_ARRAY = 5                  # `pop!` or `popfirst!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the address of the value that the method gives
 const FAULT_C_FUNCTION = 9                   # a C function or its library that the system does not have
@@ -173,7 +175,8 @@ const HELPER_THROW = 45
 const HELPER_FRAME_ADDRESS = 46               # the frame pointer, the stack pointer and the start of a handler, which LLVM declares
 const HELPER_STACK_SAVE = 47
 const HELPER_SET_JUMP = 48
-const HELPER_COUNT = 48
+const HELPER_DROP_FIRST = 49
+const HELPER_COUNT = 49
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
@@ -182,7 +185,7 @@ function get_helper_name(helper::Int)
              "@is_same_value", "@has_method", "@compute_float_power", "@compute_single_power", "@compute_whole_power", "@llvm.sqrt.f64", "@llvm.sqrt.f32",
              "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@is_character_start", "@llvm.ctlz.i32",
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
-             "@compute_open_object_id", "@compute_content", "@throw", "@llvm.frameaddress.p0", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp"]
+             "@compute_open_object_id", "@compute_content", "@throw", "@llvm.frameaddress.p0", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp", "@drop_first"]
     return names[helper]
 end
 
@@ -314,6 +317,8 @@ function write_helper(helper::Int)::String
         return "declare ptr @llvm.stacksave.p0()\n"
     elseif helper == HELPER_SET_JUMP
         return "declare i32 @llvm.eh.sjlj.setjmp(ptr)\n"
+    elseif helper == HELPER_DROP_FIRST
+        return write_drop_first_helper()
     end
     return write_trace_helper(helper)
 end
@@ -439,7 +444,8 @@ function write_make_object_helper()
 end
 
 # An array has three numbers: the address of its elements, how many there are, and how many have room. The elements lie in a block whose
-# 16 bytes before them hold the number of the type of the array as a negative number, and how many elements have room.
+# 16 bytes before them hold the number of the type of the array as a negative number, and how many elements have room. After `popfirst!`, the array
+# starts at a later element of the block, and the 8 bytes before this element hold how many elements it dropped, as a negative number.
 function write_make_array_helper()
     return "define internal ptr @make_array(ptr %table, i64 %type, i64 %count, i64 %size) alwaysinline #0 {
   %elements_size = mul i64 %count, %size
@@ -491,6 +497,39 @@ function write_remove_element_helper()
   %place = sub i64 %count, 1
   store i64 %place, ptr %count_address
   ret i64 %place
+}
+"])
+end
+
+# Let an array start at its second element. The code read the first element, and its place holds 0. The number of the elements is already the new
+# one. LLVM knows the size, so only one of the two ways stays. An element of 0 bytes, or of a size that is no multiple of 8 bytes, has no place
+# for the number of the dropped elements, so there the other elements move.
+function write_drop_first_helper()
+    return combine_texts(["define internal void @drop_first(ptr %table, ptr %array, i64 %size) alwaysinline #0 {
+  %rest = and i64 %size, 7
+  %has_words = icmp eq i64 %rest, 0
+  %has_bytes = icmp ne i64 %size, 0
+  %has_place = and i1 %has_words, %has_bytes
+  br i1 %has_place, label %drop, label %move
+drop:
+  %elements = load ptr, ptr %array
+  %old_place = getelementptr i64, ptr %elements, i64 -1
+  %old_word = load i64, ptr %old_place
+  %is_dropped = icmp slt i64 %old_word, 0
+  %dropped = select i1 %is_dropped, i64 %old_word, i64 0
+  %word = sub i64 %dropped, 1
+  %start = getelementptr i8, ptr %elements, i64 %size
+  %place = getelementptr i64, ptr %start, i64 -1
+  store i64 %word, ptr %place
+  store ptr %start, ptr %array
+  %room_address = getelementptr i64, ptr %array, i64 2
+  %room = load i64, ptr %room_address
+  %new_room = sub i64 %room, 1
+  store i64 %new_room, ptr %room_address
+  ret void
+move:
+", read_machine(100), "  call void %f(ptr %table, ptr %array, i64 %size)
+  ret void
 }
 "])
 end

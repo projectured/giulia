@@ -86,6 +86,38 @@ const DEEP_PROGRAM = """
     end
     """
 
+# `use_queue!` lets the array grow after `drop_items!`, so both runs of a report must ask for the same memory there.
+const DROP_PROGRAM = """
+    function drop_items!(queue::Vector{Int}, count::Int)
+        for index in 1:count
+            popfirst!(queue)
+        end
+    end
+    function use_queue!(queue::Vector{Int}, count::Int)
+        for number in 1:count
+            push!(queue, number)
+            push!(queue, number + 100)
+            popfirst!(queue)
+        end
+        return copy(queue)
+    end
+    function sum_items(items::Vector{Int})
+        sum = 0
+        for item in items
+            sum = sum + item
+        end
+        return sum
+    end
+    function run_queue()
+        queue = [5, 6, 7, 8, 9]
+        drop_items!(queue, 3)
+        return 1000 * queue[1] + sum_items(use_queue!(queue, 30))
+    end
+    function test_queue()
+        return run_queue() == 10320
+    end
+    """
+
 const LETTER_PROGRAM = """
     const LIBC = "libc.so.6"
     const LIBC_abs_is_pure = true
@@ -156,6 +188,15 @@ const LETTER_PROGRAM = """
         @test (call, place) == ("write_letters(200)", "result, at byte 150")
         @test startswith.((before, now), ("…\\\"", "…\\\"")) == (true, true)
         @test explain("test_pair()", "Pair(array, array)" => "Pair(array, copy(array))") == ("make_pair()", "result.second", "[1, 2]", "[1, 2] in another object")
+    end
+
+    @testset "an array that dropped its first elements" begin
+        explain(edits...) = explain_edit("test_queue()", DROP_PROGRAM, replace(DROP_PROGRAM, edits...))
+        # The array has the same elements in another way, so only the function after it gives something else.
+        in_another_way = "popfirst!(queue)\n    end\nend\nfunction use" => "for place in 2:length(queue)\n queue[place - 1] = queue[place]\n end\n pop!(queue)\n    end\nend\nfunction use"
+        @test explain(in_another_way, "sum = 0" => "sum = 1") == ("sum_items([15, 115, 16, 116, 17, 117, 18, 118, … 24 more])", "result", "2320", "2321")
+        @test explain("popfirst!(queue)\n    end\nend" => "pop!(queue)\n    end\nend") == ("drop_items!([5, 6, 7, 8, 9], 3)", "queue[1]", "8", "5")
+        @test explain("return copy(queue)" => "queue[1] = 0\n return copy(queue)") == ("use_queue!([8, 9], 30)", "queue[1]", "15", "0")
     end
 
     @testset "the innermost call of a recursion" begin

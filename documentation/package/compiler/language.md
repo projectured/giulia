@@ -115,7 +115,7 @@ place of an open type is an address also, and a number there gets a box
 | a type | `value isa Label`, `typeof(value)`, and the value `nothing` with the test `value === nothing` |
 | the question for a method | `hasmethod(f, Tuple{T...})` with the name of a function or of a struct with an inner method, and with written types or `typeof(x)` of a variable ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)) |
 | a field | `value.field` |
-| an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `copy` |
+| an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `popfirst!`, `copy` |
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | an error | `error(text)` throws an `ErrorException` with the text |
 | a call of C | `ccall((:name, LIBRARY), Result, (Type,), value)`, where `LIBRARY` is a constant with the name of the library |
@@ -209,7 +209,7 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | a division by zero, and the smallest number divided by -1 | `DivideError` | |
 | a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float the name of the type, such as `:Int8` |
 | `sqrt` of a negative number, a negative exponent of a whole number | `DomainError` | `val`, `msg` |
-| `pop!` of an empty array, `Symbol` of a text with a byte 0 | `ArgumentError` | `msg` |
+| `pop!` and `popfirst!` of an empty array, `Symbol` of a text with a byte 0 | `ArgumentError` | `msg` |
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
 | a call that selects its method and finds none, or two without a winner | `MethodError` | |

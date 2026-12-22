@@ -9,7 +9,7 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
 
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
-const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "zero", "point", "bytes",
+const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "queue", "zero", "point", "bytes",
                 "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
 const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
 const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "error"]
@@ -20,6 +20,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_new_element" => ["1", "2", "3", "0"],
     "fail_byte" => ["1", "3", "4", "0", "-1"],
     "fail_empty_array" => ["0", "1", "2"],
+    "fail_empty_queue" => ["0", "1", "2"],
     "fail_error" => ["", "a reason", "héllo\n"],
     "fail_in_order" => string.(1:9),
     "fail_open_call" => ["0", "1", "2"],

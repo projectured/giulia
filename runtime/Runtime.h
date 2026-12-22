@@ -31,6 +31,10 @@ typedef struct {
 // the type, which is the number of a slot. The highest bit of the other 4 bytes says that C saw the address of the value, and the other 31 bits hold
 // the number of `objectid`, or 0. The elements of an array lie in a block of their own: the 8 bytes before the block hold the number
 // of the type of the array as a negative number, the block starts with the number of elements that have room, and the elements follow.
+// `popfirst!` leaves the other elements at their places: the array starts at a later element of its block, and the 8 bytes before that element
+// hold the number of the elements that the array dropped, as a negative number. So the 8 bytes before the first element of an array always
+// give the start of its block. The places of the dropped elements hold no pointer. Only elements whose size is a multiple of 8 bytes
+// have this place, so `popfirst!` moves the elements of each other size.
 enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 
 // The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places: their
@@ -77,7 +81,7 @@ typedef struct Text {
 
 typedef struct {
     char *elements;
-    int64_t count, room;                // `room` is the number of elements that fit into the memory of the array
+    int64_t count, room;                // `room` is the number of elements that fit into the block from `elements` on
 } Array;
 
 // The expression of a call of `select f(T)` in traced code. It has none of its own, because it is the same call of the program as the call of
@@ -195,6 +199,7 @@ typedef struct {
     // the code of such a method writes the address of its record after the check of each `requires`, and writes the old value back at its end.
     // An exception that leaves the call takes the record away, and ends the run when the declaration does not name its type.
     const ThrowsRecord *active_throws;
+    void (*move_to_start)(char **table, Array *array, int64_t size);     // each element goes to the place of the one before it
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;

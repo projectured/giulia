@@ -81,10 +81,10 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 99 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 100 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
-measures ([The measure of a method](#the-measure-of-a-method)), and the last one is the record of the newest declaration of exceptions
+measures ([The measure of a method](#the-measure-of-a-method)), and the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
@@ -93,6 +93,7 @@ measures ([The measure of a method](#the-measure-of-a-method)), and the last one
 | `stop` | ends the run with a reason; it never returns |
 | `allocate` | gives memory when the room is too small, or ends the run |
 | `grow`, `copy` | gives an array room for more elements; gives a new array with the same elements |
+| `move_to_start` | for `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes: each element goes to the place of the one before it |
 | `make_text` | gives a text with the bytes of an array |
 | `compare` | says whether two rows of bytes are equal |
 | `find_c_function` | gives the address of a C function, or ends the run |

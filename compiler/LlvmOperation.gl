@@ -464,6 +464,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_push!(writer, node)
     elseif node.name == NAME_POP
         return write_pop!(writer, node)
+    elseif node.name == NAME_POPFIRST
+        return write_popfirst!(writer, node)
     elseif node.name == NAME_COPY
         return write_copy!(writer, node)
     elseif node.name == NAME_CODEUNIT
@@ -749,6 +751,21 @@ function write_pop!(writer::LlvmWriter, node::Node)
     elements = add_value!(writer, ["load ptr, ptr ", array])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
     return add_value!(writer, ["load ", type, ", ptr ", address])
+end
+
+# The other elements stay, and the array starts at the element after the first one. The place of the first element gets 0, because its value must not
+# keep another value alive.
+function write_popfirst!(writer::LlvmWriter, node::Node)
+    array = write_value!(writer, node.children[1])
+    type = get_value_type(writer, node)
+    note_node!(writer, node)
+    add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_REMOVE_ELEMENT), "(ptr %table, ptr ", array, ")"])
+    first = add_value!(writer, ["load ptr, ptr ", array])
+    value = add_value!(writer, ["load ", type, ", ptr ", first])
+    add_line!(writer, ["store ", type, " zeroinitializer, ptr ", first])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_DROP_FIRST), "(ptr %table, ptr ", array, ", i64 ", get_size(type), ")"])
+    note_write!(writer, node.children[1].type, array, "-1")
+    return value
 end
 
 # The machine keeps a fixed value at its place, so C can keep its address. `free_address!` of a value that is not fixed ends the run.

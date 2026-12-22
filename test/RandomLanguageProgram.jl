@@ -583,7 +583,7 @@ function make_change(generator, variables)
     end
     kind = choose(generator, 1:6)
     kind <= 3 && return "push!($name, $(make_value(generator, variables, get_element(type), 2)))"
-    kind == 4 && return "if length($name) > 0\npop!($name)\nend"
+    kind == 4 && return "if length($name) > 0\n$(choose(generator, ("pop!", "popfirst!")))($name)\nend"
     return "$name[$(make_index(generator, variables, name, 1))] = $(make_value(generator, variables, get_element(type), 2))"
 end
 

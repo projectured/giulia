@@ -220,7 +220,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first));
         break;
     case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
-    case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
+    case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` or `popfirst!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
         print_result(table, second);
@@ -460,10 +460,15 @@ static char *make_elements(char **table, int32_t array_type, int64_t room, int64
     return (char *)(block + 2);
 }
 
-static void set_room(Array *array, int64_t room) {
-    array->room = room;
-    ((int64_t *)array->elements)[-1] = room;
+// The number of the elements that `popfirst!` dropped before the first element of an array. The 8 bytes before this element hold it as a
+// negative number, or the room of the block when the array starts at the start of its block.
+static int64_t get_dropped(const Array *array) {
+    int64_t word = ((const int64_t *)array->elements)[-1];
+    return word < 0 ? -word : 0;
 }
+
+// The block of an array, as a value: it starts with the room of the block, and the elements follow.
+static char *get_block(const Array *array, int64_t size) { return array->elements - get_dropped(array) * size - 8; }
 
 static int64_t get_larger_room(const Array *array) { return array->room < 4 ? 8 : 2 * array->room; }
 
@@ -476,16 +481,41 @@ void move_array(char **table, Array *array, int64_t size) {
     array->room = room;
 }
 
-// Does the same, but an array at the end of the used memory stays in its place when the room has space.
+// Moves the elements to the start of their block, so the places of the dropped elements are room again. The places behind the last element get 0,
+// because the search reads the whole block.
+static void use_dropped(Array *array, int64_t dropped, int64_t size) {
+    char *start = array->elements - dropped * size;
+    memmove(start, array->elements, array->count * size);
+    memset(start + array->count * size, 0, dropped * size);
+    array->elements = start;
+    array->room += dropped;
+}
+
+// Gives the array more room as `move_array`, but without a new block when the old one is enough. When the array dropped as many elements as it has,
+// they move to the start of the block: this costs one move for each `popfirst!` at most. An array at the end of the used memory stays in its place
+// when the room has space.
 static void grow_array(char **table, Array *array, int64_t size) {
     Machine *machine = get_machine(table);
+    int64_t dropped = get_dropped(array);
+    if (dropped > 0 && dropped >= array->count) {
+        use_dropped(array, dropped, size);
+        return;
+    }
     int64_t room = get_larger_room(array), added = round_size(room * size) - round_size(array->room * size);
     if (array->room == 0 || array->elements + round_size(array->room * size) != machine->next || added > machine->end - machine->next) {
         move_array(table, array, size);
         return;
     }
     allocate_memory(table, added);
-    set_room(array, room);
+    array->room = room;
+    *(int64_t *)get_block(array, size) = dropped + room;
+}
+
+// `popfirst!` of an array whose elements have no place for the number of the dropped ones. The code read the first element and wrote the new
+// count.
+static void move_to_start(char **table, Array *array, int64_t size) {
+    (void)table;
+    memmove(array->elements, array->elements + size, array->count * size);
 }
 
 static Array *copy_array(char **table, const Array *array, int64_t size) {
@@ -1327,6 +1357,7 @@ MAKE_ENTRY(compute_open_object_id, "");
 MAKE_ENTRY(compute_content, "");
 MAKE_ENTRY(throw_exception, "");
 MAKE_ENTRY(allocate_in_pages, "");
+MAKE_ENTRY(move_to_start, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -1339,6 +1370,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_float_power = enter_raise_float, .compute_single_power = enter_raise_single, .compute_whole_power = enter_raise_whole, .find_symbol = enter_find_symbol,
                      .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = enter_arrive_at_check, .compute_open_object_id = enter_compute_open_object_id,
                      .compute_content = enter_compute_content, .throw_exception = enter_throw_exception, .take_exception = enter_take_exception,
+                     .move_to_start = enter_move_to_start,
                      .region = region, .leave = leave};
 }
 
@@ -1510,6 +1542,11 @@ static __attribute__((noinline)) void find_held_values(char **table) {
     add_held_word(table, get_machine(table)->exception);
 }
 
+// The block of an array when it lies in the pages, or NULL. The 8 bytes before the first element are always in the block.
+static char *find_block(const Array *array, const TypeDescription *description) {
+    return is_value_in_pages(array->elements - 8) ? get_block(array, description->size) : NULL;
+}
+
 static void add_work(char *value) {
     if (mark_value(value)) memory.work[memory.work_count++] = value;
 }
@@ -1519,8 +1556,8 @@ static void add_work(char *value) {
 static void fix_pages(char *value, const TypeDescription *description) {
     memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
     if (description->kind == DESCRIPTION_ARRAY) {
-        char *block = ((Array *)value)->elements - 8;
-        if (is_value_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
+        char *block = find_block((const Array *)value, description);
+        if (block) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
     }
 }
 
@@ -1624,8 +1661,8 @@ static void follow_values(char **table) {
         } else if (description->kind == DESCRIPTION_STRUCT) {
             count = 1;
         } else if (description->kind == DESCRIPTION_ARRAY) {
-            char *elements = ((const Array *)value)->elements;
-            if (is_value_in_pages(elements - 8)) add_followed_value(elements - 8, is_shared);
+            char *block = find_block((const Array *)value, description);
+            if (block) add_followed_value(block, is_shared);
         }
         for (int64_t element = 0; element < count; element++)
             for (int64_t index = 0; index < description->place_count; index++) {
@@ -1740,9 +1777,10 @@ static void correct_value(char **table, char *value) {
     } else if (description->kind == DESCRIPTION_STRUCT) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
+        // The old block keeps its contents until its page is free, so the number of the dropped elements is still there.
         Array *array = (Array *)value;
-        char *block = get_moved(array->elements - 8);
-        if (block != array->elements - 8) array->elements = block + 8;
+        char *block = find_block(array, description), *moved = block ? get_moved(block) : NULL;
+        if (moved != block) array->elements = moved + (array->elements - block);
     }
     for (int64_t element = 0; element < count; element++)
         for (int64_t index = 0; index < description->place_count; index++) {
@@ -1981,10 +2019,10 @@ static void check_value(char **table, char *value, uint64_t *starts) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
         const Array *array = (const Array *)value;
-        const char *elements = array->elements;
-        if (!is_value_in_pages(elements - 8) || !has_bit(starts, (elements - 8 - memory.region) / 8) || get_type(elements - 8) != -type || array->count > array->room ||
-            ((const int64_t *)elements)[-1] != array->room) {
-            snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)elements);
+        const char *block = find_block(array, description);
+        if (!block || !is_value_in_pages(block) || !has_bit(starts, (block - memory.region) / 8) || get_type(block) != -type || array->count > array->room ||
+            *(const int64_t *)block != get_dropped(array) + array->room) {
+            snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)array->elements);
             fail(message);
         }
     }
