@@ -279,6 +279,32 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("abstract type Exception end", 1, "Exception is a type of the language")
     end
 
+    @testset "a `declares` stands after the conditions of a method" begin
+        @test isempty(find_read_errors(in_function("declares(terminates)\nreturn a")))
+        @test isempty(find_read_errors(in_function("requires(a > 0)\nprovides(r -> r > a)\n# why it ends\ndeclares(terminates, decreases = a)\ndeclares(pure)\nreturn a")))
+        @test isempty(find_read_errors(in_function("declares(terminates, decreases = a, bound = a + 1)\nreturn a")))
+        place = "a `declares` stands only at the start of the body of a method, after each condition and before each other statement"
+        @test is_rejected(in_function("x = 1\ndeclares(terminates)\nreturn x"), 3, place)
+        @test is_rejected(in_function("if b\ndeclares(terminates)\nend\nreturn a"), 3, place)
+        @test is_rejected(in_function("declares(terminates)\nrequires(a > 0)\nreturn a"), 3, "each condition stands before each `declares`")
+        @test is_rejected(in_function("declares(terminates)\nprovides(r -> r > 0)\nreturn a"), 3, "each condition stands before each `declares`")
+        @test is_rejected(in_function("declares()\nreturn a"), 2, "a `declares` starts with the name of a fact, as in `declares(terminates)`")
+        @test is_rejected(in_function("declares(1)\nreturn a"), 2, "a `declares` starts with the name of a fact")
+        # A value without a name stands before each value with a name.
+        @test isempty(find_read_errors(in_function("declares(writes, a, b)\nreturn a")))
+        @test isempty(find_read_errors(in_function("declares(terminates, a + 1, decreases = a)\nreturn a")))
+        @test is_rejected(in_function("declares(terminates, decreases = a, b)\nreturn a"), 2,
+                          "a value of a `declares` without a name stands before each value with a name, as in `declares(writes, counter)`")
+        @test is_rejected(in_function("declares(terminates, decreases = a b)\nreturn a"), 2, "`,` or `)` is missing in a `declares`")
+        @test is_rejected(in_function("declares (terminates)\nreturn a"), 2, "a new line or `;` is missing between two statements")
+        # A value reads the values of the call, as a `requires` does.
+        @test is_rejected(in_function("declares(terminates, decreases = x)\nx = a\nreturn x"), 2, "a path reads x before it has a value")
+        # `declares` is no name of a variable or of a function, but a field can have it.
+        @test is_rejected(in_function("x = declares(a)\nreturn a"), 2, "`declares` can not be a name here")
+        @test is_rejected("function declares(a::Int)\n    return a\nend", 1, "`declares` can not be a name here")
+        @test isempty(find_read_errors("struct Contract\n    declares::Int\nend\nfunction f(c::Contract)\n    return c.declares\nend"))
+    end
+
     @testset "a text with an error gives each error with its line" begin
         errors = find_read_errors("# a comment\nstruct A\n x::Dict{Int}\nend\n\nfunction f()\n return 0x10\nend\n")
         @test [error.line for error in errors] == [3, 7]

@@ -35,6 +35,20 @@ function make_request_layout()
     return RequestLayout(Int[], Int[], 0, 0, Int[], Int[], Int[], Int[], 0)
 end
 
+# The check of what a method declares to change, in the code of the method at the safety level 2.
+mutable struct WritesCheck
+    address::String                          # the address of the word of the machine for this declaration, or "" for a method without the check
+    outer::String                            # the value that the word had at the start of the method
+    statements::Vector{Node}                 # each `declares` of the method that names this fact
+    values::Vector{String}                   # for each argument that the method keeps and that can hold a value which can change: its memory,
+    types::Vector{Int}                       # its type,
+    places::Vector{Int}                      # its place among the arguments,
+    contents::Vector{String}                 # and the number of its content at the start of the method
+    skipped::String                          # the address of the pairs of a type and a place for the fields that the declaration names, or "null"
+    skipped_count::Int
+    declared_count::Int                      # the count of the arguments that the declaration names
+end
+
 mutable struct LlvmWriter
     checker::FunctionChecker
     constants::Vector{UInt8}                 # the literal texts
@@ -52,6 +66,9 @@ mutable struct LlvmWriter
     result_target::Int                       # while a `provides` runs: the place of the name of the result in the variables, else 0
     result_value::String                     # and the value that the function gives
     has_nothing::Bool                        # the constant `nothing` of the function is in the text
+    declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
+    outer_declaration::String                # and the value that the word had at the start of the method
+    writes_check::WritesCheck
     handlers::Vector{String}                 # for each handler of a `try` that waits around a statement, its memory
     finally_blocks::Vector{Node}             # and the `finally` block that it starts, or a `NODE_NONE`
     handler_loops::Vector{Int}               # and how many loops are around it
@@ -60,9 +77,13 @@ mutable struct LlvmWriter
     volatile::Vector{Bool}                   # for each variable, whether a `try` can change it, so that it stays in memory
 end
 
+function make_writes_check()
+    return WritesCheck("", "", Node[], String[], Int[], Int[], String[], "null", 0, 0)
+end
+
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", false,
-                        String[], Node[], Int[], Int[], String[], Bool[])
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", false, "", "",
+                        make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[])
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
     if is_traced
@@ -84,6 +105,8 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
         write_store_variable!(writer, index, combine_texts(["%a", make_number_text(index)]))
     end
     write_start_check!(writer, checker.tree.children[3])
+    write_declaration_start!(writer)
+    write_writes_start!(writer)
     write_conditions!(writer, checker.tree.children[3])
     if write_statements!(writer, checker.tree.children[3])
         write_end!(writer, NAME_NOTHING, "")
@@ -110,8 +133,8 @@ end
 # The text for LLVM of a request. It has the form of a caller, so the run process calls it as each caller: it reads its arguments from a block,
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false,
-                        String[], Node[], Int[], Int[], String[], Bool[])
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false, "", "",
+                        make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[])
     append_text!(writer.bytes, "{\nstart:\n")
     for index in 1:length(checker.variables)
         add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
@@ -283,6 +306,10 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
         return
     end
     write_result_conditions!(writer, type, value)
+    write_writes_end!(writer)
+    if writer.declaration_address != ""
+        add_line!(writer, ["store i64 ", writer.outer_declaration, ", ptr ", writer.declaration_address])
+    end
     has_value = has_data(writer.checker, type)
     if writer.is_traced
         if has_value
@@ -295,6 +322,160 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
     else
         add_line!(writer, ["ret void"])
     end
+end
+
+# Whether the run checks the declaration `no_outside_effect` of the method of a tree in a slot: at the safety level 2, for a method that declares
+# it, and for a test that does not declare `outside_effect`. The answer comes from the text of the method and from the role of its name. It does
+# not come from the facts of the method, because the facts read the calls of this code.
+function has_active_declaration(program::Program, slot::Int, tree::Node)
+    requires(tree.kind == NODE_FUNCTION)
+    declared = find_declared_value(program.names, tree.children[3], FACT_NO_OUTSIDE_EFFECT)
+    if declared == FACT_NO
+        return false
+    elseif declared == 0 && !is_test_method(program, slot, tree)
+        return false
+    end
+    return get_safety_level(program) == 2
+end
+
+# Tell the run that the declaration `no_outside_effect` of the method is active: the word of the machine gets the slot of the method with the number
+# of the fact. Each end of the function writes back the value that the word had, so the declaration of a method that called this one is active
+# again. The code of a C function without the pure declaration reads the word.
+function write_declaration_start!(writer::LlvmWriter)
+    if !has_active_declaration(writer.checker.program, writer.checker.slot, writer.checker.tree)
+        return
+    end
+    machine = add_value!(writer, ["load ptr, ptr %table"])
+    writer.declaration_address = add_value!(writer, ["getelementptr i64, ptr ", machine, ", i64 ", make_number_text(ACTIVE_DECLARATION_PLACE - 1)])
+    writer.outer_declaration = add_value!(writer, ["load i64, ptr ", writer.declaration_address])
+    own = add_value!(writer, ["add i64 \$0, ", make_number_text(FACT_NO_OUTSIDE_EFFECT * CONDITION_PLACE_UNIT)])
+    add_line!(writer, ["store i64 ", own, ", ptr ", writer.declaration_address])
+end
+
+# Whether the run checks what the method of a tree declares to change: at the safety level 2, for a method that declares `reads_only` or `writes`.
+# The answer comes from the text of the method, as that of `has_active_declaration`.
+function has_active_writes_declaration(program::Program, tree::Node)
+    requires(tree.kind == NODE_FUNCTION)
+    return get_safety_level(program) == 2 && find_declared_value(program.names, tree.children[3], FACT_READS_ONLY) != 0
+end
+
+# Start the check of what the method declares to change. The word of the machine for this declaration gets the slot of the method with the number
+# of the fact, so a function that changes the memory of the run ends the run. The code keeps each argument that the declaration does not name and
+# that can hold a value which can change, and asks the machine for the number of its content. A field that the declaration names is no part of
+# the content. The machine also gets the arguments that the declaration names, and gives the number 0 for a kept argument that shares an object
+# with one of them.
+function write_writes_start!(writer::LlvmWriter)
+    checker = writer.checker
+    program = checker.program
+    tree = checker.tree
+    if !has_active_writes_declaration(program, tree)
+        return
+    end
+    check = writer.writes_check
+    machine = add_value!(writer, ["load ptr, ptr %table"])
+    check.address = add_value!(writer, ["getelementptr i64, ptr ", machine, ", i64 ", make_number_text(ACTIVE_WRITES_DECLARATION_PLACE - 1)])
+    check.outer = add_value!(writer, ["load i64, ptr ", check.address])
+    own = add_value!(writer, ["add i64 \$0, ", make_number_text(FACT_READS_ONLY * CONDITION_PLACE_UNIT)])
+    add_line!(writer, ["store i64 ", own, ", ptr ", check.address])
+    declared = Int[]                         # the places of the arguments that the declaration names
+    pairs = String[]                         # for each field that it names: the number of the type of the struct, and the place of the field from 0
+    for statement in tree.children[3].children
+        if statement.kind == NODE_DECLARES && find_declared_fact(get_text(program.names, statement.name)) == FACT_READS_ONLY
+            push!(check.statements, statement)
+            for value in statement.children
+                if value.kind == NODE_NAME && value.target >= 1 && !has_number(declared, value.target)
+                    push!(declared, value.target)
+                elseif value.kind == NODE_FIELD
+                    push!(pairs, get_type_number!(writer, value.children[1].type))
+                    push!(pairs, make_number_text(value.target - 1))
+                end
+            end
+        end
+    end
+    if length(pairs) > 0
+        texts = ["@w\$0 = private unnamed_addr constant [", make_number_text(length(pairs)), " x i64] ["]
+        for index in 1:length(pairs)
+            if index > 1
+                push!(texts, ", ")
+            end
+            push!(texts, "i64 ")
+            push!(texts, pairs[index])
+        end
+        push!(texts, "], align 8\n")
+        append_text!(writer.constants, combine_texts(texts))
+        check.skipped = "@w\$0"
+        check.skipped_count = div(length(pairs), 2)
+    end
+    kept = Int[]
+    for index in 1:length(tree.children[1].children)
+        if !has_number(declared, index) && can_hold_object(program, checker.variable_types[index])
+            push!(kept, index)
+        end
+    end
+    if length(kept) == 0
+        return
+    end
+    roots = "null"
+    if length(declared) > 0
+        check.declared_count = length(declared)
+        roots = add_value!(writer, ["alloca [", make_number_text(2 * length(declared)), " x i64]"])
+        for place in 1:length(declared)
+            memory = write_argument_memory!(writer, declared[place])
+            entry = add_value!(writer, ["getelementptr i64, ptr ", roots, ", i64 ", make_number_text(2 * place - 2)])
+            add_line!(writer, ["store i64 ", get_type_number!(writer, checker.variable_types[declared[place]]), ", ptr ", entry])
+            entry = add_value!(writer, ["getelementptr i64, ptr ", roots, ", i64 ", make_number_text(2 * place - 1)])
+            add_line!(writer, ["store ptr ", memory, ", ptr ", entry])
+        end
+    end
+    for index in kept
+        push!(check.values, write_argument_memory!(writer, index))
+        push!(check.types, checker.variable_types[index])
+        push!(check.places, index)
+        push!(check.contents, write_content_number!(writer, length(check.values), roots, check.declared_count))
+    end
+end
+
+# Keep the value that an argument has at the start of the method in a memory of its own, because the method can give its variable another value.
+function write_argument_memory!(writer::LlvmWriter, index::Int)
+    llvm_type = get_llvm_type!(writer.checker, writer.checker.variable_types[index])
+    memory = add_value!(writer, ["alloca ", llvm_type])
+    add_line!(writer, ["store ", llvm_type, " %a", make_number_text(index), ", ptr ", memory])
+    return memory
+end
+
+# Ask the machine for the number of the content of a kept argument. `roots` has `count` pairs of a type and an address for the arguments that
+# the declaration names.
+function write_content_number!(writer::LlvmWriter, index::Int, roots::String, count::Int)
+    check = writer.writes_check
+    return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_CONTENT), "(ptr %table, i64 ", get_type_number!(writer, check.types[index]),
+        ", ptr ", check.values[index], ", ptr ", check.skipped, ", i64 ", make_number_text(check.skipped_count), ", ptr ", roots, ", i64 ",
+        make_number_text(count), ")"])
+end
+
+# At an end of a method that declares what it changes: end the run when the content of an argument that the declaration keeps has another number
+# than at the start. The fault has the place of this argument. An argument with the number 0 at the start shares an object with a declared
+# argument, and it has no check. Then the word of the machine gets the value that it had.
+function write_writes_end!(writer::LlvmWriter)
+    check = writer.writes_check
+    if check.address == ""
+        return
+    end
+    for index in 1:length(check.values)
+        note_node!(writer, check.statements[1])
+        number = make_label_number!(writer)
+        if check.declared_count > 0
+            is_shared = add_value!(writer, ["icmp eq i64 ", check.contents[index], ", 0"])
+            add_line!(writer, ["br i1 ", is_shared, ", label %unchanged", number, ", label %compared", number])
+            add_label!(writer, "compared", number)
+        end
+        content = write_content_number!(writer, index, "null", 0)
+        is_same = add_value!(writer, ["icmp eq i64 ", content, ", ", check.contents[index]])
+        add_line!(writer, ["br i1 ", is_same, ", label %unchanged", number, ", label %changed", number])
+        add_label!(writer, "changed", number)
+        write_condition_stop!(writer, FAULT_DECLARES, FACT_READS_ONLY + DECLARATION_ARGUMENT_UNIT * check.places[index], "0")
+        add_label!(writer, "unchanged", number)
+    end
+    add_line!(writer, ["store i64 ", check.outer, ", ptr ", check.address])
 end
 
 # Check each `requires` of a method, in the order of its part, and keep each `provides` for the ends of the function. The conditions stand at the
@@ -657,8 +838,8 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         note_node!(writer, node)
         write_throw!(writer, add_value!(writer, ["load ptr, ptr ", writer.catches[length(writer.catches)]]))
         return false
-    elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
-        # `write_conditions!` writes the conditions of the method.
+    elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES || node.kind == NODE_DECLARES
+        # `write_conditions!` writes the conditions of the method, and a declaration has no code.
     else
         keep_request_value!(writer, node, write_value!(writer, node))
     end
@@ -762,11 +943,13 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------ exceptions
 
 # A handler has the words that `llvm.eh.sjlj.setjmp` needs: the frame pointer, the place where the code continues, the stack pointer and two
-# more. The handler before it in the list of the machine follows.
-const HANDLER_TYPE = "[6 x ptr]"
+# more. The handler before it in the list of the machine follows, and the two words of the machine for the declarations that are active at the
+# start of the `try`.
+const HANDLER_TYPE = "[8 x ptr]"
 const HANDLER_BEFORE = 5
-const MACHINE_HANDLER = 28                   # the entries of the machine for the last handler and for the exception of the last throw
-const MACHINE_EXCEPTION = 30
+const HANDLER_DECLARATIONS = 6
+const MACHINE_HANDLER = 31                   # the entries of the machine for the last handler and for the exception of the last throw
+const MACHINE_EXCEPTION = 33
 
 # The memory of each `try` lies in the start block: the handler of its `catch`, and the exception that `rethrow()` reads there; the handler of
 # its `finally`, and the exception that the `finally` throws again. A `finally` block has a copy at each way out, and a `try` in it has new labels
@@ -841,6 +1024,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
     catch_continues = false
     if has_catch
         add_label!(writer, "catch", number)
+        restore_declarations!(writer, catch_handler)
         exception = write_machine_exception!(writer)
         caught = combine_texts(["%caught", memory])
         add_line!(writer, ["store ptr ", exception, ", ptr ", caught])
@@ -866,6 +1050,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
             end
         end
         add_label!(writer, "finally_throw", number)
+        restore_declarations!(writer, finally_handler)
         pending = combine_texts(["%pending", memory])
         add_line!(writer, ["store ptr ", write_machine_exception!(writer), ", ptr ", pending])
         if write_statements!(writer, finally_block)
@@ -887,6 +1072,7 @@ function enter_handler!(writer::LlvmWriter, handler::String, caught::String, fin
     place = get_machine_entry!(writer, MACHINE_HANDLER)
     before = add_value!(writer, ["load ptr, ptr ", place])
     add_line!(writer, ["store ptr ", before, ", ptr ", get_handler_word!(writer, handler, HANDLER_BEFORE)])
+    copy_declarations!(writer, handler, true)
     jump = add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_SET_JUMP), "(ptr ", handler, ")"])
     is_thrown = add_value!(writer, ["icmp ne i32 ", jump, ", 0"])
     number = make_label_number!(writer)
@@ -897,6 +1083,31 @@ function enter_handler!(writer::LlvmWriter, handler::String, caught::String, fin
     push!(writer.finally_blocks, finally_block)
     push!(writer.handler_loops, length(writer.loop_ends))
     push!(writer.handler_catches, length(writer.catches))
+end
+
+# Give the machine the declarations that were active at the start of the `try` of a handler. A throw jumps over the ends of the methods that it
+# leaves, where they write the old value of their word back.
+function restore_declarations!(writer::LlvmWriter, handler::String)
+    copy_declarations!(writer, handler, false)
+end
+
+# Copy the two words of the active declarations from the machine to a handler, or back. Only the code of the safety level 2 writes these words.
+function copy_declarations!(writer::LlvmWriter, handler::String, is_kept::Bool)
+    if get_safety_level(writer.checker.program) != 2
+        return
+    end
+    places = [ACTIVE_DECLARATION_PLACE, ACTIVE_WRITES_DECLARATION_PLACE]
+    for index in 1:length(places)
+        entry = get_machine_entry!(writer, places[index])
+        word = get_handler_word!(writer, handler, HANDLER_DECLARATIONS + index - 1)
+        source = word
+        target = entry
+        if is_kept
+            source = entry
+            target = word
+        end
+        add_line!(writer, ["store i64 ", add_value!(writer, ["load i64, ptr ", source]), ", ptr ", target])
+    end
 end
 
 function pop_handler!(writer::LlvmWriter)

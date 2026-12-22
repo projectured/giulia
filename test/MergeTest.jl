@@ -261,6 +261,33 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "the `declares` of a method merges as its conditions do" begin
+        share = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    declares(terminates, decreases = part)\n" *
+                "    return div(part * 100, whole)\nend"
+        with_program(share) do store, edit
+            # One branch changes the body, and the other one the declaration: the merge has both.
+            edit("a", "set"; input = replace(share, "part * 100" => "100 * part"))
+            edit("b", "set"; input = replace(share, "decreases = part" => "decreases = whole"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "    declares(terminates, decreases = whole)\n    return div(100 * part, whole)\n")
+        end
+        with_program(share) do store, edit
+            # Both change the `declares`: a conflict of this part, which a text decides.
+            edit("a", "set"; input = replace(share, "decreases = part" => "decreases = whole"))
+            edit("b", "set"; input = replace(share, "    declares(terminates, decreases = part)\n" => ""))
+            @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share(Int, Int)", "declares")]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions(replace(share, "decreases = part" => "decreases = part + whole"), []))
+            @test contains(show(store, "a"), "    declares(terminates, decreases = part + whole)\n")
+        end
+        with_program(share) do store, edit
+            # One branch deletes the method, and the other one changes the declaration: a conflict, as for a new body.
+            edit("a", "delete", "get_share")
+            edit("b", "set"; input = replace(share, "decreases = part" => "decreases = whole"))
+            @test [(conflict.slot, conflict.part, conflict.into === nothing) for conflict in describe(() -> merge_branch!(store, "b", "a"))] ==
+                  [("get_share(Int, Int)", "content", true)]
+        end
+    end
+
     @testset "one branch deletes what the other one uses" begin
         with_program(EXAMPLE) do store, edit
             edit("a", "delete", "wrap")
@@ -444,7 +471,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
 end
 
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(50), 1500)
+    counts = compare_merges(MersenneTwister(51), 1500)
     @test counts[:requests] > 100 && counts[:stopped_requests] > 20 && counts[:merges] > 100 && counts[:decisions] > 30
 end
 

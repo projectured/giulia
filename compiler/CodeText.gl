@@ -6,7 +6,7 @@
 # called through the table, so a change of it reaches no caller.
 
 # A function is small when its tree has at most this many nodes. The setting `copy limit` changes the number. The nodes of a condition whose check
-# does not run at the safety level of the run do not count.
+# does not run at the safety level of the run do not count, and those of a `declares` without code do not count.
 const COPY_LIMIT = 20
 
 # The answer about a small function, or "". A method of default values, a slot with keywords and the definition of a method with keywords are
@@ -35,18 +35,25 @@ function compute_copy(program::Program, slot::Int)
     return text
 end
 
-# The nodes of the conditions of a method whose checks do not run at the safety level of the run. The conditions stand at the start of the body.
+# The nodes of the side statements of a method that have no code at the safety level of the run: a condition whose check does not run, and a
+# `declares` that the run does not check. The side statements stand at the start of the body. So a statement without code does not change
+# which functions hold a copy of the method.
 function count_unchecked_nodes(program::Program, tree::Node)
     body = tree.children[3]
-    if length(body.children) == 0 || !is_condition(body.children[1])
+    if length(body.children) == 0 || !is_side_statement(body.children[1])
         return 0
     end
     level = get_safety_level(program)
     count = 0
     place = 1
-    while place <= length(body.children) && is_condition(body.children[place])
-        if get_condition_level(body.children[place]) > level
-            count = count + count_nodes(body.children[place])
+    while place <= length(body.children) && is_side_statement(body.children[place])
+        statement = body.children[place]
+        if statement.kind == NODE_DECLARES
+            if level < 2 || get_text(program.names, statement.name) == OUTSIDE_EFFECT_WORD || find_declared_fact(get_text(program.names, statement.name)) == 0
+                count = count + count_nodes(statement)
+            end
+        elseif get_condition_level(statement) > level
+            count = count + count_nodes(statement)
         end
         place = place + 1
     end

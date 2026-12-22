@@ -93,7 +93,8 @@ typedef struct Call {
 } Call;
 
 // The handler of a `try` in the frame of its function. The code fills the first three words as `llvm.eh.sjlj.setjmp` needs them: the frame
-// pointer, the place where the code continues, and the stack pointer. The handler before it in the list of the machine follows.
+// pointer, the place where the code continues, and the stack pointer. The handler before it in the list of the machine follows. Two words that
+// only the code reads and writes come after it.
 typedef struct Handler {
     void *registers[5];
     struct Handler *before;
@@ -138,6 +139,21 @@ typedef struct {
     void (*arrive_at_check)(char **table);
     // `objectid` of a value of an open type uses this one.
     int64_t (*compute_open_object_id)(char **table, char *value);
+    // The declaration `no_outside_effect` that is active in the run, or 0: the slot of the method that declares, and the number of the fact
+    // times `CONDITION_PLACE_UNIT`. At the safety level 2, the code of a method that declares `no_outside_effect` and of a test writes the word
+    // at its start and writes the old value back at its end, and the code of a C function without the pure declaration ends the run when the
+    // word is not 0.
+    int64_t active_declaration;
+    // The same for the declaration of what a method changes, `reads_only` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
+    // of a value that can change end the run when the word is not 0.
+    int64_t active_writes_declaration;
+    // The code of a method that declares what it changes uses this one, at the safety level 2. It gives a number of the content of the value
+    // at `value`, which has the type with the number `type`: of the value itself and of each value that it reaches. `skipped` has `count`
+    // pairs of the type number of a struct and the place of a field, from 0, that the number does not read. `declared` has `declared_count`
+    // pairs of a type number and the address of a value. The number is 0 when the value reaches an object that one of these values reaches,
+    // and it is not 0 in each other case.
+    uint64_t (*compute_content)(char **table, int64_t type, const char *value, const int64_t *skipped, int64_t count, const int64_t *declared,
+                                int64_t declared_count);
     // `try` and `throw` use these three: the handler of the last `try` that waits, the function that throws, and the exception of the last throw.
     Handler *handler;
     void (*throw_exception)(char **table, char *exception);   // it does not return
@@ -149,17 +165,24 @@ typedef struct {
     uint32_t object_count;              // the last number of `objectid` that the run gave, or 0
 } Machine;
 
-// `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, and for the three before
-// `FAULT_SYMBOL`. The first number of `FAULT_FLOAT` and `FAULT_SQRT` is the bits of a float as a `Float64`, and the second is 1 for a
-// `Float32`. `FAULT_EXPONENT` has the exponent, and 1 for a float. `FAULT_CODE_POINT` has the code point, `FAULT_CHARACTER` the bits of the
-// character, `FAULT_TEXT_INDEX` the index, and `FAULT_SYMBOL` the place of the byte 0 in the text. `FAULT_THROWN` has the address of an exception
-// that no `catch` took, whose print is the reason.
+// `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
+// `FAULT_SYMBOL`, and for `FAULT_DECLARES`. The first number of `FAULT_FLOAT` and `FAULT_SQRT` is the bits of a float as a `Float64`, and the
+// second is 1 for a `Float32`. `FAULT_EXPONENT` has the exponent, and 1 for a float. `FAULT_CODE_POINT` has the code point,
+// `FAULT_CHARACTER` the bits of the character, `FAULT_TEXT_INDEX` the index, and `FAULT_SYMBOL` the place of the byte 0 in the text.
+// `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
+// method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
+// `CONDITION_PLACE_UNIT` is added, and the second number is 0. Else the second number is the address of the name of the function that the run
+// called: a C function, or a function of the language that changes the memory of the run. `FAULT_THROWN` has the address of an exception that no
+// `catch` took, whose print is the reason.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
-             FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_THROWN };
+             FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN };
 
-// The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number.
+// The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
+// number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
+// `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
+enum { DECLARATION_ARGUMENT_UNIT = 256 };
 
 // Why the last run ended, as data: the kind of the fault, two numbers, and a text. The text is that of `error`, the value of a broken `provides`,
 // or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.

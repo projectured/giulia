@@ -113,7 +113,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ✅ | `requires` and `provides`. A broken condition ends the run, and names the condition and the side that broke it. A condition only reads | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), steps 1 to 4 |
 | ✅ | Three levels of checks, which the text of a condition or the option `--safety` sets | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), step 5 |
 | ✅ | The proof of the conditions in 10,000 random edits, their measures, and the conditions of the compiler in its own source | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), step 6 |
-| ⬜ | The summary of each method holds facts that the compiler computes or an agent declares: it terminates, what it writes, its faults, the same result each time, no effect outside the program, no allocation, bounds, no shared state, a fresh result, and the invariants of a struct | [the facts](plan/pending/the-summary-of-a-method-holds-its-facts.md) |
+| 🔶 | The summary of each method holds facts that the compiler computes or an agent declares: it terminates, what it writes, its faults, the same result each time, no effect outside the program, no allocation, bounds, no shared state, a fresh result, and the invariants of a struct | [the facts](plan/pending/the-summary-of-a-method-holds-its-facts.md), step 1, on a branch |
 | ➖ | Conditions that make the code faster, conditions that limit the reach of an edit, and proved conditions | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), stages 2 to 4 |
 
 ### A program that runs
@@ -143,6 +143,12 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ✅ | `giulia build` writes one file that runs a function of a program on Linux without Giulia, LLVM and SQLite, with only the code of a run | [the executable](plan/pending/a-program-becomes-an-executable.md), steps 1 to 4 |
 | ⬜ | Executables with the features of the language plans | [the executable](plan/pending/a-program-becomes-an-executable.md), step 5 |
 | ✅ | The tests of Giulia run in many processes, with random comparisons against stock Julia and runs with planted faults | [the tests](plan/done/the-tests-run-in-many-processes.md) |
+| 🔶 | One table of the measures, and one command that runs them: the time, the memory, the size and the use of the processor, for the compiler, the server and ten programs that stock Julia runs too | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 1 to 4. Step 1 is in work |
+| ⬜ | A guard before each land and a guard of each day keep each gain, with a record of the measures in git and a history of each run | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 5 and 6 |
+| ⬜ | Rounds that remove one cost each, until each program needs at most the time and the memory of stock Julia | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), step 7 |
+| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 10 % of it for one file. So an agent waits for at most 90 s of test work before a land | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. Step 1 is in work |
+| ⬜ | GitHub runs all test files on a clean machine after each push, with the official Julia and only what this README names | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 3 and 4 |
+| ⬜ | Each night, GitHub runs each random comparison with many rounds and new seeds, and the runs with planted faults. A difference opens an issue | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 5 and 6 |
 
 ### Development from within
 
@@ -157,7 +163,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 
 | | Feature | Plan |
 | --- | --- | --- |
-| ➖ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [two stores](plan/pending/two-stores-share-their-programs.md), stage 1 |
+| ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | ➖ | A team has a common program: a branch that its store moves on the request of a member, after the tests pass in this store | [two stores](plan/pending/two-stores-share-their-programs.md), stage 2 |
 | ➖ | A take brings one function or one library from another program, without the rest of that program | [two stores](plan/pending/two-stores-share-their-programs.md), stage 3 |
 | ➖ | Machine code and the results of tests go with a version, between stores that trust each other | [two stores](plan/pending/two-stores-share-their-programs.md), stage 4 |

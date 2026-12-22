@@ -129,7 +129,8 @@ on its arguments. Only then is the result of a test that calls it kept.
 - **Rejected by the choice of the owner:** one declaration for the whole store, as the version of a library. A wrong declaration would then change the
   results of all branches, and a load into another store would lose it.
 - **Rejected:** no kept result for each test that calls C. Most tests of an editor would then run each time.
-- **Planned:** a test that calls a C function without a declaration fails, unless it allows the outside ([decision 61](#61-each-test-is-deterministic)).
+- **A test that reaches a C function without this declaration has an error and does not run,** unless it declares `outside_effect`
+  ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
 - **Shown by:** [LanguageServerTest.jl](../../test/LanguageServerTest.jl). It builds a library again and changes no
   definition. Only the test that used the library runs.
 
@@ -708,6 +709,13 @@ full stack. Full memory ends the process. An exception holds the list of the cal
   program has them and no program can define them.
 - **The reason without a `catch` is a proposal:** the type of the exception gives it: the text of an `ErrorException`, as for `error(text)`,
   and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first throw.
+- **The declarations of a method are a proposal:** a `catch` and a `finally` make the declarations active that were active at the start of
+  their `try` (decisions 122 and 123). A method that a throw leaves gets no check of what it declares to change, as it gets none of its
+  `provides`, because it gives no result. So a method that changes a kept argument and then throws breaks its `reads_only`, and the run does
+  not see it.
+- **The facts of a method with a `catch` are a proposal:** a throw changes nothing. The steps of a method do not follow a thrown value. The
+  exception that a `catch` gets is a new object or an object of an argument, and it can hold each one of them, because a call can throw only what it
+  reaches. For the rule of a declaration, it is a new value, as the result of a call about which nothing is known (decision 123).
 - **Rejected:** each function tells its caller if it failed, which costs each call one more test. **Rejected:** tables as in C++, with which a throw is slow.
 - **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia: 5 ns for a `try`, and 3.5 µs for a throw that is 10 calls deep. [exception-costs.c](../../probe/exception-costs.c)
   for the form of the plan: 1.2 ns and 0.03 µs. [exception-measures.jl](../../probe/exception-measures.jl) for Giulia: 2.6 ns for a `try`,
@@ -861,7 +869,9 @@ this. The system gives each test a fixed order of its tasks, a clock of its own 
 - **Why:** the store can then keep the result of nearly each test, and the report of a fault compares two runs that are equal but for the change.
 - **Rejected:** only the tests change, and nobody checks them. A test can not order the tasks that the code under test starts. **Rejected:** a test with a clock or a second thread runs each time.
 - **Limit:** a fault that needs two threads at the same moment needs `giulia test --threads`, which keeps no result.
-- **The form of the declaration, a proposal:** a call of `allow_outside!` with the reason.
+- **The form of the declaration, built:** the statement `declares(outside_effect)` at the start of the test, with the reason in a comment
+  ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). It is built for
+  the C functions. The fixed order of the tasks, the clock and the random numbers are planned.
 - **Shown by:** [count-outside.jl](../../probe/count-outside.jl) for the need. [task-system.c](../../probe/task-system.c) for the order: 1,000 random programs with tasks, locks,
   channels and timers ran 10 times each, half of the runs while other work took the processors, and no run differed from the first one.
 
@@ -1647,19 +1657,20 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
 - **Shown by:** "a broken condition ends the run, as in stock Julia" in [LanguageTest.jl](../../test/LanguageTest.jl), with and without copies, and
   "a broken condition, with the names of now" in [ExplanationTest.jl](../../test/ExplanationTest.jl).
 
-## 105. The summary of a method comes from the local facts of each method that it reaches
+## 105. A condition only reads, and the summary of a method says what the method can change
 
 **Built in [Summary.gl](../../compiler/Summary.gl), [Question.gl](../../compiler/Question.gl) and [Checker.gl](../../compiler/Checker.gl)** by step 4 of
 [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a condition only reads, by
-rule 2 with a summary of each method: the owner, 2026-12-19. That the summary comes from the local facts of each method that it reaches, and never
-from another summary: the owner, 2026-12-19. The steps, the objects and the four parts of a summary: a proposal.** A condition can change no value
-that existed before it, and can have no effect outside of the program. Two questions find what a method can change:
+rule 2 with a summary of each method: the owner, 2026-12-19. The steps, the objects and the four parts of a summary: a proposal.** A condition can
+change no value that existed before it, can not change the memory of the run, and can have no effect outside of the program. Two questions find
+what a method can change:
 
 - `ASK_LOCAL_FACTS` gives the steps of the body of one method over its values, without the methods that it calls: which values a value can be, what a
   value holds, which values change, which calls there are, what the method gives back, and its effects.
-- `ASK_SUMMARY` asks the local facts of each method that the method reaches, and solves them all together, from summaries that change nothing,
-  until no summary changes. Its answer says which objects of the arguments the method can change, which ones its result can be, which ones a new
-  result can hold, and whether it has an effect outside of the program.
+- `ASK_SUMMARY` says which objects of the arguments the method can change, which ones its result can be, which ones a new result can hold, and
+  whether it has an effect outside of the program. It solves the local facts of the method with the summary of each method that the method
+  calls, and the methods of a cycle of calls together
+  ([decision 118](#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls)).
 
 ```julia
 function first_part(lists::Vector{Vector{Int}})     # summary: the result can be the parts of argument 1
@@ -1672,17 +1683,12 @@ function f(lists::Vector{Vector{Int}})
 end
 ```
 
-- **Why from the local facts:** a summary that reads the summaries of its callees keeps an old answer when an edit makes a new cycle of calls,
-  because the questions of the cycle then wait for each other. The local facts of a method read no other method, so they make no cycle, and an edit
-  that makes a new cycle gives each summary that reaches it all methods of the cycle.
 - **Why an argument and its parts are two objects:** a method that adds an element to a new array that holds an argument changes the array, not the
   argument. With one object for an argument and its parts, such a call changed each object that the argument reaches.
 - **The reach of an edit:** a new body gives its method new local facts. Each summary that read them solves again, and each condition whose summary
   changed gets its check again. A summary with the same answer stops the way, so a new body that writes nothing more reaches no condition.
-- **Rejected:** a summary from the summaries of the callees, for the reason above. **Rejected:** rule 1 of the plan, which refuses each write, also
-  of a value that the function made.
-- **Cost:** only the check of a method with a condition asks a summary. The summary of a method solves the facts of each method that it reaches, so
-  a condition that calls a method high in the calls solves many methods. A summary knows 31 arguments, and the object of the 31st argument is also
+- **Rejected:** rule 1 of the plan, which refuses each write, also of a value that the function made.
+- **Cost:** only the check of a method with a condition asks a summary. A summary knows 31 arguments, and the object of the 31st argument is also
   the object of each argument after it, which is less exact, and never wrong.
 - **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with each form of a write and of an effect, and "an edit
   that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl).
@@ -2033,7 +2039,7 @@ part 5.4 of the plan, written on 2026-12-20 before the code.
 compiler in Julia runs them: a proposal.**
 
 - **Which conditions:** those that the assistant wrote for 50 methods in step 1 of the plan, and that the plan can say. The compiler checks each one
-  by rule 2 ([decision 105](#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)) in the compiler program and in
+  by rule 2 ([decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)) in the compiler program and in
   the server program, because a file of `compiler/` belongs to both. A condition that it refuses in one of them stays out. The form `--source` of
   [conditions-of-50-methods.jl](../../probe/conditions-of-50-methods.jl) writes them, and its list `LEFT_OUT` names those that stay out, with
   the reason.
@@ -2048,6 +2054,423 @@ compiler in Julia runs them: a proposal.**
 - **Cost:** a call of a method with a condition runs its checks at each level of the compiler, which is 2. Measure 6 of the plan has the time.
 - **Shown by:** "the compiler compiles itself" in [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which compiles the source with its
   conditions, and each test file, which runs the machine code of the compiler with its checks.
+
+## 117. The answer about a method has two layers: the check of its body, and the rules that need facts
+
+**Built in [Question.gl](../../compiler/Question.gl), [Checker.gl](../../compiler/Checker.gl) and [Keyword.gl](../../compiler/Keyword.gl)** by step 1
+of [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **That the body of a method has an
+answer of its own, and that the answer about a method adds the errors of the rules that need facts: the owner, 2026-12-20. The form of the two
+answers: a proposal.** Two questions give the answer about a method:
+
+- `ASK_BODY` checks the body. Its answer has the result type, the called slots, the warnings and the parts of the code, or the errors of the check.
+  It reads no fact about a method. `ASK_RESULT_TYPE` reads the type of a method without a written result type from it.
+- `ASK_FUNCTION` reads the answer of `ASK_BODY` and runs each rule that needs facts. When no rule finds an error, its answer is the answer of the
+  body. Else its answer has the errors of the body and of the rules, and no code. The one rule now is that a condition only reads
+  ([decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)). The code of a method, the list of the
+  faults of a program and each server ask `ASK_FUNCTION`, so one answer has all errors of a method.
+
+```julia
+function a(values::Vector{Int})::Bool
+    push!(values, 0)
+    return b(values) > 0
+end
+function b(values::Vector{Int})
+    requires(a(values))          # error: a `requires` only reads, a(Vector{Int}) can change values
+    return 1
+end
+```
+
+The type of `b` comes from its body, which reads only the written type of `a`. The rule of the condition then asks the summary of `a`, which asks
+the type of `b`, and this answer is there.
+
+- **Why two layers:** a fact about a method needs the types and the calls of each method that the method reaches. With the rule in the answer that
+  gives the type, the type of `b` waits for the summary of `a`, and the summary of `a` waits for the type of `b`. The questions then see a circle
+  that the types do not have, and `b` gets the error of a method that calls itself and has no written result type. The facts of a cycle of calls
+  need the calls of all methods, so each method with a condition would stand in such a circle.
+- **The reach of an edit:** an edit that changes a fact of a method computes again only `ASK_FUNCTION` of each method whose condition reads the
+  fact. `ASK_BODY` of that method keeps its answer, so its result type and the answers of its callers stay.
+- **A circle of types stays an error:** when no method of a cycle of calls has a written result type, `ASK_BODY` gives each one the error. A
+  rule that needs facts adds no error to an answer from such a circle.
+- **A record of a compiler before the two layers:** in such a record, a result type read the answer about a method. The comparison of a record
+  asked its questions in their order, and the versions of the functions of the compiler were its last question. So a server that checked a
+  stored program again asked the answer about a method for a result type, this answer asked the facts, and the facts asked the result type: a
+  circle that the program does not have, with answers from a circle for the cycles of the whole program. Now the comparison looks at the
+  versions of the functions first (`compare_reads!`). A record of other functions does not fit, and none of its questions is asked.
+- **Rejected:** a rule of the language that a method with a condition needs a written result type. It also ends the circle, but the agent then
+  writes a type that the compiler can find, and each later rule that needs facts needs such a rule of the language again.
+- **Cost:** one more question for each function. Its answer is the text of `ASK_BODY` when no rule finds an error, and equal texts have one
+  number ([decision 26](#26-an-answer-is-a-text-and-equal-answers-have-one-number)), so a store keeps the text one time. A method with a condition
+  is checked two times: one time for its body, and one time for the rule, which needs the types of the nodes of its conditions. The source of the
+  compiler has 46 such methods of 1,123.
+- **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with a condition that reaches its own method, and "an edit
+  that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl), which names the bodies
+  that the compiler checked again apart from the functions whose rules it ran again. "the comparison of a record looks at the functions of the
+  compiler first" in the same file, and [CloneTest.jl](../../test/CloneTest.jl), where the seed in git is a compiler before the two layers.
+
+## 118. The cycles of calls are data, and a summary reads the summaries of the methods that its method calls
+
+**Built in [Cycle.gl](../../compiler/Cycle.gl), [Summary.gl](../../compiler/Summary.gl) and [Question.gl](../../compiler/Question.gl)** by step 1 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **That the cycles of calls are data, from
+one question over the calls of all methods with an input that lists the methods, and that the facts of a cycle come from the local facts of its
+methods and from the facts of the cycles that it calls: the owner, 2026-12-20. The questions and their answers: a proposal.** This replaces the
+rule of step 4 of the conditions, that a summary reads the local facts of each method that its method reaches and never another summary.
+
+- `ASK_ALL_METHODS` is an input: the slots of the methods of the program. `update_program!` gives it one new text for all methods that came or went.
+  It is about the whole program, so no thing holds it. A server that checks a stored program again with another compiler gives it from the
+  things of the program ([OpenProgram.gl](../../server/OpenProgram.gl)), so a check of a compiler without the list gets it too.
+- `ASK_CALLS` gives the methods that a function calls, from the answer about its body.
+- `ASK_CYCLES` gives each set of methods that reach each other through calls, and each method that calls itself. It reads the calls of each
+  method, and of each slot without a definition that a method reaches, such as a method of default values.
+- `ASK_CYCLE` gives the cycle of one method, or nothing.
+- `ASK_CYCLE_FACTS` solves the local facts of the methods of one cycle together, with the summary of each method that they call outside of the
+  cycle, until no summary changes.
+- `ASK_SUMMARY` of a method in no cycle solves its local facts one time, with the summary of each method that it calls. For a method in a cycle,
+  it is its part of the facts of the cycle.
+
+```julia
+function first_step(values::Vector{Int}, count::Int)::Int     # ASK_CYCLE: first_step(Vector{Int}, Int) and second_step(Vector{Int}, Int)
+    if count == 0
+        return 0
+    end
+    return second_step(values, count - 1)
+end
+function second_step(values::Vector{Int}, count::Int)::Int    # the same cycle; the facts of the cycle: each of the two can change argument 1
+    push!(values, count)
+    return first_step(values, count)
+end
+function start(values::Vector{Int})                           # ASK_CYCLE: nothing; its summary reads the summary of first_step
+    return first_step(values, 3)
+end
+```
+
+- **Why:** with the rule of step 4, each summary solved all methods that its method reaches. For the 1,120 methods of the compiler this was
+  233,552 reads of local facts and 1,157,526 solutions of a method, in 2.57 s, which is 7.0 times one check of the compiler. With the cycles as
+  data, each method is solved with its cycle only: 2,305 solutions for 1,143 methods, in 0.026 s. The local facts and the summaries of all
+  methods then take 0.35 times one check.
+- **No summary waits for itself:** a method outside of a cycle that the cycle calls can not reach the cycle, because it would be a method of the
+  cycle then. So a summary reads only summaries of methods that can not reach its own method.
+- **A new cycle keeps no old answer:** an edit that adds a call gives `ASK_CALLS` another answer. `ASK_CYCLES` computes again, `ASK_CYCLE` of
+  each method of the new cycle changes, and each summary of these methods solves again, with all methods of the cycle. The rule of step 4 was there
+  to prevent an old answer in this case.
+- **The reach of an edit:** `ASK_CYCLE` of a method outside of a new cycle keeps its answer, so its summary solves again only when a summary that
+  it reads changed. An edit of a body that adds no call and removes none computes no cycle again.
+- **When the cycles are wrong:** the questions then see a summary that waits for itself, and each summary of that circle says that nothing is
+  known. So a fault in the data of the cycles can make a fact unknown, and can not make it wrong.
+- **Rejected:** one solution of all methods of the program, which each summary reads: an edit of one body then solves the whole program again.
+  **Rejected:** cycles that the questions find while they compute. An answer from such a circle has no record, so each edit that can reach it
+  computes it again.
+- **Cost:** one more question for each function, for its calls. `ASK_CYCLES` reads one answer for each method, and the questions look through the
+  reads of a computation at each new read, so one computation of the cycles takes the square of the count of the methods in small steps: 650,000
+  for the compiler. A program of 100,000 methods needs the methods in groups, each with the cycles inside it, and a question for the cycles
+  between the groups. `ASK_CYCLE` and each answer above it stay as they are then. A summary that reads other summaries is exact only as far as
+  the calls of `ASK_CALLS` hold each call of the local facts.
+- **Shown by:** "the cycles of calls are data, and a summary reads the summaries of the methods that its method calls" in
+  [QuestionTest.jl](../../test/QuestionTest.jl), with a method that calls itself, a cycle through a method of default values, and three edits that
+  make a cycle, change a method outside of it and end it. [fact-costs.jl](../../probe/fact-costs.jl) compares the summary of each method of the
+  compiler and each cycle with a solution of its own from the local facts: no difference. "a check by another compiler keeps the list of all
+  methods of the program" in [NewServerTest.jl](../../test/NewServerTest.jl) has the list after such a check and an edit.
+
+## 119. A computation names each answer that it needs, when the names do not come from the answers
+
+**Built in [Question.gl](../../compiler/Question.gl)** by step 1 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **A proposal.** A computation that needs an
+answer of a chain stops, and a loop finds that answer and starts the computation again
+([decision 27](#27-a-question-that-waits-stops-and-a-loop-continues)). `ask_each` asks a list of questions of one kind. When answers are missing,
+the computation gives the loop all of their questions: `program.needed` has the first one, and `program.also_needed` the others. `find_answer!`
+finds each of them, one after the other, and then starts the computation again.
+
+- **Why:** the question of the cycles reads the calls of each method, and the facts of a cycle read the local facts of each of its methods and the
+  summary of each method that they call. With one start for each missing answer, a computation that reads n answers starts n times, and each start
+  reads up to n answers. For the cycles of the compiler this is 1,141 starts with up to 650,000 small steps each. With `ask_each`, a computation
+  starts one time for each round of names.
+- **Only when the names do not come from the answers:** a computation that continues after a missing answer can ask a question that the real
+  computation never asks. So `ask_each` gets its names before it asks, and `ask` alone names one question, as before.
+- **The chain stays:** `open` has the questions that wait for each other, so the loop sees a circle as before. The other questions that a
+  computation named stand in a list beside its question, and are no part of the chain until the loop starts one of them.
+- **Rejected:** `update_program!` finds the calls of each changed slot before a question asks for the cycles. Each place that finds the answers of
+  a program in an order of its own then needs the same step, such as the check of a stored program by another compiler, and the facts of a cycle
+  need one more kind of question for each of its methods.
+- **Cost:** one list of numbers for each open question.
+- **Shown by:** the tests of [decision 118](#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls),
+  whose questions use it, and the random comparison `questions`, where each kept answer is equal to a new one.
+
+## 120. A fact of a method is yes, no or unknown, and its summary names the step of the method that is the cause
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Question.gl](../../compiler/Question.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by
+step 1 of [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **A proposal.** The summary of a
+method has a value and a cause for each fact. The two facts are those that the rule of the conditions reads
+([decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)): "reads only", which is no when the method can change an object of an
+argument or the memory of the run, and "no effect outside of the program", which is no when the method reaches a C function without the pure
+declaration.
+
+- **Three values:** yes, no and unknown. Nothing is known about a method with an error, about a method that the compiler can not check, and about
+  a method that calls one of them. A no is a claim that a step of the code shows, and an unknown is not. So a call that shows an effect outside
+  makes that fact a no, also when another call of the method is unknown. "Reads only" is unknown when the objects of the method are not known,
+  because the objects are its data. A rule that needs a yes refuses both, and
+  its message can say which one it found.
+- **The cause is a step of the method itself:** the first step of its local facts that made the fact no or unknown. It is a write, an effect
+  outside, or a call of a method whose summary has this value. The cause 0 says that the method itself is the cause, as for a method with an error.
+- **`giulia explain <branch> <method> --facts`** shows the facts. For a cause, the server reads the step in the summary of the method, then the
+  summary of the method that the step calls, down to the method whose own write or effect is the cause. Each step has its line in the text that an
+  agent reads ([server.md](../package/server/server.md#the-facts-of-a-method)).
+- **One question for each fact:** `ASK_READS_ONLY` gives the value and the objects that the method can change, and `ASK_NO_OUTSIDE_EFFECT` gives
+  the value. Their answers have no cause. So a reader of one fact is not computed again when a step moves, or when only the other fact changes.
+- **Why not the whole way in each summary:** the summary of each method above then changes when a step moves in a method far below. With the own
+  step, an edit that moves a step changes the summary of its method only. The summary of each caller is computed again one time and stays.
+- **In a cycle of calls** the solution of the cycle keeps the first step that it finds. The methods of a cycle have the order of their names, so the
+  same program gives the same cause. Another order can give another step, which is a cause as well: the probe solves the methods of the compiler
+  in an order of its own and gets another step for 81 of 1,155 methods, each of them in a cycle.
+- **Rejected:** a question of its own for the cause. The solution of the summary finds the cause with no more work, and a second question for each
+  fact needs a record more for each method. *Also rejected:* the line of the step in the summary. A line changes with each line above it, and the
+  number of a step changes only when the code before it gets a step more or less.
+- **A limit:** a step in code that the compiler makes has no line: the code of a method with keywords for a call without them, and a method of
+  default values. The entry names the method and what the step does.
+- **Cost:** two numbers for each fact in a summary. The summaries of the 1,155 methods of the compiler need 0.027 s with the causes, as before,
+  and 25.8 MB in place of 24 MB.
+- **Shown by:** "a fact of a method is yes, no or unknown, and the question about a fact does not hold its cause" in
+  [QuestionTest.jl](../../test/QuestionTest.jl), where an edit that moves a step computes the facts of no caller again, and "explain gives the facts
+  of a method, each with its cause" in [NewServerTest.jl](../../test/NewServerTest.jl), with a way through calls, a cycle of calls, an error, and a
+  method with keywords.
+
+## 121. A method declares a fact with a statement, and its declarations are a third side part of its thing
+
+**Built in [Parser.gl](../../compiler/Parser.gl), [Condition.gl](../../compiler/Condition.gl), [Merge.gl](../../compiler/Merge.gl) and
+[StoreWrite.gl](../../server/StoreWrite.gl)** by step 1 of [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md).
+**That an agent can declare a fact, and that a declaration is data of the store: the owner, 2026-12-19. The statement, the form of the part, and
+that the statement comes before the first fact that takes one: a proposal.** A method has a part `declares` beside `requires` and `provides`
+([decision 103](#103-the-conditions-of-a-method-are-two-parts-of-its-thing)). The three are the **side parts** of a method. The part holds each
+`declares` of the method as the printer writes it, with its comments, and it names an argument by its place.
+
+```julia
+function walk(node::Node, depth::Int)::Int
+    requires(depth >= 0)                              # the part `requires`
+    declares(terminates, decreases = depth)           # the part `declares`: declares(terminates, decreases = var"#2")
+    if depth == 0                                     # the content has no side part
+        return 0
+    end
+    return walk(node.children[1], depth - 1) + 1
+end
+```
+
+- **The statement** is `declares(<fact>)` or `declares(<fact>, <name> = <value>, ...)`. It stands at the start of the body, after each condition.
+  The fact and the name of a value are words of the language and no things. A value is an expression that reads the values of the call, as a
+  `requires` does, so a use in it is a use of the method. No variable and no function can have the name `declares`.
+- **A word that names no fact with a declaration** gets the error ``` `terminates` is no fact that a method can declare ```, and the checker
+  checks each value as an expression. Each step of the plan gives its fact a declaration, with its values and its check at level 2. The first fact
+  with one is "no effect outside of the program"
+  ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
+- **Why the statement comes with the part, and not with the first fact:** a program can then have the part. So the binder, the merge, the store
+  and both servers have tests with texts, and the random programs of the comparisons have declarations. Without the statement only a test can
+  fill the part. The text that `show` gives has no place for it then, so the next `set` of this text takes the part away.
+- **The merge** works on the part alone, with the three rules of decision 103. A new body of one branch and a new declaration of the other one
+  come together, and two new declarations give a conflict of the part `declares`.
+- **The reach of an edit:** a declaration is in the tree of its method, which the body and the local facts of the method read. So an edit of a
+  declaration computes them again, and an equal answer computes no summary again. The local facts hold what the method declares about each fact,
+  so the summary of the method reads a declaration as each other local fact.
+- **Stock Julia** runs a method without its `declares` ([ConditionChecks.jl](../../src/ConditionChecks.jl)).
+- **Rejected:** the part in the store without the statement, for the reason above. **Rejected:** only the new form of the store in this step, and
+  the part with the first fact. Then the step that brings the first fact also changes the binder, the merge and both servers.
+- **Cost:** the store has the form 105, so an older server refuses it, and the seed is made again. The key of the table `contents` has a column
+  `declares`. The new form also gives a kind of question the room 64 in the number of a stored question, in place of 32, because 29 of 31 kinds
+  are in use. A program that has a variable or a function with the name `declares` gets an error of the reader.
+- **Shown by:** "a `declares` stands after the conditions of a method" in [ReaderTest.jl](../../test/ReaderTest.jl), "the `declares` of a method
+  is a part of its own" in [BinderTest.jl](../../test/BinderTest.jl), "the `declares` of a method merges as its conditions do" in
+  [MergeTest.jl](../../test/MergeTest.jl), "a method declares that it has no effect outside of the program, and a test declares it without a
+  statement" in [CheckerTest.jl](../../test/CheckerTest.jl), "a declaration counts where the compiler can not say, and an edit of it reaches the
+  summaries that read it" in [QuestionTest.jl](../../test/QuestionTest.jl), "the store keeps the `declares` of a method, and
+  the answers are those of the server in Julia" in [NewServerTest.jl](../../test/NewServerTest.jl), and the random programs of the comparisons
+  `binder`, `merges`, `loads`, `queries`, `texts`, `servers`, `store` and `exchange`.
+
+## 122. A method declares that it has no effect outside of the program, and a test declares it without a statement
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl), and
+the check of a run in [LlvmText.gl](../../compiler/LlvmText.gl), [CFunction.gl](../../compiler/CFunction.gl) and
+[Machine.c](../../runtime/Machine.c)** by step 2 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, that an agent can
+declare it, that a test with an effect fails before it runs unless it declares the outside, and that level 2 ends a call of a declared method
+that reaches C: the owner, 2026-12-19 and [decision 61](#61-each-test-is-deterministic). The two words, the memory of the run, the error of a
+test, and the word of the machine: a proposal.** The fact "no effect outside of the program" is a no when the method reaches a C function
+without the pure declaration of [decision 9](#9-a-library-is-a-definition). Files, processes, sockets and output all go through C.
+
+```julia
+function show_shape(shape::Shape)                    # unknown by the compiler: the call selects its method when the program runs
+    declares(no_outside_effect)                      # yes by the declaration
+    return describe(shape)
+end
+
+function test_output()                               # no; without the `declares`, the test has an error and does not run
+    declares(outside_effect)                         # the test writes a line, to see it in the log
+    write_line("a line")
+    return true
+end
+```
+
+- **The memory of the run is a thing that a method can change,** beside the objects of its arguments. `GC.gc`, `fix_address!`, `free_address!` and
+  `objectid` of a value that can change are writes of it, and no effect outside. They make the fact "reads only" a no, so the rule of a condition
+  refuses them as before, with the message "changes the memory of the run". A test can call them.
+- **A no is stronger than an unknown.** A call that shows an effect makes the fact a no, also when another call of the method is unknown. The
+  objects of a summary stay unknown as a whole, and "reads only" with them.
+- **Two words.** `declares(no_outside_effect)` says that the fact is a yes, and `declares(outside_effect)` that it is a no. They take no value,
+  and a method has one of them. The local facts of a method hold what it declares.
+- **A declaration counts only where the compiler gives unknown.** The summary then has the declared value and says that it comes from the
+  declaration, and a caller reads it as a yes or a no. `explain --facts` shows `"from": "the declaration"`, with the cause of the unknown.
+- **The rule of a declaration** is a rule that needs facts, so it is in `ASK_FUNCTION`
+  ([decision 117](#117-the-answer-about-a-method-has-two-layers-the-check-of-its-body-and-the-rules-that-need-facts)). A declared
+  `no_outside_effect` against an effect that the compiler finds is an error at the step that is the cause. A `declares` that the compiler does not
+  need gets a warning, which blocks nothing.
+- **A test declares `no_outside_effect` without a statement.** So a test with an effect has an error at the step that is the cause: the edit
+  that gives the test its effect shows it, and the test run lists the test as blocked by its own error. With `declares(outside_effect)` the test
+  runs. This statement takes the place of the call `allow_outside!` that decision 61 proposed, and the reason stands in a comment.
+- **The run checks the declaration at the safety level 2.** The word `active_declaration` of the machine holds the declaration that is active:
+  the slot of the method with the number of the fact, or 0. The code of a method that declares `no_outside_effect`, and of a test that does not
+  declare `outside_effect`, writes the word at its start, and writes the old value back at each end. Each call of a C function runs the code of
+  its slot first. For a function without the pure declaration, this code ends the run when the word is not 0. So the run checks a declaration
+  where the compiler can not: where a call selects its method when the program runs.
+- **The fault is data,** as a broken condition ([decision 104](#104-a-broken-condition-is-data-until-something-shows-it)): the kind
+  `FAULT_DECLARES`, the word, and the name of the C function. Each server writes the reason with the names of now, and an executable has it from
+  its build: "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`". For a test it is
+  "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function
+  `getppid`".
+- **The code comes from the text of the method and from the role of its name,** and not from its facts, because the facts read the calls of the
+  code. So each test has this code at level 2, also a test for which the compiler finds a yes. The levels 1 and 0 have none of it: a method
+  there has the code of the same method without its `declares`, and the nodes of a `declares` without code do not count for the copy limit.
+- **A request declares nothing,** so an `evaluate` in an instance can call a C function. Each run starts with the word 0, because a run that a
+  fault ended did not write the old value back. A traced run has two machines for each side, and the start of a traced call gives the inner
+  machine the word of the outer one.
+- **Stock Julia has the same check** from `add_condition_checks` of [ConditionChecks.jl](../../src/ConditionChecks.jl): a scoped value holds the
+  declaration that is active, and each `ccall` of a function without the pure constant reads it.
+- **Rejected:** a value of its own in the summary for the four functions that change the memory of the run, which only the rule of a condition
+  reads. It is a twelfth fact in all but the name. **Rejected:** a test with an effect that the test run gives the outcome "failed", without an
+  error. The test run of both servers then needs a second way to refuse a test, and the agent sees the fault only at the next test run.
+  **Rejected:** code that reads the fact of its own method, so that only a method with an unknown has the check. The answer about a body then
+  waits for the summary of its method, which reads the calls of each body in its cycle. **Rejected:** two functions of the machine for the start
+  and the end of a method that declares. A call of the machine costs more than a load and two stores.
+- **Open for the exceptions:** a method that an exception leaves must write the old value of the word back. The plan of the exceptions gets
+  this as a note.
+- **A limit:** a call with a value of an open type selects its method when the program runs, also when one method fits. So the compiler gives
+  unknown for each method that makes such a call, and a declaration of the called method does not help the caller. The plan
+  [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) says which methods such
+  a call can reach. **A second limit:** a method with keywords has no `declares` yet, as it has no condition yet. It gets the error "a
+  `declares` of a method with keywords is not in the language yet".
+- **Cost:** the answer about each method without an argument reads whether its name is that of a test, and each check of a program with tests
+  asks the summary of each method that a test reaches. The programs of the test files had six tests that have or get an effect, and each one got
+  the statement. At level 2, each test, each method that declares and each C function without the pure declaration has the code of the check.
+  So a test has other code at level 2 than at the levels 1 and 0, and the first test run at another level compiles each test again.
+- **Shown by:** "a method declares that it has no effect outside of the program, and a test declares it without a statement" in
+  [CheckerTest.jl](../../test/CheckerTest.jl), "a declaration counts where the compiler can not say, and an edit of it reaches the summaries that
+  read it" in [QuestionTest.jl](../../test/QuestionTest.jl), and "a test with an effect outside of the program does not run, unless it declares
+  the effect" in [NewServerTest.jl](../../test/NewServerTest.jl), where the answers of an edit are those of the server in Julia. The check of a
+  run: "a run at level 2 ends when a method that declares `no_outside_effect` reaches a C function" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia and with the code of the three levels, "a run at level 2 ends when a test or a
+  method that declares `no_outside_effect` reaches a C function" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a
+  report, an instance and a new name, and "an executable checks a declaration `no_outside_effect` at the safety level 2, with the names of its
+  build" in [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of
+  [ConditionComparison.jl](../../test/ConditionComparison.jl) edits the declarations of a program that reaches a C function, and each test gives
+  the outcome of stock Julia at level 2 and of an empty store at each level: 8 rounds end 1,180 runs at the declaration of a method and 3,866 at
+  the declaration of a test, with no difference. The comparison `questions` compares the fact of methods that declare. A call of a method that
+  declares takes 1.02 times the time of level 0 at level 2, by [declaration-costs.jl](../../probe/declaration-costs.jl).
+
+## 123. A method declares what it changes, and the declaration counts where the compiler can not say
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl), [Parser.gl](../../compiler/Parser.gl),
+[FactsAnswer.gl](../../server/FactsAnswer.gl), [LlvmText.gl](../../compiler/LlvmText.gl), [Machine.c](../../runtime/Machine.c) and
+[ConditionChecks.jl](../../src/ConditionChecks.jl)** by step 3 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, with the arguments and the
+fields as its declaration and a hash at level 2: the owner, 2026-12-19. The data of a summary, the two words, the values without a name, where
+a declaration counts, the two rules, and what the hash reads: a proposal.** The fact "reads only" of
+[decision 105](#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change) has what a method can change: the objects
+of its arguments, and now the fields.
+
+```julia
+function add_item!(counter::Counter, item::Int)      # the compiler finds: the field `Counter.total` of `counter`, and the parts of `counter`
+    push!(counter.items, item)
+    counter.total = counter.total + item
+    return nothing
+end
+
+function sum_shapes(shapes::Vector{Shape}, counter::Counter)   # unknown by the compiler: `measure(shape)` selects its method
+    declares(writes, counter)                                   # by the declaration: it can change `counter`, and it keeps `shapes`
+    for shape in shapes
+        add_item!(counter, measure(shape))
+    end
+    return counter.total
+end
+
+function get_size(shapes::Vector{Shape})             # a condition can call it, because it declares the two facts
+    declares(reads_only)
+    declares(no_outside_effect)
+    return measure(shapes[1])
+end
+```
+
+- **The fact has no second number.** A yes says that the method changes nothing. A no has the objects of the arguments that the method can
+  change, those of them that a write of an array can change, and the fields that an assignment can change in these objects.
+- **A field is a text,** as `Counter.total`, from the step of the assignment. The fields of a summary are in the order of their texts, so two
+  ways to the same program give the same answer. A write of an array names no field: an assignment to an element, `push!`, `pop!`, and a C
+  function without the pure declaration, which can change each array that it gets.
+- **Two words.** `declares(reads_only)` says that the method changes no object of its arguments. `declares(writes, counter, Shape.size)` names
+  all that the method can change. An argument is its object with each part, and each kind of change. A field of a struct that can change is
+  this field in each object that the method reaches from its arguments. A method has one of the two words, and a method that changes the
+  memory of the run can have none.
+- **A `declares` takes values without a name,** after the word and before each value with a name. A list of arguments has no name to give.
+  The store keeps such a value as each other use: an argument by its place, and a struct and a field by their numbers, so a new name is in
+  the text.
+- **A declaration counts where the compiler can not say.** This is where the objects of the method are unknown, and where the compiler finds
+  more changes than the declared ones. The second case comes from a call of a method that declares: the compiler knows what this method
+  keeps, and it does not know what the changed objects hold after the call, so it lets them hold each object that the call reaches. The
+  summary then has the declared changes, and says that they come from the declaration. When the objects are unknown, the result can be or
+  hold each argument, which is never wrong.
+- **The rule of a declaration** is in `ASK_FUNCTION`, as that of [decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement).
+  A step that changes an object or a field that the declaration does not have is an error at this step, and so is a step that changes the
+  memory of the run. The rule reads what the steps of the method show. A call of a method that declares changes what that method declares. A
+  call about which nothing is known changes nothing for the rule, the result of each of the two is a new value, and the call puts no object
+  into another one. The compiler can not say more there, and the run at level 2 checks it. A `declares` gets a warning when the compiler finds
+  no more changes than the declared ones.
+- **The rule of a condition has its unknown.** A condition that calls a method about which the compiler can not say that it only reads has an
+  error. Before, the compiler accepted it. The method can declare `reads_only` and `no_outside_effect`, and then the condition can call it. A
+  method that declares `writes` is an error in a condition when the call gives it an object of an argument.
+- **The run at level 2 compares the content of each kept argument** at the start and at each end of a method that declares. The number of a
+  content reads each value that the argument reaches, without a field that the declaration names
+  ([machine-code.md](../package/compiler/machine-code.md#the-content-of-an-argument)). Two different numbers end the run, and the fault has
+  the place of the argument. A second word of the machine holds the method that declares, and `GC.gc`, `fix_address!`, `free_address!` and
+  `objectid` of a value that can change end the run while it is not 0. Stock Julia has the same check from `add_condition_checks`.
+- **A kept argument that shares an object with a declared argument has no check.** The declaration lets the method change each object that a
+  declared argument reaches at the start of the call, and such an object can also be behind a kept argument.
+- **Three limits of this check.** It compares the start with the end, so a method that changes a value and gives it the old content back has no
+  fault. It does not walk through a field that the declaration names, so it does not see an object that only this field reaches. And a struct
+  that can not change is read one time for each place that holds it, so a large value of such structs with many shared parts is slow.
+- **Cost:** the number of a content reads each kept argument two times for each call. A call with small arguments takes about 56 ns more at
+  level 2, and an array of numbers about 1.2 ns for each number. A method that reads one number of an array of 1,000 numbers takes 156 times
+  the time of level 0. So the limit of 2 times that the plan has for a call of a method that declares does not hold for this fact. The plan
+  has a proposal of a limit for each call and for each 8 bytes of a kept argument. The levels 1 and 0 have none of this code.
+- **Rejected:** a check at each write. Each assignment of the program then has more code at level 2, and the check must know which objects
+  existed before the call. **Rejected:** a walk at the end that leaves out what the declared arguments reach at that time. A method that puts
+  a kept object into a declared one, as `push!(result, shapes[1])`, then gets a fault that is wrong. **Rejected:** a set of the declared
+  objects that the run keeps from the start to the end. A search of the memory moves the objects, so the search must then keep the set right.
+- **Rejected:** a name for each value, such as `declares(writes, argument = counter)`, which says nothing more. **Rejected:** a path of an
+  argument, such as `counter.total`. The computed fields are pairs of a struct and a field, and a path needs an object for each field of each
+  argument. **Rejected:** a rule of a declaration that reads each object that a call can reach. The objects of a caller of a method that
+  declares then hold each other, and a method with the same declaration as the method that it calls gets an error.
+- **A limit:** a call with a value of an open type selects its method when the program runs, also when one method fits, so no declaration says
+  what such a call changes. A condition with such a call has an error that says so, and the way out is a test with `isa` before the call.
+  The block `methods f(T)` has the methods that the call can reach, so a later step can give the call the facts of these methods.
+  **A second limit:** the compiler does not know the types of the objects of a summary. So it lets a changed object hold an object that its
+  type can not hold, and a method that calls a method that declares gets more changes than it has. Its own `declares` says less, and counts.
+  The fact about references of the plan says later what a call puts into its arguments.
+- **Shown by:** "each form of a write gives its argument or its field" and "a declaration of what a method changes counts where the compiler
+  can not say" in [QuestionTest.jl](../../test/QuestionTest.jl), "a method declares what it changes" in
+  [CheckerTest.jl](../../test/CheckerTest.jl), with each form of the two words, each error of the two rules and each warning, "explain gives
+  the facts of a method, each with its cause" in [NewServerTest.jl](../../test/NewServerTest.jl), and "the `declares` of a method is a part of
+  its own" in [BinderTest.jl](../../test/BinderTest.jl), with a new name of a struct and of a field. The check of the run: "a run at level 2
+  ends when a method that declares what it changes writes more" in [LanguageTest.jl](../../test/LanguageTest.jl), against stock Julia and
+  at the three levels, and in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a report and an instance; "the number of a
+  content reads each kind of value, and it does not depend on an address" in `LanguageTest.jl`, with each setting of the memory; and "an
+  executable checks a declaration of what a method changes at the safety level 2, with the names of its build" in
+  [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of [ConditionComparison.jl](../../test/ConditionComparison.jl)
+  edits the declarations of a method whose call changes a field of its argument or the memory of the run, or only reads, behind a call that
+  selects its method: 8 rounds end 542 runs at such a declaration, with the outcome of stock Julia and of an empty store. The comparison
+  `questions` compares the fields of each summary and the fact of methods that declare the two words: 8 rounds give no difference in 5,409,253
+  answers. The costs are from [declaration-costs.jl](../../probe/declaration-costs.jl).
 
 ## Open decisions
 

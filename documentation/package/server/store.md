@@ -60,12 +60,12 @@ memory, and not in the store.
 
 ## The store of the server in the language
 
-The form has the number 103, and 22 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The form has the number 105, and 22 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
 Each text of this store has a number, and equal texts have the same one: names, contents, places and answers. A name in a row is the number of
-its text. A thing is the number of its long number. The number of a question is the number of its name, times 32, plus its kind.
+its text. A thing is the number of its long number. The number of a question is the number of its name, times 64, plus its kind.
 
 | Table | What a row is |
 | --- | --- |
@@ -77,7 +77,7 @@ its text. A thing is the number of its long number. The number of a question is 
 | `saves` | the hash of the files of each program that `save` wrote or that `load` read |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
 | `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away |
-| `contents` | what a content says: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and whether it has a use of a field without a number |
+| `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and whether it has a use of a field without a number |
 | `users` | which thing used another one, or a name, in any program |
 | `places` | the key that a thing had in a group in any program |
 | `checks` | what a compiler knows about a program; `parent` is the check that it was made from |

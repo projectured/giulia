@@ -37,7 +37,9 @@ function get_c_library(names::TextTable, slot::Int)
 end
 
 # The text for LLVM of the function that gives the address of a C function. The text has the version of the library and what the program
-# declares about the function. So when one of them changes, the slot gets another key, and no result of a test with the old key holds.
+# declares about the function. So when one of them changes, the slot gets another key, and no result of a test with the old key holds. A call
+# of the C function runs this code first. So at the safety level 2, the code of a function without the pure declaration checks the declaration
+# that is active in the run.
 function write_c_function(program::Program, slot::Int)
     requires(starts_with(get_text(program.names, slot), C_SLOT_START))
     library = ask_tree(program, get_number!(program.names, get_c_library(program.names, slot)))
@@ -49,14 +51,35 @@ function write_c_function(program::Program, slot::Int)
     version = ask(program, ASK_LIBRARY, value.name)
     bytes = UInt8[]
     append_text!(bytes, combine_texts(["; the version of the library is ", version, "\n"]))
+    check = ""
     if is_c_function_pure(program, slot)
         append_text!(bytes, "; the result depends only on the arguments\n")
+    elseif get_safety_level(program) == 2
+        check = write_declaration_check()
     end
     append_c_text!(bytes, "@library", file_name)
     append_c_text!(bytes, "@name", get_c_name(program.names, slot))
     append_text!(bytes, combine_texts(["define ptr @f\$0(ptr %table) #0 {\n  %k = getelementptr i8, ptr %table, i64 -\$0\n  store i8 1, ptr %k\n",
-        read_machine(9), "  %r = call ptr %f(ptr %table, i64 \$0, ptr @library, ptr @name)\n  ret ptr %r\n}\n", LLVM_ATTRIBUTES]))
+        check, read_machine(9), "  %r = call ptr %f(ptr %table, i64 \$0, ptr @library, ptr @name)\n  ret ptr %r\n}\n", LLVM_ATTRIBUTES]))
     return make_text(bytes)
+end
+
+# The lines of the code of a C function that end the run when a declaration `no_outside_effect` is active: the word of the machine is then
+# not 0. The fault has the word, and the address of the name of the C function.
+function write_declaration_check()
+    return combine_texts(["  %machine = load ptr, ptr %table
+  %word = getelementptr i64, ptr %machine, i64 ", make_number_text(ACTIVE_DECLARATION_PLACE - 1), "
+  %declaration = load i64, ptr %word
+  %is_free = icmp eq i64 %declaration, 0
+  br i1 %is_free, label %free, label %declared
+declared:
+  %stop_entry = getelementptr ptr, ptr %machine, i64 2
+  %stop = load ptr, ptr %stop_entry
+  %function_name = ptrtoint ptr @name to i64
+  call void %stop(ptr %table, i64 ", make_number_text(FAULT_DECLARES), ", i64 %declaration, i64 %function_name)
+  unreachable
+free:
+"])
 end
 
 # A constant in LLVM with the bytes of a text and a zero byte.

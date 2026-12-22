@@ -2,7 +2,8 @@
 
 > **Status (2026-12-20):** a roadmap, approved by the owner on 2026-12-20. It is written after a discussion with the owner, who made its
 > decisions 1 to 6 on the same day (section 2). It starts no work: each stage is a plan of its own, which this roadmap names. The owner decides
-> when a stage starts.
+> when a stage starts. The plan of stage 1 is [a store copies the versions of another store](a-store-copies-the-versions-of-another-store.md),
+> which the owner approved on 2026-12-20. It changed one rule of section 5.2, and the form of the name of a branch of another store.
 
 ## 1. The goal
 
@@ -50,6 +51,11 @@ The other decisions are proposals of the assistant. The owner approved them with
 | 12 | A library is a program with a branch of its own, and a program that uses it merges it. Decisions [56](../../documentation/design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) and [87](../../documentation/design/architecture-decisions.md#87-the-tools-are-a-program-of-their-own) use this for the branches `library` and `tools`. | A library as a kind of thing inside a program. That is a module system, which decision 87 rejected. |
 | 13 | A take is an edit. It gives the things that it names the versions that they have in another program, and it records no origin. | A merge of a part, with an origin. The next merge of the whole programs then reads the other program as known, and deletes each thing that the take left out. |
 | 14 | One store reaches another one through the command `giulia` of that store. For another computer, `ssh` starts this command. | A server of Giulia that listens on the network. It needs accounts, a secret channel and a protocol of its own, and `ssh` has them. |
+| 15 | A store has an identifier, and the small number of a thing has two parts: the identifier of the store that made the thing, and a count of that store. So no merge gives a thing a new number. A text shows the identifier only when two things with one name also have one count. | A number that is read relative to the store that shows it. `giulia save` writes the text into git, and two stores must write the same files for one version. Also rejected: only the rule of today, in which a merge gives one of two things a new number. With merges in both directions, each store then gives the thing of the other store a new number. |
+
+Proposal 15 answers a question of the owner of 2026-12-20: "Would it help if there was a store identifier and short numbers would be understood
+relative to that? So if two stores use 413 for wrap and they would conflict the system can still differentiate?" The owner approved the proposal
+on the same day ("yes, add it and push").
 
 ## 3. Where the system stands
 
@@ -77,6 +83,7 @@ What exists for the goal, and what does not:
 | a branch that loses no edit | `giulia load` moves a branch only to a program that has all its edits. | The same rule for a request of another store. |
 | what a store keeps | `collect` keeps what the branches of its own store need ([store.md](../../documentation/package/server/store.md#what-collect-deletes)). | A record of what another store builds on. |
 | a part of a program | A merge takes all edits since the last common program. | A way to take one function or one library. |
+| a small number that stays | Two stores can give one number to two things, and a merge then gives one of them a new number. | A number that no merge changes. |
 
 ## 4. The model
 
@@ -117,8 +124,9 @@ The name is a new part of a program, which is a row of `programs`. Two versions 
 version of each part of each thing, and the same origins.
 
 - **No number of the store is in the name.** The numbers of a program, of a text and of a slot differ between two stores.
-- **The small number of a thing is in the name,** because it is a part of the thing with versions of its own
-  ([decision 44](../../documentation/design/architecture-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)).
+- **The small number of a thing is in the name,** because it is a part of the thing
+  ([decision 44](../../documentation/design/architecture-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)). With the
+  identifier of its store, it is equal in each store ([section 5.6](#56-the-identifier-of-a-store-and-the-small-numbers)).
 - **The cost of a name follows the edit,** and not the size of the program.
 - **`collect` joins programs.** The origins that a name was made from must stay true after it.
 
@@ -141,7 +149,9 @@ A copy brings the versions that a store does not have from another store.
 - **A store gives only the branches that its person shares.** One person with two computers shares all of them.
 - **The way** is the command `giulia` of the other store, which `ssh` starts on another computer (proposal 14). The answer is a stream of bytes
   with a form of its own, which has a number. So a file can carry it, and two stores of different forms can copy.
-- **`collect` keeps** the version that each record of a branch of another store names, and each version from which a merge with it can start.
+- **`collect` keeps** each version that another store also has, as it keeps the program of each commit of git. The version of each record
+  alone is not enough: [the plan of stage 1](a-store-copies-the-versions-of-another-store.md#34-what-a-store-keeps) shows a merge that then
+  starts from a wrong version.
 
 ### 5.3 The branch of another store, and the common program
 
@@ -159,8 +169,8 @@ copy changes this record.
 A take is an edit of my program (proposal 13). The names of the commands are a question of the plan.
 
 ```
-Bob:    take wrap clamp from alice/main      # two definitions, without the rest of her program
-Alice:  take from bob/main into library      # only the things that the branch `library` already has
+Bob:    take wrap clamp from alice:main      # two definitions, without the rest of her program
+Alice:  take from bob:main into library      # only the things that the branch `library` already has
 ```
 
 - **It takes effect completely, or not at all,** and it runs the tests that it reaches, as each edit does.
@@ -183,16 +193,52 @@ So a result of one store holds in another store. But the store that gets a resul
 - **An answer of the compiler is a result too,** and it holds for one compiler.
 - **A result of a store that is not named does not come in.**
 
+### 5.6 The identifier of a store, and the small numbers
+
+A store has an identifier, which is a new part of the store (proposal 15). Three parts of this roadmap use it:
+
+| Use | Section |
+|---|---|
+| the small number of each thing that the store makes | this section |
+| the record of a branch of another store | 5.3 |
+| the stores whose results a store accepts | 5.5 |
+
+The system never takes one thing for another one, because each thing has its long number, and each content uses only long numbers. The small
+number is for the text that an agent reads and writes. Today a merge must change a small number when two stores used the same one:
+
+```
+today             Alice makes clamp → 413        Bob makes wrap → 413
+                  after the merge of Alice, in her store:   clamp 413, wrap 414
+                  after the merge of Bob, in his store:     wrap 413, clamp 414
+
+with the store    Alice makes clamp → a·413      Bob makes wrap → b·413
+                  after each merge, in both stores:         clamp a·413, wrap b·413
+```
+
+- **A number does not change after the thing is made.** So a merge of two stores with different identifiers has no work for the numbers.
+- **The text follows the program, and not the store that shows it.** `giulia save` writes the text into git, so two stores must write the same
+  files for one version. The rule has three cases:
+  - A name stands without a number when one thing has the name. This is the normal case, and it does not change.
+  - A name has the count, as in `wrap₄₁₃`, when more than one thing has the name.
+  - A name also has the identifier of the store only when two things with one name have one count.
+- **The form `a·413` is only the form of this example.** The form of the identifier in a text is a question of the plan, and it comes last.
+- **Two stores with one identifier** keep the rule of today: the merge gives one of the two things a new number.
+
+The plan of stage 1 decides the rest: how a store gets an identifier that no other store has, and what the things from before the identifier
+get. A short random identifier can meet another one. The store that gives the first copy can also give the identifier, which is then the only
+one in a family of stores.
+
 ## 6. The stages
 
 The number of stages is fixed. A stage is done when its sentence *Done when* holds. Each stage is a new plan.
 
-- [ ] **Stage 1: the copy of versions.** Sections 5.1 and 5.2, and the record of section 5.3. It serves one person with two computers.
-  *Plans:* a new plan. It starts with a probe of the name of a version, and of two stores that both merge the same two versions.
+- [ ] **Stage 1: the copy of versions.** Sections 5.1, 5.2 and 5.6, and the record of section 5.3. It serves one person with two computers.
+  *Plans:* [a store copies the versions of another store](a-store-copies-the-versions-of-another-store.md), approved by the owner on
+  2026-12-20. It starts with a probe of the name of a version, and of two stores that both merge the same two versions.
   *Done when* two stores in two containers start from one program, make 100 random edits each, copy in both directions, and each one merges in
-  its own way. Then each version has the same name and the same data in both stores, no copy changed what a store had, each store runs a version
-  of the other one with the same outcomes of the tests, the time of a copy follows what is new, and a merge finds its common versions after a
-  `collect` in both stores.
+  its own way. Then each version has the same name and the same data in both stores, no copy changed what a store had, no merge gave a thing a
+  new small number, each store runs a version of the other one with the same outcomes of the tests, the time of a copy follows what is new, and
+  a merge finds its common versions after a `collect` in both stores.
 - [ ] **Stage 2: the common program of a team.** Section 5.3: the branches that a store shares, and the request for a move.
   *Plans:* a new plan.
   *Done when* two members ask the store of the common program for a move at the same time. One move passes, and the other one passes after a
@@ -235,10 +281,11 @@ and the tools branches of a store, in its stage 2. After that stage, a copy of t
 
 ## 9. Risks
 
-- **The small numbers of two stores meet.** Both stores count on from the common ground, so a new thing of Alice often has the number of a new
-  thing of Bob. A merge gives the thing of the source a new number, and this is never a conflict
-  ([program.md](../../documentation/package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). But with merges in both directions,
-  one thing can have two numbers in the two stores for some time. The probe of stage 1 counts each conflict that no person made.
+- **The small numbers of two stores meet.** Today both stores count on from the common ground, so a new thing of Alice often has the number of
+  a new thing of Bob, and a merge gives one of them a new number
+  ([program.md](../../documentation/package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). Proposal 15 removes this cause: a
+  number has the identifier of its store. Two stores with one identifier are the risk that stays, and the rule of today holds for them. The
+  probe of stage 1 still runs two stores that both merge the same two versions, and it counts each conflict that no person made.
 - **The function of the name can not change.** Another function gives each old version another name. So the name has the number of its form, and
   stage 1 fixes the function with a probe before a store shares its first version.
 - **Two compilers.** A content that a newer compiler accepts can be an error in an older one. The store that gets the version says so at the

@@ -63,8 +63,10 @@ function answer_request(store::Store, holder::Holder, arguments::Vector{String},
         return answer_stop(store, parameters[1])
     elseif command == "instances" && count == 0
         return answer_instances(store)
-    elseif command == "explain" && count == 2
+    elseif command == "explain" && count == 2 && parameters[2] != FACTS_OPTION
         return answer_explanation(store, holder, parameters[1], parameters[2], level)
+    elseif command == "explain" && count == 3 && parameters[3] == FACTS_OPTION
+        return answer_facts(store, holder, parameters[1], parameters[2])
     elseif command == "save" && count == 2
         return answer_save(store, holder, parameters[1], parameters[2])
     elseif command == "write-seed" && count == 2

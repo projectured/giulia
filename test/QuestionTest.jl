@@ -14,7 +14,7 @@ function run_change!(change, server)
     report = run_branch_tests!(server, "main")
     (; checked) = server.branches["main"]
     (; program) = checked.questions
-    analysed = [get_name(program, question) for question in program.questions[program.computed] if question.kind == Compiler.ASK_FUNCTION]
+    analysed = [get_name(program, question) for question in program.questions[program.computed] if question.kind == Compiler.ASK_BODY]
     (; outcomes, obstacles, compiled, ran) = name_report(report)
     return (; analysed = show_slots(checked, filter(slot -> haskey(checked.program.definitions, slot), analysed)), compiled, ran,
             stopped = Set(keys(obstacles)), failed = Set(test for (test, (outcome, _)) in outcomes if outcome != "passed"))
@@ -86,33 +86,583 @@ end
              "function is_full(values::Vector{Int})\n return get_count(values) > 10\nend\n" *
              "function k(values::Vector{Int})\n requires(is_full(values))\n return 1\nend\n"
     questions = Giulia.Questions()
-    "Check a program after the one before, and return the functions that the compiler analysed again, and the errors."
+    "Check a program after the one before, and return the bodies that the compiler checked again, the functions whose rules it ran again, and the errors."
     function check_edit(text)
         program = make_program(text * others)
         return @lock Giulia.COMPILER_LOCK begin
             empty!(questions.program.computed)
             Giulia.use_program!(questions, program)
             checks = Dict(slot => Giulia.make_check(questions, slot) for slot in keys(program.definitions))
-            (; names) = questions.program
-            analysed = Set(names.texts[question.name] for question in questions.program.questions[questions.program.computed]
-                           if question.kind == Compiler.ASK_FUNCTION)
-            (; analysed, errors = Dict(slot => [(error.line, error.message) for error in check.errors] for (slot, check) in checks if !is_valid(check)))
+            (; names, computed) = questions.program
+            list_computed(kind) = Set(names.texts[question.name] for question in questions.program.questions[computed] if question.kind == kind)
+            (; bodies = list_computed(Compiler.ASK_BODY), analysed = list_computed(Compiler.ASK_FUNCTION),
+             errors = Dict(slot => [(error.line, error.message) for error in check.errors] for (slot, check) in checks if !is_valid(check)))
         end
     end
     vector_slots(names...) = Set("$name(Vector{Int})" for name in names)
-    @test check_edit(reader) == (; analysed = vector_slots("get_count", "f", "g", "h", "is_full", "k"), errors = Dict())
+    all_slots = vector_slots("get_count", "f", "g", "h", "is_full", "k")
+    @test check_edit(reader) == (; bodies = all_slots, analysed = all_slots, errors = Dict())
     writer = replace(reader, " return length" => " push!(values, 0)\n return length")
-    @test check_edit(writer) == (; analysed = vector_slots("get_count", "f", "k"),
+    # The body of a method with a condition keeps its answer, and only the rule of its condition runs again.
+    @test check_edit(writer) == (; bodies = vector_slots("get_count"), analysed = vector_slots("get_count", "f", "k"),
                                  errors = Dict("f(Vector{Int})" => [(2, "a `requires` only reads, get_count(Vector{Int}) can change values")],
                                                "k(Vector{Int})" => [(2, "a `requires` only reads, is_full(Vector{Int}) can change values")]))
     # The answers about the first program are known again.
-    @test check_edit(reader) == (; analysed = Set{String}(), errors = Dict())
+    @test check_edit(reader) == (; bodies = Set{String}(), analysed = Set{String}(), errors = Dict())
     # A new body that writes no more than the one before reaches no condition.
-    @test check_edit(replace(reader, "length(values)" => "length(values) + 1")) == (; analysed = vector_slots("get_count"), errors = Dict())
+    @test check_edit(replace(reader, "length(values)" => "length(values) + 1")) ==
+          (; bodies = vector_slots("get_count"), analysed = vector_slots("get_count"), errors = Dict())
+end
+
+@testset "the cycles of calls are data, and a summary reads the summaries of the methods that its method calls" begin
+    walks = """
+        function first_step(values::Vector{Int}, count::Int)::Int
+            if count == 0
+                return 0
+            end
+            return second_step(values, count - 1)
+        end
+        function second_step(values::Vector{Int}, count::Int)::Int
+            push!(values, count)
+            return first_step(values, count)
+        end
+        function count_down(count::Int)::Int
+            if count == 0
+                return 0
+            end
+            return count_down(count - 1)
+        end
+        function repeat_walk(values::Vector{Int}, count::Int = 2)::Int
+            if count == 0
+                return length(values)
+            end
+            return repeat_walk(values)
+        end
+        function start(values::Vector{Int})
+            return first_step(values, 3) + count_down(2) + repeat_walk(values, 1)
+        end
+        """
+    program = ask_about(walks)
+    @test get_answer(program, Compiler.ASK_ALL_METHODS, "module") ==
+          "count_down(Int)\nfirst_step(Vector{Int}, Int)\nrepeat_walk(Vector{Int}, Int)\nsecond_step(Vector{Int}, Int)\nstart(Vector{Int})"
+    @test get_answer(program, Compiler.ASK_CALLS, "start(Vector{Int})") == "count_down(Int)\nfirst_step(Vector{Int}, Int)\nrepeat_walk(Vector{Int}, Int)"
+    # A method that calls itself is a cycle, and a method of default values is in the cycle of its method.
+    @test get_answer(program, Compiler.ASK_CYCLES, "module") == "count_down(Int)\n\ndefault repeat_walk(Vector{Int})\nrepeat_walk(Vector{Int}, Int)\n\n" *
+                                                                "first_step(Vector{Int}, Int)\nsecond_step(Vector{Int}, Int)"
+    @test get_answer(program, Compiler.ASK_CYCLE, "second_step(Vector{Int}, Int)") == "first_step(Vector{Int}, Int)\nsecond_step(Vector{Int}, Int)"
+    @test get_answer(program, Compiler.ASK_CYCLE, "start(Vector{Int})") == ""
+    read_changed(slot) = (summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)); (summary.is_known, summary.changed))
+    # The object of the first argument has the bit 1. Each method of a cycle can change what one of them changes.
+    @test read_changed("first_step(Vector{Int}, Int)") == read_changed("second_step(Vector{Int}, Int)") == read_changed("start(Vector{Int})") == (true, 1)
+    @test read_changed("count_down(Int)") == read_changed("repeat_walk(Vector{Int}, Int)") == read_changed("default repeat_walk(Vector{Int})") == (true, 0)
+
+    chain = Dict("leaf(Vector{Int})" => "function leaf(values::Vector{Int})\n return length(values)\nend",
+                 "f(Vector{Int}, Int)" => "function f(values::Vector{Int}, count::Int)::Int\n return leaf(values) + count\nend",
+                 "g(Vector{Int}, Int)" => "function g(values::Vector{Int}, count::Int)::Int\n return f(values, count)\nend",
+                 "h(Vector{Int})" => "function h(values::Vector{Int})\n return g(values, 1)\nend",
+                 "other(Vector{Int})" => "function other(values::Vector{Int})\n return leaf(values)\nend")
+    slots = sort!(collect(keys(chain)))
+    program = ask_about(join((chain[slot] for slot in slots), '\n'))
+    read_all_changed() = [read_changed(slot)[2] for slot in slots]
+    @test read_all_changed() == [0, 0, 0, 0, 0]
+    "Give a method another text, and return the questions of some kinds that the compiler computed again, and what each method can change."
+    function edit(slot, text)
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        changed = read_all_changed()
+        list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
+        return (; cycles = list_computed(Compiler.ASK_CYCLE), cycle_facts = list_computed(Compiler.ASK_CYCLE_FACTS), summaries = list_computed(Compiler.ASK_SUMMARY), changed)
+    end
+    # A new cycle of `f` and `g`: each method asks for its cycle again, and only the two methods of the cycle solve again.
+    in_cycle = "function f(values::Vector{Int}, count::Int)::Int\n if count == 0\n  return 0\n end\n return g(values, count - 1) + leaf(values)\nend"
+    @test edit("f(Vector{Int}, Int)", in_cycle) ==
+          (; cycles = slots, cycle_facts = ["f(Vector{Int}, Int)"], summaries = ["f(Vector{Int}, Int)", "g(Vector{Int}, Int)"], changed = [0, 0, 0, 0, 0])
+    # A method outside of the cycle begins to write: the cycles stay, and each method that reaches it solves again.
+    @test edit("leaf(Vector{Int})", "function leaf(values::Vector{Int})\n push!(values, 0)\n return length(values)\nend") ==
+          (; cycles = String[], cycle_facts = ["f(Vector{Int}, Int)"], summaries = slots, changed = [1, 1, 1, 1, 1])
+    # The cycle goes away: the answers about the cycles of the first program are known again, the two methods solve again, each one alone, and
+    # their callers keep their summaries. The facts of the cycle that went away get an empty answer, which no summary reads.
+    @test edit("f(Vector{Int}, Int)", chain["f(Vector{Int}, Int)"]) ==
+          (; cycles = String[], cycle_facts = ["f(Vector{Int}, Int)"], summaries = ["f(Vector{Int}, Int)", "g(Vector{Int}, Int)"], changed = [1, 1, 1, 1, 1])
+    @test get_answer(program, Compiler.ASK_CYCLE_FACTS, "f(Vector{Int}, Int)") == ""
+end
+
+@testset "a fact of a method is yes, no or unknown, and the question about a fact does not hold its cause" begin
+    source = """
+        function get_size(values::Vector{Int})
+            return length(values)
+        end
+        function add(values::Vector{Int}, value::Int)
+            total = get_size(values)
+            push!(values, value)
+            return total
+        end
+        function add_two(others::Vector{Int}, values::Vector{Int})
+            add(values, 1)
+            return get_size(others)
+        end
+        function show_two(others::Vector{Int}, values::Vector{Int})
+            return add_two(others, values) > 0
+        end
+        function clean(values::Vector{Int})
+            GC.gc()
+            return get_size(values)
+        end
+        function broken(values::Vector{Int})::Int
+            return missing_function(values)
+        end
+        function uses_broken(values::Vector{Int})
+            return get_size(values) + broken(values)
+        end
+        const LIBC = "libc.so.6"
+        function report(values::Vector{Int})
+            ccall((:getppid, LIBC), Int32, ())
+            return get_size(values)
+        end
+        function uses_both(values::Vector{Int})
+            return report(values) + broken(values)
+        end
+        """
+    program = ask_about(source)
+    slots = sort!(filter(endswith(")"), get_slots(program)))
+    @test slots == ["add(Vector{Int}, Int)", "add_two(Vector{Int}, Vector{Int})", "broken(Vector{Int})", "clean(Vector{Int})", "get_size(Vector{Int})",
+                    "report(Vector{Int})", "show_two(Vector{Int}, Vector{Int})", "uses_both(Vector{Int})", "uses_broken(Vector{Int})"]
+    yes, no, unknown = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN
+    read_fact(kind, slot) = Compiler.read_fact_value(get_answer(program, kind, slot))
+    """
+    For each method: whether it only reads, the objects of its arguments that it can change, whether it can change the memory of the run, and
+    whether it has no effect outside of the program.
+    """
+    read_facts() = [(read_fact(Compiler.ASK_READS_ONLY, slot), Compiler.read_fact_changes(get_answer(program, Compiler.ASK_READS_ONLY, slot)),
+                     Compiler.read_fact_run_change(get_answer(program, Compiler.ASK_READS_ONLY, slot)), read_fact(Compiler.ASK_NO_OUTSIDE_EFFECT, slot))
+                    for slot in slots]
+    # The object of the first argument has the bit 1, and the object of the second one the bit 2. `GC.gc` changes the memory of the run, which is
+    # no effect outside of the program. Only a C function is one, and it makes the fact a no also when nothing more is known about the method.
+    @test read_facts() == [(no, 1, false, yes), (no, 2, false, yes), (unknown, 0, false, unknown), (no, 0, true, yes), (yes, 0, false, yes),
+                           (yes, 0, false, no), (no, 2, false, yes), (unknown, 0, false, no), (unknown, 0, false, unknown)]
+    "The step that is the cause of a fact of a method: its kind and its name, or `nothing` when the method itself is the cause."
+    function find_cause(slot, fact)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        summary.causes[fact] == 0 && return nothing
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[fact])
+        return (cause.kind, program.names.texts[cause.name])
+    end
+    reads_only, no_outside_effect = Compiler.FACT_READS_ONLY, Compiler.FACT_NO_OUTSIDE_EFFECT
+    @test find_cause("add(Vector{Int}, Int)", reads_only) == (Compiler.STEP_STORE, "push!")
+    @test find_cause("add_two(Vector{Int}, Vector{Int})", reads_only) == (Compiler.STEP_CALL, "add(Vector{Int}, Int)")
+    @test find_cause("show_two(Vector{Int}, Vector{Int})", reads_only) == (Compiler.STEP_CALL, "add_two(Vector{Int}, Vector{Int})")
+    @test find_cause("clean(Vector{Int})", reads_only) == (Compiler.STEP_EFFECT, "GC.gc")
+    @test find_cause("report(Vector{Int})", no_outside_effect) == (Compiler.STEP_EFFECT, "ccall((:getppid, LIBC))")
+    @test find_cause("uses_broken(Vector{Int})", reads_only) == find_cause("uses_broken(Vector{Int})", no_outside_effect) == (Compiler.STEP_CALL, "broken(Vector{Int})")
+    # Each fact has the cause of its own value: the call that shows the effect, and the call about which nothing is known.
+    @test find_cause("uses_both(Vector{Int})", no_outside_effect) == (Compiler.STEP_CALL, "report(Vector{Int})")
+    @test find_cause("uses_both(Vector{Int})", reads_only) == (Compiler.STEP_CALL, "broken(Vector{Int})")
+    # A fact that is yes has no cause, and the cause of an unknown of a method with an error is the method itself.
+    @test [find_cause(slot, fact) for slot in ("get_size(Vector{Int})", "broken(Vector{Int})") for fact in (reads_only, no_outside_effect)] == fill(nothing, 4)
+    @test find_cause("add(Vector{Int}, Int)", no_outside_effect) === find_cause("clean(Vector{Int})", no_outside_effect) === nothing
+
+    "Give a method another text, and return the facts, and the questions of some kinds that the compiler computed again."
+    function edit(slot, text)
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        facts = read_facts()
+        list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
+        return (; facts, summaries = list_computed(Compiler.ASK_SUMMARY), reads_only = list_computed(Compiler.ASK_READS_ONLY),
+                no_outside_effect = list_computed(Compiler.ASK_NO_OUTSIDE_EFFECT))
+    end
+    first_facts = read_facts()
+    read_summary_text(slot) = get_answer(program, Compiler.ASK_SUMMARY, slot)
+    first_summary = read_summary_text("add(Vector{Int}, Int)")
+    # One call more before the `push!` moves the step that is the cause. The summary of `add` changes, so the summary of its caller and the
+    # facts of `add` are computed again, and they stay. So the summary of `show_two` and the facts of `add_two` have no new computation.
+    moved = "function add(values::Vector{Int}, value::Int)\n total = get_size(values) + get_size(values)\n push!(values, value)\n return total\nend"
+    @test edit("add(Vector{Int}, Int)", moved) == (; facts = first_facts, summaries = ["add(Vector{Int}, Int)", "add_two(Vector{Int}, Vector{Int})"],
+                                                   reads_only = ["add(Vector{Int}, Int)"], no_outside_effect = ["add(Vector{Int}, Int)"])
+    @test read_summary_text("add(Vector{Int}, Int)") != first_summary
+    @test find_cause("add(Vector{Int}, Int)", reads_only) == (Compiler.STEP_STORE, "push!")
+    # `add` writes no more: each method that reaches it only reads.
+    reaching = ["add(Vector{Int}, Int)", "add_two(Vector{Int}, Vector{Int})", "show_two(Vector{Int}, Vector{Int})"]
+    @test edit("add(Vector{Int}, Int)", "function add(values::Vector{Int}, value::Int)\n return get_size(values) + value\nend") ==
+          (; facts = [(yes, 0, false, yes), (yes, 0, false, yes), (unknown, 0, false, unknown), (no, 0, true, yes), (yes, 0, false, yes),
+                      (yes, 0, false, no), (yes, 0, false, yes), (unknown, 0, false, no), (unknown, 0, false, unknown)], summaries = reaching,
+             reads_only = reaching, no_outside_effect = reaching)
+    # The error of `broken` goes away, and `broken` has an effect outside: the other fact of each caller is yes now.
+    @test edit("broken(Vector{Int})", "function broken(values::Vector{Int})::Int\n return report(values)\nend").facts[[3, 8, 9]] == fill((yes, 0, false, no), 3)
+    @test find_cause("uses_broken(Vector{Int})", no_outside_effect) == (Compiler.STEP_CALL, "broken(Vector{Int})")
+    # `broken` calls `clean`: it changes the memory of the run, and so does each caller.
+    @test edit("broken(Vector{Int})", "function broken(values::Vector{Int})::Int\n return clean(values)\nend").facts[[3, 8, 9]] ==
+          [(no, 0, true, yes), (no, 0, true, no), (no, 0, true, yes)]
+end
+
+@testset "each form of a write gives its argument or its field" begin
+    source = """
+        const LIBC = "libc.so.6"
+        mutable struct Counter
+            total::Int
+            items::Vector{Int}
+        end
+        struct Holder
+            counter::Counter
+        end
+        function set_total!(counter::Counter, total::Int)
+            counter.total = total
+            return nothing
+        end
+        function set_item!(items::Vector{Int}, item::Int)
+            items[1] = item
+            return nothing
+        end
+        function add_item!(counter::Counter, item::Int)
+            push!(counter.items, item)
+            return nothing
+        end
+        function take_item!(items::Vector{Int})
+            return pop!(items)
+        end
+        function reset!(holder::Holder)
+            holder.counter.total = 0
+            return nothing
+        end
+        function read_bytes!(file::Int32, bytes::Vector{UInt8})
+            return ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 1)
+        end
+        function reset_both!(holder::Holder, items::Vector{Int})
+            reset!(holder)
+            set_item!(items, 0)
+            return nothing
+        end
+        function replace_items!(first::Counter, second::Counter)
+            second.items = first.items
+            set_total!(second, first.total)
+            return nothing
+        end
+        function make_counter(total::Int)
+            counter = Counter(0, Int[])
+            counter.total = total
+            set_total!(counter, total)
+            push!(counter.items, total)
+            return counter
+        end
+        function count_items(counter::Counter)
+            return length(counter.items)
+        end
+        """
+    program = ask_about(source)
+    yes, no = Compiler.FACT_YES, Compiler.FACT_NO
+    """
+    The fact "reads only" of a method: its value, the objects of its arguments that it can change, those of them that a write of an array can
+    change, and the fields.
+    """
+    function read_writes(slot)
+        answer = get_answer(program, Compiler.ASK_READS_ONLY, slot)
+        return (Compiler.read_fact_value(answer), Compiler.read_fact_changes(answer), Compiler.read_fact_array_changes(answer), Compiler.read_fact_fields(answer))
+    end
+    # The object of the first argument has the bit 1, and that of the second one the bit 2. The parts of an argument are 31 bits higher.
+    first, second, first_parts = 1, 2, 1 << 31
+    # An assignment to a field changes the object of the argument, and names the field.
+    @test read_writes("set_total!(Counter, Int)") == (no, first, 0, ["Counter.total"])
+    # An assignment to an element, `pop!`, and a C function without the pure declaration are writes of an array, and name no field.
+    @test read_writes("set_item!(Vector{Int}, Int)") == read_writes("take_item!(Vector{Int})") == (no, first, first, [])
+    @test read_writes("read_bytes!(Int32, Vector{UInt8})") == (no, second, second, [])
+    # `push!` to the array of a field changes the parts of the argument. A field of a part is a field of the parts.
+    @test read_writes("add_item!(Counter, Int)") == (no, first_parts, first_parts, [])
+    @test read_writes("reset!(Holder)") == (no, first_parts, 0, ["Counter.total"])
+    # A call gives its caller the objects and the fields of the called method. The fields are in the order of their texts. The parts that a call
+    # changes can hold each object that the call reaches, so the caller has the object of the argument with its parts.
+    @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.total"])
+    @test read_writes("replace_items!(Counter, Counter)") == (no, second, 0, ["Counter.items", "Counter.total"])
+    # A change of an object that the method made is no change of the summary, also through a call.
+    @test read_writes("make_counter(Int)") == read_writes("count_items(Counter)") == (yes, 0, 0, [])
+    # A new field of a called method reaches the summary of its caller.
+    Compiler.set_definition!(program, Compiler.get_number!(program.names, "reset!(Holder)"),
+                             "function reset!(holder::Holder)\n holder.counter.total = 0\n holder.counter.items = Int[]\n return nothing\nend")
+    Compiler.update_program!(program)
+    @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.items", "Counter.total"])
+end
+
+@testset "the exception of a `catch` can be each object that its method reaches" begin
+    source = """
+        mutable struct Counter
+            total::Int
+        end
+        struct Refused <: Exception
+            counter::Counter
+        end
+        function refuse(counter::Counter)
+            throw(Refused(counter))
+        end
+        function sum_caught(counter::Counter, values::Vector{Int})
+            sum = 0
+            try
+                refuse(counter)
+            catch
+                sum = 1
+            finally
+                sum = sum + values[1]
+            end
+            return sum
+        end
+        function keep_caught(counter::Counter, values::Vector{Int})
+            try
+                refuse(counter)
+            catch exception
+                return exception
+            end
+            return nothing
+        end
+        function change_caught!(counter::Counter, values::Vector{Int})
+            try
+                refuse(counter)
+            catch exception
+                if exception isa Refused
+                    exception.counter.total = 1
+                end
+            end
+            return nothing
+        end
+        function change_after!(counter::Counter, values::Vector{Int})
+            try
+                refuse(counter)
+            finally
+                values[1] = 2
+            end
+            return nothing
+        end
+        """
+    program = ask_about(source)
+    read_summary(slot) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    both = "(Counter, Vector{Int})"
+    counter, values = 1, 2
+    all = (counter | values) | (counter | values) << 31
+    # A throw changes nothing, so a method that throws an object of its argument only reads.
+    summary = read_summary("refuse(Counter)")
+    @test (summary.is_known, summary.changed, summary.values) == (true, 0, [Compiler.FACT_YES, Compiler.FACT_YES])
+    summary = read_summary("sum_caught$both")
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, [Compiler.FACT_YES, Compiler.FACT_YES])
+    # The result is the exception, which can be or hold each object of an argument. The method still changes nothing.
+    summary = read_summary("keep_caught$both")
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, all, all, [Compiler.FACT_YES, Compiler.FACT_YES])
+    # A write into the exception can change each object of an argument.
+    summary = read_summary("change_caught!$both")
+    @test (summary.is_known, summary.changed, summary.fields, summary.values) == (true, all, ["Counter.total"], [Compiler.FACT_NO, Compiler.FACT_YES])
+    summary = read_summary("change_after!$both")
+    @test (summary.changed, summary.array_changed, summary.values) == (values, values, [Compiler.FACT_NO, Compiler.FACT_YES])
+    # For the rule of a declaration, the exception is a new value: the compiler can not say more, and the run of level 2 checks it.
+    head = "function change_caught!(counter::Counter, values::Vector{Int})\n"
+    program = ask_about(replace(source, head => "$head    declares(reads_only)\n"))
+    answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, "change_caught!$both"))
+    @test answer.error_messages == []
+    summary = read_summary("change_caught!$both")
+    @test (summary.changed, summary.values[Compiler.FACT_READS_ONLY]) == (0, Compiler.FACT_DECLARED_YES)
+end
+
+@testset "a declaration counts where the compiler can not say, and an edit of it reaches the summaries that read it" begin
+    shapes = """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Circle <: Shape
+            size::Int
+        end
+        function describe(shape::Box)
+            return shape.size
+        end
+        function describe(shape::Circle)
+            return 0
+        end
+        """
+    texts = Dict("leaf(Shape)" => "function leaf(shape::Shape)\n return describe(shape)\nend",
+                 "other(Shape)" => "function other(shape::Shape)\n return 1\nend",
+                 "top(Box)" => "function top(box::Box)\n return other(box) + 1\nend",
+                 "user(Box)" => "function user(box::Box)\n return leaf(box)\nend")
+    slots = sort!(collect(keys(texts)))
+    program = ask_about(shapes * join((texts[slot] for slot in slots), '\n'))
+    yes, no, unknown, declared_yes, declared_no = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES, Compiler.FACT_DECLARED_NO
+    read_values() = [Compiler.read_fact_value(get_answer(program, Compiler.ASK_NO_OUTSIDE_EFFECT, slot)) for slot in slots]
+    # `leaf` calls `describe` with a value of an open type, so the call selects its method when the program runs, and the compiler can not say.
+    # `user` and `top` call with a value of an exact type, so the compiler knows their methods.
+    @test read_values() == [unknown, yes, yes, unknown]
+    "Give a method another text, and return the questions of two kinds that the compiler computed again, and the value of the fact of each method."
+    function edit(slot, text)
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        values = read_values()
+        list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
+        return (; local_facts = list_computed(Compiler.ASK_LOCAL_FACTS), summaries = list_computed(Compiler.ASK_SUMMARY), values)
+    end
+    declare(slot, word) = replace(texts[slot], "\n return" => "\n declares($word)\n return")
+    # The declaration is in the tree of the method, so its local facts are computed again. The fact of `leaf` comes from the declaration, and it
+    # is a yes for its caller.
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "no_outside_effect")) ==
+          (; local_facts = ["leaf(Shape)"], summaries = ["leaf(Shape)", "user(Box)"], values = [declared_yes, yes, yes, yes])
+    # The other word declares the effect, and the caller has the effect through its call.
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "outside_effect")) ==
+          (; local_facts = ["leaf(Shape)"], summaries = ["leaf(Shape)", "user(Box)"], values = [declared_no, yes, yes, no])
+    summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "user(Box)"))
+    cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, "user(Box)"), summary.causes[Compiler.FACT_NO_OUTSIDE_EFFECT])
+    @test (cause.kind, program.names.texts[cause.name]) == (Compiler.STEP_CALL, "leaf(Shape)")
+    # Where the compiler finds the value, a declaration changes nothing: the summary of `other` is computed again and stays, so that of its
+    # caller is not computed again.
+    @test edit("other(Shape)", declare("other(Shape)", "no_outside_effect")) ==
+          (; local_facts = ["other(Shape)"], summaries = ["other(Shape)"], values = [declared_no, yes, yes, no])
+    # The first texts again compute nothing: the answers of the first program are known.
+    @test edit("other(Shape)", texts["other(Shape)"]) == (; local_facts = String[], summaries = String[], values = [declared_no, yes, yes, no])
+    @test edit("leaf(Shape)", texts["leaf(Shape)"]) == (; local_facts = String[], summaries = String[], values = [unknown, yes, yes, unknown])
+end
+
+@testset "a declaration of what a method changes counts where the compiler can not say" begin
+    source = """
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Circle <: Shape
+            size::Int
+        end
+        mutable struct Counter
+            total::Int
+            items::Vector{Int}
+        end
+        function measure(shape::Box)
+            return shape.size
+        end
+        function measure(shape::Circle)
+            return 0
+        end
+        function sum_shapes(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})
+            for shape in shapes
+                counter.total = counter.total + measure(shape)
+            end
+            return counter.total
+        end
+        function sum_twice(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})
+            sum_shapes(shapes, counter, values)
+            return sum_shapes(shapes, counter, values)
+        end
+        function sum_all(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})
+            push!(counter.items, 1)
+            return sum_twice(shapes, counter, values)
+        end
+        """
+    program = ask_about(source)
+    yes, no, unknown, declared_yes, declared_no = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES, Compiler.FACT_DECLARED_NO
+    "The fact \"reads only\" of a method: its value, the objects that it can change, those that it can change as an array, and the fields."
+    function read_writes(slot)
+        answer = get_answer(program, Compiler.ASK_READS_ONLY, "$slot(Vector{Shape}, Counter, Vector{Int})")
+        return (Compiler.read_fact_value(answer), Compiler.read_fact_changes(answer), Compiler.read_fact_array_changes(answer), Compiler.read_fact_fields(answer))
+    end
+    "The summary of a method: what its result can be, and what its result can hold."
+    read_result(slot) = (summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "$slot(Vector{Shape}, Counter, Vector{Int})")); (summary.given, summary.held))
+    "Put some declarations at the start of a method."
+    function declare!(slot, declarations...)
+        text = match(Regex("function $slot\\(.*?\\nend\\n", "s"), source).match
+        lines = join(("\n    declares($declaration)" for declaration in declarations))
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, "$slot(Vector{Shape}, Counter, Vector{Int})"), replace(text, ")\n" => ")$lines\n"; count = 1))
+        Compiler.update_program!(program)
+    end
+    read_all() = [read_writes(slot) for slot in ("sum_shapes", "sum_twice", "sum_all")]
+    # The objects of the three arguments, and those of their parts, which are 31 bits higher.
+    shapes, counter, values = 1, 2, 4
+    parts(object) = object << 31
+    whole(object) = object | parts(object)
+    all = whole(shapes) | whole(counter) | whole(values)
+    # The call of `measure` selects its method when the program runs. So nothing is known about `sum_shapes`, and about each method that reaches it.
+    @test read_all() == fill((unknown, 0, 0, []), 3)
+    # The summary of a method that declares has the declared changes. An argument is its object with each part, and each kind of change.
+    declare!("sum_shapes", "writes, counter")
+    @test read_writes("sum_shapes") == (declared_no, whole(counter), whole(counter), [])
+    # The result of a method whose objects the compiler does not find can be each argument, and can hold each one.
+    @test read_result("sum_shapes") == (all, all)
+    # A caller of a method that declares is known. The objects that the call changes can hold each object that the call reaches, so the changes
+    # that the compiler finds for the caller are more than the declared ones.
+    @test read_writes("sum_twice") == read_writes("sum_all") == (no, all, all, [])
+    # The declaration of the caller says less, so it counts. The result stays the one that the compiler finds.
+    declare!("sum_twice", "writes, counter")
+    @test read_writes("sum_twice") == (declared_no, whole(counter), whole(counter), [])
+    @test read_result("sum_twice") == (0, 0)
+    @test read_writes("sum_all") == (no, all, all, [])
+    # A declared field can be in each object that the method reaches, so each argument can change, and only by this field.
+    declare!("sum_shapes", "writes, Counter.total")
+    @test read_writes("sum_shapes") == (declared_no, all, 0, ["Counter.total"])
+    declare!("sum_shapes", "writes, Counter.total, values")
+    @test read_writes("sum_shapes") == (declared_no, all, whole(values), ["Counter.total"])
+    # `reads_only` says that the method changes nothing. Then its callers change only what their own steps change.
+    declare!("sum_shapes", "reads_only")
+    @test read_writes("sum_shapes") == (declared_yes, 0, 0, [])
+    declare!("sum_twice")
+    @test read_writes("sum_twice") == (yes, 0, 0, [])
+    @test read_writes("sum_all") == (no, parts(counter), parts(counter), [])
+    # Where the compiler finds no more than the declaration, the declaration changes nothing.
+    declare!("sum_all", "writes, counter")
+    @test read_writes("sum_all") == (no, parts(counter), parts(counter), [])
+    # The first texts again: nothing is known.
+    foreach(declare!, ("sum_shapes", "sum_twice", "sum_all"))
+    @test read_all() == fill((unknown, 0, 0, []), 3)
+end
+
+@testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
+    program = ask_about(CompilerInJulia.SOURCE)
+    methods = split(get_answer(program, Compiler.ASK_ALL_METHODS, "module"), '\n')
+    ask_summaries() = foreach(slot -> get_answer(program, Compiler.ASK_SUMMARY, slot), methods)
+    ask_summaries()
+    "The methods that reach a method through calls, with the method itself."
+    function find_reaching(target)
+        callers = Dict{String,Vector{String}}()
+        for slot in methods, callee in split(get_answer(program, Compiler.ASK_CALLS, slot), '\n'; keepempty = false)
+            push!(get!(callers, callee, String[]), slot)
+        end
+        found, waiting = Set([target]), [target]
+        while !isempty(waiting)
+            for caller in get(callers, pop!(waiting), String[])
+                caller in found || (push!(found, caller); push!(waiting, caller))
+            end
+        end
+        return found
+    end
+    "Give a method another text, and return the methods whose summary the compiler computed again."
+    function edit(slot, text)
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        ask_summaries()
+        return Set(program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == Compiler.ASK_SUMMARY)
+    end
+    for slot in ("has_object(Int, Int)", "append_byte!(Vector{UInt8}, Int)")
+        text = get_part_text(slot)
+        reaching = find_reaching(slot)
+        @test 100 < length(reaching) < length(methods) - 100
+        # The method changes the memory of the run now, so each method that reaches it can get a new summary, and no other method.
+        computed = edit(slot, replace(text, r"\n    (?=\S)" => "\n    GC.gc()\n    "; count = 1))
+        @test slot in computed && issubset(computed, reaching) && length(computed) > 100
+        @test Compiler.read_fact_run_change(get_answer(program, Compiler.ASK_READS_ONLY, slot))
+        # The first text again: each answer of the first program is known, so no summary has a new computation.
+        @test isempty(edit(slot, text))
+    end
+end
+
+@testset "a long list of texts has the order of its bytes" begin
+    random = MersenneTwister(5)
+    for count in (0, 1, 16, 17, 100, 1000)
+        texts = [join(rand(random, ['a', 'b', 'Z', ' ', '(', 'é'], rand(random, 0:6))) for _ in 1:count]
+        sorted = copy(texts)
+        CompilerInJulia.sort_texts!(sorted)
+        @test sorted == sort(texts; by = codeunits)
+    end
 end
 
 @testset "a kept answer is the one of a new computation" begin
-    @test compare_questions(MersenneTwister(3), 500).different == 0
+    counts = compare_questions(MersenneTwister(3), 500)
+    @test counts.different == 0
+    # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
+    @test counts.cycle_edits >= 50 && counts.in_cycles >= 500
+    @test counts.changes >= 100 && counts.effects >= 100 && counts.unknown >= 100 && counts.functions >= counts.unknown + 1000
+    @test counts.declared_yes >= 20 && counts.declared_no >= 5
+    # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
+    @test counts.field_changes >= 30 && counts.declared_reads >= 8 && counts.declared_writes >= 20
 end
 
 "The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."
@@ -145,4 +695,39 @@ end
     @test describe_checks(checked.checks) == describe_checks(known.checks)
     # A program from before the new start gives its definitions again.
     @test Giulia.compute_function_key(Giulia.use_questions!(first_check), "wrap(Int)") == first_check.keys["wrap(Int)"] != known.keys["wrap(Int)"]
+end
+
+# A record holds the functions of the compiler that ran as its last read. A record of another compiler can name a question that this compiler
+# does not ask, and that question can wait for the question of the record.
+@testset "the comparison of a record looks at the functions of the compiler first" begin
+    program = Compiler.make_program()
+    (; names) = program
+    part = Compiler.get_number!(names, "some_function(Int)")
+    Compiler.set_input!(program, Compiler.ASK_COMPILER_PART, part, "1")
+    Compiler.update_program!(program)
+    parts = Compiler.get_question!(program, Compiler.ASK_COMPILER_PARTS, Compiler.get_number!(names, "$part\n"))
+    Compiler.try_answer!(program, parts)
+    record = [Compiler.get_question!(program, Compiler.ASK_BODY, Compiler.get_number!(names, "waits(Int)")), 0, parts, program.questions[parts].answer]
+    # The same functions: the comparison asks the first question of the record, which has no answer yet.
+    @test Compiler.compare_reads!(program, record) == record[1]
+    # Another version of a function: the record does not fit, and the comparison asks none of its questions.
+    Compiler.set_input!(program, Compiler.ASK_COMPILER_PART, part, "2")
+    Compiler.update_program!(program)
+    @test Compiler.compare_reads!(program, record) == Compiler.READS_DIFFER
+end
+
+@testset "an answer from a circle of questions is a text that its readers can read" begin
+    program = Compiler.make_program()
+    slot = Compiler.get_number!(program.names, "f(Vector{Int})")
+    Compiler.set_definition!(program, slot, "function f(values::Vector{Int})\n    requires(length(values) > 0)\n    return values[1]\nend\n")
+    Compiler.update_program!(program)
+    # No question about the cycles has an answer, and the questions wait in a circle.
+    program.questions[Compiler.get_question!(program, Compiler.ASK_BODY, slot)].answer = 0
+    Compiler.set_question_state!(program, Compiler.get_question!(program, Compiler.ASK_BODY, slot), Compiler.STATE_NEW)
+    program.circle = [slot]
+    @test !Compiler.read_summary(Compiler.compute_summary(program, slot)).is_known
+    program.needed = 0
+    @test Compiler.read_function_answer(program, Compiler.compute_function(program, slot)) isa Compiler.FunctionAnswer
+    program.needed = 0
+    program.circle = Int[]
 end

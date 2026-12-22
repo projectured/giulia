@@ -706,7 +706,7 @@ end
 
 # The fault of a traced run, whose slot is a number of the program table.
 function read_traced_fault(reader::AnswerReader, program::Program, kind::Int, first::Int, text::String)
-    if is_condition_fault(kind)
+    if has_fault_method(kind)
         return RunFault(kind, find_number_slot!(reader, program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
     end
     return RunFault(kind, 0, 0, text)

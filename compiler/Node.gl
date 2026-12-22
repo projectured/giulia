@@ -38,7 +38,9 @@ const NODE_CHARACTER = 35                    # `name` is the 32 bits of the char
 const NODE_SYMBOL = 36                       # `name` is the name after the `:`, such as `size` of `:size`
 const NODE_KEYWORD = 37                      # a keyword: in a call, `name` is its name and the child its value; in a definition, `name` is 0
                                              # and the child is a typed name, with its default value as a second child or without one
-const NODE_TRY = 38                          # its block, its `catch` block and its `finally` block; a part that is not written is a `NODE_NONE`;
+const NODE_DECLARES = 38                     # a fact that a method declares, after its conditions; `name` is the fact, and each child is a
+                                             # value of the fact: first each value without a name, then each keyword with a value
+const NODE_TRY = 39                          # its block, its `catch` block and its `finally` block; a part that is not written is a `NODE_NONE`;
                                              # `name` is the variable of the `catch`, or 0
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an

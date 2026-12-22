@@ -738,8 +738,8 @@ shows. Without a setting, a search starts as section 5 says.
 
 ## 17. The design of step 3
 
-These points are proposals of the assistant. The sections above do not decide them. The owner said yes to the start of step 3 on 2026-12-20. Three questions are open,
-at the end of this section.
+These points are proposals of the assistant. The sections above do not decide them. The owner said yes to the start of step 3 on 2026-12-20. The owner answered
+the questions 1 and 2 at the end of this section, and the question 3 is open.
 
 **The map of the faults now.** A check of the code calls `@stop` of [LlvmHelper.gl](../../compiler/LlvmHelper.gl) with the kind of the fault and two numbers. `stop` of
 [Machine.c](../../runtime/Machine.c) writes the reason, and the run goes back to its caller with `setcontext` and the outcome `stopped`. Some C functions of the machine call
@@ -755,7 +755,7 @@ its last value.
 
 **`throw`.** The machine entry `throw(table, exception)` keeps the exception in the machine and jumps to the last handler, as `llvm.eh.sjlj.longjmp` does. From part 4
 on, it also writes the return address of each frame, from its own frame to the frame of the handler, into a list in the machine. Without a handler, the run ends
-`stopped`, and the type of the exception gives the reason: the text of an `ErrorException`, as for `error(text)` now, and the print of another value, with the fault 19 of
+`stopped`, and the type of the exception gives the reason: the text of an `ErrorException`, as for `error(text)` now, and the print of another value, with the fault 20 of
 the run process. `error(text)` makes its `ErrorException` and calls `throw`. So `rethrow()` and `throw(exception)` give the reason of the first throw. From part 2 on,
 the reason of each exception of a fault comes from its type and its fields in the same way. The search for free memory keeps the exception in the machine alive and at its
 place. `stop` stays for the limits of Giulia.
@@ -832,7 +832,7 @@ call that it leaves. An exception that only one of the two runs has is a differe
       same value took this data again. The test `run_rethrow_after_throw` showed the fault of this rule: a second throw and its `catch` between the
       `catch` and `rethrow()` replace the data, and the reason became `ErrorException("a reason")` in place of `a reason`. `throw(ErrorException(text))`
       had the same fault. Now the type of the value gives the reason, so `throw` needs no data of a fault: the machine entry is `throw(table, exception)`,
-      and the fault 19 belongs only to the run process. The run process finds an `ErrorException` by the name of its type, which no program can define.
+      and the fault 20 belongs only to the run process. The run process finds an `ErrorException` by the name of its type, which no program can define.
     - **The parser.** `try` … `catch` … `else` … `end` is syntax of Julia, so it gives a `NODE_OTHER` with its message, as each other form outside the
       language does. A `try` without `catch` and `finally` is no syntax of Julia, so it is a fault of the parser, at the line of its `end`.
     - **A new seed.** `error` makes an `ErrorException`, so the code of each `error` needs the slots of `ErrorException` and `Exception`. The old seed
@@ -851,7 +851,19 @@ call that it leaves. An exception that only one of the two runs has is a differe
       20 and proof 10 give no difference. Reader 20 gives one of the known gaps, an operator in the place of a field. Servers 10 gives two differences,
       the seeds 1003 and 1009, where the server in the language ends an edit with `a shown text is not a definition` of
       [ShownText.gl](../../compiler/ShownText.gl). 84cadab gives the same two, so they are a fault of main and not of this part.
-    - **A limit until part 5.** A throw that a `catch` takes jumps over the end of each traced call between them, so the report of a fault can name a
+    - **The merge with the facts of a method,** on 2026-12-22, with main 87a3c8f. Main gave a method the statement `declares` and its checks at the
+      safety level 2. Three points of this part changed. They are proposals of the assistant:
+      - A throw jumps over the end of a method that declares a fact, so the words of the active declarations of the machine kept a wrong value
+        after a `catch`. Now a handler has 8 words. At the level 2, its last two keep these words at the start of the `try`, and the `catch` and the `finally`
+        write them back. The levels 1 and 0 pay nothing.
+      - The first form of the summary said that nothing is known about a method that names the exception of its `catch`, or that throws an object.
+        Now a `catch` is a step of the local facts, `STEP_CATCH`: the exception can be or hold each object that the method reaches. So the
+        facts stay known, and a method that only reads an exception reads only. A throw is no step, because it changes nothing.
+      - A throw that leaves a method skips the check of what the method declares to change, as it skips its `provides`. So a method that changes a
+        kept argument and then throws breaks its `reads_only`, and the run does not see it.
+      The fault of an uncaught value has the number 20 now, because main took 19. The seed in git is again the second seed of a chain of two clones.
+    - **A limit until part 5.** The two machines of a traced run have handlers of their own, so a throw in a changed function finds no `try` of a function
+      that did not change, and the report then says that the run ended with this exception. A throw that a `catch` takes jumps over the end of each traced call between them, so the report of a fault can name a
       wrong call in a test that catches an exception. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
 - [ ] **Part 2: each fault of Julia throws its exception,** as in the table above, also the faults that C functions of the machine find. The limits of Giulia end the
   run. The answer of a run that stopped names the type of the exception. *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, with its type and its fields.
@@ -869,7 +881,10 @@ call that it leaves. An exception that only one of the two runs has is a differe
    and it comes in step 5 of plan A. A fault must throw its type in each program, also in a program without this branch.
    **The owner, 2026-12-20: "I agree, the compiler knows the exception types".** The compiler knows `Exception` and the exception types of Julia with their fields, as it
    knows `Symbol` and `DataType`. Each program has them, and a program can not change them, as `Core` in Julia. The library can add more types later as definitions.
-2. **The fields that need later parts** (part 2). The tuple of `BoundsError`, `InexactError` and `MethodError` comes with step 4 of the plan of the calls, and the function
+2. **The fields that need later parts** (part 2).
+   **The owner, 2026-12-22: "yes"** to this proposal: part 2 throws each exception now, with the type name of Julia and the fields that exist today. The checker
+   refuses a read of a field that is not ready, such as `e.i` of a `BoundsError`, with a message that names the plan.
+   The tuple of `BoundsError`, `InexactError` and `MethodError` comes with step 4 of the plan of the calls, and the function
    in `MethodError` with step 3 of that plan. `CodePointError{UInt32}` and `InvalidCharError{Char}` need type parameters, from step 4 of that plan.
 3. **The text of a broken condition** (part 2). In Julia, the check of a condition is an `error` with a text that names the method and the condition. The code of
    Giulia holds no name, so the run process can not write this text now.
