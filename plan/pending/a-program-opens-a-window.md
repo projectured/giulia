@@ -1,6 +1,6 @@
 # A program opens a window
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). No step started. Step 1 needs no other plan. Step 4 needs the type
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Step 1 is done. Step 2 needs no other plan. Step 4 needs the type
 > parameters, which are step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
 
 ## 1. The goal
@@ -208,8 +208,19 @@ Steps 2 to 4 change this program to the new forms. So each step shows its forms 
 
 The number of steps is fixed. Each step ends with all tests green, a new seed when the compiler changed, and the documents up to date.
 
-- [ ] **Step 1: the window as a test.** Section 6, with the forms of today. The compiler does not change.
+- [x] **Step 1: the window as a test.** Section 6, with the forms of today. The compiler does not change.
   *Done when* the pixels of the three runs are equal, and a run without the library skips the test with its name.
+  **Done on 2026-12-22.** The 76,800 pixels of the three runs are equal. A copy of the test in which one color differed by 1 failed in the server and in the
+  executable. What the work found and decided:
+  - The server gets the pixels of stock Julia as one number, a hash of all their bytes. The executable writes the bytes to its output, and the test compares each one.
+  - The test also checks the colors at 8 places, so three equal pictures that are empty can not pass. It ends the window with the close event and with the
+    key Escape.
+  - `show_window` of the program opens the window on the screen, for a person.
+  - The test command printed nothing for a file that passed, so nobody saw a skipped test. It now prints a line with the reason of each one, for example
+    `skipped: …: libSDL2-2.0.so.0 is not on this machine`. The two older skips, for `bwrap` and `objdump`, get this line too.
+  - `giulia set` needs the name of a group for this program, because its first comment belongs to the whole file.
+  - The test takes 3.4 to 4.0 s with 2 cores, beside other work. The start of the server takes 1.9 s of it, as in each other test with a server. So measure 4
+    does not hold on such a machine. Step 3 measures it alone, with 8 cores.
 - [ ] **Step 2: addresses and the names of C.** Section 5.1, the forms of step 2 in section 4, and their messages.
   *Done when* each form gives the result of stock Julia in `LanguageProgram.gl`, each message has a test, both servers give the same answers, and an instance, the
   state of `giulia run` and an executable hold an address.
@@ -220,7 +231,7 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   *Done when* the program of the window uses `Ref` for each rectangle and for each result of C, its pixels did not change, and measure 2 holds again.
 
 **The order with the branches.** The branches `closures` and `fault-exceptions` change the reader, the checker and the facts now. Step 1 touches none of these files.
-Step 2 starts after part 1 of the closures is on `main`.
+Step 2 starts after part 1 of the closures is on `main`, which it is since 2026-12-22.
 
 ## 8. The measures
 
