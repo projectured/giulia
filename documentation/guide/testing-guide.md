@@ -10,8 +10,8 @@ This guide says which command to run after a change, how the test command works,
 | --- | --- |
 | one file of `compiler/`, `server/`, `src/` or `runtime/` | the test files of this part: `julia --project test/runtests.jl <Name>Test …` |
 | a document | `julia --project test/runtests.jl DocumentationTest` |
-| what a kept answer depends on | the random comparison of the part, with 20 to 100 rounds ([the table](#the-random-comparisons)) |
-| a test | `test/run-faults.jl` for the code that the test must guard ([The faults](#the-faults)) |
+| a part of the compiler, the server or the run process, before a merge into `main` | the short random comparison of the part, such as `julia --project test/run-comparisons.jl proof` ([the table](#the-random-comparisons)) |
+| a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
 | before a merge into `main` | `julia --project test/runtests.jl`, which runs each file and checks [the budget](#the-budget-of-all-test-files) |
 
 Run the smallest set of files that covers the change first.
@@ -102,6 +102,23 @@ After a push to `main`:
 4. A red run is a fault of `main`. Correct it before more work lands, also when the tests pass on your machine.
 
 GitHub can not count instructions, so [the budget](#the-budget-of-all-test-files) is checked only on this machine, before a merge into `main`.
+
+## The run of each night
+
+Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
+[night.yml](../../.github/workflows/night.yml), and it starts at 01:17 UTC. It has a job for each [random comparison](#the-random-comparisons), with the count of a
+night, and one for [the faults](#the-faults), with a report for each part of the compiler. A job can take 60 minutes. The first seed of a night is its date
+and four digits, such as `202612230000`, so each night does new work.
+
+- **A job that finds a difference opens an issue** with the label `night`. The issue has the seeds, the command that repeats the first one, and the commits after
+  the last night in which this job passed. While the issue is open, the next night adds a comment to it.
+  [report-night-fault.sh](../../.github/report-night-fault.sh) writes the issue.
+- **An open issue of the night is a fault of `main`.** The owner gives it to a session. The session repeats the round on its machine, corrects the fault,
+  adds a test that shows it, and closes the issue.
+- **A fault in the compiler that no test found is no issue.** It is in the summary of the job `faults`, because some faults change nothing that a program can see.
+
+`gh workflow run night.yml -f kind=proof -f count=20 -f seed=1000` starts one job by hand. Each of the three values can be left out, and `--ref <branch>` runs the
+code of a branch that is on GitHub.
 
 ## The helper files
 
