@@ -19,12 +19,17 @@ The first argument selects the form. [Main.c](../../../runtime/Main.c) reads it.
 | `giulia run-functions <code file>` | the tests of the compiler | runs functions that get a text and give a text, each in a copy of itself |
 | `giulia compare-test-runs <code file>` | a server, for `explain` | runs a test in two programs side by side ([fault-report.md](fault-report.md)) |
 | `giulia run-instance <code file>` | the server in the language | an instance, which keeps variables between its requests ([instance.md](instance.md)) |
-| `giulia runtime-version` | a server | prints the hash of the sources of the program |
+| `giulia runtime-version` | a server | prints the hash of the sources of the program and of the options of its build |
 
 A second program lies inside `giulia`: the small run process of an executable ([executable.md](executable.md)).
 
 Each form reads its request from its input as 64-bit numbers and texts, and writes its answers to its output in the same form. A text is the number
 of its bytes and then the bytes. The head of each C file gives the numbers of its request and of its answer.
+
+The code of a program can call a C function that writes to the standard output or reads the standard input. Such a call must not reach the
+answers or the request. So the forms that answer through the output move the answers to another file number before the first call:
+`take_answer_file` in [Process.c](../../../runtime/Process.c) gives the new number and points the standard output to `/dev/null`. The copy
+that runs a test closes the new number. A test and an instance also have an empty standard input. The text that a test writes is lost.
 
 ## The client
 
@@ -134,7 +139,8 @@ have the same keys, and the calls with values of open types select the same meth
 Two kinds of tests run each time also when they passed, because their results depend on the memory that the code uses: a test whose stack was full, and a
 test in which a search made a [`WeakRef`](memory.md#weak-references) empty. A test that called a C
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
-such as `const LIBC_strlen_is_pure = true`.
+such as `const LIBC_strlen_is_pure = true`. In the server in the language, a kept result also holds on another kind of processor, but not when C got or gave a float
+([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
 `giulia test <branch> --again` runs each test, also one with a kept result, and names each outcome that is not the kept one
 ([decision 136](../../design/architecture-decisions.md#136-an-agent-can-run-a-test-again-although-a-result-is-there)).
 
@@ -188,7 +194,8 @@ The variables of the server in the language are in [server.md](../server/server.
 ## The build
 
 `sh runtime/compile.sh <path of giulia>` compiles the program with the C compiler of the machine. It writes the new file beside the old one and then
-gives it the name, so a process that runs the old file is safe. The server in Julia calls the script at its start, when the store has no `giulia`
+gives it the name, so a process that runs the old file is safe. The script also computes the version that `giulia runtime-version` prints: the
+hash of the files in `runtime/` and of the options that the command gives. So two C compilers give one version. The server in Julia calls the script at its start, when the store has no `giulia`
 with the hash of these sources. The server in the language is this program itself: at its start it copies its own file into the store, when the
 file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) has the steps.
 
@@ -199,7 +206,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [compile.sh](../../../runtime/compile.sh) | compiles `giulia`, with the small run process of an executable inside it |
 | [Main.c](../../../runtime/Main.c) | the start of `giulia` |
 | [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
-| [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
+| [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the file number of the answers, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types and of the blocks of methods beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |

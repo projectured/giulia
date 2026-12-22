@@ -1,10 +1,11 @@
 # The description of a type, which the search for free memory, `isa`, a call with values of open types and `===` read. The entry of the slot
 # `type X` is the description of `X`. It is a list of numbers of 8 bytes: the kind of the type, the size of a value or of one element, the
-# number of the pointers, the place of each pointer in a value or in one element, the number of the abstract types above the type, and the
+# place in bytes of the list of calls or 0, the number of the pointers, the place of each pointer in a value or in one element, the number of the abstract types above the type, and the
 # type number of each one, from the next one up to the one below `Any`. Then how `===` compares two values of the type, the number of the parts
 # of a value that are no pointers, and the place and the size of each part. A struct that lies inside another value adds its pointers and its
-# parts to those of the value. Then the part for Julia, which the print and `objectid` read: see `make_julia_part`. `runtime/Runtime.h` has the
-# same numbers, and the search for free memory reads only the parts before the supertypes.
+# parts to those of the value. Then the part for Julia, which the print and `objectid` read: see `make_julia_part`. The type of a function has the
+# list of calls at its end: their number, and for each count of arguments that a call can give, this count and the slot of the entry `called …`.
+# `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
 #
 # The description is a constant in a text for LLVM, so its block comes from LLVM as the code of a function does. LLVM computes the places
 # from the types of the fields, so they are the places that the code uses.
@@ -43,6 +44,7 @@ const VALUE_MUTABLE_STRUCT = 18
 const VALUE_NOTHING = 19
 const VALUE_DATA_TYPE = 20                   # the address of a description
 const VALUE_OPEN = 21                        # an abstract type, `Any` or a union: an address with the number of the type of the value before it
+const VALUE_FUNCTION = 22                    # a closure or a function with a name: the fields are those of a struct that can not change, and the print shows none
 
 # Whether a slot is that of a type, such as `type State`.
 function is_type_slot(names::TextTable, slot::Int)
@@ -55,10 +57,16 @@ function has_made_code(names::TextTable, slot::Int)
     return is_c_slot(names, slot) || is_type_slot(names, slot) || is_selection_slot(names, slot) || has_slot_start(names, slot, NEW_SLOT_START)
 end
 
-# Whether a slot has no definition: one with made code, a method of default values, or a slot with keywords, whose tree the compiler makes from
-# the definition of its method.
+# Whether the compiler makes the tree of a slot: a method of the language, and a method of default values, a slot with keywords or the code of a closure,
+# whose trees come from the definition of its method.
+function has_made_tree(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot) ||
+           is_closure_slot(names, slot)
+end
+
+# Whether a slot has no definition, because the compiler makes its code or its tree.
 function is_made_slot(names::TextTable, slot::Int)
-    return has_made_code(names, slot) || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot)
+    return has_made_code(names, slot) || has_made_tree(names, slot)
 end
 
 # The type of a slot such as `type State`.
@@ -138,8 +146,12 @@ function compute_description(program::Program, slot::Int)
         push!(supertypes, combine_texts(["i64 \$", make_number_text(length(slots) - 1)]))
     end
     julia = make_julia_part(program, type, slots, llvm_type)
+    calls_place = 0
     if type == NAME_WEAK_REFERENCE
         push!(julia, add_type_slot!(names, slots, NAME_NOTHING_TYPE))
+    elseif is_function_type(names, type)
+        calls_place = 8 * (4 + length(places) + 1 + length(supertypes) + 2 + length(parts) + length(julia))
+        add_calls!(program, type, slots, julia)
     end
     if program.needed != 0
         return ""
@@ -150,11 +162,50 @@ function compute_description(program::Program, slot::Int)
         push!(julia_types, "i64")
         push!(julia_values, combine_texts(["i64 ", word]))
     end
-    return write_code(program, slots, combine_texts(["; the description of ", get_text(names, type), "\n@f\$0 = constant { i64, i64, i64, ",
+    return write_code(program, slots, combine_texts(["; the description of ", get_text(names, type), "\n@f\$0 = constant { i64, i64, i64, i64, ",
         write_list_type(places), ", i64, ", write_list_type(supertypes), ", i64, i64, ", write_list_type(parts), ", ", join_texts(julia_types, ", "),
-        " } { i64 ", make_number_text(kind), ", ", write_size(llvm_type), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
+        " } { i64 ", make_number_text(kind), ", ", write_size(llvm_type), ", i64 ", make_number_text(calls_place), ", i64 ", make_number_text(length(places)), ", ", write_list(places),
         ", i64 ", make_number_text(length(supertypes)), ", ", write_list(supertypes), ", i64 ", make_number_text(identity), ", i64 ",
         make_number_text(div(length(parts), 2)), ", ", write_list(parts), ", ", join_texts(julia_values, ", "), " }, align 8\n"]))
+end
+
+# Add the list of calls of the type of a function to the words at the end of its description, and the slot of each entry to `slots`.
+function add_calls!(program::Program, type::Int, slots::Vector{Int}, words::Vector{String})
+    names = program.names
+    calls = Int[]
+    if is_closure_type(names, type)
+        code = ask_closure_slot(program, type)
+        if code != 0
+            push!(calls, code)
+        end
+    else
+        for count in list_call_counts(program, get_named_function(names, type))
+            types = Int[]
+            for index in 1:count
+                push!(types, NAME_ANY)
+            end
+            push!(calls, get_slot!(names, get_named_function(names, type), types))
+        end
+    end
+    push!(words, make_number_text(length(calls)))
+    for call in calls
+        push!(slots, make_selection_slot(names, CALLED_SLOT_START, call))
+        push!(words, make_number_text(length(get_slot_types(names, call))))
+        push!(words, combine_texts(["\$", make_number_text(length(slots) - 1)]))
+    end
+end
+
+# The counts of the values that a call of a function without keywords can give.
+function list_call_counts(program::Program, name::Int)
+    counts = Int[]
+    for method in read_lines(program, ask(program, ASK_METHODS, name))
+        for count in count_required_arguments(ask_tree(program, method)):length(get_slot_types(program.names, method))
+            if !has_number(counts, count)
+                push!(counts, count)
+            end
+        end
+    end
+    return counts
 end
 
 # The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the
@@ -168,7 +219,7 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
     part = [make_number_text(kind), "\$0", compute_object_seed(program, type)]
     if kind == VALUE_ARRAY
         push!(part, add_type_slot!(names, slots, get_element_type(names, type)))
-    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT
+    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION
         layout = ask_layout(program, type)
         count = count_shown_fields(type, length(layout.field_types))
         push!(part, make_number_text(count))
@@ -224,6 +275,8 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_ARRAY
     elseif is_open_type(program, type) || is_wrong_type(program, type)
         return VALUE_OPEN
+    elseif is_function_type(program.names, type)
+        return VALUE_FUNCTION
     elseif ask_layout(program, type).is_mutable
         return VALUE_MUTABLE_STRUCT
     end
@@ -246,7 +299,7 @@ function get_julia_type_name(program::Program, type::Int)::String
         end
         return combine_texts(["Union{", join_texts(texts, ", "), "}"])
     end
-    return get_text(names, type)
+    return show_function_types(get_text(names, type))
 end
 
 # The size of a value of a type in LLVM, as a number of 8 bytes in a constant.
@@ -271,7 +324,7 @@ function is_pointer_type(program::Program, type::Int)
     requires(type >= 1 && type <= length(program.names.texts))
     if type == NAME_STRING || is_vector_type(program.names, type) || is_open_type(program, type)
         return true
-    elseif is_plain_or_address(program.names, type)
+    elseif is_plain_or_address(program.names, type) || is_function_type(program.names, type)
         return false
     end
     layout = ask_layout(program, type)

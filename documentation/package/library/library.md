@@ -86,6 +86,8 @@ again and compares the files, and merges the library into a program that has a `
 
 ## Limits of today
 
+- **No functions for arrays, functions that take a function, and the order.** Their text is in [probe/library-of-arrays/](../../../probe/library-of-arrays/), and stock Julia gives the right results with it. They wait for the closures, the type
+  parameters and the ranges ([the plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)).
 - **Functions that wait for the language:** `strip`, `rstrip` and `split` give a part of a text, `replace` takes `a => b`, and `divrem` gives a tuple. The language has none of these three.
 - **Kinds of values that are missing:** other numbers than `Int` and `Float64`, an `Int` together with a `Float64`, more than three values for `max` and `min`, `floor(Int, number)` and `ceil(Int, number)`,
   `join` of a list that has other values than texts, and `lpad` and `rpad` of a number or a character. The compiler names the methods that exist.

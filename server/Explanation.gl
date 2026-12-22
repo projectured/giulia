@@ -8,6 +8,7 @@ const KIND_STRUCT = 18
 const KIND_MUTABLE_STRUCT = 19
 const KIND_OPEN = 20                         # `Any`, an abstract type and a union
 const KIND_DATA_TYPE = 21
+const KIND_FUNCTION = 22                     # a struct with the variables of a closure, whose print is only its name
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
 # One of the two programs, with the functions that ran in the test, as texts in their order, and the data that their code reads: the slots `type X`,
@@ -169,15 +170,59 @@ function list_called_slots(bound::BoundProgram, slot::Int)
     return ask_function_answer(bound, slot).called_slots
 end
 
+# Whether the function in a slot can call a value whose code only the run finds. The local facts of the function say so.
+function can_call_value(bound::BoundProgram, slot::Int)
+    program = bound.program
+    if has_made_code(program.names, slot)
+        return false
+    end
+    facts = read_local_facts(program, find_question_text!(program, ASK_LOCAL_FACTS, slot))
+    if !facts.is_known
+        return true
+    end
+    for called in facts.slots
+        if called != 0 && get_text(program.names, called) == OPEN_CALL_SLOT
+            return true
+        end
+    end
+    return false
+end
+
+# The slots `called f(T)` of the values that were called in a run.
+function list_called_values(program::TracedProgram)
+    slots = Int[]
+    for slot in program.slots
+        if starts_with(slot, CALLED_SLOT_START)
+            push!(slots, get_slot_name(program, slot))
+        end
+    end
+    return slots
+end
+
+# The slots that the function in a slot can call in a run. The call of a value names no slot, so a function with such a call can call each of `values`.
+function list_run_calls(bound::BoundProgram, slot::Int, values::Vector{Int})
+    called = Int[]
+    for name in list_called_slots(bound, slot)
+        push!(called, name)
+    end
+    if length(values) > 0 && can_call_value(bound, slot)
+        for name in values
+            push!(called, name)
+        end
+    end
+    return called
+end
+
 # The functions that ran and whose calls the report can need: those that a changed function calls, also through others, those that call it in the same way,
-# the test, and the functions that the test calls.
+# the test, and the functions that the test calls. A call that finds its function in the run reaches it through the slots of a selection.
 function find_traced_slots(program::TracedProgram, changed::Vector{String}, test::String)
     bound = program.bound
+    values = list_called_values(program)
     caller_places = make_number_map()
     caller_lists = Vector{Int}[]
     for slot in program.slots
         name = get_slot_name(program, slot)
-        for called in list_called_slots(bound, name)
+        for called in list_run_calls(bound, name, values)
             place = find_value(caller_places, called)
             if place == 0
                 push!(caller_lists, Int[])
@@ -211,7 +256,7 @@ function find_traced_slots(program::TracedProgram, changed::Vector{String}, test
     end
     index = 1
     while index <= length(reached_list)
-        for called in list_called_slots(bound, reached_list[index])
+        for called in list_run_calls(bound, reached_list[index], values)
             if find_value(reached, called) == 0
                 set_value!(reached, called, 1)
                 push!(reached_list, called)
@@ -224,8 +269,16 @@ function find_traced_slots(program::TracedProgram, changed::Vector{String}, test
     end
     test_name = get_slot_name(program, test)
     set_value!(found, test_name, 1)
-    for called in list_called_slots(bound, test_name)
-        set_value!(found, called, 1)
+    direct = list_run_calls(bound, test_name, values)
+    index = 1
+    while index <= length(direct)
+        set_value!(found, direct[index], 1)
+        if is_selection_slot(bound.program.names, direct[index])
+            for called in list_called_slots(bound, direct[index])
+                push!(direct, called)
+            end
+        end
+        index = index + 1
     end
     traced = String[]
     for slot in program.slots
@@ -501,9 +554,11 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, KIND_OPEN)
             append_word!(bytes, 0)
             append_word!(bytes, 0)
-        elseif has_layout(program, type)
+        elseif has_layout(program, type) || is_function_type(names, type)
             layout = ask_layout(program, type)
-            if layout.is_mutable
+            if is_function_type(names, type)
+                append_word!(bytes, KIND_FUNCTION)
+            elseif layout.is_mutable
                 append_word!(bytes, KIND_MUTABLE_STRUCT)
             else
                 append_word!(bytes, KIND_STRUCT)
@@ -511,8 +566,9 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, 0)
             append_word!(bytes, length(layout.field_names))
             for index in 1:length(layout.field_names)
+                # The value in the box of a shared variable has no name, so the way to it is that to the variable.
                 name = ""
-                if index <= count_shown_fields(type, length(layout.field_names))
+                if index <= count_shown_fields(type, length(layout.field_names)) && !is_shared_type(names, type)
                     name = write_plain_names(programs, get_text(names, layout.field_names[index]))
                 end
                 append_sized_text!(bytes, name)
@@ -544,9 +600,14 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, get_type_slot_number!(program, ask_function_answer(bound, name).result_type))
             arguments = list_code_arguments(program, name)
             append_word!(bytes, length(arguments))
-            for argument in arguments
-                append_sized_text!(bytes, write_plain_names(programs, get_text(names, argument.name)))
-                append_word!(bytes, get_type_slot_number!(program, argument.children[1].name))
+            for index in 1:length(arguments)
+                # The first argument of the code of a closure is the closure, which has no name.
+                argument_name = ""
+                if index > 1 || !is_closure_slot(names, name)
+                    argument_name = write_plain_names(programs, get_text(names, arguments[index].name))
+                end
+                append_sized_text!(bytes, argument_name)
+                append_word!(bytes, get_type_slot_number!(program, arguments[index].children[1].name))
             end
         end
     end
@@ -563,19 +624,6 @@ function get_select_result_type(program::Program, slot::Int)
     return get_number!(program.names, find_question_text!(program, ASK_RESULT_TYPE, slot))
 end
 
-# The arguments of the code of a function, as typed names. The code of the definition of a method with keywords is the small code for a call
-# without keywords, and the body takes the keywords after the other arguments.
-function list_code_arguments(program::Program, slot::Int)
-    arguments = Node[]
-    tree = get_code_tree(program, slot, ask_tree(program, slot))
-    if tree.kind == NODE_FUNCTION
-        for argument in tree.children[1].children
-            push!(arguments, get_argument(argument))
-        end
-    end
-    return arguments
-end
-
 # Add a type, and each type that a value of it can hold.
 function add_type!(types::Vector{Int}, is_listed::NumberMap, program::Program, type::Int)
     if find_value(is_listed, type) != 0
@@ -586,7 +634,7 @@ function add_type!(types::Vector{Int}, is_listed::NumberMap, program::Program, t
     text = get_text(program.names, type)
     if starts_with(text, "Vector{")
         add_type!(types, is_listed, program, get_number!(program.names, get_element_type(text)))
-    elseif has_layout(program, type)
+    elseif has_layout(program, type) || is_function_type(program.names, type)
         for field_type in ask_layout(program, type).field_types
             add_type!(types, is_listed, program, field_type)
         end
@@ -623,7 +671,7 @@ end
 # names.
 function write_plain_names(programs::Vector{TracedProgram}, text::String)
     if find_byte(text, THING_MARK) == 0
-        return text
+        return show_function_types(text)
     end
     bytes = UInt8[]
     index = 1
@@ -640,7 +688,7 @@ function write_plain_names(programs::Vector{TracedProgram}, text::String)
             index = index + THING_NUMBER_SIZE
         end
     end
-    return make_text(bytes)
+    return show_function_types(make_text(bytes))
 end
 
 function find_plain_name(programs::Vector{TracedProgram}, number::String)
@@ -713,23 +761,20 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
-# A call with the values of its arguments. A call of `select f(T)` is a call of `f`.
+# A call with the values of its arguments, as the program wrote it.
 function describe_call(bound::BoundProgram, call::TracedCall)
-    slot = get_text(bound.program.names, call.slot)
-    start = 1
-    if starts_with(slot, SELECT_SLOT_START)
-        start = ncodeunits(SELECT_SLOT_START) + 1
-    end
-    return combine_texts([get_text_part(slot, start, find_byte(slot, 40) - 1), call.arguments])
+    return combine_texts([get_called_name(get_text(bound.program.names, call.slot)), call.arguments])
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first
-# call and before its first operation that can end the run.
+# call and before its first operation that can end the run, and for a function without a definition whose text has the expression, such as
+# `==` of two arrays or the small code of a method with keywords.
 function get_expression(bound::BoundProgram, call::TracedCall)
-    if call.node <= 0
+    thing = find_code_thing(bound, call.slot)
+    if call.node <= 0 || thing == 0
         return ""
     end
-    text = make_one_line(find_shown_expression(bound, find_slot_thing(bound, call.slot), call.node))
+    text = make_one_line(find_shown_expression(bound, call.slot, call.node))
     bytes = UInt8[]
     append_text!(bytes, text)
     if count_characters(bytes) <= 100
@@ -840,7 +885,11 @@ function describe_end_of_run(bound::BoundProgram, fault::RunFault, call::TracedC
     if is_condition_fault(fault.kind) || call.node <= 0
         return reason
     end
-    definition = show_definition(bound, find_slot_thing(bound, call.slot))
+    thing = find_code_thing(bound, call.slot)
+    if thing == 0
+        return reason
+    end
+    definition = show_definition(bound, thing)
     return describe_fault_at_node(read_shown_tree(bound, definition), definition, get_text(bound.program.names, call.slot), call.node, reason)
 end
 

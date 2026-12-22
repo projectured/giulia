@@ -21,9 +21,18 @@ function Base.show(io::IO, exception::ConditionError)
     print(io, ")")
 end
 
+"The exception of a broken declaration in stock Julia. In the language no `catch` takes it, so the run ends there with this reason."
+struct DeclarationError <: Exception
+    reason::String
+end
+
+Base.showerror(io::IO, exception::DeclarationError) = print(io, exception.reason)
+Base.show(io::IO, ::Type{DeclarationError}) = print(io, "DeclarationError")
+
 """
-The declaration `no_outside_effect` that is active in a run of stock Julia: the start of the reason of a run that breaks it, or "" when none is
-active. The value holds for the calls in the method that declares, and the value of before holds again when the method ends.
+The declaration `no_outside_effect` or `same_result` that is active in a run of stock Julia: the start of the reason of a run that breaks it, or ""
+when none is active. The value holds for the calls in the method that declares, and the value of before holds again when the method ends. A
+`same_result` stays while a method that declares only `no_outside_effect` runs, because it is the stronger declaration.
 """
 const ACTIVE_DECLARATION = Base.ScopedValues.ScopedValue("")
 
@@ -34,44 +43,75 @@ run, or "" when none is active. It holds as `ACTIVE_DECLARATION` holds.
 const ACTIVE_WRITES_DECLARATION = Base.ScopedValues.ScopedValue("")
 
 """
+The measure of the nearest call of each method with a measure that did not end yet, in a run of stock Julia: the name of the method gives the
+measure. It holds as `ACTIVE_DECLARATION` holds.
+"""
+const ACTIVE_MEASURES = Base.ScopedValues.ScopedValue(Base.ImmutableDict{String,Int}())
+
+"""
 Give each method of an expression the checks of its conditions, as the language runs them: each `requires` at the start, in its order, and each
 `provides` when the method gives its value. The rest of the body runs as a function of its own, so that a `return` in it gives its value to the
 checks. A broken condition is a `ConditionError` with the reason of the language. Julia has no safety levels, so it checks each condition at its
 level, the second argument, as the language does at level 2.
 
 The declaration `no_outside_effect` has the check of level 2 too: it is active while a method that declares it runs, and while a test runs that
-does not declare `outside_effect`. A `ccall` of a function without the pure declaration is then an `ErrorException` with the reason of the
-language.
+does not declare `outside_effect`. A `ccall` of a function without the pure declaration is then a `DeclarationError` with the reason of the
+language. The declaration `same_result` has this check too, and `objectid` of a value that can change is then such an exception. So is a read of the
+value of a `WeakRef`.
 
 The declarations `reads_only` and `writes` have the check of level 2 too. The content of each argument that the declaration keeps gets a number
-before the first `requires` and after the last `provides`, and two different numbers are an `ErrorException` with the reason of the language.
+before the first `requires` and after the last `provides`, and two different numbers are a `DeclarationError` with the reason of the language.
 While the method runs, a call of `GC.gc`, of `fix_address!`, of `free_address!`, and of `objectid` with a value that can change is such an
-exception too. Each other `declares` has no check, so it goes away. Stock Julia runs a program of the language with these checks, and
-`CompilerInJulia` runs the source of the compiler with them.
+exception too.
+
+The declaration `ends` has the check of level 2 too. The measure of the method is computed before its first `requires`. A measure that is not
+smaller than the measure of the nearest call of the same method that did not end yet is a `DeclarationError` with the reason of the language, and
+so is a measure that is less than 0. The measure of a `while` has such a check at the start of each pass, against the pass before.
+
+The declarations `throws_nothing` and `throws` have the check of level 2 too. An exception that leaves the body or a `provides` of the method, and whose type
+the declaration does not name, is a `DeclarationError` with the reason of the language. A full stack goes by.
+
+Each other `declares` has no check, so it goes away. A `catch` of the program throws a `DeclarationError` again, so the run ends with the first one. Stock
+Julia runs a program of the language with these checks, and `CompilerInJulia` runs the source of the compiler with them.
 """
 function add_condition_checks(expression)
     expression isa Expr || return expression
     Meta.isexpr(expression, :function) && length(expression.args) == 2 && return add_method_checks(expression)
     is_c_call(expression) && return add_c_call_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_memory_call(expression) && return add_memory_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
+    is_value_read(expression) && return :($(GlobalRef(@__MODULE__, :read_value))($(add_condition_checks(expression.args[1]))))
+    # The left side of an assignment to a field is no read.
+    is_value_assignment(expression) &&
+        return Expr(expression.head, Expr(:., add_condition_checks(expression.args[1].args[1]), QuoteNode(:value)), add_condition_checks(expression.args[2]))
+    Meta.isexpr(expression, :try) && return pass_broken_declaration(Expr(:try, map(add_condition_checks, expression.args)...))
     return Expr(expression.head, map(add_condition_checks, expression.args)...)
+end
+
+"A `try` whose `catch` throws a broken declaration again. A `try` with only a `finally` has `false` in place of the `catch`."
+function pass_broken_declaration(expression::Expr)
+    body, name, block = expression.args
+    block === false && return expression
+    name === false && (name = gensym(:exception))
+    return Expr(:try, body, name, Expr(:block, :($name isa $DeclarationError && rethrow()), block.args...), expression.args[4:end]...)
 end
 
 function add_method_checks(definition::Expr)
     head, body = definition.args
     place = findfirst(statement -> !(statement isa LineNumberNode || is_side_call(statement)), body.args)
     place = something(place, length(body.args) + 1)
-    rest = Expr(:block, map(add_condition_checks, body.args[place:end])...)
+    method = describe_method(head)
+    rest = Expr(:block, map(statement -> add_condition_checks(add_loop_checks(statement, method)), body.args[place:end])...)
     side_statements = body.args[1:place-1]
     start = describe_active_declaration(head, side_statements)
-    head, checked = add_writes_check(head, side_statements, add_checks_of_conditions(head, side_statements, rest))
+    head, checked = add_writes_check(head, side_statements, add_measure_check(head, side_statements, add_checks_of_conditions(head, side_statements, rest)))
     return Expr(:function, head, add_declaration_scope(:ACTIVE_DECLARATION, start, checked))
 end
 
 "The body of a method with the checks of the conditions in its side statements. `rest` is the body after them."
 function add_checks_of_conditions(head, side_statements, rest::Expr)
     conditions = filter(is_condition_call, side_statements)
-    isempty(conditions) && return Expr(:block, filter(statement -> statement isa LineNumberNode, side_statements)..., rest.args...)
+    lines = filter(statement -> statement isa LineNumberNode, side_statements)
+    isempty(conditions) && return Expr(:block, lines..., add_throws_check(head, side_statements, rest).args...)
     method = describe_method(head)
     checks = Any[]
     for condition in filter(condition -> condition.args[1] === :requires, conditions)
@@ -79,9 +119,9 @@ function add_checks_of_conditions(head, side_statements, rest::Expr)
         push!(checks, :($(condition.args[2]) || throw($ConditionError(:requires, nothing, $("the caller broke `$text` of `$method`")))))
     end
     result_conditions = filter(condition -> condition.args[1] === :provides, conditions)
-    isempty(result_conditions) && return Expr(:block, checks..., rest.args...)
+    isempty(result_conditions) && return Expr(:block, checks..., add_throws_check(head, side_statements, rest).args...)
     result = gensym(:result)
-    push!(checks, :($result = (() -> $rest)()))
+    body = Any[:($result = (() -> $rest)())]
     for condition in result_conditions
         argument = condition.args[2]
         if Meta.isexpr(argument, :->)
@@ -89,28 +129,55 @@ function add_checks_of_conditions(head, side_statements, rest::Expr)
             # The value names a type as the language does, without the module of the program.
             reason = Expr(:string, "`$method` broke its `$(sprint(Base.show_unquoted, test))`, with $name = ",
                           :(repr($name; context = (:limit => true, :module => @__MODULE__))))
-            push!(checks, :(let $name = $result; $test || throw($ConditionError(:provides, $name, $reason)) end))
+            push!(body, :(let $name = $result; $test || throw($ConditionError(:provides, $name, $reason)) end))
         else
             reason = "`$method` broke its `$(sprint(Base.show_unquoted, argument))`"
-            push!(checks, :($argument || throw($ConditionError(:provides, nothing, $reason))))
+            push!(body, :($argument || throw($ConditionError(:provides, nothing, $reason))))
         end
     end
-    push!(checks, :(return $result))
-    return Expr(:block, checks...)
+    push!(body, :(return $result))
+    return Expr(:block, checks..., add_throws_check(head, side_statements, Expr(:block, body...)).args...)
+end
+
+"""
+The body of a method, with each `provides`, behind the check of the exceptions that leave it. A method that declares neither `throws_nothing` nor `throws`
+stays as it is.
+"""
+function add_throws_check(head, side_statements, body::Expr)
+    declarations = [statement.args[2:end] for statement in side_statements if Meta.isexpr(statement, :call) && statement.args[1] === :declares &&
+                    statement.args[2] in (:throws_nothing, :throws)]
+    isempty(declarations) && return body
+    words = join((replace(string(word), ", " => ",") for word in unique!(reduce(vcat, declarations))), ", ")
+    types = unique!(reduce(vcat, (declaration[2:end] for declaration in declarations)))
+    start = "`$(describe_method(head))` declares `$words`, and its run threw"
+    exception = gensym(:exception)
+    check = GlobalRef(@__MODULE__, :check_thrown_type)
+    return Expr(:block, Expr(:try, body, exception, Expr(:block, :($check($exception, ($(types...),), $start, @__MODULE__)), :(rethrow()))))
+end
+
+"Whether an exception of stock Julia says that a run reached a limit, such as a full stack. A declaration says nothing about it."
+is_run_limit(exception) = exception isa StackOverflowError
+
+"End the run when an exception leaves a method whose declaration does not name its type. `start` is the start of the reason of the language."
+function check_thrown_type(exception, types::Tuple, start::String, program_module::Module)
+    (exception isa DeclarationError || is_run_limit(exception)) && return nothing
+    any(type -> exception isa type, types) && return nothing
+    throw(DeclarationError("$start `$(repr(typeof(exception); context = :module => program_module))`"))
 end
 
 is_condition_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides)
 is_side_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides, :declares)
 
 """
-The start of the reason of a run that breaks the declaration `no_outside_effect` of a method, as the language writes it, or "" when the run
-does not check the declaration: the method declares `outside_effect`, or it declares nothing about the fact and is no test. A test has no
-argument, and its name starts with `test_`.
+The start of the reason of a run that breaks the declaration `same_result` or `no_outside_effect` of a method, as the language writes it, or "" when
+the run does not check such a declaration: the method declares `outside_effect`, or it declares nothing about the two facts and is no test. A test has
+no argument, and its name starts with `test_`.
 """
 function describe_active_declaration(head, side_statements)
     words = [statement.args[2] for statement in side_statements if Meta.isexpr(statement, :call) && statement.args[1] === :declares]
     :outside_effect in words && return ""
     method = describe_method(head)
+    :same_result in words && return "`$method` declares `same_result`, and its run called the function"
     :no_outside_effect in words && return "`$method` declares `no_outside_effect`, and its run called the C function"
     call = Meta.isexpr(head, :(::)) ? head.args[1] : head
     is_test = Meta.isexpr(call, :call) && length(call.args) == 1 && startswith(string(call.args[1]), "test_")
@@ -124,7 +191,7 @@ of the reason, or "" for a method without a declaration that the run checks.
 """
 function add_declaration_scope(scope::Symbol, start::String, body::Expr)
     isempty(start) && return body
-    value = :($(GlobalRef(@__MODULE__, scope)) => $start)
+    value = :($(GlobalRef(@__MODULE__, scope)) => $(scope === :ACTIVE_DECLARATION ? :($(GlobalRef(@__MODULE__, :choose_declaration))($start)) : start))
     return Expr(:block, Expr(:macrocall, GlobalRef(Base.ScopedValues, Symbol("@with")), nothing, value, body))
 end
 
@@ -152,13 +219,64 @@ function add_writes_check(head, side_statements, body::Expr)
         reason = "`$method` declares `$word`, and its run changed $shown"
         word == "writes" && (reason *= " at a place that the declaration does not name")
         push!(starts, :($kept = $name), :($number = $compute($kept, $skipped, $reached)))
-        push!(ends, :($number == 0 || $compute($kept, $skipped, $(GlobalRef(@__MODULE__, :NO_OBJECTS))) == $number || error($reason)))
+        push!(ends, :($number == 0 || $compute($kept, $skipped, $(GlobalRef(@__MODULE__, :NO_OBJECTS))) == $number || throw($DeclarationError($reason))))
     end
     checked = Expr(:block, :($skipped = ($(fields...),)),
                    :($reached = $(GlobalRef(@__MODULE__, :find_declared_objects))(($(declared...),), $skipped)), starts...,
                    :($result = (() -> $body)()), ends..., :(return $result))
     start = "`$method` declares `$word`, and its run changed the memory of the run with"
     return head, add_declaration_scope(:ACTIVE_WRITES_DECLARATION, start, checked)
+end
+
+"""
+The body of a method with the check of its measure. `body` has the checks of the conditions, which run after the check of the measure. A method
+that does not declare `ends` stays as it is.
+"""
+function add_measure_check(head, side_statements, body::Expr)
+    declarations = [statement for statement in side_statements if Meta.isexpr(statement, :call) && statement.args[1] === :declares && statement.args[2] === :ends]
+    isempty(declarations) && return body
+    value = first(declarations).args[3]
+    measures = gensym(:measures)
+    check = :($measures = $(GlobalRef(@__MODULE__, :check_measure))($(describe_method(head)), $(value.args[2])))
+    scope = :($(GlobalRef(@__MODULE__, :ACTIVE_MEASURES)) => $measures)
+    return Expr(:block, check, Expr(:macrocall, GlobalRef(Base.ScopedValues, Symbol("@with")), nothing, scope, body))
+end
+
+"""
+An expression of the body of a method with the check of the measure of each `while` in it. A `while` has a measure when its body starts with a
+`declares`. The limit is the largest value that the next measure can have: the largest `Int` before the first pass, and then the measure of
+the pass before minus 1.
+"""
+function add_loop_checks(expression, method::String)
+    expression isa Expr || return expression
+    parts = Any[add_loop_checks(part, method) for part in expression.args]
+    expression.head === :while || return Expr(expression.head, parts...)
+    statements = parts[2].args
+    place = findfirst(statement -> !(statement isa LineNumberNode), statements)
+    place !== nothing && is_side_call(statements[place]) || return Expr(:while, parts...)
+    measure = statements[place].args[3].args[2]
+    limit = gensym(:limit)
+    text = sprint(Base.show_unquoted, measure)
+    check = :($limit = $(GlobalRef(@__MODULE__, :check_loop_measure))($method, $text, $measure, $limit))
+    return Expr(:block, :($limit = typemax(Int)), Expr(:while, parts[1], Expr(:block, statements[1:place-1]..., check, statements[place+1:end]...)))
+end
+
+"The limit of the next measure of a loop. The run ends when the measure is above its limit, and when it is less than 0."
+function check_loop_measure(method::String, text::String, measure::Int, limit::Int)
+    start = "`$method` declares `ends` for a `while`, and its measure `$text` is"
+    measure <= limit || throw(DeclarationError("$start not smaller than at the pass before"))
+    measure >= 0 || throw(DeclarationError("$start less than 0"))
+    return measure - 1
+end
+
+"The measures that are active in a call of a method with a measure. The run ends when the measure breaks the declaration `ends` of the method."
+function check_measure(method::String, measure::Int)
+    measures = ACTIVE_MEASURES[]
+    outer = get(measures, method, nothing)
+    outer === nothing || measure < outer ||
+        throw(DeclarationError("`$method` declares `ends`, and its measure is not smaller than the measure of the call of `$method` that it runs in"))
+    measure >= 0 || throw(DeclarationError("`$method` declares `ends`, and its measure is less than 0"))
+    return Base.ImmutableDict(measures, method => measure)
 end
 
 """
@@ -326,7 +444,7 @@ end
 
 """
 A call of a function that changes the memory of the run behind its check: the call breaks the declaration `reads_only` or `writes` that is
-active. `objectid` changes this memory only for a value that can change.
+active. `objectid` changes this memory only for a value that can change, and it then breaks an active `same_result` too.
 """
 function add_memory_check(call::Expr)
     name = find_memory_function(call.args[1])
@@ -339,11 +457,25 @@ function add_memory_check(call::Expr)
     return Expr(:let, Expr(:block, assignments...), Expr(:block, check, Expr(:call, call.args[1], values...)))
 end
 
-"End the run when a declaration `reads_only` or `writes` is active, with the reason of the language. `function_name` is the function that the run calls."
+"""
+End the run when a declaration `reads_only` or `writes` is active, and for `objectid` when a declaration `same_result` is active, with the reason of
+the language. `function_name` is the function that the run calls.
+"""
 function check_memory_change(function_name::String)
     start = ACTIVE_WRITES_DECLARATION[]
-    isempty(start) || error("$start `$function_name`")
+    isempty(start) || throw(DeclarationError("$start `$function_name`"))
+    function_name == "objectid" && is_same_result(ACTIVE_DECLARATION[]) && throw(DeclarationError("$(ACTIVE_DECLARATION[]) `$function_name`"))
     return nothing
+end
+
+"Whether an expression reads a field with the name `value`, which can be that of a `WeakRef`."
+is_value_read(expression) = Meta.isexpr(expression, :., 2) && expression.args[2] == QuoteNode(:value)
+is_value_assignment(expression) = length(expression.args) == 2 && endswith(string(expression.head), "=") && is_value_read(expression.args[1])
+
+"The field `value` of an object. A search for free memory can make a `WeakRef` empty, so its value breaks an active `same_result`."
+function read_value(object)
+    object isa WeakRef && is_same_result(ACTIVE_DECLARATION[]) && throw(DeclarationError("$(ACTIVE_DECLARATION[]) `getproperty(WeakRef, :value)`"))
+    return object.value
 end
 
 "Whether an expression is a call of a C function as the language writes it: `ccall((:name, LIBRARY), Result, (Type,), value)`."
@@ -364,16 +496,26 @@ function add_c_call_check(call::Expr)
     return Expr(:block, :($is_pure || $(GlobalRef(@__MODULE__, :check_active_declaration))($(string(name)))), call)
 end
 
-"End the run when a declaration `no_outside_effect` is active, with the reason of the language. `function_name` is the C function that the run calls."
+"The declaration that is active in a method, from the start of its own reason: a `same_result` that is active before stays, but for one of its own."
+choose_declaration(start::String) = is_same_result(ACTIVE_DECLARATION[]) && !is_same_result(start) ? ACTIVE_DECLARATION[] : start
+
+"Whether the start of a reason is that of a method that declares `same_result`."
+is_same_result(start::String) = contains(start, "` declares `same_result`, ")
+
+"End the run when a declaration `no_outside_effect` or `same_result` is active, with the reason of the language. `function_name` is the C function that the run calls."
 function check_active_declaration(function_name::String)
     start = ACTIVE_DECLARATION[]
-    isempty(start) || error("$start `$function_name`")
+    isempty(start) || throw(DeclarationError("$start `$function_name`"))
     return nothing
 end
 
-"The name of a method as the language shows it: `get_share(Int, Int)`. The language writes no space between the types of a union."
+"""
+The name of a method as the language shows it: `get_share(Int, Int)`. The language writes no space between the types of a union. The keywords of a
+method are no part of its name.
+"""
 function describe_method(head)
     call = Meta.isexpr(head, :(::)) ? head.args[1] : head
-    types = [Meta.isexpr(argument, :(::)) ? replace(string(last(argument.args)), ", " => ",") : "Any" for argument in call.args[2:end]]
+    arguments = filter(argument -> !Meta.isexpr(argument, :parameters), call.args[2:end])
+    types = [Meta.isexpr(argument, :(::)) ? replace(string(last(argument.args)), ", " => ",") : "Any" for argument in arguments]
     return "$(call.args[1])($(join(types, ", ")))"
 end

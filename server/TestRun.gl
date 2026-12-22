@@ -43,13 +43,16 @@ function read_run_fault(slots::NumberMap, kind::Int, first::Int, text::String)
 end
 
 # Why a run stopped, with the names of the program and the long numbers of things that `show_names` turns into names. A broken condition has the
-# text of the condition, and a broken declaration names the method that declares.
+# text of the condition, and a broken declaration names the method that declares. The body of a method with keywords has a slot of its own, and the
+# reason names the method.
 function describe_run_fault(bound::BoundProgram, fault::RunFault)
     if !has_fault_method(fault.kind)
         return fault.text
     end
-    definition = show_definition(bound, find_slot_thing(bound, fault.slot))
-    return describe_method_fault(bound.program, definition, get_text(bound.program.names, fault.slot), fault.kind, fault.place, fault.text)
+    names = bound.program.names
+    slot = get_positional_slot(names, fault.slot)
+    definition = show_definition(bound, find_code_thing(bound, fault.slot))
+    return describe_method_fault(bound.program, definition, get_text(names, slot), fault.kind, fault.place, fault.text)
 end
 
 # Write why a run stopped: the type of the exception, when the fault is one in Julia, and the reason.
@@ -364,13 +367,40 @@ function find_runs(store::Store, key::Int)
     return runs
 end
 
-# The codes under which a result of a run holds in a program: the machine, and the key of each name.
+# The codes under which a result of a run holds in a program: the maker or the machine, and the key of each name.
 function find_run_codes!(program::Program, run::TestedRun)
-    codes = [program.store.store.machine]
-    for number in run.names
-        push!(codes, find_name_key!(program, load_name!(program, number)))
+    names = load_names!(program, run.names)
+    codes = [find_run_maker!(program, names)]
+    for name in names
+        push!(codes, find_name_key!(program, name))
     end
     return codes
+end
+
+# What the result of a run with these names belongs to: the maker of the code, so the result holds on each processor. When the run reached C, and one of its
+# functions gives C a float or takes one from it, it is the machine, which has the processor. The code of a function also has the calls of the small functions
+# that it holds a copy of.
+function find_run_maker!(program::Program, names::Vector{Int})
+    store = program.store.store
+    if !has_c_name(program.names, names)
+        return store.maker
+    end
+    line = combine_texts(["\n  ", C_FLOAT_LINE, "\n"])
+    for name in names
+        if !is_selected_name(program.names, name) && find_part(find_question_text!(program, ASK_CODE, name), line, 1) != 0
+            return store.machine
+        end
+    end
+    return store.maker
+end
+
+function has_c_name(table::TextTable, names::Vector{Int})
+    for name in names
+        if is_c_slot(table, name)
+            return true
+        end
+    end
+    return false
 end
 
 # Delete each kept result of a test that holds in a program. A test that gives two outcomes can have more than one, each with other names that ran.
@@ -413,9 +443,9 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
             bind_number!(statement, 1, test)
             bind_numbers!(statement, 2, numbers)
             run = take_number!(statement)
-            codes = [store.machine]
-            for number in numbers
-                name = load_name!(program, number)
+            names = load_names!(program, numbers)
+            codes = [find_run_maker!(program, names)]
+            for name in names
                 push!(codes, store_question_answer!(program, get_key_kind(program, name), get_key_name(program, name)))
             end
             statement = prepare_query!(store, QUERY_ADD_RESULT, "INSERT OR REPLACE INTO results VALUES (?, ?, ?)")

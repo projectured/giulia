@@ -75,8 +75,26 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **A new method that changes the answer of `hasmethod`** changes the block `has f(T)`. A function that asks `hasmethod` in the run and reads
   this block is then a changed call.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
+- **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(4)`. A place in the variables of the closure is the name of the variable, such
+  as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a
+  function prints only this type.
+- **An expression with a closure of many lines**, such as a call with a `do` block, ends after the first line of the closure: `each(numbers) do number::Int …`.
+- **A function that calls a value can call each value whose code ran.** The text of `cell.compute(2)` names no slot. So the server takes the functions with such a call from
+  their local facts, and gives traced code to them and to the code of each value that the run called. The callers, the writes and the last calls are then complete.
 - **The types that the server sends** are those that the code that ran reaches, with each type that they hold. A value can only have a type
   whose number this code writes.
+
+## Calls of functions that have no text in the program
+
+The compiler makes some functions itself: `==` of two arrays, `!=` and `<=` of a struct, and the function that a call with fewer arguments
+or with keywords calls ([decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). The list of the callers has their calls with their names
+and their arguments. The field `expression` of such a call is `null`, because the program has no text of it:
+
+```json
+{"call": "==(Color(1), Color(1))", "place": "result", "before": "true", "now": "false",
+ "callers": [{"call": "==([Color(1)], [Color(1)])", "expression": null},
+             {"call": "test_same()", "expression": "make_colors() == [Color(1)]"}]}
+```
 
 ## The bounds of a traced run
 

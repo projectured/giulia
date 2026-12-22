@@ -156,6 +156,12 @@ function gives_no_value(node::Node)
                                       name == NAME_THROW || name == NAME_RETHROW)
 end
 
+# Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
+# or `a + b`. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
+function calls_method(node::Node)
+    return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
+end
+
 # Whether a closure is in a node.
 function has_closure(node::Node)::Bool
     if node.kind == NODE_CLOSURE
@@ -167,6 +173,38 @@ function has_closure(node::Node)::Bool
         end
     end
     return false
+end
+
+# Whether a loop has a measure: a `while` whose body starts with a `declares`.
+function has_loop_measure(loop::Node)
+    return loop.kind == NODE_WHILE && length(loop.children[2].children) > 0 && loop.children[2].children[1].kind == NODE_DECLARES
+end
+
+# Add each loop with a measure in a node to a list, in the order of the text. A closure has code of its own, so its loops are not in the list.
+function add_measured_loops!(loops::Vector{Node}, node::Node)
+    if node.kind == NODE_CLOSURE
+        return
+    elseif has_loop_measure(node)
+        push!(loops, node)
+    end
+    for child in node.children
+        add_measured_loops!(loops, child)
+    end
+end
+
+# The loops with a measure in the body of a method or of a closure, in the order of the text.
+function list_measured_loops(tree::Node)::Vector{Node}
+    loops = Node[]
+    if tree.kind == NODE_FUNCTION || tree.kind == NODE_CLOSURE
+        add_measured_loops!(loops, tree.children[3])
+    end
+    return loops
+end
+
+# The measure of a loop, an expression that gives an `Int`.
+function get_loop_measure(loop::Node)::Node
+    requires(has_loop_measure(loop))
+    return get_argument(loop.children[2].children[1].children[1])
 end
 
 # Whether a `break` in a block ends the loop of this block, and not a loop or a closure in it.

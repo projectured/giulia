@@ -54,9 +54,10 @@ Before a land, a change also needs the short random comparison of its part, whic
 `julia --project test/run-comparisons.jl proof` for what the server keeps. The [testing guide](documentation/guide/testing-guide.md#the-random-comparisons)
 has the kinds. GitHub runs each kind with many rounds each night, so do no heavy run on this machine unless your plan asks for it.
 
-Before a land, run `julia --project test/run-measures.jl exact` as you run the tests, in a job with 8 cores. It takes about one minute, and its exit
-code must be 0. A gain beyond the step of a record needs `run-measures.jl record <measure>`. A loss needs the word of the owner, and then
-`record <measure> --reason <text>`. Name each record that moved in the report of the land. After a merge of `main` into a branch, run it again. A
+Before a land, run `julia --project test/run-measures.jl exact` as you run the tests, in a job with 4 cores and 8 GB. It takes about one minute, and its exit
+code must be 0. A gain beyond the step of a record needs `run-measures.jl record <measure>`. A loss needs
+`record <measure> --reason <text>`, and a loss of more than 2 % against `main` also needs the word of the owner, and then `--owner`. The run lists the
+records that the branch makes worse: name them in the report of the land. After a merge of `main` into a branch, run it again. A
 conflict in `measure/record.tsv` says that two branches moved one number, so measure the merged code again.
 After you write tests for a part of the compiler, look which faults they miss: `julia --project test/run-faults.jl random 20 --in Binder -- BinderTest`.
 The report of the next night has more faults of each part.
