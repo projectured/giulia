@@ -35,7 +35,7 @@
 <text xml:space="preserve" text-anchor="middle" x="238.95" y="-509.15" font-family="Helvetica,sans-Serif" font-size="11.00">Small merge 1 · the probe</text>
 </g>
 <!-- M2 -->
-<g id="node5" class="node">
+<g id="node6" class="node">
 <title>M2</title>
 <path fill="#e9f5e2" stroke="#4f7f4f" stroke-dasharray="5,2" d="M305.78,-458.28C305.78,-458.28 172.13,-458.28 172.13,-458.28 166.13,-458.28 160.13,-452.28 160.13,-446.28 160.13,-446.28 160.13,-421.14 160.13,-421.14 160.13,-415.14 166.13,-409.14 172.13,-409.14 172.13,-409.14 305.78,-409.14 305.78,-409.14 311.78,-409.14 317.78,-415.14 317.78,-421.14 317.78,-421.14 317.78,-446.28 317.78,-446.28 317.78,-452.28 311.78,-458.28 305.78,-458.28"/>
 <text xml:space="preserve" text-anchor="middle" x="238.95" y="-443.51" font-family="Helvetica,sans-Serif" font-size="11.00">Small merge 2 · the origin</text>
@@ -68,18 +68,31 @@
 <polygon fill="#555555" stroke="#555555" points="578.4,-322.12 575.95,-315.12 573.5,-322.12 578.4,-322.12"/>
 </g>
 <!-- R3 -->
-<g id="node8" class="node">
+<g id="node5" class="node">
 <title>R3</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M622.9,-247.14C622.9,-247.14 529,-247.14 529,-247.14 523,-247.14 517,-241.14 517,-235.14 517,-235.14 517,-210 517,-210 517,-204 523,-198 529,-198 529,-198 622.9,-198 622.9,-198 628.9,-198 634.9,-204 634.9,-210 634.9,-210 634.9,-235.14 634.9,-235.14 634.9,-241.14 628.9,-247.14 622.9,-247.14"/>
+<path fill="#e9f5e2" stroke="#4f7f4f" stroke-dasharray="5,2" d="M623.65,-247.14C623.65,-247.14 528.25,-247.14 528.25,-247.14 522.25,-247.14 516.25,-241.14 516.25,-235.14 516.25,-235.14 516.25,-210 516.25,-210 516.25,-204 522.25,-198 528.25,-198 528.25,-198 623.65,-198 623.65,-198 629.65,-198 635.65,-204 635.65,-210 635.65,-210 635.65,-235.14 635.65,-235.14 635.65,-241.14 629.65,-247.14 623.65,-247.14"/>
 <text xml:space="preserve" text-anchor="middle" x="575.95" y="-232.37" font-family="Helvetica,sans-Serif" font-size="11.00">Results 3 · the key</text>
 <text xml:space="preserve" text-anchor="middle" x="575.95" y="-218.87" font-family="Helvetica,sans-Serif" font-size="11.00">of a result</text>
-<text xml:space="preserve" text-anchor="middle" x="575.95" y="-205.37" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="575.95" y="-205.37" font-family="Helvetica,sans-Serif" font-size="11.00">(done on a branch)</text>
 </g>
 <!-- R2&#45;&gt;R3 -->
 <g id="edge25" class="edge">
 <title>R2&#45;&gt;R3</title>
-<path fill="none" stroke="#555555" d="M575.95,-276.7C575.95,-270.42 575.95,-263.12 575.95,-255.98"/>
-<polygon fill="#555555" stroke="#555555" points="578.4,-256.25 575.95,-249.25 573.5,-256.25 578.4,-256.25"/>
+<path fill="none" stroke="#555555" d="M575.95,-276.7C575.95,-270.36 575.95,-262.98 575.95,-255.77"/>
+<polygon fill="#555555" stroke="#555555" points="578.4,-255.98 575.95,-248.98 573.5,-255.98 578.4,-255.98"/>
+</g>
+<!-- R4 -->
+<g id="node25" class="node">
+<title>R4</title>
+<path fill="#eeeeee" stroke="#777777" d="M631.9,-168C631.9,-168 520,-168 520,-168 514,-168 508,-162 508,-156 508,-156 508,-144 508,-144 508,-138 514,-132 520,-132 520,-132 631.9,-132 631.9,-132 637.9,-132 643.9,-138 643.9,-144 643.9,-144 643.9,-156 643.9,-156 643.9,-162 637.9,-168 631.9,-168"/>
+<text xml:space="preserve" text-anchor="middle" x="575.95" y="-153.05" font-family="Helvetica,sans-Serif" font-size="11.00">Results 4 · the results</text>
+<text xml:space="preserve" text-anchor="middle" x="575.95" y="-139.55" font-family="Helvetica,sans-Serif" font-size="11.00">in a copy</text>
+</g>
+<!-- R3&#45;&gt;R4 -->
+<g id="edge26" class="edge">
+<title>R3&#45;&gt;R4</title>
+<path fill="none" stroke="#555555" d="M575.95,-197.68C575.95,-190.93 575.95,-183.56 575.95,-176.71"/>
+<polygon fill="#555555" stroke="#555555" points="578.4,-176.91 575.95,-169.91 573.5,-176.91 578.4,-176.91"/>
 </g>
 <!-- M3 -->
 <g id="node16" class="node">
@@ -94,8 +107,29 @@
 <path fill="none" stroke="#555555" d="M238.95,-408.82C238.95,-402.07 238.95,-394.7 238.95,-387.85"/>
 <polygon fill="#555555" stroke="#555555" points="241.4,-388.05 238.95,-381.05 236.5,-388.05 241.4,-388.05"/>
 </g>
+<!-- I1 -->
+<g id="node7" class="node">
+<title>I1</title>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M795.15,-537.42C795.15,-537.42 672.75,-537.42 672.75,-537.42 666.75,-537.42 660.75,-531.42 660.75,-525.42 660.75,-525.42 660.75,-500.28 660.75,-500.28 660.75,-494.28 666.75,-488.28 672.75,-488.28 672.75,-488.28 795.15,-488.28 795.15,-488.28 801.15,-488.28 807.15,-494.28 807.15,-500.28 807.15,-500.28 807.15,-525.42 807.15,-525.42 807.15,-531.42 801.15,-537.42 795.15,-537.42"/>
+<text xml:space="preserve" text-anchor="middle" x="733.95" y="-522.65" font-family="Helvetica,sans-Serif" font-size="11.00">New version 1 · the two</text>
+<text xml:space="preserve" text-anchor="middle" x="733.95" y="-509.15" font-family="Helvetica,sans-Serif" font-size="11.00">kinds of tables</text>
+<text xml:space="preserve" text-anchor="middle" x="733.95" y="-495.65" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
+</g>
+<!-- I2 -->
+<g id="node9" class="node">
+<title>I2</title>
+<path fill="#eeeeee" stroke="#777777" d="M797.03,-451.71C797.03,-451.71 670.88,-451.71 670.88,-451.71 664.88,-451.71 658.88,-445.71 658.88,-439.71 658.88,-439.71 658.88,-427.71 658.88,-427.71 658.88,-421.71 664.88,-415.71 670.88,-415.71 670.88,-415.71 797.03,-415.71 797.03,-415.71 803.03,-415.71 809.03,-421.71 809.03,-427.71 809.03,-427.71 809.03,-439.71 809.03,-439.71 809.03,-445.71 803.03,-451.71 797.03,-451.71"/>
+<text xml:space="preserve" text-anchor="middle" x="733.95" y="-436.76" font-family="Helvetica,sans-Serif" font-size="11.00">New version 2 · a server</text>
+<text xml:space="preserve" text-anchor="middle" x="733.95" y="-423.26" font-family="Helvetica,sans-Serif" font-size="11.00">with newer data</text>
+</g>
+<!-- I1&#45;&gt;I2 -->
+<g id="edge6" class="edge">
+<title>I1&#45;&gt;I2</title>
+<path fill="none" stroke="#555555" d="M733.95,-487.87C733.95,-479.11 733.95,-469.17 733.95,-460.28"/>
+<polygon fill="#555555" stroke="#555555" points="736.4,-460.34 733.95,-453.34 731.5,-460.34 736.4,-460.34"/>
+</g>
 <!-- T1 -->
-<g id="node6" class="node">
+<g id="node8" class="node">
 <title>T1</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M117.9,-379.14C117.9,-379.14 24,-379.14 24,-379.14 18,-379.14 12,-373.14 12,-367.14 12,-367.14 12,-355.14 12,-355.14 12,-349.14 18,-343.14 24,-343.14 24,-343.14 117.9,-343.14 117.9,-343.14 123.9,-343.14 129.9,-349.14 129.9,-355.14 129.9,-355.14 129.9,-367.14 129.9,-367.14 129.9,-373.14 123.9,-379.14 117.9,-379.14"/>
 <text xml:space="preserve" text-anchor="middle" x="70.95" y="-364.19" font-family="Helvetica,sans-Serif" font-size="11.00">Team 1 · the probe</text>
@@ -113,40 +147,6 @@
 <title>T1&#45;&gt;T2</title>
 <path fill="none" stroke="#555555" d="M70.95,-342.65C70.95,-336.3 70.95,-328.99 70.95,-322.06"/>
 <polygon fill="#555555" stroke="#555555" points="73.4,-322.12 70.95,-315.12 68.5,-322.12 73.4,-322.12"/>
-</g>
-<!-- I1 -->
-<g id="node7" class="node">
-<title>I1</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M795.15,-537.42C795.15,-537.42 672.75,-537.42 672.75,-537.42 666.75,-537.42 660.75,-531.42 660.75,-525.42 660.75,-525.42 660.75,-500.28 660.75,-500.28 660.75,-494.28 666.75,-488.28 672.75,-488.28 672.75,-488.28 795.15,-488.28 795.15,-488.28 801.15,-488.28 807.15,-494.28 807.15,-500.28 807.15,-500.28 807.15,-525.42 807.15,-525.42 807.15,-531.42 801.15,-537.42 795.15,-537.42"/>
-<text xml:space="preserve" text-anchor="middle" x="733.95" y="-522.65" font-family="Helvetica,sans-Serif" font-size="11.00">New version 1 · the two</text>
-<text xml:space="preserve" text-anchor="middle" x="733.95" y="-509.15" font-family="Helvetica,sans-Serif" font-size="11.00">kinds of tables</text>
-<text xml:space="preserve" text-anchor="middle" x="733.95" y="-495.65" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
-</g>
-<!-- I2 -->
-<g id="node9" class="node">
-<title>I2</title>
-<path fill="#eeeeee" stroke="#777777" d="M797.03,-451.71C797.03,-451.71 670.88,-451.71 670.88,-451.71 664.88,-451.71 658.88,-445.71 658.88,-439.71 658.88,-439.71 658.88,-427.71 658.88,-427.71 658.88,-421.71 664.88,-415.71 670.88,-415.71 670.88,-415.71 797.03,-415.71 797.03,-415.71 803.03,-415.71 809.03,-421.71 809.03,-427.71 809.03,-427.71 809.03,-439.71 809.03,-439.71 809.03,-445.71 803.03,-451.71 797.03,-451.71"/>
-<text xml:space="preserve" text-anchor="middle" x="733.95" y="-436.76" font-family="Helvetica,sans-Serif" font-size="11.00">New version 2 · a server</text>
-<text xml:space="preserve" text-anchor="middle" x="733.95" y="-423.26" font-family="Helvetica,sans-Serif" font-size="11.00">with newer data</text>
-</g>
-<!-- I1&#45;&gt;I2 -->
-<g id="edge6" class="edge">
-<title>I1&#45;&gt;I2</title>
-<path fill="none" stroke="#555555" d="M733.95,-487.87C733.95,-479.11 733.95,-469.17 733.95,-460.28"/>
-<polygon fill="#555555" stroke="#555555" points="736.4,-460.34 733.95,-453.34 731.5,-460.34 736.4,-460.34"/>
-</g>
-<!-- R4 -->
-<g id="node25" class="node">
-<title>R4</title>
-<path fill="#eeeeee" stroke="#777777" d="M631.9,-168C631.9,-168 520,-168 520,-168 514,-168 508,-162 508,-156 508,-156 508,-144 508,-144 508,-138 514,-132 520,-132 520,-132 631.9,-132 631.9,-132 637.9,-132 643.9,-138 643.9,-144 643.9,-144 643.9,-156 643.9,-156 643.9,-162 637.9,-168 631.9,-168"/>
-<text xml:space="preserve" text-anchor="middle" x="575.95" y="-153.05" font-family="Helvetica,sans-Serif" font-size="11.00">Results 4 · the results</text>
-<text xml:space="preserve" text-anchor="middle" x="575.95" y="-139.55" font-family="Helvetica,sans-Serif" font-size="11.00">in a copy</text>
-</g>
-<!-- R3&#45;&gt;R4 -->
-<g id="edge26" class="edge">
-<title>R3&#45;&gt;R4</title>
-<path fill="none" stroke="#555555" d="M575.95,-197.28C575.95,-190.56 575.95,-183.23 575.95,-176.44"/>
-<polygon fill="#555555" stroke="#555555" points="578.4,-176.72 575.95,-169.72 573.5,-176.72 578.4,-176.72"/>
 </g>
 <!-- I3 -->
 <g id="node10" class="node">
