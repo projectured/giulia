@@ -119,11 +119,11 @@ The machine holds for each of its functions an entry in assembler, which `MAKE_E
 ```text
 enter_grow_array:
     cmpq stack_limit(%rip), %rsp      the first address of the stack that is not in the reserve
-    jb read_limit_page                reads the page without access, so the signal handler throws a StackOverflowError
-    jmp grow_array                    the function starts with the reserve of 128 KB, or more
+    jae grow_array                    the function starts with the reserve of 128 KB, or more
+    jmp read_limit_page               reads the page without access, so the signal handler throws a StackOverflowError
 ```
 
-So a function of the machine never stops in the middle of its work, and a call of it costs one comparison and two jumps more. The functions of the machine call
+So a function of the machine never stops in the middle of its work, and a call of it costs two instructions more: one comparison and one jump. The functions of the machine call
 each other without the entry. `compare` needs no entry, because `memcmp` of the C library uses no stack. The process of a traced run sets no limit.
 
 ## The checks

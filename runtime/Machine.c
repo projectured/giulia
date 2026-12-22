@@ -255,13 +255,13 @@ __asm__(".pushsection .text\n"
 // Whether the instruction is the one that reads the page.
 bool is_full_stack_access(const char *instruction) { return instruction == full_stack_access; }
 
-#define CHECK_RESERVE "\tcmpq stack_limit(%rip), %rsp\n\tjb read_limit_page\n"
 #define MAKE_ENTRY(function, start) \
     static __typeof__(function) function __attribute__((used)); \
     __attribute__((visibility("hidden"))) extern __typeof__(function) enter_##function; \
-    __asm__(".pushsection .text\n.type enter_" #function ", @function\nenter_" #function ":\n" start CHECK_RESERVE "\tjmp " #function "\n.popsection\n")
+    __asm__(".pushsection .text\n.type enter_" #function ", @function\nenter_" #function ":\n" start \
+            "\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp read_limit_page\n.popsection\n")
 
-// A function of the machine that calls itself for the values in a value starts with this check.
+// A function of the machine that calls itself for the values in a value does this check before such a call.
 static void check_stack(void) {
     if ((const char *)__builtin_frame_address(0) < stack_limit) read_limit_page();
 }
@@ -358,12 +358,18 @@ static int64_t raise_whole(char **table, int64_t x, int64_t n, int64_t bits) {
 
 static int64_t round_size(int64_t size) { return (size + 7) & -8; }
 
-// Gives memory from the room of the machine, from `next` to `end`, or from its `allocate` when the room has no space, as the code of a
-// program does.
+// Gives memory when the room of the machine has no space. It is no part of `allocate_memory`, which stays so short that the C compiler puts it into
+// its callers.
+__attribute__((noinline)) static char *allocate_outside_room(char **table, int64_t size) {
+    return has_pages(get_machine(table)) ? allocate_in_pages(table, size) : allocate_in_region(table, size);
+}
+
+// Gives memory from the room of the machine, from `next` to `end`, or from another place when the room has no space, as the code of a program
+// does.
 static char *allocate_memory(char **table, int64_t size) {
     Machine *machine = get_machine(table);
     size = round_size(size);
-    if (size > (intptr_t)machine->end - (intptr_t)machine->next) return has_pages(machine) ? allocate_in_pages(table, size) : allocate_in_region(table, size);
+    if (size > (intptr_t)machine->end - (intptr_t)machine->next) return allocate_outside_room(table, size);
     char *memory = machine->next;
     machine->next += size;
     return memory;
@@ -848,7 +854,6 @@ static int64_t find_winner(char **table, const int64_t *methods, const int64_t *
 // Whether two values are the same, as `===` says: they have one type, and a text has the same bytes, a number, `Nothing` and a struct that can
 // not change have the same parts and the same values at their pointers, and each other value has the same address.
 static bool is_same_value(char **table, const char *value, const char *other) {
-    check_stack();
     if (value == other) return true;
     int32_t type = get_type(value);
     if (type != get_type(other)) return false;
@@ -865,6 +870,7 @@ static bool is_same_value(char **table, const char *value, const char *other) {
         int64_t place = identity[2 + 2 * part], size = identity[3 + 2 * part];
         if (memcmp(value + place, other + place, size) != 0) return false;
     }
+    check_stack();
     for (int64_t index = 0; index < description->place_count; index++) {
         int64_t place = description->places[index];
         if (!is_same_value(table, *(char *const *)(value + place), *(char *const *)(other + place))) return false;

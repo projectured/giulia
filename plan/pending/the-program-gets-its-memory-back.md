@@ -955,6 +955,11 @@ call that it leaves. An exception that only one of the two runs has is a differe
       measures it first.
     - **Measures 5 and 6 hold:** a throw that a `catch` 10 calls up takes needs 22.9 ns, and a `try` 2.5 ns. Before this part they were 21.9 ns and 1.9 ns. The attribute
       `returns_twice` keeps more values apart in the frame, and `throw` and `take_exception` have an entry now.
+    - **The exact measures found two costs before the land,** and both are corrected. The slow path of `allocate_memory` had two calls, so the C compiler no longer put this function
+      into `grow_array`, `make_text` and `copy_array`. The slow path is a function of its own now. And an entry had three instructions, with one jump to the function and one to the
+      end. Now it has two: the comparison, and one conditional jump to the function. Before the corrections, the program `TextWork` had 5.0 % more instructions and the compiler
+      2.1 %. After them, `TextWork` has 0.9 % more, and the compiler less than 0.5 %. The two instructions for each call of the machine stay: they are the price of the rule that such a
+      function never stops in the middle.
     - **A limit until part 5:** a full stack ends a traced run also when a `try` waits. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
 - [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
   *Done when* the list names the function and the expression of each call, in both servers.
