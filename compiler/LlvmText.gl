@@ -96,6 +96,7 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     write_question_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
     mark_volatile_variables!(writer, checker.tree.children[3], false)
+    write_boxes!(writer, 0)
     types = String[]
     for index in 1:length(arguments)
         push!(types, get_llvm_type!(checker, checker.argument_types[index]))
@@ -120,12 +121,31 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     return code
 end
 
-# The memory of the variables, which LLVM turns into registers. A variable without a type is one of code that never runs.
+# The memory of the variables, which LLVM turns into registers. A variable without a type is one of code that never runs. A shared variable has the address
+# of its box here.
 function write_variable_memory!(writer::LlvmWriter)
     checker = writer.checker
     for index in 1:length(checker.variables)
-        if checker.variable_types[index] != 0
+        if is_shared(checker, index)
+            add_line!(writer, [get_variable(index), " = alloca ptr"])
+        elseif checker.variable_types[index] != 0
             add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
+        end
+    end
+end
+
+# Make the boxes of the shared variables of a scope at its start. Each pass of a loop makes new ones, because Julia makes new variables there. A search for memory
+# can read a box before its variable has a value, so the box starts with zeros.
+function write_boxes!(writer::LlvmWriter, scope::Int)
+    checker = writer.checker
+    for index in 1:length(checker.box_scopes)
+        if checker.box_scopes[index] == scope && checker.variable_types[index] != 0
+            content = checker.variable_types[index]
+            type = combine_texts(["{ ", get_llvm_type!(checker, content), " }"])
+            box = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_OBJECT), "(ptr %table, i64 ",
+                get_type_number!(writer, make_shared_type(checker.program.names, content)), ", i64 ", get_size(type), ")"])
+            add_line!(writer, ["store ", type, " zeroinitializer, ptr ", box])
+            write_store_box!(writer, index, box)
         end
     end
 end
@@ -629,12 +649,29 @@ end
 # them see its last value, as in Julia.
 function write_load_variable!(writer::LlvmWriter, variable::Int)::String
     type = get_llvm_type!(writer.checker, writer.checker.variable_types[variable])
-    return add_value!(writer, ["load ", get_volatile(writer, variable), type, ", ptr ", get_variable(variable)])
+    return add_value!(writer, ["load ", get_volatile(writer, variable), type, ", ptr ", write_variable_address!(writer, variable)])
 end
 
 function write_store_variable!(writer::LlvmWriter, variable::Int, value::String)
     type = get_llvm_type!(writer.checker, writer.checker.variable_types[variable])
-    add_line!(writer, ["store ", get_volatile(writer, variable), type, " ", value, ", ptr ", get_variable(variable)])
+    add_line!(writer, ["store ", get_volatile(writer, variable), type, " ", value, ", ptr ", write_variable_address!(writer, variable)])
+end
+
+# The address of the value of a variable: in the memory of the function, or for a shared variable in its box.
+function write_variable_address!(writer::LlvmWriter, variable::Int)
+    if is_shared(writer.checker, variable)
+        return write_load_box!(writer, variable)
+    end
+    return get_variable(variable)
+end
+
+# The address of the box of a shared variable.
+function write_load_box!(writer::LlvmWriter, variable::Int)
+    return add_value!(writer, ["load ", get_volatile(writer, variable), "ptr, ptr ", get_variable(variable)])
+end
+
+function write_store_box!(writer::LlvmWriter, variable::Int, box::String)
+    add_line!(writer, ["store ", get_volatile(writer, variable), "ptr ", box, ", ptr ", get_variable(variable)])
 end
 
 # Give the variable of an argument its first value. The variable can also get values of other types, and then it has a wider type.
@@ -653,7 +690,7 @@ end
 function get_llvm_type!(checker::FunctionChecker, type::Int)
     if is_plain_or_address(checker.program.names, type)
         return get_plain_llvm_type(type)
-    elseif is_vector_type(checker.program.names, type) || is_open_type(checker.program, type)
+    elseif is_vector_type(checker.program.names, type) || is_shared_type(checker.program.names, type) || is_open_type(checker.program, type)
         return "ptr"
     end
     return get_layout_type(get_layout!(checker, type))
@@ -674,7 +711,8 @@ end
 function has_data(checker::FunctionChecker, type::Int)
     if type == NAME_NOTHING || type == NAME_NOTHING_TYPE
         return false
-    elseif is_plain_or_address(checker.program.names, type) || is_vector_type(checker.program.names, type) || is_open_type(checker.program, type)
+    elseif is_plain_or_address(checker.program.names, type) || is_vector_type(checker.program.names, type) || is_shared_type(checker.program.names, type) ||
+           is_open_type(checker.program, type)
         return true
     end
     layout = get_layout!(checker, type)
@@ -843,6 +881,9 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         # `write_conditions!` writes the conditions of the method, and a declaration has no code.
     elseif node.kind == NODE_VALUE_CALL
         keep_request_value!(writer, node, write_value_call!(writer, node))
+    elseif node.kind == NODE_CLOSURE && node.target != 0
+        value = write_closure!(writer, node)
+        write_store_variable!(writer, node.target, write_converted!(writer, value, node.type, writer.checker.variable_types[node.target]))
     else
         keep_request_value!(writer, node, write_value!(writer, node))
     end
@@ -882,8 +923,16 @@ function write_assignment!(writer::LlvmWriter, node::Node)
     if target.kind == NODE_NAME
         value = write_value!(writer, source)
         type = checker.variable_types[node.target]
+        if checker.box_scopes[node.target] == GIVEN_BOX && is_shared_type(checker.program.names, source.type)
+            # The code of a closure takes the box out of the closure.
+            write_store_box!(writer, node.target, value)
+            return value
+        end
         write_store_variable!(writer, node.target, write_converted!(writer, value, source.type, type))
         set_request_flag!(writer, node.target)
+        if writer.is_traced && is_shared(checker, node.target)
+            note_write!(writer, make_shared_type(checker.program.names, type), write_load_box!(writer, node.target), "1")
+        end
     elseif target.kind == NODE_FIELD
         object = write_value!(writer, target.children[1])
         address = write_field_address!(writer, target, object)
@@ -936,6 +985,7 @@ function write_while!(writer::LlvmWriter, node::Node)::Bool
         add_line!(writer, ["br i1 ", condition, ", label %body", number, ", label %end", number])
         add_label!(writer, "body", number)
     end
+    write_boxes!(writer, node.number)
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     add_line!(writer, [next, " = sub i64 ", left, ", 1"])
@@ -983,15 +1033,17 @@ function write_try_memory!(writer::LlvmWriter, node::Node)
 end
 
 # A variable is volatile when a handler waits while it gets a value: in the block of a `try`, and in the `catch` block of a `try` with a
-# `finally`.
+# `finally`. In a function with a `try`, each shared variable is volatile, because each call can change it.
 function mark_volatile_variables!(writer::LlvmWriter, node::Node, is_protected::Bool)
-    if is_protected && (node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME || node.kind == NODE_TRY) && node.target != 0
-        while length(writer.volatile) < node.target
-            push!(writer.volatile, false)
-        end
-        writer.volatile[node.target] = true
+    if is_protected && (node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME || node.kind == NODE_TRY || node.kind == NODE_CLOSURE) && node.target != 0
+        mark_volatile!(writer, node.target)
     end
     if node.kind == NODE_TRY
+        for index in 1:length(writer.checker.box_scopes)
+            if is_shared(writer.checker, index)
+                mark_volatile!(writer, index)
+            end
+        end
         mark_volatile_variables!(writer, node.children[1], true)
         mark_volatile_variables!(writer, node.children[2], is_protected || node.children[3].kind == NODE_BLOCK)
         mark_volatile_variables!(writer, node.children[3], is_protected)
@@ -1002,6 +1054,13 @@ function mark_volatile_variables!(writer::LlvmWriter, node::Node, is_protected::
     for child in node.children
         mark_volatile_variables!(writer, child, is_protected)
     end
+end
+
+function mark_volatile!(writer::LlvmWriter, variable::Int)
+    while length(writer.volatile) < variable
+        push!(writer.volatile, false)
+    end
+    writer.volatile[variable] = true
 end
 
 # A `try` puts its handlers into the list of the machine. `throw` takes the last handler from the list and continues at its `catch` or at its
@@ -1024,7 +1083,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
     if has_catch
         enter_handler!(writer, catch_handler, combine_texts(["catch", number]), make_node(NODE_NONE, 0, Node[]))
     end
-    body_continues = write_statements!(writer, node.children[1])
+    body_continues = write_scope!(writer, node.children[1])
     if has_catch
         pop_handler!(writer)
         if body_continues
@@ -1041,6 +1100,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         exception = write_machine_exception!(writer)
         caught = combine_texts(["%caught", memory])
         add_line!(writer, ["store ptr ", exception, ", ptr ", caught])
+        write_boxes!(writer, catch_block.number)
         if node.target != 0
             write_store_variable!(writer, node.target, write_converted!(writer, exception, NAME_ANY, writer.checker.variable_types[node.target]))
             set_request_flag!(writer, node.target)
@@ -1058,7 +1118,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         if continues
             add_label!(writer, "finally", number)
             leave_handler!(writer, finally_handler)
-            continues = write_statements!(writer, finally_block)
+            continues = write_scope!(writer, finally_block)
             if continues
                 add_line!(writer, ["br label %after_try", number])
             end
@@ -1067,7 +1127,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         restore_declarations!(writer, finally_handler)
         pending = combine_texts(["%pending", memory])
         add_line!(writer, ["store ptr ", write_machine_exception!(writer), ", ptr ", pending])
-        if write_statements!(writer, finally_block)
+        if write_scope!(writer, finally_block)
             write_throw!(writer, add_value!(writer, ["load ptr, ptr ", pending]))
         end
     end
@@ -1075,6 +1135,12 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         add_label!(writer, "after_try", number)
     end
     return continues
+end
+
+# Write a block that is a scope of its own. Return whether a path reaches its end.
+function write_scope!(writer::LlvmWriter, block::Node)::Bool
+    write_boxes!(writer, block.number)
+    return write_statements!(writer, block)
 end
 
 # Fill a handler and put it into the list of the machine. The code continues at the label `caught` when a throw takes the handler. The attribute
@@ -1210,6 +1276,12 @@ function write_loop_body!(writer::LlvmWriter, block::Node, loop_end::String, ste
     pop!(writer.loop_steps)
 end
 
+# Start the pass of a `for`: its scope makes its boxes, and the variable of the loop gets its value, which has a type of its own.
+function write_loop_variable!(writer::LlvmWriter, node::Node, value::String, type::Int)
+    write_boxes!(writer, node.number)
+    write_store_variable!(writer, node.target, write_converted!(writer, value, type, writer.checker.variable_types[node.target]))
+end
+
 function write_for!(writer::LlvmWriter, node::Node)
     values = node.children[1]
     if values.kind == NODE_CALL && values.name == NAME_COLON
@@ -1241,7 +1313,7 @@ function write_range_loop!(writer::LlvmWriter, node::Node)
     add_line!(writer, ["br label %body", number])
     add_label!(writer, "body", number)
     value = add_value!(writer, ["load i64, ptr ", counter])
-    add_line!(writer, ["store i64 ", value, ", ptr ", get_variable(node.target)])
+    write_loop_variable!(writer, node, value, NAME_INT)
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     passed = add_value!(writer, ["load i64, ptr ", counter])
@@ -1278,7 +1350,7 @@ function write_text_loop!(writer::LlvmWriter, node::Node)
     result = add_value!(writer, ["call {i32, i64} ", use_helper!(writer, HELPER_NEXT_CHARACTER), "(ptr ", text, ", i64 ", index, ")"])
     character = add_value!(writer, ["extractvalue {i32, i64} ", result, ", 0"])
     size = add_value!(writer, ["extractvalue {i32, i64} ", result, ", 1"])
-    add_line!(writer, ["store i32 ", character, ", ptr ", get_variable(node.target)])
+    write_loop_variable!(writer, node, character, NAME_CHAR)
     next = add_value!(writer, ["add i64 ", index, ", ", size])
     add_line!(writer, ["store i64 ", next, ", ptr ", counter])
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
@@ -1298,7 +1370,8 @@ end
 # as a loop over numbers does.
 function write_array_loop!(writer::LlvmWriter, node::Node)
     values = write_value!(writer, node.children[1])
-    type = get_llvm_type!(writer.checker, writer.checker.variable_types[node.target])
+    element_type = get_element_type(writer.checker.program.names, node.children[1].type)
+    type = get_llvm_type!(writer.checker, element_type)
     number = make_label_number!(writer)
     counter = get_variable(node.target + 1)
     add_line!(writer, ["store i64 0, ptr ", counter])
@@ -1318,7 +1391,7 @@ function write_array_loop!(writer::LlvmWriter, node::Node)
     elements = add_value!(writer, ["load ptr, ptr ", values])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", index])
     element = add_value!(writer, ["load ", type, ", ptr ", address])
-    add_line!(writer, ["store ", type, " ", element, ", ptr ", get_variable(node.target)])
+    write_loop_variable!(writer, node, element, element_type)
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     passed = add_value!(writer, ["load i64, ptr ", counter])
@@ -1427,6 +1500,9 @@ function write_name!(writer::LlvmWriter, node::Node)::String
     # The name of the result in a `provides` reads the value that the function gives, which has the result type of the method.
     if writer.result_target != 0 && node.target == writer.result_target
         return write_converted!(writer, writer.result_value, checker.result_type, node.type)
+    elseif is_shared(checker, node.target) && is_shared_type(checker.program.names, node.type)
+        # A new closure gets the box of a shared variable.
+        return write_load_box!(writer, node.target)
     end
     return write_converted!(writer, write_load_variable!(writer, node.target), checker.variable_types[node.target], node.type)
 end

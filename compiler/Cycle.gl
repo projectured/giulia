@@ -377,7 +377,7 @@ function compute_cycle_facts(program::Program, slot::Int)
         for index in 1:length(all_facts)
             place = length(all_facts) + 1 - index
             solve_local_facts!(solutions[place], all_facts[place], summaries)
-            summary = make_summary(all_facts[place], solutions[place])
+            summary = make_summary(all_facts[place], solutions[place], is_closure_slot(program.names, members[place]))
             if !is_same_summary(summary, summaries[place])
                 summaries[place] = summary
                 is_changed = true

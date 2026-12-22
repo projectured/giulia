@@ -76,6 +76,7 @@ mutable struct CheckedClosure
     slot::Int                                # that of its code
     result_type::Int                         # `NAME_NOTHING` for a closure without a value, and 0 when an error hides the type
     layout::Layout                           # the variables that it uses
+    is_open::Bool                            # the check of its block runs now, so only a written result type is known
 end
 
 # ----------------------------------------------------------------------------------------------------------------- the variables of a closure
@@ -86,6 +87,8 @@ mutable struct ClosureUse
     names::Vector{Int}                       # in the order of the first use in the text
     variables::Vector{Int}                   # the place of each one in the variables of the scan
     owner::Int                               # the number of the closure around it, or 0
+    own_variable::Int                        # the variable with the name of a local function, or 0
+    uses_itself::Bool                        # a local function uses its own name, which is no variable from outside
 end
 
 # A walk through a method in the order in which it runs. A variable belongs to a scope, as Julia finds it: the function, a closure, a loop, and each
@@ -95,6 +98,8 @@ mutable struct ClosureScan
     uses::Vector{ClosureUse}
     variables::Vector{Int}                   # the name of each variable
     owners::Vector{Int}                      # the number of the closure whose variable it is, or 0 for one of the method
+    scopes::Vector{Int}                      # the scope of each variable: 0 for the function, or the number of the node of a closure, of a loop or of a
+                                             # block of a `try`
     outer_loops::Vector{Int}                 # how many loops are around the scope of each variable; each pass of them has a new variable
     assigned_steps::Vector{Int}              # the step of the last assignment before the place of the walk
     captured::Vector{Bool}                   # whether a closure before the place of the walk uses the variable
@@ -102,13 +107,14 @@ mutable struct ClosureScan
     visible::Vector{Int}                     # the variables that the place of the walk sees, the innermost one last
     loop_steps::Vector{Int}                  # the step at the start of each loop around the place
     owner::Int                               # the number of the closure around the place, or 0
+    scope::Int                               # the scope of the place
     step::Int
 end
 
 # The variables that the closures of a tree use, one entry for each closure in the order of the text.
 function scan_closures(names::TextTable, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
-    scan = ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Bool[], Bool[], Int[], Int[], 0, 0)
+    scan = ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Int[], Bool[], Bool[], Int[], Int[], 0, 0, 0)
     for argument in tree.children[1].children
         typed = get_argument(argument)
         if length(typed.children) == 2
@@ -121,16 +127,12 @@ function scan_closures(names::TextTable, tree::Node)
     return scan
 end
 
-# Whether a closure shares a variable that it uses with the function around it.
-function is_shared_use(scan::ClosureScan, use::ClosureUse, index::Int)
-    return scan.shared[use.variables[index]]
-end
-
 # Add a variable that has a value from now on.
 function add_scan_variable!(scan::ClosureScan, name::Int)
     scan.step = scan.step + 1
     push!(scan.variables, name)
     push!(scan.owners, scan.owner)
+    push!(scan.scopes, scan.scope)
     push!(scan.outer_loops, length(scan.loop_steps))
     push!(scan.assigned_steps, scan.step)
     push!(scan.captured, false)
@@ -202,8 +204,10 @@ function scan_node!(scan::ClosureScan, node::Node)
         scan_loop!(scan, node)
         return
     elseif node.kind == NODE_TRY
+        scope = scan.scope
         for index in 1:length(node.children)
             count = length(scan.visible)
+            scan.scope = node.children[index].number
             open_scan_scope!(scan, node.children[index])
             if index == 2 && node.name != 0
                 if find_scan_variable(scan, node.name) == 0
@@ -213,6 +217,7 @@ function scan_node!(scan::ClosureScan, node::Node)
             end
             scan_node!(scan, node.children[index])
             close_scan_scope!(scan, count)
+            scan.scope = scope
         end
         return
     elseif node.kind == NODE_CLOSURE
@@ -244,31 +249,39 @@ end
 # The variable of a `for` and the variables of the block of a loop are new ones in each pass.
 function scan_loop!(scan::ClosureScan, node::Node)
     count = length(scan.visible)
+    scope = scan.scope
     if node.kind == NODE_FOR
         scan_node!(scan, node.children[1])
     end
     scan.step = scan.step + 1
     push!(scan.loop_steps, scan.step)
+    if node.kind == NODE_WHILE
+        scan_node!(scan, node.children[1])
+    end
+    scan.scope = node.number
     if node.kind == NODE_FOR
         add_scan_variable!(scan, node.name)
-    else
-        scan_node!(scan, node.children[1])
     end
     open_scan_scope!(scan, node.children[2])
     scan_node!(scan, node.children[2])
     close_scan_scope!(scan, count)
+    scan.scope = scope
     pop!(scan.loop_steps)
 end
 
 # A name that the scopes around a closure have is their variable in the closure too, but its arguments hide them.
 function scan_closure!(scan::ClosureScan, node::Node)
+    own_variable = 0
     if node.name != 0
         note_assignment!(scan, node.name)
+        own_variable = find_scan_variable(scan, node.name)
     end
-    push!(scan.uses, ClosureUse(node, Int[], Int[], scan.owner))
+    push!(scan.uses, ClosureUse(node, Int[], Int[], scan.owner, own_variable, false))
     owner = scan.owner
+    scope = scan.scope
     count = length(scan.visible)
     scan.owner = length(scan.uses)
+    scan.scope = node.number
     for argument in node.children[1].children
         add_scan_variable!(scan, get_argument(argument).name)
     end
@@ -276,6 +289,7 @@ function scan_closure!(scan::ClosureScan, node::Node)
     scan_node!(scan, node.children[3])
     close_scan_scope!(scan, count)
     scan.owner = owner
+    scan.scope = scope
 end
 
 # A closure and each closure around it up to the owner of a variable use the variable. A loop around the closure can give the variable another value
@@ -288,7 +302,9 @@ function note_use!(scan::ClosureScan, name::Int)
     number = scan.owner
     while number != scan.owners[variable]
         use = scan.uses[number]
-        if !has_number(use.names, name)
+        if use.own_variable == variable
+            use.uses_itself = true
+        elseif !has_number(use.names, name)
             push!(use.names, name)
             push!(use.variables, variable)
         end
@@ -318,8 +334,8 @@ end
 const CLOSURE_VALUE = "closure value"
 
 # The tree of the code of a closure in a slot such as `Closure{1, f(Int)}(Any)`. Its first argument is the closure itself, and its block starts with
-# an assignment of each variable that the closure uses: `limit = closure value.limit`. A kept program can still ask about the slot after an edit
-# took the closure away, and the slot then has no tree.
+# an assignment of each variable that the closure uses: `limit = closure value.limit`. A local function that uses its own name has the assignment
+# `add = closure value` too. A kept program can still ask about the slot after an edit took the closure away, and the slot then has no tree.
 function make_closure_tree(program::Program, slot::Int)
     names = program.names
     type = find_function_name(program, slot)
@@ -345,6 +361,9 @@ function make_closure_tree(program::Program, slot::Int)
         field = make_node(NODE_FIELD, name, [make_node(NODE_NAME, value, Node[])])
         push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, name, Node[]), field]))
     end
+    if use.uses_itself
+        push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, closure.name, Node[]), make_node(NODE_NAME, value, Node[])]))
+    end
     mark_short_result!(closure)
     for statement in closure.children[3].children
         push!(statements, statement)
@@ -361,7 +380,14 @@ function count_made_nodes(program::Program, tree::Node)
     count = count_nodes(tree.children[1].children[1])
     value = get_number!(program.names, CLOSURE_VALUE)
     for statement in tree.children[3].children
-        if statement.kind != NODE_ASSIGNMENT || statement.children[2].kind != NODE_FIELD || statement.children[2].children[1].name != value
+        if statement.kind != NODE_ASSIGNMENT
+            return count
+        end
+        source = statement.children[2]
+        if source.kind == NODE_FIELD
+            source = source.children[1]
+        end
+        if source.kind != NODE_NAME || source.name != value
             return count
         end
         count = count + count_nodes(statement)

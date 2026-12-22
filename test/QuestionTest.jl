@@ -302,6 +302,105 @@ end
           [(no, 0, true, yes), (no, 0, true, no), (no, 0, true, yes)]
 end
 
+@testset "a shared variable lies in a box, which is no object of an argument, and which can hold one" begin
+    source = """
+        function count_items(values::Vector{Int})
+            count = 0
+            step = () -> begin
+                count = count + length(values)
+            end
+            step()
+            step()
+            return count
+        end
+        function count_down(values::Vector{Int})
+            count = length(values)
+            function step(limit::Int)::Int
+                count = count - 1
+                if count > limit
+                    return step(limit)
+                end
+                return count
+            end
+            return step(0)
+        end
+        function add_to_new(values::Vector{Int})
+            others = Int[]
+            add = () -> begin
+                push!(others, 1)
+                others = Int[]
+            end
+            add()
+            return length(others) + length(values)
+        end
+        function add_to_taken(values::Vector{Int})
+            others = Int[]
+            take = () -> begin
+                others = values
+            end
+            take()
+            push!(others, 1)
+            return 1
+        end
+        function add_in_closure(values::Vector{Int})
+            add = () -> begin
+                push!(values, 1)
+                values = Int[]
+            end
+            add()
+            return 1
+        end
+        function add_after(values::Vector{Int})
+            read = () -> length(values)
+            count = read()
+            push!(values, 1)
+            values = Int[]
+            return count
+        end
+        function add_in_loop(values::Vector{Int}, others::Vector{Int})
+            count = 0
+            for list in [others]
+                add = () -> begin
+                    push!(list, 1)
+                    list = Int[]
+                end
+                add()
+                count = count + 1
+            end
+            return count + length(values)
+        end
+        function give_reader(values::Vector{Int})
+            read = () -> values
+            values = Int[]
+            return read
+        end
+        function get_values(values::Vector{Int})
+            read = () -> values
+            result = read()
+            values = Int[]
+            return result
+        end
+        function add_to_result(values::Vector{Int})
+            push!(get_values(values), 1)
+            return 1
+        end
+        """
+    program = ask_about(source)
+    "The arguments whose objects a method can change, and the fields, without the boxes."
+    function list_changes(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        changes = [argument for argument in 1:2 if (summary.changed >>> (argument - 1)) & 1 == 1 || (summary.changed >>> (argument + Compiler.ARGUMENT_LIMIT - 1)) & 1 == 1]
+        @test (summary.values[Compiler.FACT_READS_ONLY] == Compiler.FACT_YES) == isempty(changes)
+        return (changes, summary.fields)
+    end
+    @test Dict(first(split(slot, '(')) => list_changes(slot) for slot in list_all_methods(program)) ==
+          Dict("count_items" => ([], []), "count_down" => ([], []), "add_to_new" => ([], []), "add_to_taken" => ([1], []), "add_in_closure" => ([1], []),
+               "add_after" => ([1], []), "add_in_loop" => ([2], []), "give_reader" => ([], []), "get_values" => ([], []), "add_to_result" => ([1], []))
+    # The summary of a closure names the box that it changes.
+    closure = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "Closure{1, count_items(Vector{Int})}()"))
+    @test (closure.changed, closure.fields, closure.values[Compiler.FACT_READS_ONLY]) == (0, ["Shared{Int}.value"], Compiler.FACT_NO)
+end
+
 @testset "each form of a write gives its argument or its field" begin
     source = """
         const LIBC = "libc.so.6"

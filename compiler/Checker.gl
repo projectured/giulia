@@ -1,6 +1,11 @@
 # Finds the type of each expression of a function, and the type of its result. An error belongs to the function that holds it. A
 # function that needs a definition with an error is blocked by it: it has no error of its own, and it can not run.
 
+# The place of a variable in `box_scopes` says who makes its box: no one, when no closure shares it; the code around the closure that is checked; or, with a
+# number from 0 on, the start of the scope with this number.
+const NO_BOX = -1
+const GIVEN_BOX = -2
+
 mutable struct FunctionChecker
     program::Program
     slot::Int
@@ -16,6 +21,8 @@ mutable struct FunctionChecker
     now_types::Vector{Int}                   # the type of each variable now, or 0 when it is its whole type
     known_types::Vector{Int}                 # the whole types that the last pass of the check found, which the variables start with
     whole_reads::Vector{Int}                 # the whole type of a variable when the check first read it, or 0
+    box_scopes::Vector{Int}                  # who makes the box of each variable: `NO_BOX`, `GIVEN_BOX`, or the number of its scope, which is `base_scope` for
+                                             # the function
     layout_names::Vector{Int}                # the structs that the function already asked for
     layouts::Vector{Layout}
     called_slots::Vector{Int}                # the functions that it calls, and the types whose numbers its code needs
@@ -36,7 +43,9 @@ mutable struct FunctionChecker
     closure_number::Int                      # in the code of a closure, the number of the closure in its method, else 0
     closure_method::Int                      # the slot that the types of the closures in the tree name
     closure_uses::Vector{ClosureUse}         # the closures in the tree; empty until the check finds the first one
-    shared_names::Vector{Vector{Int}}        # for each of them, the variables that it shares with the function around it
+    shared_names::Vector{Int}                # the variables of the tree that a closure shares with the code around it
+    shared_scopes::Vector{Int}               # and the number of the scope of each one
+    base_scope::Int                          # the number of the scope of the function: 0, or that of the closure whose block is checked in its method
     closures::Vector{CheckedClosure}         # what the check found about them, now or in the last pass
     value_slots::Vector{Int}                 # what the values of the function reach: the slots that its closures call, and the type of each function that is a value
 end
@@ -390,23 +399,29 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
         closure_number = get_closure_number(program.names, type)
         closure_method = get_closure_method(program.names, type)
     end
-    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Layout[], Int[], Int[],
-                           String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Vector{Int}[],
+    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Layout[], Int[], Int[],
+                           String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], 0,
                            CheckedClosure[], Int[])
 end
 
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its
-# passes. It is also checked again while a closure changed that the last pass found, because a call before its place saw the old one. Each check
-# starts with the types and the closures that the last one found, and a type only grows, so this ends. After it, the tree has no code that never
-# runs, so the code and the facts of the function see only what runs.
+# passes. It is also checked again while a closure changed that the last pass found, because a call before its place saw the old one, and when the pass found the
+# first shared variables. Each check starts with the types and the closures that the last one found, and a type only grows, so this ends. After it, the
+# tree has no code that never runs, so the code and the facts of the function see only what runs.
 function check_function(program::Program, slot::Int, tree::Node)
-    checker = check_function_once(program, slot, tree, Int[], CheckedClosure[])
+    checker = make_checker(program, slot, tree, false, Int[])
+    check_function_once!(checker)
     closure_count = 0
+    shared_count = 0
     before = ""
-    while has_grown_type(checker) || before != describe_closures(checker, closure_count)
+    while has_grown_type(checker) || shared_count != length(checker.shared_names) || before != describe_closures(checker, closure_count)
         closure_count = length(checker.closures)
+        shared_count = length(checker.shared_names)
         before = describe_closures(checker, closure_count)
-        checker = check_function_once(program, slot, tree, checker.variable_types, checker.closures)
+        last = checker
+        checker = make_checker(program, slot, tree, false, last.variable_types)
+        use_closures!(checker, last)
+        check_function_once!(checker)
     end
     if checker.has_dead_code
         cut_block!(checker, tree.children[3])
@@ -424,9 +439,10 @@ function has_grown_type(checker::FunctionChecker)
     return false
 end
 
-function check_function_once(program::Program, slot::Int, tree::Node, known_types::Vector{Int}, closures::Vector{CheckedClosure})
-    checker = make_checker(program, slot, tree, false, known_types)
-    checker.closures = closures
+function check_function_once!(checker::FunctionChecker)
+    program = checker.program
+    slot = checker.slot
+    tree = checker.tree
     name = get_text(program.names, tree.name)
     # The default constructor has the types of the fields, and an inner method takes its place.
     if has_layout(program, tree.name) && !calls_new(tree) &&
@@ -479,7 +495,6 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
             add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", result_name]))
         end
     end
-    return checker
 end
 
 # Each default value gives a method of default values, such as `default f(Int)`. No other method of the function can have its types: Julia keeps
@@ -521,16 +536,41 @@ function add_variable!(checker::FunctionChecker, name::Int, type::Int)
     push!(checker.variable_types, whole)
     push!(checker.now_types, 0)
     push!(checker.whole_reads, 0)
+    push!(checker.box_scopes, NO_BOX)
     return index
+end
+
+# Give a new variable of a scope its box when a closure shares it.
+function set_box!(checker::FunctionChecker, variable::Int, scope::Int)
+    for index in 1:length(checker.shared_names)
+        if checker.shared_names[index] == checker.variables[variable] && checker.shared_scopes[index] == scope
+            checker.box_scopes[variable] = scope
+        end
+    end
+end
+
+# Whether a variable is shared with a closure, so that its value lies in a box.
+function is_shared(checker::FunctionChecker, variable::Int)
+    return checker.box_scopes[variable] != NO_BOX
+end
+
+# Give a variable the type that its value has now, or 0 for its whole type. Each call can change a shared variable, so it keeps its whole type.
+function set_now_type!(checker::FunctionChecker, variable::Int, type::Int)
+    if is_shared(checker, variable)
+        checker.now_types[variable] = 0
+    else
+        checker.now_types[variable] = type
+    end
 end
 
 # Add the variable of the next argument. At the start of the method, it has the type of the signature, also when it gets values of other types later.
 function add_argument!(checker::FunctionChecker, name::Int, type::Int)
     requires(length(checker.argument_types) == length(checker.variables))
     variable = add_variable!(checker, name, type)
+    set_box!(checker, variable, checker.base_scope)
     push!(checker.argument_types, type)
     if checker.variable_types[variable] != type
-        checker.now_types[variable] = type
+        set_now_type!(checker, variable, type)
     end
 end
 
@@ -756,11 +796,9 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
     elseif statement.kind == NODE_VALUE_CALL
         statement.type = find_value_call_type!(checker, statement)
     elseif statement.kind == NODE_CLOSURE
-        find_value_type!(checker, statement)
-        # The other uses of the name are no errors of their own.
-        if find_checked_variable(checker, statement.name) == 0
-            add_assigned_variable!(checker, statement.name, 0)
-        end
+        # A local function is a variable that gets the closure.
+        type = find_value_type!(checker, statement)
+        assign_variable!(checker, statement, statement.name, type)
     elseif statement.kind == NODE_REQUIRES
         check_type_of!(checker, statement.children[1], NAME_BOOL, "`requires`")
     elseif statement.kind == NODE_DECLARES
@@ -866,17 +904,20 @@ function check_result_conditions!(checker::FunctionChecker)
             variable_types = checker.variable_types
             now_types = checker.now_types
             whole_reads = checker.whole_reads
+            box_scopes = checker.box_scopes
             checker.variables = Int[]
             checker.variable_depths = Int[]
             checker.variable_types = Int[]
             checker.now_types = Int[]
             checker.whole_reads = Int[]
+            checker.box_scopes = Int[]
             for index in 1:argument_count
                 push!(checker.variables, variables[index])
                 push!(checker.variable_depths, 0)
                 push!(checker.variable_types, variable_types[index])
                 push!(checker.now_types, 0)
                 push!(checker.whole_reads, whole_reads[index])
+                push!(checker.box_scopes, box_scopes[index])
             end
             if statement.name != 0
                 type = checker.result_type
@@ -890,6 +931,7 @@ function check_result_conditions!(checker::FunctionChecker)
                 push!(checker.variable_types, type)
                 push!(checker.now_types, 0)
                 push!(checker.whole_reads, 0)
+                push!(checker.box_scopes, NO_BOX)
             end
             check_type_of!(checker, statement.children[1], NAME_BOOL, "`provides`")
             for index in 1:argument_count
@@ -900,6 +942,7 @@ function check_result_conditions!(checker::FunctionChecker)
             checker.variable_types = variable_types
             checker.now_types = now_types
             checker.whole_reads = whole_reads
+            checker.box_scopes = box_scopes
         end
     end
     if next_node != 0
@@ -938,6 +981,7 @@ function check_loop_body!(checker::FunctionChecker, loop::Node, type::Int)
     push!(checker.open_scopes, loop.number)
     if loop.kind == NODE_FOR
         loop.target = add_variable!(checker, loop.name, type)
+        set_box!(checker, loop.target, loop.number)
         # The variable after the one of the loop counts the passes.
         add_variable!(checker, 0, NAME_INT)
     end
@@ -969,7 +1013,13 @@ end
 # Add a variable for a name that an assignment or a `catch` gives its first value, to the scope that Julia finds for it.
 function add_assigned_variable!(checker::FunctionChecker, name::Int, type::Int)
     variable = add_variable!(checker, name, type)
-    checker.variable_depths[variable] = find_variable_depth!(checker, name)
+    depth = find_variable_depth!(checker, name)
+    checker.variable_depths[variable] = depth
+    if depth == 0
+        set_box!(checker, variable, checker.base_scope)
+    else
+        set_box!(checker, variable, checker.open_scopes[depth])
+    end
     return variable
 end
 
@@ -1110,7 +1160,7 @@ function check_try!(checker::FunctionChecker, node::Node)::Bool
                 checker.variable_types[variable] = join_types(checker.program, checker.variable_types[variable], NAME_ANY)
             end
             node.target = variable
-            checker.now_types[variable] = NAME_ANY
+            set_now_type!(checker, variable, NAME_ANY)
         end
         catch_continues = check_statements!(checker, catch_block)
         leave_scope!(checker, variable_count)
@@ -1214,9 +1264,9 @@ function set_tested_type!(checker::FunctionChecker, value::Node, test::Int, is_t
         return
     end
     if is_true
-        checker.now_types[value.target] = narrow_type(checker.program, value.type, test)
+        set_now_type!(checker, value.target, narrow_type(checker.program, value.type, test))
     else
-        checker.now_types[value.target] = remove_type(checker.program, value.type, test)
+        set_now_type!(checker, value.target, remove_type(checker.program, value.type, test))
     end
 end
 
@@ -1435,7 +1485,6 @@ function find_element_type!(checker::FunctionChecker, node::Node, user::String, 
     return get_element_type(names, type)
 end
 
-# A variable has the type of all its values, and the type of the value now.
 function check_assignment!(checker::FunctionChecker, node::Node)
     target = node.children[1]
     if target.kind != NODE_NAME
@@ -1443,22 +1492,34 @@ function check_assignment!(checker::FunctionChecker, node::Node)
         return
     end
     type = find_value_type!(checker, node.children[2])
-    variable = find_checked_variable(checker, target.name)
+    assign_variable!(checker, node, target.name, type)
+end
+
+# Give the variable with a name a value of a type. A variable has the type of all its values, and the type of the value now. `node` is the assignment or the
+# local function, and it targets the variable. At its start, the code of a closure takes the box of a shared variable out of the closure.
+function assign_variable!(checker::FunctionChecker, node::Node, name::Int, type::Int)
+    names = checker.program.names
+    variable = find_checked_variable(checker, name)
     if variable == 0
-        variable = add_assigned_variable!(checker, target.name, 0)
+        variable = add_assigned_variable!(checker, name, 0)
     end
     node.target = variable
+    found = type
+    if checker.closure_number != 0 && type != 0 && is_shared_type(names, type)
+        checker.box_scopes[variable] = GIVEN_BOX
+        found = get_shared_content(names, type)
+    end
     whole = checker.variable_types[variable]
-    if type == 0
+    if found == 0
         checker.now_types[variable] = 0
     elseif whole == 0
-        checker.variable_types[variable] = type
-        checker.now_types[variable] = type
-    elseif join_types(checker.program, whole, type) == 0
-        check_new_value!(checker, node, get_text(checker.program.names, target.name), whole, type)
+        checker.variable_types[variable] = found
+        set_now_type!(checker, variable, found)
+    elseif join_types(checker.program, whole, found) == 0
+        check_new_value!(checker, node, get_text(names, name), whole, found)
     else
-        checker.variable_types[variable] = join_types(checker.program, whole, type)
-        checker.now_types[variable] = type
+        checker.variable_types[variable] = join_types(checker.program, whole, found)
+        set_now_type!(checker, variable, found)
     end
 end
 
@@ -1565,8 +1626,12 @@ end
 
 # A value of an open type can go to a place of an open type, and to `isa`, `===` and `typeof`. Each other use needs its exact type.
 function add_open_value_error!(checker::FunctionChecker, node::Node, type::Int, user::String)
+    advice = "; test it with `isa` first"
+    if node.kind == NODE_NAME && node.target != 0 && is_shared(checker, node.target)
+        advice = "; a closure can change it at each call, so copy it into another variable, and test this one with `isa` first"
+    end
     add_check_error!(checker, node, combine_texts([user, " needs a value of an exact type, ", describe_value(checker, node), " gives ",
-        get_text(checker.program.names, type), "; test it with `isa` first"]))
+        get_text(checker.program.names, type), advice]))
 end
 
 # Only a text, an array and a struct that can change have an address that C can keep.

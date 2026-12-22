@@ -146,11 +146,23 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # The type of a value.
         @test find_errors_of_body("Int", "return k::String") == [(2, "k gives Int, which is never a String")]
         @test find_errors_of_body("Any", "return k::Strin") == [(2, "there is no type Strin")]
-        # What comes later.
-        later = "can get another value after the closure is made, and this is not in the language yet; give the closure a variable of its own that keeps its value"
-        @test find_errors_of_body("Int", "g = () -> k\nk = 2\nreturn g()") == [(2, "the variable k $later")]
-        @test find_errors_of_body("Int", "g = () -> (k = 2)\ng()\nreturn k") == [(2, "the variable k $later")]
-        @test find_errors_of_body("Int", "add(x) = k\nreturn add(1)") == [(2, "a local function is not in the language yet; write `add = function (...) ... end`")]
+        # A shared variable has the type of all its values, and a closure can change it at each call.
+        shared = "; a closure can change it at each call, so copy it into another variable, and test this one with `isa` first"
+        find_box = "function find_box(x::Int)::Union{Nothing, Box}\n if x > 1\n return Box(x)\n end\n return nothing\nend\n"
+        find_shared_errors(body) = get(find_check_errors(base * find_box * "function f(k::Int)\n$body\nend"), "f(Int)", [])
+        @test find_errors_of_body("Int", "g = () -> k\nk = 2\nreturn g()") == find_errors_of_body("Int", "g = () -> (k = 2)\ng()\nreturn k") == []
+        @test find_shared_errors("box = find_box(k)\ng = () -> begin\n box = nothing\nend\nif box !== nothing\n g()\n return box.size\nend\nreturn 0") ==
+              [(8, "the field size needs a value of an exact type, box gives Union{Nothing,Box}$shared")]
+        @test find_shared_errors("box = find_box(k)\ng = () -> begin\n box = nothing\nend\nfound = box\nif found !== nothing\n g()\n return found.size\nend\nreturn 0") == []
+        @test find_shared_errors("size = nothing\ng = () -> begin\n size = 1\nend\nreturn size + 1") ==
+              [(6, "`+` needs a value of an exact type, size gives Union{Nothing,Int}$shared")]
+        @test find_shared_errors("g = () -> begin\n k = \"a\"\nend\nreturn k") == [(3, "k is Int, the value gives String")]
+        # A local function that calls itself has a written result type. Its errors are at their lines in the method.
+        step(result, value) = "function g(n::Int)$result\n if n > 1\n return g($value)\n end\n return 1\nend\nreturn g(k)"
+        @test find_errors_of_body("Int", "add(x) = k\nreturn add(1)") == find_errors_of_body("Int", step("::Int", "n - 1")) == []
+        @test find_errors_of_body("Int", step("", "n - 1")) == [(4, "g calls itself and has no written result type")]
+        @test find_errors_of_body("Int", step("::Int", "true")) == [(4, "the value 1 of Closure{1, f(Int)} is Int, the value gives Bool")]
+        # What stays outside of the language.
         @test find_errors_of_body("Int", "g = length\nreturn g(\"a\")") ==
               [(2, "length is a function of the language, which is no value; write a closure that calls it, such as `value -> length(value)`")]
     end

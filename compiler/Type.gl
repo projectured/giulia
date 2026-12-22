@@ -77,6 +77,31 @@ function get_named_function(names::TextTable, type::Int)
     return get_number!(names, get_text_part(text, ncodeunits(NAMED_FUNCTION_TYPE_START) + 1, ncodeunits(text) - 1))
 end
 
+# A variable that a closure shares with the code around it lies in a box: a value of a type such as `Shared{Int}`, which is a struct that can change, with
+# one field. No program can name this type.
+const SHARED_TYPE_START = "Shared{"
+
+function is_shared_type(names::TextTable, type::Int)
+    return starts_with(get_text(names, type), SHARED_TYPE_START)
+end
+
+# The type of the box of a variable with a type.
+function make_shared_type(names::TextTable, content::Int)
+    return get_number!(names, combine_texts([SHARED_TYPE_START, get_text(names, content), "}"]))
+end
+
+# The type of the variable that lies in a box.
+function get_shared_content(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return get_number!(names, get_text_part(text, ncodeunits(SHARED_TYPE_START) + 1, ncodeunits(text) - 1))
+end
+
+function make_shared_tree(names::TextTable, type::Int)
+    children = Node[]
+    add_field!(children, names, "value", get_shared_content(names, type))
+    return make_node(NODE_MUTABLE_STRUCT, type, children)
+end
+
 # A text in which each type of a function is as a person reads it: `closure 1 of f(Int)` for `Closure{1, f(Int)}`, and `typeof(width)` for `Typeof{width}`.
 function show_function_types(text::String)
     if find_byte(text, 123) == 0

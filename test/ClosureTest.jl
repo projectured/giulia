@@ -362,6 +362,360 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
                               show(3::Int), " ", show(values[3]::Nothing)])
     end
 
+    # ------------------------------------------------------------------------------------------------- the variables that closures share
+
+    # A closure and the function around it change the same variables, of each kind of value.
+    function run_shared(text::String)
+        count = ncodeunits(text)
+        total = 0.5
+        byte = UInt8(3)
+        word = text
+        box = Box(1)
+        shape = find_shape(text)
+        found = find_text(text)
+        is_first = true
+        step = () -> begin
+            count = count + 1
+            total = total * 2.0
+            byte = byte + UInt8(1)
+            word = combine_texts([word, "."])
+            box = Box(box.size + count)
+            shape = Label(word)
+            found = nothing
+            is_first = false
+            return count
+        end
+        texts = [show(is_first), show(found === nothing), show(width(shape)), show(step())]
+        count = count + 100
+        GC.gc()
+        push!(texts, show(step()))
+        push!(texts, show(count))
+        push!(texts, show(total == 2.0))
+        push!(texts, show(Int(byte)))
+        push!(texts, word)
+        push!(texts, show(box.size))
+        push!(texts, show(width(shape)))
+        push!(texts, show(found === nothing))
+        push!(texts, show(is_first))
+        return join_texts(texts, " ")
+    end
+    function make_counter(count::Int)
+        names = String[]
+        add = (name::String) -> begin
+            count = count + ncodeunits(name)
+            push!(names, name)
+            return length(names)
+        end
+        clear = () -> begin
+            names = String[]
+            count = 0
+        end
+        read = () -> combine_texts([show(count), ":", join_texts(names, ",")])
+        functions = Function[]
+        push!(functions, add)
+        push!(functions, clear)
+        push!(functions, read)
+        return functions
+    end
+    # The variables live on after the end of their function, and each call has its own.
+    function run_counters(text::String)
+        a = make_counter(ncodeunits(text))
+        b = make_counter(100)
+        texts = [show(a[1]("x")), show(a[1]("yz")), show(b[1]("long"))]
+        GC.gc()
+        push!(texts, a[3]()::String)
+        push!(texts, b[3]()::String)
+        a[2]()
+        a[1]("new")
+        GC.gc()
+        push!(texts, a[3]()::String)
+        push!(texts, b[3]()::String)
+        return join_texts(texts, " ")
+    end
+    # A shared variable that is nothing at first, and gets its other type in a closure.
+    function run_shared_nothing(text::String)
+        value = nothing
+        set = (other::Int) -> begin
+            if other > 2
+                value = other
+            else
+                value = nothing
+            end
+            return
+        end
+        texts = [show(value)]
+        set(5)
+        push!(texts, show(value))
+        set(1)
+        push!(texts, show(value))
+        value = nothing
+        push!(texts, show(value))
+        read = () -> value
+        value = 9
+        push!(texts, show(read()))
+        return join_texts(texts, " ")
+    end
+    # The closures of one pass share the variables of this pass. The variables of the function are the same in all passes.
+    function run_shared_passes(text::String)
+        actions = Function[]
+        total = 0
+        for index in 1:3
+            count = index
+            if index == 2
+                count = count + ncodeunits(text)
+            end
+            push!(actions, () -> begin
+                count = count + 10
+                total = total + count
+                return count
+            end)
+            push!(actions, () -> count + index)
+            index = index * 100
+            index == 200 && continue
+            count = count + 1000
+        end
+        texts = String[]
+        for action in actions
+            push!(texts, show(action()))
+        end
+        for action in actions
+            push!(texts, show(action()))
+        end
+        push!(texts, show(total))
+        return join_texts(texts, " ")
+    end
+    function run_shared_while(text::String)
+        actions = Function[]
+        index = 0
+        while index < 4
+            index = index + 1
+            size = index
+            push!(actions, () -> index * 100 + size)
+            index == 3 && break
+            for word in [text, "ab"]
+                push!(actions, () -> ncodeunits(word) + size)
+                size = size + 1
+                word = "abcdefgh"
+            end
+        end
+        texts = String[]
+        for action in actions
+            push!(texts, show(action()))
+        end
+        return join_texts(texts, " ")
+    end
+    function run_shared_nested(text::String)
+        count = ncodeunits(text)
+        make = (step::Int) -> begin
+            own = 0
+            return () -> begin
+                own = own + step
+                count = count + own
+                return own * 1000 + count
+            end
+        end
+        a = make(1)
+        b = make(10)
+        texts = [show(a()), show(a()), show(b()), show(a()), show(count)]
+        return join_texts(texts, " ")
+    end
+    # The blocks of a `try` have shared variables, and a shared variable has its new value after an exception.
+    function run_shared_try(text::String)
+        count = 0
+        actions = Function[]
+        step = (value::Int) -> begin
+            count = count + 1
+            half = div(100, value)
+            count = count + half
+            return half
+        end
+        for value in [5, 0, 50]
+            try
+                own = value
+                push!(actions, () -> begin
+                    own = own + 1
+                    return own
+                end)
+                own = own * 2
+                step(value)
+            catch exception
+                push!(actions, () -> exception isa DivideError)
+                exception = nothing
+                count = count + 1000
+            finally
+                last = count
+                push!(actions, () -> last)
+                last = last + 1
+            end
+        end
+        texts = [show(count)]
+        for action in actions
+            push!(texts, show(action()))
+        end
+        for action in actions
+            push!(texts, show(action()))
+        end
+        return join_texts(texts, " ")
+    end
+    function run_shared_finally(text::String)
+        depth = 0
+        inside = (action::Function) -> begin
+            depth = depth + 1
+            try
+                return action()
+            finally
+                depth = depth - 1
+            end
+        end
+        texts = [show(inside(() -> inside(() -> depth))), show(depth)]
+        try
+            inside(() -> error("stop"))
+        catch
+            push!(texts, show(depth))
+        end
+        return join_texts(texts, " ")
+    end
+    # The search for free memory runs before the shared variables have a value, also in a new pass of a loop.
+    function run_shared_early(text::String)
+        GC.gc()
+        texts = String[]
+        for index in 1:3
+            GC.gc()
+            word = combine_texts([text, make_number_text(index)])
+            box = find_shape(word)
+            read = () -> combine_texts([word, show(width(box))])
+            GC.gc()
+            word = combine_texts([word, "."])
+            box = find_shape("a")
+            push!(texts, read())
+        end
+        others = [text]
+        add = () -> push!(others, "b")
+        add()
+        others = [join_texts(others, "-")]
+        add()
+        push!(texts, join_texts(others, "+"))
+        return join_texts(texts, " ")
+    end
+    # Many shared variables are alive after the search for free memory.
+    function run_shared_kept(text::String)
+        actions = Function[]
+        for index in 1:50
+            name = make_number_text(index)
+            push!(actions, () -> begin
+                name = combine_texts([name, text])
+                return ncodeunits(name)
+            end)
+            name = combine_texts([name, "-"])
+        end
+        total = 0
+        for round in 1:3
+            GC.gc()
+            for action in actions
+                total = total + (action()::Int)
+            end
+        end
+        return show(total)
+    end
+
+    # ----------------------------------------------------------------------------------------------------------------- local functions
+
+    function run_local(text::String)
+        size = ncodeunits(text)
+        twice(value::Int) = 2 * value + size
+        function find_name(value::Int)
+            if value > 4
+                return "large"
+            end
+            return "small"
+        end
+        function add_size(value::Int)
+            size = size + value
+        end
+        texts = [show(twice(3)), find_name(twice(1)), find_name(1), map_numbers(twice, [1, 2])]
+        each_number(add_size, [10, 20])
+        push!(texts, show(size))
+        push!(texts, show(twice(0)))
+        return join_texts(texts, " ")
+    end
+    function run_local_itself(text::String)
+        calls = 0
+        base = ncodeunits(text)
+        function find_factorial(value::Int)::Int
+            calls = calls + 1
+            if value < 2
+                return 1
+            end
+            return value * find_factorial(value - 1) + base
+        end
+        function count_down(value::Int, action::Function)::Int
+            value == 0 && return action()::Int
+            return count_down(value - 1, () -> (action()::Int) + value)
+        end
+        # The function gives itself, and it goes as a value to another function.
+        function find_last(value::Int)::Any
+            if value > 3
+                return value
+            end
+            return map_numbers(find_last, [value + 1, value + 2])
+        end
+        texts = [show(find_factorial(5)), show(calls), show(count_down(4, () -> base)), show(find_last(1))]
+        later = hide(find_factorial)
+        push!(texts, show(later(4)))
+        push!(texts, show(calls))
+        return join_texts(texts, " ")
+    end
+    # A local function in each pass of a loop, and one that changes a variable of the function around it.
+    function run_local_passes(text::String)
+        actions = Function[]
+        for index in 1:3
+            function find_sum(value::Int)::Int
+                value == 0 && return index
+                return value + find_sum(value - 1)
+            end
+            push!(actions, find_sum)
+        end
+        texts = String[]
+        for action in actions
+            push!(texts, show(action(4)))
+        end
+        return join_texts(texts, " ")
+    end
+    # A walk over a tree, the usual form of a local function in a program.
+    struct Branch
+        name::String
+        parts::Vector{Branch}
+    end
+    function run_walk(text::String)
+        tree = Branch("a", [Branch(text, Branch[]), Branch("c", [Branch("d", Branch[])])])
+        names = String[]
+        depth = 0
+        function walk(branch::Branch)::Nothing
+            depth = depth + 1
+            push!(names, combine_texts([branch.name, show(depth)]))
+            for part in branch.parts
+                walk(part)
+            end
+            depth = depth - 1
+            return nothing
+        end
+        walk(tree)
+        return join_texts(names, " ")
+    end
+    # A shared variable has its value when the run ends with an error.
+    function fail_shared(text::String)
+        count = ncodeunits(text)
+        step = () -> begin
+            count = count - 1
+            return div(10, count)
+        end
+        total = 0
+        while count > -3
+            total = total + step()
+        end
+        return show(total)
+    end
+
     # ------------------------------------------------------------------------------------------------------------------------- the faults
 
     # The function for the first letter of a text.
