@@ -342,7 +342,8 @@ end
 
 """
 The options and the other arguments of a command. `defaults` has the name and the value of each option, for example
-`(; limit = 60)` for `--limit 60`. The value of an option is a number above 0, or a text when its default is a text. A `--` is only there for the reader.
+`(; limit = 60)` for `--limit 60`. The value of an option is a number above 0, or a text when its default is a text. An option with the default `false`
+has no value, and it is `true` when it is there. A `--` is only there for the reader.
 """
 function read_options(arguments, defaults)
     options, others, position = Dict{Symbol,Any}(pairs(defaults)), String[], 1
@@ -352,9 +353,10 @@ function read_options(arguments, defaults)
         position += 1
         argument == "--" && continue
         startswith(argument, "--") || (push!(others, argument); continue)
+        get(defaults, name, nothing) isa Bool && (options[name] = true; continue)
         value = !haskey(defaults, name) ? nothing : defaults[name] isa String ? text : tryparse(Int, text)
         if value === nothing || value == "" || value isa Int && value < 1
-            println(stderr, "the options are ", join(("--$name $(value isa String ? "<text>" : "<number>")" for (name, value) in pairs(defaults)), ", "))
+            println(stderr, "the options are ", join(("--$name$(value isa Bool ? "" : value isa String ? " <text>" : " <number>")" for (name, value) in pairs(defaults)), ", "))
             exit(2)
         end
         options[name] = value

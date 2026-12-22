@@ -184,7 +184,16 @@ Some kinds of tests are special:
 ## The random comparisons
 
 A test does a random comparison with little work. [run-comparisons.jl](../../test/run-comparisons.jl) does the same one with much work, in many
-processes. `julia --project test/run-comparisons.jl proof 100` runs 100 rounds:
+processes. It has three forms:
+
+| Command | Rounds |
+| --- | --- |
+| `julia --project test/run-comparisons.jl proof` | the short comparison: a fixed count for each kind, which takes at most 30 s with 8 free cores |
+| `julia --project test/run-comparisons.jl proof 100` | 100 rounds |
+| `julia --project test/run-comparisons.jl proof --night` | the count of a night: about 30 minutes on a machine of GitHub with 4 cores |
+
+`COMPARISONS` in [run-comparisons.jl](../../test/run-comparisons.jl) has both counts. When a kind gets slower, make its round smaller or its count
+lower, so that the short comparison stays in its 30 s. The second form prints for example:
 
 ```
 seed 1007: a difference
@@ -200,28 +209,29 @@ what it printed, and each other one names the file with what it printed. The sec
 
 | Kind | One round | Run it after a change of |
 |---|---|---|
-| `proof` | 100 edits: the server, an empty store and stock Julia give the same outcome of each test | what the server keeps |
+| `proof` | 60 edits: the server, an empty store and stock Julia give the same outcome of each test | what the server keeps |
 | `programs` | 50 edits: a program that runs has the states of Julia | the run process, the layout of values |
 | `agents` | 16 agents at the same time get the answers that each one gets alone | the locks, the store |
 | `collect` | 300 commands: a server that deletes gives the answers of one that keeps all | `collect`, the store |
 | `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
 | `store` | 300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
-| `instances` | 50 requests to an instance, with edits by code, edits by the agent with `update`, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome and the value are those of the REPL of Julia, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
+| `instances` | 15 requests to an instance, with edits by code, edits by the agent with `update`, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome and the value are those of the REPL of Julia, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia | the checker, the machine code |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
-| `questions` | 500 edits, of which some make and break cycles of calls, some change a field of an argument and some give a method a declaration: each kept answer is equal to a new one | the questions of the compiler, what an answer reads, the facts of a method |
+| `questions` | 150 edits, of which some make and break cycles of calls, some change a field of an argument and some give a method a declaration: each kept answer is equal to a new one | the questions of the compiler, what an answer reads, the facts of a method |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |
 | `loads` | 200 edits: the files for git give the same program again, whatever program was there before | `save`, `load`, the files of a program |
 | `queries` | 100 edits: `uses`, `list` and `compare` give what a search in all texts gives | the queries, the texts that an agent sees |
 | `texts` | 60 edits: a whole text that did not change changes nothing, and a changed one gives the program of this text | the binder, the text of a program, `set --whole` |
-| `reports` | 5 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
+| `reports` | 3 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
+| `harmless` | a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them | `explain` |
 | `executables` | 20 programs with a start function: each call of a file gives the output, the error output and the exit code of the same call with the code of the tests | the build, the run process, `runtime/Executable.c` |
 | `builds` | 50 edits: a build after the delete of all code of the store gives the answer and the bytes of a build with kept code | the build, the code of the store, `collect` |
-| `conditions` | 100 edits of a program with conditions and declarations in the server in the language: at each safety level each test gives the outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both. About one edit in seven changes a declaration `no_outside_effect`, `outside_effect`, `reads_only` or `writes`, or adds a call that reaches a C function, or one that changes a field of its argument or the memory of the run | the conditions, the declarations `no_outside_effect`, `reads_only` and `writes` and their checks at level 2, the safety levels, the merge of the parts of a method |
+| `conditions` | 7 edits of a program with conditions and declarations in the server in the language: at each safety level each test gives the outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both. About one edit in seven changes a declaration `no_outside_effect`, `outside_effect`, `reads_only` or `writes`, or adds a call that reaches a C function, or one that changes a field of its argument or the memory of the run | the conditions, the declarations `no_outside_effect`, `reads_only` and `writes` and their checks at level 2, the safety levels, the merge of the parts of a method |
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 6,000 MB (`--memory`), and a process ends
 after at most 5 rounds. The exit code is 1 when a round found a difference, or did not end. When a
@@ -247,6 +257,10 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
   is: in the function with the fault, in one that calls it, in one that it calls, or in another one.
 - **`listed faults.txt -- TestRunTest`** takes the faults of a file, for the server and for the C program. The head of `run-faults.jl` shows its form. Each of these faults
   gets a copy of the project, which is built.
+
+- **`report 30`** takes 30 random faults in each part of the compiler, such as the reader or the merge, and runs the test files of this part.
+  `COMPILER_PARTS` in [run-faults.jl](../../test/run-faults.jl) has the parts, and each file of the compiler needs its place there. The answer has the form
+  of Markdown. A missed fault does not change the exit code of a report.
 
 A random fault needs no build. The command compiles the changed functions once, and the process of a test gets their machine code in place of the real one. This
 process does one test file with one fault and ends, so a fault can not change the result of the next one. A server that a test starts as
@@ -323,7 +337,6 @@ a request in an instance with 100 MB and with 1,000 MB, the memory of a new inst
 | `GIULIA_SEARCH_EACH_CHECKS` | a search at the checks of the code, for the test of the checks and the random comparison `memory` |
 | `GIULIA_SEED` | gives the server in the language the random numbers of the server in Julia, for the comparisons |
 | `GIULIA_EXECUTABLES` | a folder into which the comparison `executables` writes each file and each call |
-| `GIULIA_HARMLESS_STEP` | in `ExplanationTest`: one of so many functions of the compiler gets a change without an effect. The default is 4. |
 | `GIULIA_TEST_POINTS` | the points at which a build of `giulia` for the tests stops an instance |
 
 The tests of the holders and of the instances also set variables of the server, such as `GIULIA_HOLDERS`, `GIULIA_HOLDER_PAUSE` and
