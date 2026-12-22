@@ -34,6 +34,7 @@ end
 mutable struct NamedThings
     things::Vector{Int}                      # the types, functions and constants of the program with this name
     users::Vector{Int}                       # the things whose content has this name without a number
+    others::Vector{Int}                      # the other things with this name, such as the fields
 end
 
 # The text of a thing or of a group, and all that it was made from. When nothing of this changed, the text is the same. So a save after one edit
@@ -105,7 +106,7 @@ end
 function get_named_things!(bound::BoundProgram, name::Int)
     index = get_entry(bound.name_places, name)
     if index == 0
-        push!(bound.named_things, NamedThings(Int[], Int[]))
+        push!(bound.named_things, NamedThings(Int[], Int[], Int[]))
         index = length(bound.named_things)
         set_entry!(bound.name_places, name, index)
         load_named_things!(bound, name)
@@ -200,6 +201,9 @@ function remove_from_names!(bound::BoundProgram, index::Int)
         if thing.kind == NODE_CONSTANT
             give_constants!(bound, thing.name)
         end
+    elseif thing.name != 0
+        entry = get_named_things!(bound, thing.name)
+        remove_number!(entry.others, index)
     end
 end
 
@@ -212,6 +216,9 @@ function add_to_names!(bound::BoundProgram, index::Int)
         if thing.kind == NODE_CONSTANT
             give_constants!(bound, thing.name)
         end
+    elseif thing.name != 0
+        entry = get_named_things!(bound, thing.name)
+        push!(entry.others, index)
     end
 end
 
@@ -229,6 +236,29 @@ function give_constants!(bound::BoundProgram, name::Int)
     set_input!(bound.program, ASK_CONSTANTS, name, join_texts(texts, "\n"))
 end
 
+# Give the compiler the structs that have a field with a name.
+function give_field_structs!(bound::BoundProgram, name::Int)
+    entry = get_named_things!(bound, name)
+    texts = String[]
+    for index in entry.others
+        thing = load_thing!(bound, index)
+        if is_field(thing)
+            owner = load_thing!(bound, thing.owner)
+            push!(texts, get_text(bound.program.names, owner.number))
+        end
+    end
+    sort_texts!(texts)
+    set_input!(bound.program, ASK_FIELD_STRUCTS, name, join_texts(texts, "\n"))
+end
+
+# Give them again after a field changed that has the name or had it. A name that no open use ever had has no such input, and needs none.
+function update_field_structs!(bound::BoundProgram, name::Int)
+    question = bound.program.questions[get_question!(bound.program, ASK_FIELD_STRUCTS, name)]
+    if question.answer != 0
+        give_field_structs!(bound, name)
+    end
+end
+
 # Give the compiler the name of a thing, or "" when the program does not have the thing.
 function give_name!(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
@@ -240,12 +270,16 @@ function give_name!(bound::BoundProgram, index::Int)
     if question.answer == 0 || get_answer_text!(bound.program, question.answer) != name
         set_input!(bound.program, ASK_NAME, thing.number, name)
     end
+    if thing.name != 0 && !has_global_name(thing)
+        update_field_structs!(bound, thing.name)
+    end
 end
 
 # Give a thing another name. The number 0 takes its name away.
 function set_name!(bound::BoundProgram, index::Int, name::Int)
     thing = load_thing!(bound, index)
     if thing.name != name
+        old_name = thing.name
         remove_from_names!(bound, index)
         if name != 0
             # The index comes from the store before the thing is new in it.
@@ -254,6 +288,9 @@ function set_name!(bound::BoundProgram, index::Int, name::Int)
         thing.name = name
         add_to_names!(bound, index)
         give_name!(bound, index)
+        if old_name != 0 && !has_global_name(thing)
+            update_field_structs!(bound, old_name)
+        end
         mark_changed!(bound, index)
     end
 end
@@ -410,7 +447,7 @@ function remove_links!(bound::BoundProgram, index::Int)
     thing.open_names = Int[]
     if thing.has_open_field
         thing.has_open_field = false
-        remove_number!(load_open_field_users!(bound), index)
+        remove_number!(bound.open_field_users, index)
     end
     if thing.kind == NODE_STRUCT || thing.kind == NODE_MUTABLE_STRUCT
         methods = Int[]
@@ -471,9 +508,10 @@ function add_links!(bound::BoundProgram, index::Int, definition::Definition)
             end
         elseif use.role == USE_FIELD
             if !thing.has_open_field
-                push!(load_open_field_users!(bound), index)
+                push!(bound.open_field_users, index)
                 thing.has_open_field = true
             end
+            give_field_structs!(bound, name)
         elseif !has_number(thing.open_names, name)
             entry = get_named_things!(bound, name)
             push!(entry.users, index)

@@ -75,6 +75,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
 | [Layout.gl](../../../compiler/Layout.gl) | the answers about structs and abstract types |
 | [Subtype.gl](../../../compiler/Subtype.gl), [Selection.gl](../../../compiler/Selection.gl) | the open types, the boxes and the rule of the subtypes; the method that a call with exact types calls; the methods of a name with the default constructor of a struct; the methods that can fit a call with values of open types, and the names of the record of a test |
+| [OpenField.gl](../../../compiler/OpenField.gl) | the use of a field when the compiler does not know the struct of the object: the struct that a use means, the type of the result, and the names of the fields for a run process |
 | [Keyword.gl](../../../compiler/Keyword.gl) | the keywords of a call and of a method: the slots with keywords, their result types and their selection, the trees of the body and of the small codes, the answer about the definition, and the definition behind each of these slots |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types: `select`, the block `methods`, and the entries `open` and `boxed`; the block `has` of a `hasmethod` that the run process answers |
 | [Checker.gl](../../../compiler/Checker.gl) | the answer about the types of a function |

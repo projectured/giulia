@@ -12,7 +12,8 @@
 const DESCRIPTION_STRUCT = 1                 # a value in memory of its own: a struct that can change, or a box
 const DESCRIPTION_ARRAY = 2                  # the size is that of one element, and the places are those in one element
 const DESCRIPTION_TEXT = 3
-const DESCRIPTION_ABSTRACT = 4               # an abstract type, `Any` or a union: no value has it
+const DESCRIPTION_ABSTRACT = 4               # an abstract type: no value has it
+const DESCRIPTION_UNION = 5                  # a union or `Any`, which no value has too: its members are in the place of the supertypes, and 0 stands for each type
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
@@ -106,7 +107,10 @@ function compute_description(program::Program, slot::Int)
                 add_places!(program, places, element_type, llvm_type, "i32 0")
             end
         end
-    elseif type == NAME_ANY || is_union_type(names, type) || is_abstract_type(program, type) || is_wrong_type(program, type)
+    elseif type == NAME_ANY || is_union_type(names, type)
+        kind = DESCRIPTION_UNION
+        llvm_type = "{}"
+    elseif is_abstract_type(program, type) || is_wrong_type(program, type)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
     elseif is_plain_or_address(names, type)
@@ -130,6 +134,13 @@ function compute_description(program::Program, slot::Int)
     for supertype in find_supertypes(program, type)
         push!(slots, get_type_slot(names, supertype))
         push!(supertypes, combine_texts(["i64 \$", make_number_text(length(slots) - 1)]))
+    end
+    if type == NAME_ANY
+        push!(supertypes, "i64 0")
+    elseif is_union_type(names, type)
+        for member in get_member_types(names, type)
+            push!(supertypes, combine_texts(["i64 ", add_type_slot!(names, slots, member)]))
+        end
     end
     julia = make_julia_part(program, type, slots, llvm_type)
     if program.needed != 0

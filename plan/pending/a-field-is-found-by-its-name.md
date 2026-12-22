@@ -298,7 +298,8 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
 
 **The smaller points:**
 
-- When no struct that the object can be has the field, the edit is refused. When a later edit deletes the last such field, the use gets an error.
+- When no struct that the object can be has the field, the use has an error, as a use of a field that a known struct does not have. An edit that deletes the last such field gives
+  the use this error too. The store takes a method with an error, so the edit itself is not refused.
 - A field that only Julia has, such as the `size` of an array, ends the run, and no `catch` takes this end.
 - `item.size = 3` is in this step. The value must have the type of the field. Another type, and a struct that can not change, end the run without a `catch`, until numbers convert.
 - For `declares(writes, ...)`, an open write changes the whole object. A `requires` and a `provides` can read an open field.
@@ -307,9 +308,13 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
 
 **The parts.** Each part ends with its test files green and one commit.
 
-- [ ] **Part 1: the compiler finds the field.** An input gives the structs that have a field with a name. The binder gives it only for the names of open uses, so a program without
+- [x] **Part 1: the compiler finds the field.** *(done 2026-12-22)* An input gives the structs that have a field with a name. The binder gives it only for the names of open uses, so a program without
   an open use pays nothing. A question gives what a use finds in a type: the type of the result, and for an exact struct also the number of the field. A new struct with a field that
   fits changes no answer of this question, so it checks no method again. The checker and the binder follow the four decisions.
+  - The input is `ASK_FIELD_STRUCTS` and the question is `ASK_FIELD`, in [OpenField.gl](../../compiler/OpenField.gl).
+  - The answer for a struct also has the place of the field. When two fields of one type change their places, no code changes, and a use by a name reads another part of the
+    value. So the place must be in the key of a kept result.
+  - An edit looks only at the methods that it gives and at those whose answer changed (`list_changed_field_users`), and not at each open use of the program.
 - [ ] **Part 2: the run.** A slot `field size` names the use in the code. The run process looks for the name in the names of the struct, and keeps the place in its table of
   selections. It gets the read, the write, the `FieldError` and the two ends without a `catch`.
 - [ ] **Part 3: the record of a test.** A row holds the name and the struct. Its key is the answer of the question of part 1, with the number and the type of the field. Both servers keep and compare it.

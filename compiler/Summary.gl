@@ -611,19 +611,32 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
         add_value_steps!(facts, checker, target.children[2])
         add_index_throws!(facts, checker, target)
     end
+    if target.kind == NODE_FIELD
+        add_field_throws!(facts, checker, target)
+    end
     if object != 0
         add_step!(facts, STEP_STORE, object, value, node)
-        if target.kind == NODE_FIELD
+        # The compiler does not know the field of an open use, so the whole object changes.
+        if target.kind == NODE_FIELD && find_field_struct(checker.program, target.children[1].type) != 0
             facts.fields[length(facts.fields)] = describe_field(checker, target)
         end
     end
 end
 
-# The struct and the field of a node that reads or writes a field, as `Counter.total`. The name of the field is the one of the struct.
+# The use of a field throws when the object can be of a type without the field.
+function add_field_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
+    type = node.children[1].type
+    if type != 0 && is_open_type(checker.program, type)
+        add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+    end
+end
+
+# The struct and the field of a node that reads or writes a field of a struct that the compiler knows, as `Counter.total`. The name of the field is
+# the one of the struct.
 function describe_field(checker::FunctionChecker, node::Node)
     requires(node.kind == NODE_FIELD)
     names = checker.program.names
-    type = node.children[1].type
+    type = find_field_struct(checker.program, node.children[1].type)
     name = node.name
     layout = get_layout!(checker, type)
     if node.target >= 1 && node.target <= length(layout.field_names)
@@ -670,6 +683,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         if kind == NODE_INDEX
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
+        else
+            add_field_throws!(facts, checker, node)
         end
         if object == 0 || !can_hold_object(program, node.type)
             return 0

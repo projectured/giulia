@@ -255,10 +255,11 @@ const OPEN_SLOT_START = "open "
 const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 
+# Whether a slot stands behind a call with values of open types, or behind the use of a field that the run process finds by its name.
 function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
-        starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START)
+        starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, FIELD_SLOT_START)
 end
 
 function has_slot_start(names::TextTable, slot::Int, start::String)

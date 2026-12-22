@@ -65,6 +65,9 @@ function make_defined_type_tree(names::TextTable, name::Int)
         add_field!(children, names, "code", NAME_UINT32)
     elseif name == NAME_INVALID_CHAR_ERROR
         add_field!(children, names, "char", NAME_CHAR)
+    elseif name == NAME_FIELD_ERROR
+        add_field!(children, names, "type", NAME_DATA_TYPE)
+        add_field!(children, names, "field", NAME_SYMBOL)
     elseif name == NAME_CONDITION_ERROR
         add_field!(children, names, "kind", NAME_SYMBOL)
         add_field!(children, names, "value", NAME_ANY)

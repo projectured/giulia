@@ -10,6 +10,8 @@
 # methods: the bit of another method says that this method accepts fewer types than that one. The names are those of the call and of each
 # method, with a line end between two, and a zero byte at the end. `runtime/Machine.c` reads the block.
 #
+# `field X` is the slot of a name of a field that the run process looks for. No code reads its entry: the run process keeps the name for its number.
+#
 # The code of these slots for a traced run copies no function, so the method runs its traced code. `select f(T)` then also tells the machine
 # the start and the end of its call, with the pointers that it gets as its arguments.
 
@@ -19,6 +21,8 @@ function compute_selection_code(program::Program, slot::Int)
         return compute_methods_block(program, slot)
     elseif has_slot_start(names, slot, SELECT_SLOT_START)
         return compute_select_code(program, slot, false)
+    elseif has_slot_start(names, slot, FIELD_SLOT_START)
+        return write_code(program, [slot], "@f\$0 = constant i64 0, align 8\n")
     end
     return compute_entry_code(program, slot, false)
 end
