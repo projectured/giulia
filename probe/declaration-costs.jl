@@ -5,7 +5,8 @@
 # there, and writes the old value back at its end. The code of a method that declares `reads_only` also asks the machine for a number of the
 # content of each argument, at its start and at its end. The code of a method that declares `ends` computes its measure, walks from the word
 # of the machine for its group of methods to the record of the nearest call of the same method, compares the two measures, and keeps a record
-# of its own in its frame. At level 0 the method has none of this code. The probe builds each program into executables at both levels, and a third
+# of its own in its frame. The code of a `while` with a measure computes the measure at each pass and compares it with that of the pass before. At
+# level 0 the method has none of this code. The probe builds each program into executables at both levels, and a third
 # executable at level 2 from the program without the `declares`:
 #
 #   selects      the method declares `no_outside_effect` and calls a function with a value of an open type, so the call selects its method
@@ -18,6 +19,8 @@
 #   ends pair    two methods call each other, and one of them declares `ends`. At level 0 each call is the last work of its method.
 #   ends far     a method that declares `ends` runs inside of 1 to 1,000 calls of another method that declares `ends`. The two methods are
 #                in two groups, so the walk passes no record of these calls.
+#   loop search  the `while` of a binary search in an array of 1,024 numbers declares `ends`, so a call has about 10 passes.
+#   loop sum     the `while` that adds the 1,000 numbers of an array declares `ends`. At level 0 LLVM can add more than one number at a time.
 #
 # Run: julia --startup-file=no --project probe/declaration-costs.jl [<program> ...]
 #
@@ -247,6 +250,59 @@ const ENDS_FAR = """
     end
     """
 
+const LOOP_SEARCH = """
+    function find_place(values::Vector{Int}, value::Int)
+        low = 1
+        high = length(values)
+        while low < high
+            declares(ends, measure = high - low)
+            middle = div(low + high, 2)
+            if values[middle] < value
+                low = middle + 1
+            else
+                high = middle
+            end
+        end
+        return low
+    end
+    function run_loop(arguments::Vector{String})::Int
+        values = Int[]
+        for index in 1:1024
+            push!(values, index * 3)
+        end
+        total = 0
+        for index in 1:(4000000 + length(arguments))
+            total = rem(total + find_place(values, rem(index * 7919, 3072)), 1000000)
+        end
+        return rem(total, 200)
+    end
+    """
+
+const LOOP_SUM = """
+    function sum_values(values::Vector{Int})
+        total = 0
+        index = 1
+        while index <= length(values)
+            declares(ends, measure = length(values) - index)
+            total = total + values[index]
+            index = index + 1
+        end
+        return total
+    end
+    function run_loop(arguments::Vector{String})::Int
+        values = Int[]
+        for index in 1:(1000 + length(arguments))
+            push!(values, index)
+        end
+        total = 0
+        for index in 1:(300000 + length(arguments))
+            values[1] = index
+            total = rem(total + sum_values(values), 1000000)
+        end
+        return rem(total, 200)
+    end
+    """
+
 remove_declaration(program::String) = replace(program, r"    declares\([^\n]*\)\n" => "")
 
 "The median and the range of the runs of each executable of a program, in turns: level 2, level 0, and level 2 without the `declares`."
@@ -267,7 +323,7 @@ function run_measure()
     try
         giulia = Giulia.build_server(joinpath(WORK, "build"))
         for (name, program) in (("selects", SELECTS), ("leaf", LEAF), ("reads-small", READS_SMALL), ("reads-first", READS_FIRST), ("reads-sum", READS_SUM),
-                                ("ends-self", ENDS_SELF), ("ends-pair", ENDS_PAIR), ("ends-far", ENDS_FAR))
+                                ("ends-self", ENDS_SELF), ("ends-pair", ENDS_PAIR), ("ends-far", ENDS_FAR), ("loop-search", LOOP_SEARCH), ("loop-sum", LOOP_SUM))
             isempty(ARGS) || name in ARGS || continue
             level_2, level_0, without = compare_levels(giulia, name, program)
             println("$name: level 2 ", format_time(level_2), ", level 0 ", format_time(level_0), ", level 2 without the `declares` ", format_time(without),

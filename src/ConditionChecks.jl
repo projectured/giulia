@@ -429,9 +429,13 @@ function check_active_declaration(function_name::String)
     return nothing
 end
 
-"The name of a method as the language shows it: `get_share(Int, Int)`. The language writes no space between the types of a union."
+"""
+The name of a method as the language shows it: `get_share(Int, Int)`. The language writes no space between the types of a union. The keywords of a
+method are no part of its name.
+"""
 function describe_method(head)
     call = Meta.isexpr(head, :(::)) ? head.args[1] : head
-    types = [Meta.isexpr(argument, :(::)) ? replace(string(last(argument.args)), ", " => ",") : "Any" for argument in call.args[2:end]]
+    arguments = filter(argument -> !Meta.isexpr(argument, :parameters), call.args[2:end])
+    types = [Meta.isexpr(argument, :(::)) ? replace(string(last(argument.args)), ", " => ",") : "Any" for argument in arguments]
     return "$(call.args[1])($(join(types, ", ")))"
 end

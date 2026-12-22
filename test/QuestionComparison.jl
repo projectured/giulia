@@ -106,14 +106,26 @@ function collect_answers(questions)
     return answers
 end
 
-"The cycles of calls of a program, the values of the two facts of each of its functions, and the fields that each function can change."
+"""
+The cycles of calls of a program, the value of each fact of each of its functions, the fields that each function can change, and for each function
+whether the measure of a loop is the cause of its end.
+"""
 function read_facts(questions)
     (; program) = questions
     slots = [slot for slot in keys(questions.known.definitions) if endswith(slot, ')')]
     read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
     return (; cycles = get_answer(program, Compiler.ASK_CYCLES, "module"), reads_only = read_values(Compiler.ASK_READS_ONLY),
             no_outside_effect = read_values(Compiler.ASK_NO_OUTSIDE_EFFECT), ends = read_values(Compiler.ASK_ENDS),
-            fields = [Compiler.read_fact_fields(get_answer(program, Compiler.ASK_READS_ONLY, slot)) for slot in slots])
+            fields = [Compiler.read_fact_fields(get_answer(program, Compiler.ASK_READS_ONLY, slot)) for slot in slots],
+            by_loop = [ends_by_loop(program, slot) for slot in slots])
+end
+
+"Whether a function ends by the declaration, with a loop as the cause."
+function ends_by_loop(program, slot)
+    summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    summary.values[Compiler.FACT_ENDS] == Compiler.FACT_DECLARED_YES || return false
+    facts = Compiler.read_local_facts(program, get_answer(program, Compiler.ASK_LOCAL_FACTS, slot))
+    return facts.kinds[summary.causes[Compiler.FACT_ENDS]] == Compiler.STEP_WHILE
 end
 
 const COPY_LIMITS = ("", "0", "8", "60")
@@ -232,12 +244,12 @@ to do: the edits that changed the cycles of calls, and as sums over the edits th
 argument, those with an effect outside of the program, those about which nothing is known, and those whose declaration gives the fact "no effect
 outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
 declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For the fact "ends", return the functions that end, those that
-are not known to end, and those that end by the measures of their cycle of calls.
+are not known to end, those that end by a measure, and those of them that end by the measure of a loop.
 """
 function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
-    declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends = 0, 0, 0, 0, 0, 0, 0, 0
+    declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
     programs = make_programs(random)
     try
         for _ in 1:edit_count
@@ -290,13 +302,14 @@ function compare_questions(random, edit_count)
             ended += count(==(Compiler.FACT_YES), facts.ends)
             not_ended += count(==(Compiler.FACT_UNKNOWN), facts.ends)
             declared_ends += count(==(Compiler.FACT_DECLARED_YES), facts.ends)
+            loop_ends += count(facts.by_loop)
         end
     finally
         # The next random edits start from the same compiler.
         foreach(index -> switch_compiler!(questions, index), findall(IS_CHANGED))
     end
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
-            declared_reads, declared_writes, ended, not_ended, declared_ends)
+            declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends)
 end
 
 set_copy_limit!((; program), limit) =

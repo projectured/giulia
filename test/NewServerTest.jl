@@ -1396,7 +1396,7 @@ end
         named_test(step) = "function test_loops()\n    return count_named(3; step = $step) == 3\nend"
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = search("high + low")), ask("test", "main"),
                                ask("explain", "main", "test_loops()"), ask("set", "main"; input = search("high - low") * "\n" * count_pairs("inner - 1")), ask("test", "main"),
-                               ask("set", "main"; input = named_test(0)), ask("test", "main"), ask("explain", "main", "search", "--facts"),
+                               ask("set", "main"; input = named_test(0)), ask("test", "main"), ask("explain", "main", "test_loops()"),
                                ask("show", "main", "search")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 1, \"problems\": []")
@@ -1408,14 +1408,17 @@ end
         # The second loop with a measure of the method is the inner one.
         @test list_reasons(julia_answers[7]) == Dict("test_loops()" => text("count_pairs(Int)", "inner - 1", negative))
         # The loop of a method with a keyword.
-        @test only(values(list_reasons(julia_answers[9]))) == text("count_named(Int; step::Int)", "start", not_smaller)
-        @test contains(julia_answers[10], "\"ends\": {\"value\": \"yes\", \"from\": \"the measure of a loop\", \"cause\": [{\"method\": \"search(Vector{Int}, Int)\", " *
-                                          "\"line\": 4, \"step\": \"a `while` ends by its measure\"}]}")
+        @test list_reasons(julia_answers[9]) == Dict("test_loops()" => text("count_named(Int)", "start", not_smaller))
+        @test contains(julia_answers[10], "\"expression\": \"declares(ends, measure = start)\"")
         mktempdir() do folder
             with_new_server(folder) do send
                 answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
-                @test answers[2:9] == julia_answers[2:9]
-                @test answers[10:11] == julia_answers[10:11]
+                # The server in Julia shows a call of the body of a method with keywords without its arguments.
+                @test contains(answers[10], "\"call\": \"count_named(3, 0)\"")
+                @test answers[2:11] == replace.(julia_answers[2:11], "\"count_named()\"" => "\"count_named(3, 0)\"")
+                @test contains(last(send("explain", "main", "search", "--facts")),
+                               "\"ends\": {\"value\": \"yes\", \"from\": \"the measure of a loop\", \"cause\": [{\"method\": \"search(Vector{Int}, Int)\", " *
+                               "\"line\": 4, \"step\": \"a `while` ends by its measure\"}]}")
                 # The levels 1 and 0 have no check.
                 send("set", "main"; input = search("high + low") * "\nfunction test_loops()\n    return search([1, 3, 5, 7], 5) == 3\nend")
                 @test contains(last(send("test", "main")), "\"reason\": \"$reason\"")
@@ -1425,7 +1428,7 @@ end
                 @test contains(last(send("test", "main")), "\"passed\": 1, \"problems\": []")
                 # A request has no facts, so its run checks no measure of its own loops, and it checks that of a method.
                 send("start", "main", "first")
-                @test contains(last(send("evaluate", "first"; input = "count = 3\nwhile count > 0\n    declares(ends, measure = 5)\n    count = count - 1\nend\ncount")), "\"value\": \"0\"")
+                @test contains(last(send("evaluate", "first", "count = 3\nwhile count > 0\n    declares(ends, measure = 5)\n    count = count - 1\nend\ncount")), "\"value\": \"0\"")
                 @test contains(last(send("evaluate", "first", "search([1, 3, 5, 7], 7)")), "\"outcome\": \"stopped\", \"reason\": \"$reason\"")
                 @test contains(last(send("evaluate", "first", "count_calls(3)")), "\"outcome\": \"passed\", \"value\": \"8\"")
                 send("stop", "first")

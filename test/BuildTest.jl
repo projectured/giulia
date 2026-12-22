@@ -440,8 +440,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
 
     @testset "an executable checks the measure of a loop at the safety level 2, with the text of the measure" begin
         # The first loop has a right measure. The measure of the second one stays the same for one argument of the command line, and is below 0 for two.
+        # The code of the loops is in the slot of the body, because the method has a keyword.
         program = """
-            function count_loops(first::Int, second::Int, step::Int)
+            function count_loops(first::Int, second::Int; step::Int = 1)
                 count = 0
                 while first > 0
                     declares(ends, measure = first)
@@ -456,10 +457,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return count
             end
             function show_loops(arguments::Vector{String})::Int
-                return count_loops(3, 2, 1 - length(arguments))
+                return count_loops(3, 2; step = 1 - length(arguments))
             end
             """
-        start = "`count_loops(Int, Int, Int)` declares `ends` for a `while`, and its measure `second * step` is"
+        start = "`count_loops(Int, Int)` declares `ends` for a `while`, and its measure `second * step` is"
         mktempdir() do folder
             with_new_server(folder) do send
                 send("set", "main"; input = program)
