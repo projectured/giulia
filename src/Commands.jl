@@ -505,6 +505,7 @@ end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)
     outcome, used = string(result.outcome), sort_by_names!(checked, collect(result.used_slots))
-    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., used)
-    return (; result.test, outcome, result.signal, used)
+    calls = describe_waiting_calls(checked, result.calls)
+    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., calls..., used)
+    return (; result.test, outcome, result.signal, calls..., used)
 end

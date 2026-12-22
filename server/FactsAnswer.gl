@@ -254,7 +254,7 @@ function describe_cause_step(program::Program, cause::CauseStep, fact::Int, is_c
         return "the body of a `for` can change the array of the loop"
     elseif cause.kind == STEP_EFFECT && fact == FACT_ENDS
         return combine_texts(["`", get_text(names, cause.name), "` can wait for the outside"])
-    elseif cause.kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
+    elseif cause.kind == STEP_RUN_READ || cause.kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
         return describe_no_step(names, cause.name, fact)
     elseif cause.kind == STEP_THROW
         return combine_texts(["can throw `", get_text(names, cause.name), "`"])

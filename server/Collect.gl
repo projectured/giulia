@@ -301,16 +301,16 @@ function write_code_file!(store::Store)
         push!(places, read_number_column(statement, 3))
         push!(sizes, read_number_column(statement, 4))
     end
-    place = 0
+    last = 0
     for index in 1:length(answers)
-        place = BLOCK_ALIGNMENT * div(place + BLOCK_ALIGNMENT - 1, BLOCK_ALIGNMENT)
-        write_at(new_file, place, read_at(old_file, places[index], sizes[index]))
+        place = compute_next_place(last)
+        write_at(new_file, place - BLOCK_START_SIZE, read_at(old_file, places[index] - BLOCK_START_SIZE, BLOCK_START_SIZE + sizes[index]))
         statement = prepare_query!(store, QUERY_MOVE_CODE, "UPDATE code SET place = ? WHERE answer = ? AND machine = ?")
         bind_number!(statement, 1, place)
         bind_number!(statement, 2, answers[index])
         bind_number!(statement, 3, machines[index])
         run_statement!(statement)
-        place = place + sizes[index]
+        last = place + sizes[index]
     end
     # The rows must not tell of a block that the file does not have yet.
     ccall((:fdatasync, LIBC), Int32, (Int32,), Int32(new_file))
