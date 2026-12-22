@@ -114,8 +114,9 @@ branch, and the instance belongs to this branch from then on. An update changes 
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
    an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. The list
    `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]` or `pair[2]` in a tuple, and the struct. A variable that can hold a
-   closure also refuses the update, because a closure has only its number in the text of its method, and an edit can move this number. A place
-   can hold a closure when its type is that of a closure, `Function` or `Any`, and the program has a closure.
+   closure also refuses the update, because a closure has only its number in the text of its method, and an edit can move this number. So does a
+   variable that can hold a function that the newer program does not have. A place can hold a function when its type is that of the function,
+   `Function` or `Any`, and the code of a request reached the type of the function before.
 3. The instance runs a search, so no value of a changed struct stays that no variable holds.
 4. The instance refuses the update while C keeps the address of one of its values.
 5. Else the instance takes the number of the new program and its branch, and the next request uses the new code.
@@ -123,6 +124,11 @@ branch, and the instance belongs to this branch from then on. An update changes 
    server the new branch, so the next requests go to the holder of this branch.
 
 After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
+
+**A function that a variable holds** always has the code of the program of now. The request `cell.compute(4)` does not say which function the field
+holds, so the instance keeps a list of the types of functions that the code of its requests reached, and its state has this list. When a variable of a
+request can hold a function, the request also brings the code of these functions, which costs nothing for each other request. A request is refused
+when one of these functions has an error: `a variable of the request can hold typeof(triple), and triple(Int) has an error`.
 
 ## A copy
 

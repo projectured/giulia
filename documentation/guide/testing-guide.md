@@ -8,10 +8,11 @@ This guide says which command to run after a change, how the test command works,
 
 | You changed | Run |
 | --- | --- |
+| a function of `library/` | `julia --project test/runtests.jl LibraryFunctionTest`, and the random comparison `library` |
 | one file of `compiler/`, `server/`, `src/` or `runtime/` | the test files of this part: `julia --project test/runtests.jl <Name>Test …` |
 | a document | `julia --project test/runtests.jl DocumentationTest` |
-| what a kept answer depends on | the random comparison of the part, with 20 to 100 rounds ([the table](#the-random-comparisons)) |
-| a test | `test/run-faults.jl` for the code that the test must guard ([The faults](#the-faults)) |
+| a part of the compiler, the server or the run process, before a merge into `main` | the short random comparison of the part, such as `julia --project test/run-comparisons.jl proof` ([the table](#the-random-comparisons)) |
+| a test | `test/run-faults.jl` with `random 20` for the code that the test must guard ([The faults](#the-faults)). The report of the next night has more faults |
 | before a merge into `main` | `julia --project test/runtests.jl`, which runs each file and checks [the budget](#the-budget-of-all-test-files) |
 
 Run the smallest set of files that covers the change first.
@@ -36,7 +37,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the 44 files, and says which 13 need the setting `copy limit=0`. These tests say which
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the 46 files, and says which 13 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
@@ -103,6 +104,23 @@ After a push to `main`:
 
 GitHub can not count instructions, so [the budget](#the-budget-of-all-test-files) is checked only on this machine, before a merge into `main`.
 
+## The run of each night
+
+Many rounds of random work find rare faults, and nobody must wait for them. So GitHub does this work each night. The workflow is
+[night.yml](../../.github/workflows/night.yml), and it starts at 01:17 UTC. It has a job for each [random comparison](#the-random-comparisons), with the count of a
+night, and one for [the faults](#the-faults), with a report for each part of the compiler. A job can take 60 minutes. The first seed of a night is its date
+and four digits, such as `202612230000`, so each night does new work.
+
+- **A job that finds a difference opens an issue** with the label `night`. The issue has the seeds, the command that repeats the first one, and the commits after
+  the last night in which this job passed. While the issue is open, the next night adds a comment to it.
+  [report-night-fault.sh](../../.github/report-night-fault.sh) writes the issue.
+- **An open issue of the night is a fault of `main`.** The owner gives it to a session. The session repeats the round on its machine, corrects the fault,
+  adds a test that shows it, and closes the issue.
+- **A fault in the compiler that no test found is no issue.** It is in the summary of the job `faults`, because some faults change nothing that a program can see.
+
+`gh workflow run night.yml -f kind=proof -f count=20 -f seed=1000` starts one job by hand. Each of the three values can be left out, and `--ref <branch>` runs the
+code of a branch that is on GitHub.
+
 ## The helper files
 
 A test file starts with the names of the helper files that it uses, for example
@@ -124,10 +142,11 @@ A test file starts with the names of the helper files that it uses, for example
 | `GitUse.jl` | a git repository for a test, and the stores that share their programs through it |
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
-| `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, and of the instances with the REPL of Julia |
+| `LanguageComparison.jl`, `LibraryComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `AgainComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the functions of the library, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, of the kept results with a new run of each test, and of the instances with the REPL of Julia |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
+| `make-character-tables.jl` | writes the tables of characters of `library/character.gl` from the functions of Julia ([library.md](../package/library/library.md#the-tables-of-characters)) |
 | `make-symbol-text.jl` | writes `runtime/SymbolText.h`, the tables of the print of a symbol, from the parser of the version of Julia that the tests compare with, and checks the list of operators against it |
 
 ## What the tests prove
@@ -222,6 +241,7 @@ what it printed, and each other one names the file with what it printed. The sec
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference | the checker, the machine code, the selection of a method |
+| `library` | 1,250 calls of each function of the library give the same results in Giulia, in stock Julia with the same code, and with the function of stock Julia; and 10 programs as `language` call them too | `library/`, the calls of C functions |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
 | `questions` | 150 edits, of which some make and break cycles of calls, some change a field of an argument and some give a method a declaration: each kept answer is equal to a new one | the questions of the compiler, what an answer reads, the facts of a method |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |

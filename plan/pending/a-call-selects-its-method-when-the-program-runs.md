@@ -1411,7 +1411,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     3. *A merge with a decision that puts a constant in the place of a struct* (`merges`, seed 1011). A name keeps its kind in an edit, so the server refuses it. The
        comparison counts this as `unclear`, and the documents say the limit.
     4. *A method that loses the name of its struct* (`texts`, 3 of 200 rounds). This fault is on `main` too, as an open fault of
-       [the plan of the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md), and the owner approved a land with it open. Its cause: the whole text of a group removes a
+       [the plan of the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the owner approved a land with it open. Its cause: the whole text of a group removes a
        struct, and a method of the struct stands in another group.
   - **The merges before the land** (2026-12-22). `main` came in at 90ec3dc, dad8fde, d106fcb, ec9aaac, 865bb0e and 4465401: the reports of the exceptions, the short
     tests, the proof of the holder, the small merge and the measures. The seed is new, with 2,408 functions. The last checks found three more things:
@@ -1675,8 +1675,13 @@ These points are decisions of the assistant. They change or complete the design 
 **A request** calls the closure or the function that a variable of the instance holds, as `add(1)`, and keeps a closure that a function made. When its last statement is
 the call of a value and the function gives none, the request gives no value. A closure in the text of a request is refused until part 4.
 
-**An instance, until part 4.** An update is refused when a variable can hold a closure: when its type is that of a closure, or `Function` or `Any` while the program has a closure. So no
+**An instance, until part 4.** An update is refused when a variable can hold a closure: when its type is that of a closure, or `Function` or `Any` while the instance has seen a closure. So no
 old value can run the code of another closure. Part 4 compares the closures of the two programs and refuses only what the design above names.
+
+**A function that a variable of an instance holds** needs the code of the program of now. In the first form of this part, `cell.compute(4)` ran the old code of `double` after an edit and an
+update, because the request says nothing about the function in the field. No test had this case; the work on part 4 found it. Now the instance keeps the types of the functions that its code
+reached. A request whose variables can hold a function brings the code of these functions, and is refused when one of them has an error. An update is refused when a variable can hold a
+function that is gone. A program that runs has no such case: its state holds only numbers, addresses and structs of them.
 
 **The checks.** [ClosureTest.jl](../../test/ClosureTest.jl) compares each rule without shared variables with stock Julia, also the faults, with and without copies of small functions. The
 tests of the new server give the same program with closures to both servers and compare each answer. [BuildTest.jl](../../test/BuildTest.jl) has an executable with closures, and
