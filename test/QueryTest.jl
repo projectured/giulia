@@ -167,10 +167,19 @@ end
                 function is_other(a::Order, b::Order)
                     return a != b
                 end
+
+                function is_paid_order(order::Order)
+                    # The check takes the branch that never runs out of the tree. The nodes after it keep their numbers.
+                    if order isa Shop
+                        return false
+                    end
+                    return order == Order(1, true)
+                end
                 """), "message")
             @test ask("uses", "main", "==(Order, Order)") == string(
                 """{"uses": [{"thing": "==(Order, Order)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["if shop[place] == shop[place - 1]"]}, """,
-                """{"slot": "is_other(Order, Order)", "lines": ["return a != b"]}]}]}""")
+                """{"slot": "is_other(Order, Order)", "lines": ["return a != b"]}, """,
+                """{"slot": "is_paid_order(Order)", "lines": ["return order == Order(1, true)"]}]}]}""")
             @test ask("uses", "main", "length", "getindex(Shop, Int)") == string(
                 """{"uses": [{"thing": "length(Shop)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["for place in 2:length(shop)"]}]}, """,
                 """{"thing": "getindex(Shop, Int)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["if shop[place] == shop[place - 1]"]}]}]}""")

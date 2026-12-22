@@ -768,6 +768,18 @@ end
           [(Giulia.passed, "-8"), (Giulia.passed, "-16")]
 end
 
+@testset "a function that writes to the standard output" begin
+    program = compile_program("""
+        const LIBC = "libc.so.6"
+        function write_and_get(text::String)
+            ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+            return text
+        end
+        """)
+    @test [(result.outcome, result.text) for result in run_calls(program, ["write_and_get" => "one\n", "write_and_get" => "two"])] ==
+          [(Giulia.passed, "one\n"), (Giulia.passed, "two")]
+end
+
 @testset "the messages of the faults of floats" begin
     program = compile_program(TEXT_FUNCTIONS * """
         function get_number(text::String)
@@ -1187,6 +1199,39 @@ end
         @test find_differences(text, ["count_in_loops" => ""]) == []
         @test find_differences(LANGUAGE_PROGRAM, calls) == []
     end
+end
+
+@testset "the code of a function says that C gets or gives a float" begin
+    text = """
+        const LIBC = "libc.so.6"
+        struct Point
+            x::Float64
+            y::Float64
+        end
+        struct Shape
+            number::Int
+            corner::Point
+        end
+        struct Row
+            number::Int
+            next::Ptr{Row}
+        end
+        function use_value(value::TYPE)
+            return ccall((:use, LIBC), RESULT, (TYPE,), value)
+        end
+        function use_later(value::TYPE)
+            return use_value(value)
+        end
+        """
+    function has_line(type; result = "Int", slot = "use_value", settings...)
+        program = ask_about(replace(text, "TYPE" => type, "RESULT" => result); settings...)
+        return contains(get_answer(program, Compiler.ASK_CODE, "$slot($type)"), "\n  $(Compiler.C_FLOAT_LINE)\n")
+    end
+    @test filter(has_line, ["Int", "UInt8", "Float32", "Float64", "Ptr{UInt8}", "Ptr{Nothing}", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}", "Ptr{Row}"]) ==
+          ["Float32", "Float64", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}"]
+    @test has_line("Int"; result = "Float64") && has_line("Int"; result = "Ptr{Shape}") && !has_line("Int"; result = "Ptr{Row}")
+    # A function with a copy of the small one has the line too. A function that only calls it has none.
+    @test has_line("Float64"; slot = "use_later") && !has_line("Float64"; slot = "use_later", copy_limit = 0)
 end
 
 @testset "a search on request" begin

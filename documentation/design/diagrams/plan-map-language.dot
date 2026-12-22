@@ -7,6 +7,7 @@ digraph plan_map_language {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  J2 [label="Operations 2 · brackets and\noperations of a struct", group=J];
   B1 [label="B · calls and closures\nstep 1, and parts 1 to 5\nof step 2", group=B];
   C2 [label="C · memory, exceptions\nsteps 1 and 2", group=C];
   A1 [label="A · values, library\nstep 1, parts 1 to 5 of step 2,\nparts 1 to 4 of step 3", group=A];
@@ -17,6 +18,7 @@ digraph plan_map_language {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  A4F [label="A4 · small forms,\ntypes above others\n(done on a branch)"];
   A2 [label="A2 · plain tuples\n(done on a branch)", group=A];
   J3 [label="Operations 3 ·\nkeywords, invoke\n(done on a branch)"];
   C4W [label="C4 · weak references\n(done on a branch)"];
@@ -27,10 +29,8 @@ digraph plan_map_language {
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
-  A4F [label="A4 · small forms,\ntypes above others\n(in work)"];
   D2 [label="D2 · open uses\n(in work)", group=D];
   B2 [label="B2 · abstract types\npart 6.3 is on a branch,\n6.4 needs a quiet machine\n(in work)", group=B];
-  J2 [label="Operations 2 · brackets and\noperations of a struct\n(in work)", group=J];
   B3 [label="B3 · closures\npart 1 of 5 is done,\nparts 2 to 4 are on a branch", group=B];
   C3 [label="C3 · exceptions\nparts 1 to 3 of 6 are\ndone, 4 is on a branch", group=C];
 
@@ -38,12 +38,15 @@ digraph plan_map_language {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  H1 [label="First item 1 ·\npopfirst!\n(can start now)"];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  H2 [label="Struct as a function 2 ·\nthe call of a struct"];
+  H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)"];
   J4 [label="Operations 4 · two\nkinds of numbers\n(after step 3)"];
   C4S [label="C4 · scoped values", group=C];
   C4D [label="C4 · dictionaries,\niterate", group=C];
@@ -115,4 +118,9 @@ digraph plan_map_language {
   PR1 -> PR2 -> PR3 -> PR4;
   J2 -> PR2 [style=dashed];
   PR3 -> A4P;
+  B3 -> H2 -> H3 -> A5;
+  B4 -> H3;
+  J5 -> H3;
+  H2 -> P3;
+  H1 -> P3;
 }

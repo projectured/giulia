@@ -13,12 +13,13 @@ const MESSAGE_STARTED = 4                    # from a holder: the three numbers 
 const MESSAGE_ANSWERED = 10                  # from a holder: the three numbers of a read whose answer went out
 const MESSAGE_TAKEOVER = 5                   # from a copy: the program of the next holder and its process, with the branch, and with the end of its pair for the server
 const MESSAGE_STALE = 6                      # from a copy: the branch has another program than the holder whose process this is
-const MESSAGE_INSTANCE = 7                   # from a copy: the process of an instance that it started, its program, and 1 when it listens, with its name, a line end and its branch, and with the end of its pair for the server
-const MESSAGE_COPY = 8                       # from a copy: a new copy of an instance, with its name, a line end and its branch, its program, the end of its pair for the server, and its socket without a path. The answer on the pair is 0, or the number of an error
-const MESSAGE_BRANCH = 9                     # from a copy: an instance belongs to another branch now, with its name, a line end and this branch
+const MESSAGE_INSTANCE = 7                   # from a copy: a new instance, with its process, or 0 for a copy of an instance, its program, the end of its pair for the server, and its socket without a path. The text has the lines name, branch, and for a copy the name of the instance. The answer on the pair is 0, or the number of an error
+const MESSAGE_BRANCH = 8                     # from an instance: the branch that it belongs to now
+const MESSAGE_EXCHANGE = 9                   # from a copy: can two instances change places, or with a 1, change them; with the lines of their names, and the end of a pair for the answer, which is a number `EXCHANGE_...`, or that of an error
+const MESSAGE_PLACE = 11                     # to an instance: its name from now on, a line end, and the name of the instance that it is a copy of, or nothing
 
 const MESSAGE_WORDS = 5
-const MESSAGE_SIZE = 296                     # the five numbers, and a branch of at most 256 bytes
+const MESSAGE_SIZE = 376                     # the five numbers, and a text of at most 336 bytes, such as the names of two instances and a branch
 const SOCKET_PACKETS = 5                     # `SOCK_SEQPACKET`: each message arrives whole, and alone
 const SEND_NO_WAIT = 64                      # `MSG_DONTWAIT`
 const RECEIVE_CLOSE_ON_EXEC = 1073741824     # `MSG_CMSG_CLOEXEC`
@@ -447,17 +448,20 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------ the table in the server
 
 const BRANCH_LIMIT = 200                     # a branch with a longer name gets no holder
-const ROW_SIZE = 264                         # 8 numbers, and the bytes of the branch
+const ROW_SIZE = 344                         # 9 numbers, and the bytes of the longest name of an instance, of a line end and of the longest branch
 
 const ROW_FREE = 0
 const ROW_HOLDING = 1                        # it gets the requests of its branch
 const ROW_ENDING = 2                         # it got `END`; it ends after the requests that it has
 const ROW_INSTANCE = 3                       # an instance, whose text is its name, a line end and its branch; it ends after the pause of the instances
 const ROW_INSTANCE_ENDING = 4                # an instance that got `END`
-const ROW_COPY = 5                           # an instance that is a copy of another one; it has no pause
+const ROW_INSTANCE_ENDED = 5                 # an instance that ended, whose row stays while a copy of it has a row, so that the copy can take its place
 
 # A row of the table of the holders. A row stays until the process of its holder ended, and each process with the other end of the pair closed it. So no
 # other file gets the number of its socket while an event has the number.
+#
+# The row of an instance is its place: its name, the instance that it is a copy of, and whether it has a pause. When two instances change places, their rows
+# keep these and exchange the rest: the process with its socket, its program and its branch.
 mutable struct HolderRow
     state::Int
     socket::Int                              # the end of the pair for the server
@@ -466,6 +470,7 @@ mutable struct HolderRow
     program::Int                             # 0 until the holder is ready
     last_use::Int                            # the time when the server gave it the last request
     is_socket_open::Bool                     # a process with the other end of the pair can still send
+    origin::Int                              # the row of the instance that this one is a copy of, or 0; a copy has no pause
     branch::String
 end
 
@@ -479,14 +484,14 @@ function list_holder_rows(state::ServerState)
     for index in 1:div(size, ROW_SIZE)
         place = (index - 1) * ROW_SIZE
         words = Int[]
-        for word in 1:8
+        for word in 1:9
             push!(words, read_bytes_number(bytes, place + 8 * word - 7, 8))
         end
         branch = UInt8[]
-        for byte in 1:words[8]
-            push!(branch, bytes[place + 64 + byte])
+        for byte in 1:words[9]
+            push!(branch, bytes[place + 72 + byte])
         end
-        push!(rows, HolderRow(words[1], words[2], words[3], words[4], words[5], words[6], words[7] != 0, make_text(branch)))
+        push!(rows, HolderRow(words[1], words[2], words[3], words[4], words[5], words[6], words[7] != 0, words[8], make_text(branch)))
     end
     return rows
 end
@@ -497,7 +502,7 @@ function write_holder_row!(state::ServerState, index::Int, row::HolderRow)
         is_open = 1
     end
     bytes = UInt8[]
-    for word in [row.state, row.socket, row.process, row.process_number, row.program, row.last_use, is_open, ncodeunits(row.branch)]
+    for word in [row.state, row.socket, row.process, row.process_number, row.program, row.last_use, is_open, row.origin, ncodeunits(row.branch)]
         append_word!(bytes, word)
     end
     append_text!(bytes, row.branch)
@@ -527,9 +532,11 @@ function remove_holder_row!(state::ServerState, index::Int, row::HolderRow)
     close_file(row.socket)
     if is_instance_row(row)
         delete_file(make_instance_path(get_instance_name(row)))
+        free_instance_row!(state, index, row)
+    else
+        row.state = ROW_FREE
+        write_holder_row!(state, index, row)
     end
-    row.state = ROW_FREE
-    write_holder_row!(state, index, row)
 end
 
 # The place of the holder that gets the requests of a branch, or 0.
@@ -603,7 +610,7 @@ function add_holder!(state::ServerState, socket::Int, process::Int, program::Int
     process_file = open_process_file(process)
     add_event!(state.events, socket, EVENT_READ, join_files(EVENT_HOLDER, 0, 0, process_file, socket))
     add_event!(state.events, process_file, EVENT_READ, join_files(EVENT_HOLDER_END, 0, 0, process_file, socket))
-    return add_holder_row!(state, HolderRow(ROW_HOLDING, socket, process_file, process, program, get_time(), true, branch))
+    return add_holder_row!(state, HolderRow(ROW_HOLDING, socket, process_file, process, program, get_time(), true, 0, branch))
 end
 
 # When N holders get requests, end the one that waited longest.
@@ -641,7 +648,7 @@ function find_pause_end(state::ServerState)
     wait = -1
     now = get_time()
     for row in list_holder_rows(state)
-        if row.state == ROW_HOLDING || row.state == ROW_INSTANCE
+        if has_row_pause(row)
             rest = row.last_use + get_row_pause(state, row) - now
             if rest < 0
                 rest = 0
@@ -661,7 +668,7 @@ function end_paused_holders!(state::ServerState)
     rows = list_holder_rows(state)
     now = get_time()
     for index in 1:length(rows)
-        if (rows[index].state == ROW_HOLDING || rows[index].state == ROW_INSTANCE) && rows[index].last_use + get_row_pause(state, rows[index]) <= now
+        if has_row_pause(rows[index]) && rows[index].last_use + get_row_pause(state, rows[index]) <= now
             end_holder_row!(state, index, rows[index])
         end
     end
@@ -730,12 +737,14 @@ function take_holder_message!(state::ServerState, socket::Int, message::HolderMe
         end
     elseif kind == MESSAGE_STALE && index != 0 && rows[index].state == ROW_HOLDING && rows[index].process_number == message.words[2]
         end_holder_row!(state, index, rows[index])
-    elseif kind == MESSAGE_INSTANCE && length(message.files) == 1
+    elseif kind == MESSAGE_INSTANCE && length(message.files) == 2
         add_instance!(state, message)
-    elseif kind == MESSAGE_COPY && length(message.files) == 2
-        add_instance_copy!(state, message)
-    elseif kind == MESSAGE_BRANCH
-        change_instance_branch!(state, message.text)
+    elseif kind == MESSAGE_BRANCH && index != 0
+        rows[index].branch = combine_texts([get_instance_name(rows[index]), "\n", message.text])
+        write_holder_row!(state, index, rows[index])
+    elseif kind == MESSAGE_EXCHANGE && length(message.files) == 1
+        send_message(message.files[1], [exchange_instances!(state, rows, message)], "", Int[], SEND_NO_WAIT)
+        close_file(message.files[1])
     else
         for file in message.files
             close_file(file)
@@ -818,7 +827,12 @@ end
 # ---------------------------------------------------------------------------------------------------------------------------- the instances in the server
 
 function is_instance_row(row::HolderRow)
-    return row.state == ROW_INSTANCE || row.state == ROW_INSTANCE_ENDING || row.state == ROW_COPY
+    return row.state == ROW_INSTANCE || row.state == ROW_INSTANCE_ENDING
+end
+
+# Whether the process of a row ends when it gets no request for a time. A copy of an instance lives until `stop`.
+function has_row_pause(row::HolderRow)
+    return row.state == ROW_HOLDING || row.state == ROW_INSTANCE && row.origin == 0
 end
 
 function get_row_pause(state::ServerState, row::HolderRow)
@@ -846,54 +860,171 @@ function find_line_end(text::String)
     return ncodeunits(text) + 1
 end
 
-# A copy of a holder started an instance: watch its process and its pair. An instance that does not listen gets a row that ends, so the server waits for the
-# end of its process, and deletes no socket file of another instance with the same name.
+# A request wants a new instance, which takes requests after the answer of the server. The server makes its socket file and its row in one step, so each file
+# has a row at each time, also when the agent leaves. It deletes the file when each process with the other end of the pair closed it: the instance ended, or
+# it never took a request. The server knows a copy only by its pair, because another instance is the parent of its process. A process that gets no file,
+# because its name is in use, gets a row that ends, so the server waits for its end and deletes no file.
 function add_instance!(state::ServerState, message::HolderMessage)
     socket = message.files[1]
-    process_file = open_process_file(message.words[2])
-    add_event!(state.events, socket, EVENT_READ, join_files(EVENT_HOLDER, 0, 0, process_file, socket))
-    add_event!(state.events, process_file, EVENT_READ, join_files(EVENT_HOLDER_END, 0, 0, process_file, socket))
-    row_state = ROW_ENDING
-    if message.words[4] == 1
-        row_state = ROW_INSTANCE
-    end
-    add_holder_row!(state, HolderRow(row_state, socket, process_file, message.words[2], message.words[3], get_time(), true, message.text))
-end
-
-# A request wants a copy of an instance, and the copy starts after the answer. The server knows it only by its pair: when each process with the other end
-# closed it, the copy ended, or it never started, and the server deletes its socket file. The server also makes this file, so each file has a row at each time,
-# also when the agent leaves.
-function add_instance_copy!(state::ServerState, message::HolderMessage)
-    socket = message.files[1]
     listener = message.files[2]
-    row = HolderRow(ROW_COPY, socket, 0, 0, message.words[3], get_time(), true, message.text)
-    reason = listen_as_instance(listener, get_instance_name(row))
-    close_file(listener)
-    send_message(socket, [reason], "", Int[], SEND_NO_WAIT)
-    if reason == 0
-        add_event!(state.events, socket, EVENT_READ, join_files(EVENT_HOLDER, 0, 0, 0, socket))
-        add_holder_row!(state, row)
-    else
-        close_file(socket)
-    end
-end
-
-# An instance belongs to another branch now, so the holder of this branch gets its requests.
-function change_instance_branch!(state::ServerState, text::String)
-    name = get_text_part(text, 1, find_line_end(text) - 1)
-    rows = list_holder_rows(state)
-    for index in 1:length(rows)
-        if is_instance_row(rows[index]) && get_instance_name(rows[index]) == name
-            rows[index].branch = text
-            write_holder_row!(state, index, rows[index])
+    process = message.words[2]
+    lines = split_lines(message.text)
+    row = HolderRow(ROW_INSTANCE, socket, 0, process, message.words[3], get_time(), true, 0, combine_texts([lines[1], "\n", lines[2]]))
+    reason = 0
+    if process == 0
+        row.origin = find_instance_row(list_holder_rows(state), lines[3])
+        if row.origin == 0
+            reason = ERROR_NO_PROCESS
         end
     end
+    if reason == 0
+        reason = listen_as_instance(listener, lines[1])
+    end
+    close_file(listener)
+    send_message(socket, [reason], "", Int[], SEND_NO_WAIT)
+    if process != 0
+        row.process = open_process_file(process)
+        add_event!(state.events, row.process, EVENT_READ, join_files(EVENT_HOLDER_END, 0, 0, row.process, socket))
+    end
+    if reason != 0
+        row.state = ROW_ENDING
+    end
+    if reason != 0 && process == 0
+        close_file(socket)
+        return
+    end
+    add_event!(state.events, socket, EVENT_READ, join_files(EVENT_HOLDER, 0, 0, row.process, socket))
+    add_holder_row!(state, row)
+end
+
+# The row of the instance that has a name now, or 0.
+function find_instance_row(rows::Vector{HolderRow}, name::String)
+    for index in 1:length(rows)
+        if rows[index].state == ROW_INSTANCE && get_instance_name(rows[index]) == name
+            return index
+        end
+    end
+    return 0
+end
+
+# Free the row of an instance that ended. The row stays while a copy names it as its origin, and goes with the last of these copies.
+function free_instance_row!(state::ServerState, index::Int, row::HolderRow)
+    row.state = ROW_FREE
+    row.socket = 0
+    row.process = 0
+    rows = list_holder_rows(state)
+    for copy in rows
+        if copy.state != ROW_FREE && copy.origin == index
+            row.state = ROW_INSTANCE_ENDED
+        end
+    end
+    write_holder_row!(state, index, row)
+    if row.state == ROW_FREE && row.origin != 0 && rows[row.origin].state == ROW_INSTANCE_ENDED
+        free_instance_row!(state, row.origin, rows[row.origin])
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the change of places
+
+const EXCHANGE_DONE = 0                      # the two instances changed places, or they can
+const EXCHANGE_ENDED = -1                    # the first instance ended, and the second one took its place, or can take it
+const EXCHANGE_NO_INSTANCE = -2              # an instance is not there
+const EXCHANGE_NO_COPY = -3                  # none of the two is a copy of the other one
+
+# Let two instances change places, or only say whether they can. One of them is a copy of the other one, directly or through other copies. The first one can
+# be an instance that ended, and then the second one takes its place.
+function exchange_instances!(state::ServerState, rows::Vector{HolderRow}, message::HolderMessage)
+    names = split_lines(message.text)
+    first = find_instance_row(rows, names[1])
+    second = find_instance_row(rows, names[2])
+    if first == 0 && second != 0
+        first = find_ended_origin(rows, second, names[1])
+    end
+    if first == 0 || second == 0
+        return EXCHANGE_NO_INSTANCE
+    elseif !is_copy_row(rows, second, first) && !is_copy_row(rows, first, second)
+        return EXCHANGE_NO_COPY
+    elseif message.words[2] == 1
+        return change_places!(state, rows, first, second)
+    elseif rows[first].state == ROW_INSTANCE_ENDED
+        return EXCHANGE_ENDED
+    end
+    return EXCHANGE_DONE
+end
+
+# Whether the instance of a row is a copy of the one of another row, directly or through other copies.
+function is_copy_row(rows::Vector{HolderRow}, index::Int, other::Int)
+    origin = rows[index].origin
+    while origin != 0 && origin != other
+        origin = rows[origin].origin
+    end
+    return origin != 0
+end
+
+# The row of an instance with a name that ended, and that the instance of a row is a copy of, directly or through other copies, or 0.
+function find_ended_origin(rows::Vector{HolderRow}, index::Int, name::String)
+    origin = rows[index].origin
+    while origin != 0 && !(rows[origin].state == ROW_INSTANCE_ENDED && get_instance_name(rows[origin]) == name)
+        origin = rows[origin].origin
+    end
+    return origin
+end
+
+# Change the names of the two socket files with one operation of the system, tell each instance its place, and change the rows. Return `EXCHANGE_DONE` or
+# `EXCHANGE_ENDED`, or why nothing changed. The server does all of it before it reads another message, so at each time a file, its row and its instance have
+# one name. When the first instance ended and the server does not know it yet, the second one has its place after this, and the row of the first one goes
+# with its new name.
+function change_places!(state::ServerState, rows::Vector{HolderRow}, first::Int, second::Int)
+    program = rows[first]
+    copy = rows[second]
+    is_ended = program.state == ROW_INSTANCE_ENDED
+    if !tell_place(rows, copy.socket, first)
+        return EXCHANGE_NO_INSTANCE
+    end
+    # `RENAME_EXCHANGE` is 2. Without it, the operation gives the file of the copy the free name.
+    flags = 2
+    if is_ended
+        flags = 0
+    end
+    path = make_instance_path(get_instance_name(program))
+    copy_path = make_instance_path(get_instance_name(copy))
+    if ccall((:renameat2, LIBC), Int32, (Int32, Ptr{UInt8}, Int32, Ptr{UInt8}, UInt32), Int32(-100), copy_path, Int32(-100), path, UInt32(flags)) != Int32(0)
+        reason = get_error_number()
+        tell_place(rows, copy.socket, second)
+        return reason
+    end
+    if !is_ended
+        tell_place(rows, program.socket, second)
+    end
+    write_holder_row!(state, first, move_instance(copy, program))
+    left = move_instance(program, copy)
+    if is_ended
+        free_instance_row!(state, second, left)
+        return EXCHANGE_ENDED
+    end
+    write_holder_row!(state, second, left)
+    return EXCHANGE_DONE
+end
+
+# Tell an instance that its place is the one of a row. Return false when the instance ended.
+function tell_place(rows::Vector{HolderRow}, socket::Int, index::Int)
+    origin = ""
+    if rows[index].origin != 0
+        origin = get_instance_name(rows[rows[index].origin])
+    end
+    return send_message(socket, [MESSAGE_PLACE, 0, 0, 0, 0], combine_texts([get_instance_name(rows[index]), "\n", origin]), Int[], SEND_NO_WAIT)
+end
+
+# The row of a place with the instance of another row.
+function move_instance(from::HolderRow, place::HolderRow)
+    text = combine_texts([get_instance_name(place), "\n", get_instance_branch(from)])
+    return HolderRow(from.state, from.socket, from.process, from.process_number, from.program, get_time(), from.is_socket_open, place.origin, text)
 end
 
 # A request that names an instance is a use of it, so its pause starts again. Return the branch of the instance when its request goes to the holder of the
-# branch, which is the case of `evaluate`, `update` and `copy-instance`, or "".
+# branch, or "". `exchange-instances` names two instances, and goes to the holder of the second one, because the first one can be gone.
 function use_instance_row!(state::ServerState, command::String, name::String)
-    is_for_holder = command == "evaluate" || command == "update" || command == "copy-instance"
+    is_for_holder = command == "evaluate" || command == "update" || command == "copy-instance" || command == "exchange-instances"
     if !is_for_holder && command != "forget" && command != "stop"
         return ""
     end

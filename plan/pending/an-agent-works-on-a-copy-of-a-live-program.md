@@ -2,9 +2,10 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). Step 1, the probe, is done, and
 > [section 9](#9-the-results-of-the-probe) has its results. The owner approved [the proposals 15 to 21](#96-the-proposals-15-to-21) that came from it, on
-> the same day. Step 2, the copy of an instance of an agent, is done on the branch `live-copy`, and [section 10](#10-the-results-of-step-2) has its
-> results. It is the plan of stage 5 of [the roadmap](the-roadmap.md). Step 3 can start now. Steps 4 and 5 need steps of plan E and of the plan of stage 4,
-> which section 4 names.
+> the same day. Step 2, the copy of an instance of an agent, is done and on `main`, and [section 10](#10-the-results-of-step-2) has its results. Step 3, the
+> change of places, is done and on `main`, and [section 11](#11-the-results-of-step-3) has its results. The owner approved its proposals 22 to 25 on the same day,
+> and section 3.5 has the order of proposal 22. It is the plan of stage 5 of [the roadmap](the-roadmap.md). Steps 4 and 5 need steps of plan E and of the
+> plan of stage 4, which section 4 names.
 
 ## 1. The goal
 
@@ -219,15 +220,18 @@ giulia exchange-instances mailer before [--before <code>] [--then <code>]
 2. The code of `--before` runs in the program, for example to save a file. A fault here ends the command, and nothing changed.
 3. The program becomes a copy: all its tasks are held, the code of `--close` closes its window, and its connections close as in section 3.4. So its window
    goes away, also when the program does not work any more and can not run the code.
-4. **The two names change.** This is the one moment: before it the old process is `mailer`, and after it the other one. Linux has one operation for it,
-   `renameat2` with `RENAME_EXCHANGE`, and the command does it. A kill at each point of it makes no wrong state ([section 9.4](#94-the-names)).
-5. The code of `--then` runs in the new program, and then the code of `--open`, which opens the window.
+4. The code of `--then` runs in the copy, which is the new program, and then the code of `--open`, which opens the window.
+5. **The two names change.** This is the one moment: before it the old process is `mailer`, and after it the other one. Linux has one operation for it,
+   `renameat2` with `RENAME_EXCHANGE`, and the server does it. A kill at each point of the command makes no wrong state
+   ([section 11](#11-the-results-of-step-3)).
 6. The tasks of the new program continue, but for those that the agent holds.
 
-- **A fault in step 5** changes the names back. The old process runs its `--open` code, and its tasks continue. The answer has the fault. When the
-  old process does not live any more, the names stay, and the new program keeps all its tasks held. A request can then look at its data and correct it.
-- **A process that ends in the middle:** each of the two processes looks at which socket file has the name now. When it is its own file, it
-  is the program, else it is the copy.
+The names change after the code of `--then`, and the server changes them: these are the [proposals 22 and 23](#11-the-results-of-step-3), which the owner approved.
+
+- **A fault in step 4** changes no name. The old process runs its `--open` code, and its tasks continue. The answer has the fault. When the
+  old process does not live any more, the names still change, and the new program keeps all its tasks held. A request can then look at its data and
+  correct it.
+- **A process that ends in the middle:** the server tells each process its name, and a copy can take the place of a process that ended.
 - **The list.** `exchange-instances mailer before --list` changes nothing. It shows what the agent must look at first:
 
 ```json
@@ -330,10 +334,13 @@ stops the plan and asks the owner.
 
   *Done on 2026-12-22,* on the branch `live-copy`. [Section 10](#10-the-results-of-step-2) has the numbers and what the work found. One sentence of the
   *Done when* holds only for a kill of the copy: a kill of the instance itself ends the instance, as at each other time, and leaves a whole copy or none.
-- [ ] **Step 3: the change of places.** Section 3.5 without tasks: the names, `--before`, `--then`, and the answers of a fault.
+- [x] **Step 3: the change of places.** Section 3.5 without tasks: the names, `--before`, `--then`, and the answers of a fault.
   *Done when* an agent updates an instance, goes back to the copy, and reads the newer values from the other process. A kill at each test point leaves two
   processes with two names, and each name leads to one of them.
   *Needs* step 2.
+
+  *Done on 2026-12-22,* on the branch `live-copy`. [Section 11](#11-the-results-of-step-3) has the numbers, and the four proposals that came from the work. The
+  server changes the names in one step, so there is no test point between the names. Kills at random times took the place of the test points.
 - [ ] **Step 4: the tasks and the outside.** Sections 3.3 and 3.4, the list of what a process did outside, and `--list`.
   *Done when* the program of section 1 goes back and Bob gets one letter, a request that waits for a held task ends and names it, and each row of the tables
   of sections 3.2, 3.3 and 3.4 has a test.
@@ -365,11 +372,11 @@ values of the editor with 150 MB, as in plan E.
 | 2 | the own memory of a new copy of the editor, before its first request | 5 MB | 3.5 to 4.8 MB, and 1.3 to 1.5 MB for the tables of the pages |
 | 3 | the memory that a copy adds to the machine after the editor worked for one hour beside it | 75 MB when 10 of 79 documents change, and 2.5 times the live data, 375 MB, when all change | 33 to 59 MB with 10, and 198 to 356 MB with all |
 | 4 | the time of a search in the program while a copy lives, against the same search without a copy | 1.3 times | 1.09 times |
-| 5 | a change of places, from the command to the first task that continues, without the code of the application | 100 ms | 0.04 ms for the names alone |
+| 5 | a change of places, from the command to the first task that continues, without the code of the application | 100 ms | 0.04 ms for the names alone. Step 3: 0.8 ms for the command, without tasks |
 | 6 | a question on the editor: a copy, one request that reads one value, and the stop | 200 ms | |
 | 7 | the memory of 8 copies with 8 versions of a simulation with 500 MB, against the data and the pages that each copy writes | 1.1 times | |
 | 8 | lines that a held task wrote, in 10,000 random steps | 0 | |
-| 9 | changes of places that took effect in part | 0 | 0 of 6,094 kills, for the names alone |
+| 9 | changes of places that took effect in part | 0 | 0 of 6,094 kills, for the names alone. Step 3: 0 of 4,404 rounds with a kill or without one |
 
 What exists for the limits: the probe of plan E needed 2.6 ms for the `fork` of 150 MB with 8 threads and 20 tasks.
 
@@ -563,8 +570,7 @@ time, of the command, of the process of the request, of the instance or of the c
   found the moment between these two steps: the file stayed, and its name was taken until the next start of the server. Now the server gives the socket its path,
   and writes its row at the same time.
 - **`start` has the same fault, and had it before this plan.** There, the instance makes its file, and the server learns of it later. With a kill of the
-  request in each of 528 starts, 24 files stayed without an instance. The correction is the same: the server makes the file. It fits into step 3, which changes
-  the names of the files.
+  request in each of 528 starts, 24 files stayed without an instance. The correction is the same: the server makes the file. The first part of step 3 has it.
 - **The server knows a copy only by its pair of sockets.** The parent of a copy is the instance and not the server. The end of the pair says when the last
   process of the copy ended, so the server needs no number of a process.
 - **The copy answers the request, and not the instance.** So the answer says that the copy takes requests, and the instance does not wait for the search of
@@ -579,3 +585,48 @@ time, of the command, of the process of the request, of the instance or of the c
 
 **A choice of the assistant** that the plan did not have: the variable `GIULIA_COPY_RESERVE` of the server. It names megabytes that must stay free after a
 copy, and it is 0 without it. The test of the refusal also uses it.
+
+## 11. The results of step 3
+
+An agent goes back to the copy from before an update with `giulia exchange-instances work before`, and reads the newer values from `before`.
+[instance.md](../../documentation/package/runtime/instance.md#a-change-of-places) says how it works, and
+[decision 132](../../documentation/design/architecture-decisions.md#132-the-server-changes-the-places-of-two-instances-in-one-step) says why.
+
+**The first part: the server makes the socket file of `start` too.** 1,000 starts, of which 562 had a kill of the command, left no file without an instance.
+Before it, 24 of 528 left one.
+
+| | Time |
+|---|---|
+| the change of places, from the command to its answer | 0.8 ms, and at most 3.0 ms in 100 |
+| with a short code in `--then` | 1.4 ms |
+| with a code in both options | 1.7 ms |
+
+**The kills.** In 4,404 rounds, a kill hit the command, the process of the request, the program or the copy at a random time, or nothing. After each round, each name
+led to an instance that has this name, the values of each process that lived were there, and a copy that had the place had run the code of `--then`. When the
+program was gone, the copy took its place with the next command.
+
+**Many agents.** Three servers got 71,000 commands of six agents each in 80 s: changes of places in a chain of three instances, requests, copies and updates to another
+branch. A fourth server, after the merge with the reads in the holder, got 10,308 commands that also read and edit the branch. No command failed, no command waited for ever, and
+each value stayed.
+
+**Faults and random requests.** 12 faults went into the code of the server and of the instance, one after the other, and the tests found each of them. The random comparison of the instances with
+stock Julia ran 12 rounds with 600 requests, 82 updates and 139 kills, and found no difference.
+
+**What the work found:**
+
+- **The command can not change the names, as the probe did it.** Since step 2, the server deletes a socket file by the name in its row. When a command changes the
+  files and leaves before the server knows it, the server deletes the file of the wrong process later. So the server changes the files and the rows.
+- **A request that waited reaches the wrong process.** It connected to the process that had the name before the change. The process says its name in its state, so
+  the request finds it and connects again. `evaluate`, `update`, `copy-instance`, `forget` and `stop` do this.
+- **The message about a new branch went by the name of the instance.** Another request could change this name before the server read the message. Now the instance sends the
+  message on its own control socket.
+- **`collect` asks one instance after the other for its program.** A change of places in between could hide an instance from it. It is now refused then.
+
+**The proposals of the assistant,** which the owner approved on 2026-12-22:
+
+| | Proposal | Rejected |
+|---|---|---|
+| 22 | **The names change last,** after the code of `--then`. A fault or an agent that leaves then changes no name, and no name has to go back. The result of each case of section 3.5 and of proposal 20 is the same. | The first order of section 3.5: the names change, and then the code of `--then` runs in the new program. An agent that leaves in between, for example by a time limit of its command, leaves a program that runs without this code. From step 4 on, its tasks then continue, and Bob gets his letter two times. |
+| 23 | **The server changes the names,** and tells each process its new name on the control socket. | Each process looks which socket file has its name, as in section 9.4. The server can change the names after the process looked. |
+| 24 | **A copy can take the place of an instance that ended,** with the same command. Section 3.9 needs it: "the new code ends the program: the command". The row of an instance that ended stays in the server while a copy of it lives. | A command that gives an instance another name. |
+| 25 | **The code of `--before` and of `--then` can not change the program of a branch.** The request can store one edit, and it belongs to one instance. | An edit for each code, which two instances then take or drop together. |

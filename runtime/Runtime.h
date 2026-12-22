@@ -256,12 +256,6 @@ enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPP
 // The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
 #define MEMORY_LIMIT ((size_t)4 << 30)
 
-// The version of the run process. The build of the tests gives it. A person who compiles the run process of a clone gives none, and then
-// the server takes the hash of this file as the version.
-#ifndef RUNTIME_VERSION
-#define RUNTIME_VERSION ""
-#endif
-
 Program open_program(const char *code_path, int64_t slot_count);
 Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count);
 Program copy_program(const Program *program);
@@ -347,6 +341,11 @@ void read_request(void *bytes, size_t size);
 int64_t read_number(void);
 Text *read_text(void);
 void write_bytes(int file, const void *bytes, size_t size);
+// Points a file number to `/dev/null`: a read finds the end of the file, and what a program writes there is lost.
+void empty_file(int file);
+// Gives a new number for the standard output of the process, and empties the standard output. The process writes its answers to the new
+// number, so what a C function of the program writes to the standard output is not in them.
+int take_answer_file(void);
 void *allocate(size_t count, size_t size);
 // An object with its header outside of the region, for a value that a call gets from outside. `type` is the number of its type in the program,
 // which the maker of the request or of the executable gives.

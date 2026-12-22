@@ -1,4 +1,4 @@
-load_helpers("AddressState", "Example", "GitUse", "NewServerUse", "OpenValueProgram")
+load_helpers("AddressState", "Example", "GitUse", "NewServerUse", "OpenValueProgram", "OutputProgram")
 
 "The text of an answer of a server in the language."
 ask_text(send, arguments...; input = "") = last(send(arguments...; input))
@@ -300,6 +300,58 @@ end
             end
         end
         @test chomp(with_server(server -> ask_server(server, "test", "main", "--again").text)) == "{\"error\": \"only the server in the language takes --again\"}"
+    end
+
+    # A change of the text of the machine gives the store of a computer with another processor.
+    @testset "on another processor, only the tests that give C a float or take one run again" begin
+        program = """
+            const LIBC = "libc.so.6"
+            const LIBM = "libm.so.6"
+            const LIBC_strlen_is_pure = true
+            const LIBC_memcmp_is_pure = true
+            const LIBM_fabs_is_pure = true
+            struct Point
+                x::Float64
+                y::Float64
+            end
+            struct Shape
+                number::Int
+                corner::Point
+            end
+            function find_distance(x::Float64)
+                return ccall((:fabs, LIBM), Float64, (Float64,), x)
+            end
+            function test_distance()
+                return find_distance(-2.5) == 2.5
+            end
+            function test_length()
+                return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), "four") == 4
+            end
+            function test_shapes()
+                shapes = [Shape(1, Point(2.0, 3.0))]
+                return ccall((:memcmp, LIBC), Int32, (Ptr{Shape}, Ptr{Shape}, Int), shapes, shapes, 24) == Int32(0)
+            end
+            function test_sum()
+                return 0.5 + 0.25 == 0.75
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test contains(last(send("set", "main"; input = program)), "\"tests\": {\"passed\": 4, ")
+                @test send("test", "main") == (0, """{"passed": 4, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            run_query!(database, "UPDATE texts SET text = text || ',+other' WHERE number IN (SELECT machine FROM code)")
+            Giulia.close_database!(database)
+            with_new_server(folder) do send
+                code, answer = send("test", "main")
+                @test code == 0 && startswith(answer, "{\"passed\": 4, ")
+                @test endswith(answer, "\"ran\": [\"test_distance()\", \"test_shapes()\"]}\n")
+                @test contains(answer, "\"find_distance(Float64)\", \"test_distance()\", \"test_shapes()\", \"type ")
+                @test !contains(answer, "test_length()") && !contains(answer, "test_sum()")
+                @test endswith(last(send("test", "main")), "\"compiled\": [], \"ran\": []}\n")
+            end
+        end
     end
 
     # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
@@ -833,6 +885,7 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 explain(test) = last(send("explain", "main", test))
+                send("branch", "output", "main")
                 send("set", "main"; input = EXAMPLE)
                 @test explain("test_advance") == "{\"test\": \"test_advance()\", \"outcome\": \"passed\"}\n"
                 send("set", "main"; input = replace(EXAMPLE, "position < 100" => "position < 7"))
@@ -847,6 +900,13 @@ end
                                                       "{\"call\": \"make_state()\", \"result\": \"State(0, 2)\"}, {\"call\": \"advance(State(0, 2))\", \"result\": \"State(2, 2)\"}]}\n")
                 send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
                 @test explain("test_advance()") == "{\"error\": \"test_advance() can not run, because wrap(Int) has an error\"}\n"
+                # What a test writes to the standard output is not in the answers of the processes that run it.
+                @test contains(last(send("set", "output"; input = OUTPUT_PROGRAM)), "\"passed\": 4, \"problems\": [], \"blocked\": []")
+                answer = last(send("set", "output"; input = replace(OUTPUT_PROGRAM, "return write_text(text)" => "return write_text(text) + 1", ">= Int32(0)" => "< Int32(0)")))
+                @test contains(answer, "\"passed\": 2, \"problems\": [{\"test\": ")
+                @test contains(last(send("explain", "output", "test_write()")), "\"first_difference\": {\"call\": " *
+                               "\"compute_size(\\\"hello from a test\\\\n\\\")\", \"place\": \"result\", \"before\": \"18\", \"now\": \"19\"")
+                @test contains(last(send("explain", "output", "test_puts()")), "{\"call\": \"test_puts()\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\"")
             end
         end
     end

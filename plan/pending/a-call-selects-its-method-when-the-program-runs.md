@@ -1763,6 +1763,20 @@ answers were right. A state of `giulia run` can hold no function, and both serve
 **Two differences from the REPL of Julia** come from the rule that a request is a function: a closure keeps the value of a variable, and an assignment in a closure changes the variable of the
 request. [instance.md](../../documentation/package/runtime/instance.md) names them.
 
+### What the merge with the other branches changed
+
+The three parts land together, after the own methods of the operations (decision 143) and the change of places in a live program. These points are decisions of the assistant.
+
+- **An own method of an operation in a closure** is a call as each other one: `orders -> orders[1] == wanted` calls the method `==(Order, Order)` of the program. The rule for a short closure whose last call gives no value holds
+  also for `push!` and `setindex!` of the program.
+- **`uses` finds a call in a closure** in the method that has the closure. The calls of a closure have their slots in a list of their own, so the search first puts the slot of each call at the number of
+  its node. A closure is never in the list of the callers, because no text of the program has its slot.
+- **A fault that `queries` found:** the check of a method takes the code that never runs out of the tree, and the other nodes keep their numbers. The search counted the nodes after the check, so its list
+  was too short, and `uses` of an operation stopped with an index error. It counts them before the check now. [QueryTest.jl](../../test/QueryTest.jl) has this case.
+- **The memory of the tests.** The compiler as a program holds 1.9 GB in a test process, and this grows with the compiler. `QuestionTest.jl` was 2 MB below its limit of 3,500 MB. So the comparison of the kept
+  answers has the file [KeptAnswerTest.jl](../../test/KeptAnswerTest.jl), and the edits of the compiler are in [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which needs no machine code of the compiler for them. The three files pass with a
+  limit of 3,300 MB.
+
 ### The type of a value
 
 **The owner, 2026-12-22:** step 3 also adds `value::Type`. Section 4 did not name it. The result of `is_match(item)` is `Any`, and the language refuses a value of an open type as a
