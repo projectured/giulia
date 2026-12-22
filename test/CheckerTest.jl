@@ -545,6 +545,17 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test isempty(find_check_errors("function f()\n for i in 1:2\n x = i\n end\n for i in 1:2\n x = true\n end\n y = false\n for y in [\"a\"]\n z = y\n end\n return y\nend"))
         # A loop in a loop uses the variable of the loop around it.
         @test find_check_errors("function f()\n for a in 1:2\n for b in 1:2\n y = b\n end\n y = true\n end\nend") == Dict("f()" => [(6, "y is Int, the value gives Bool")])
+        # Each block of a `try` is a scope too. A name that only two of them assign is a variable of each one.
+        @test isempty(find_check_errors("function f()\n try\n x = 1\n catch\n x = true\n finally\n x = \"a\"\n end\nend"))
+        @test find_check_errors("function f()\n try\n x = 1\n catch\n end\n x = true\n return x\nend") == Dict("f()" => [(6, "x is Int, the value gives Bool")])
+        @test find_check_errors("function f()\n for i in 1:2\n try\n x = i\n finally\n end\n x = true\n end\nend") == Dict("f()" => [(7, "x is Int, the value gives Bool")])
+        @test find_check_errors("function f()\n try\n for i in 1:2\n x = i\n end\n x = true\n finally\n end\nend") == Dict("f()" => [(6, "x is Int, the value gives Bool")])
+        # An argument has the type of the signature until it gets a value of another type.
+        @test isempty(find_check_errors("function f(x::Int)\n y = x + 1\n x = nothing\n return y\nend"))
+        @test isempty(find_check_errors("function f(x::Int)\n y = x + 1\n try\n y = x + 2\n catch x\n end\n return y\nend"))
+        # The variable of a `catch` belongs to its block, or to the scope around it that assigns its name.
+        @test isempty(find_check_errors("function f()\n try\n x = 1\n catch y\n end\n try\n x = 2\n catch y\n z = y\n end\nend"))
+        @test isempty(find_check_errors("function f()\n try\n x = 1\n catch y\n end\n y = 2\n return y\nend"))
         @test find_check_errors("function f(x::Bool)\n if x\n y = 1\n else\n y = x\n end\n return y\nend") == Dict("f(Bool)" => [(5, "y is Int, x gives Bool")])
     end
 

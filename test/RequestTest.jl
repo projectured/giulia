@@ -108,6 +108,10 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
         @test (answer.arguments, answer.value, answer.results) == ([], nothing, [])
         answer = ask_request(program, "add_row!(table, 5)")
         @test (answer.arguments, answer.value, answer.results) == (["table"], nothing, [])
+        # The request ends with a throw.
+        answer = ask_request(program, "throw(total)")
+        @test (answer.arguments, answer.value, answer.results) == (["total"], nothing, [])
+        @test !isempty(compile_request_code(program, answer.code))
         # Each path ends with `error`.
         answer = ask_request(program, "x = total\nerror(\"no\")")
         @test (answer.arguments, answer.value, answer.results) == (["total"], nothing, ["x" => "Int"])
@@ -117,6 +121,15 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
     @testset "a variable that the request assigns outside its loops belongs to the request, as in the REPL of Julia" begin
         answer = ask_request(program, "if total > 0\n    for index in 1:1\n        y = 5\n    end\nelse\n    y = 7\nend")
         @test (answer.arguments, answer.value, answer.results) == (["total"], nothing, ["y" => "Int"])
+        @test !isempty(compile_request_code(program, answer.code))
+    end
+
+    @testset "a `catch` with the name of a variable of the instance gives this variable the exception, as in the REPL of Julia" begin
+        answer = ask_request(program, "try\n    error(\"a\")\ncatch total\nend")
+        @test (answer.arguments, answer.value, answer.results) == (["total"], nothing, ["total" => "Any"])
+        @test !isempty(compile_request_code(program, answer.code))
+        answer = ask_request(program, "try\n    total = 2\ncatch exception\n    other = exception\nend")
+        @test (answer.arguments, answer.value, answer.results) == (["total"], nothing, ["total" => "Int"])
         @test !isempty(compile_request_code(program, answer.code))
     end
 

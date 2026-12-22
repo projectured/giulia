@@ -388,6 +388,82 @@ end
     @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.items", "Counter.total"])
 end
 
+@testset "the exception of a `catch` can be each object that its method reaches" begin
+    source = """
+        mutable struct Counter
+            total::Int
+        end
+        struct Refused <: Exception
+            counter::Counter
+        end
+        function refuse(counter::Counter)
+            throw(Refused(counter))
+        end
+        function sum_caught(counter::Counter, values::Vector{Int})
+            sum = 0
+            try
+                refuse(counter)
+            catch
+                sum = 1
+            finally
+                sum = sum + values[1]
+            end
+            return sum
+        end
+        function keep_caught(counter::Counter, values::Vector{Int})
+            try
+                refuse(counter)
+            catch exception
+                return exception
+            end
+            return nothing
+        end
+        function change_caught!(counter::Counter, values::Vector{Int})
+            try
+                refuse(counter)
+            catch exception
+                if exception isa Refused
+                    exception.counter.total = 1
+                end
+            end
+            return nothing
+        end
+        function change_after!(counter::Counter, values::Vector{Int})
+            try
+                refuse(counter)
+            finally
+                values[1] = 2
+            end
+            return nothing
+        end
+        """
+    program = ask_about(source)
+    read_summary(slot) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    both = "(Counter, Vector{Int})"
+    counter, values = 1, 2
+    all = (counter | values) | (counter | values) << 31
+    # A throw changes nothing, so a method that throws an object of its argument only reads.
+    summary = read_summary("refuse(Counter)")
+    @test (summary.is_known, summary.changed, summary.values) == (true, 0, [Compiler.FACT_YES, Compiler.FACT_YES])
+    summary = read_summary("sum_caught$both")
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, [Compiler.FACT_YES, Compiler.FACT_YES])
+    # The result is the exception, which can be or hold each object of an argument. The method still changes nothing.
+    summary = read_summary("keep_caught$both")
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, all, all, [Compiler.FACT_YES, Compiler.FACT_YES])
+    # A write into the exception can change each object of an argument.
+    summary = read_summary("change_caught!$both")
+    @test (summary.is_known, summary.changed, summary.fields, summary.values) == (true, all, ["Counter.total"], [Compiler.FACT_NO, Compiler.FACT_YES])
+    summary = read_summary("change_after!$both")
+    @test (summary.changed, summary.array_changed, summary.values) == (values, values, [Compiler.FACT_NO, Compiler.FACT_YES])
+    # For the rule of a declaration, the exception is a new value: the compiler can not say more, and the run of level 2 checks it.
+    head = "function change_caught!(counter::Counter, values::Vector{Int})\n"
+    program = ask_about(replace(source, head => "$head    declares(reads_only)\n"))
+    answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, "change_caught!$both"))
+    @test answer.error_messages == []
+    summary = read_summary("change_caught!$both")
+    @test (summary.changed, summary.values[Compiler.FACT_READS_ONLY]) == (0, Compiler.FACT_DECLARED_YES)
+end
+
 @testset "a declaration counts where the compiler can not say, and an edit of it reaches the summaries that read it" begin
     shapes = """
         abstract type Shape end

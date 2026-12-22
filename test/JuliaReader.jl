@@ -184,6 +184,13 @@ function describe_statement(statement)
         return args[1] === nothing ? "(return)" : join_parts("return", describe_value(args[1]))
     elseif head in (:break, :continue)
         return join_parts(head)
+    elseif head === :try
+        # The parts are the block, the variable and the block of `catch`, and the block of `finally`. A part that is not written is `false`.
+        check(length(args) in (3, 4))
+        variable = args[2] === false ? "-" : describe_variable(args[2])
+        catch_block = args[3] === false ? "-" : describe_block(args[3])
+        finally_block = length(args) == 4 && args[4] !== false ? describe_block(args[4]) : "-"
+        return join_parts("try", variable, describe_block(args[1]), catch_block, finally_block)
     elseif head in (:&&, :||)
         # A guard is an `if`. Its last part is a statement, and not a value that nothing uses.
         condition, guarded = args
@@ -320,6 +327,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_FOR && return join_parts("for", name, parts...)
     kind == Compiler.NODE_BREAK && return "(break)"
     kind == Compiler.NODE_CONTINUE && return "(continue)"
+    kind == Compiler.NODE_TRY && return join_parts("try", name == "" ? "-" : name, parts...)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
     kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)

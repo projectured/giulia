@@ -909,8 +909,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
     error("there is no such question")
 end
 
-# The tree in a slot. The text of a program can be read, because the store takes no other text. The compiler makes the tree of a default
-# constructor from the fields of its struct, and the tree of a method of default values and of a slot with keywords from the definition of
+# The tree in a slot. The text of a program can be read, because the store takes no other text. The compiler makes the tree of a type that it
+# defines, the tree of a default constructor from the fields of its struct, and the tree of a method of default values and of a slot with keywords from the definition of
 # its method.
 function compute_tree(program::Program, slot::Int)
     bytes = UInt8[]
@@ -928,6 +928,9 @@ function compute_tree(program::Program, slot::Int)
         if tree.kind == NODE_FUNCTION
             append_tree!(bytes, program.names, tree)
         end
+        return make_text(bytes)
+    elseif slot >= FIRST_DEFINED_TYPE && slot <= LAST_DEFINED_TYPE
+        append_tree!(bytes, program.names, make_defined_type_tree(program.names, slot))
         return make_text(bytes)
     end
     source = ask(program, ASK_SOURCE, slot)

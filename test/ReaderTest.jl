@@ -156,7 +156,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("if b\nreturn\nend\nreturn 1"), 3, "`return` needs a value")
         @test is_rejected(in_function("for i = 1:3\nend\nreturn 1"), 2, "write a loop as")
         @test is_rejected(in_function("for i in 1:3, j in 1:2\nend\nreturn 1"), 2, "write a loop as")
-        for statement in ("global x", "local x", "try\nfinally\nend", "let\nend", "begin\nend", "@show a", "const x = 1")
+        for statement in ("global x", "local x", "let\nend", "begin\nend", "@show a", "const x = 1")
             @test any(error -> error.line == 2, find_read_errors(in_function("$statement\nreturn 1")))
         end
     end
@@ -257,6 +257,26 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("struct Contract\n    requires::Int\n    provides::Bool\nend\nfunction f(c::Contract)\n    return c.requires\nend"))
         # Only the join of the parts of a method reads the mark of an argument.
         @test is_rejected(in_function("x = var\"#1\"\nreturn a"), 2, "a name can not be in quotes")
+    end
+
+    @testset "`try`, `catch`, `finally`, `throw` and `rethrow`" begin
+        @test isempty(find_read_errors(in_function("try\nx = a\ncatch exception\nreturn 1\nfinally\na = 2\nend\nreturn a")))
+        @test isempty(find_read_errors(in_function("try\na = 1\nfinally\nfor i in 1:3\nbreak\nend\nend\nreturn a")))
+        @test isempty(find_read_errors(in_function("try\nreturn a\ncatch\nthrow(a)\nend")))
+        @test is_rejected(in_function("x = try\na\ncatch\nend\nreturn x"), 2, "a `try` is a statement and gives no value")
+        @test is_rejected(in_function("try\na = 1\ncatch\na = 2\nelse\na = 3\nend\nreturn a"), 2, "an `else` of a `try` is not in the language")
+        @test is_rejected(in_function("try\na = 1\nend\nreturn a"), 4, "a `try` needs a `catch` or a `finally`")
+        # A jump out of a `finally` would hide the exception that the `finally` throws again.
+        @test is_rejected(in_function("try\na = 1\nfinally\nreturn a\nend"), 5, "a `finally` block runs to its end")
+        @test is_rejected(in_function("for i in 1:a\ntry\na = i\nfinally\nbreak\nend\nend\nreturn a"), 6, "a `finally` block runs to its end")
+        @test is_rejected(in_function("for i in 1:a\ntry\na = i\nfinally\ncontinue\nend\nend\nreturn a"), 6, "a `finally` block runs to its end")
+        @test is_rejected(in_function("if b\nrethrow()\nend\nreturn a"), 3, "`rethrow()` is only in a `catch` block")
+        @test is_rejected(in_function("try\na = 1\ncatch\nrethrow(a)\nend\nreturn a"), 5, "`rethrow` takes no value")
+        # A variable that gets its first value in a `try` or a `catch` has no value after it, as in Julia.
+        @test is_rejected(in_function("try\nx = 1\ncatch\nx = 2\nend\nreturn x"), 7, "a path reads x before it has a value")
+        @test is_rejected(in_function("try\nthrow(a)\ncatch\nthrow(a)\nend\nreturn a"), 7, "this can never run")
+        @test is_rejected("struct ErrorException\n    msg::String\nend", 1, "ErrorException is a type of the language")
+        @test is_rejected("abstract type Exception end", 1, "Exception is a type of the language")
     end
 
     @testset "a `declares` stands after the conditions of a method" begin
