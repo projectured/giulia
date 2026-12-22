@@ -19,7 +19,7 @@ issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)
 # AI Max+ 395, and a change of one of them measures the budget again.
 const BUDGET = 3_300 * 10^9
 # One file can use this share of the budget. From the second share on, a run of all files says that the budget is nearly full.
-const FILE_SHARE, FULL_SHARE = 0.1, 0.9
+const FILE_SHARE, FULL_SHARE = 0.13, 0.9
 const LARGEST_COUNT = 5
 
 "The share of the budget that a count of instructions is, for example `8.1 %`."

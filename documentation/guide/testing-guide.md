@@ -39,7 +39,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 [TestFiles.jl](../../test/TestFiles.jl) has the list of the 39 files, and says which 13 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
-process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 10 % of
+process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
 [the budget](#the-budget-of-all-test-files), 180 s and 3,000 MB. The options `--processes`, `--limit` and `--memory` change the last three numbers. The memory of a process is `Pss_Anon` of
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
@@ -64,7 +64,7 @@ command of the file. The line of each file ends with its share of the budget. A 
 | all files: at most 90 % of the budget | Nothing more. |
 | all files: over 90 % | It says that the budget is nearly full, and names the five files with the largest cost. |
 | all files: over the budget | The exit code is 1, and it names the five files with the largest cost. |
-| one file: over 10 % of the budget | This file did not pass. |
+| one file: over 13 % of the budget | This file did not pass. |
 | a run of chosen files | It shows the share of each file, and checks no sum. |
 
 When the budget is nearly full, the agent that adds a test makes room. It makes a test cheaper, or it moves random rounds from a test file to

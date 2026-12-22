@@ -37,6 +37,7 @@ This plan answers one question:
 | 1 | The job of GitHub: "agreed, it's B". Option B was: after each push to `main`, GitHub runs all test files on a clean machine with the official Julia. Each night, GitHub also runs the random comparisons with many rounds, and the fault runs. Before a land, an agent runs all test files and a short comparison of its part. The cost: a fault that only many rounds find reaches `main`, and shows up to one day later. | the owner, 2026-12-20 |
 | 2 | The budget of all test files before a land: "agreed, the budget is 60 s". The number is the time that an agent waits for all files, with 8 free cores. | the owner, 2026-12-20 |
 | 3 | The cuts of section 14: "agreed, make all the cuts and drop the SeedTest clone". Step 2 makes the cuts a to f, and for d it removes the clone of `SeedTest` and keeps the second clone of `CloneTest`. | the owner, 2026-12-21 |
+| 4 | The limit of one file: "agreed, the limit of a file is 13 %". It replaces the 10 % of P4, because `CloneTest` keeps both of its clones and costs 11.8 % of the budget. | the owner, 2026-12-22 |
 
 The other decisions are proposals of the assistant, approved with the plan on 2026-12-20.
 
@@ -45,7 +46,7 @@ The other decisions are proposals of the assistant, approved with the plan on 20
 | P1 | The test command counts the budget in a unit that the load of the machine does not move: the instructions in user mode, or the processor time. Step 1 selects the unit, and gives the count that equals 60 s. | The clock: the same files took 60 to 116 s on one day, so the work of other sessions would stop a run. |
 | P2 | When all files run and their cost is over the budget, `runtests.jl` ends with exit code 1 and names the largest files. From 90 % on, it prints a line. Only the owner changes the budget. | A report of each day only: the whole grows between two reports, and the agent that adds a test does not see its cost. |
 | P3 | The budget is a constant of the test command, beside the limits of a file. The clock number of decision 2 is also the limit of the row "the time of all test files on 8 cores" of [the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), which a quiet machine measures each day. | A second record of results in this plan. A row of the table of the measures as the only guard: its exact run would run all test files a second time before each land. |
-| P4 | The limit of a file counts in the same unit, and it is 10 % of the budget. With 8 processes, such a file needs at most 48 s. The clock keeps one job: it ends a file that hangs, after 180 s. | The limit of 60 s by the clock: `CloneTest` takes 52.6 s beside other work, so the load decides if it passes. |
+| P4 | The limit of a file counts in the same unit, and it is a share of the budget. Decision 4 sets the share to 13 %. With 8 processes, such a file needs about 48 s. The clock keeps one job: it ends a file that hangs, after 180 s. | The limit of 60 s by the clock: `CloneTest` takes 52.6 s beside other work, so the load decides if it passes. |
 | P5 | A test file has no check of a time. A check of a time is a measure, with a limit in [run-measures.jl](../../test/run-measures.jl). | The check `@elapsed(...) < 2` in `CheckerTest`, which got 2.4 s at a load of 9. |
 | P6 | The comparison before a land has a fixed count of rounds for each kind, which takes at most 30 s with 8 free cores. `run-comparisons.jl <kind>` without a count runs it. | "20 to 100 rounds" as text in the guide: each agent selects a count, and the counts grow. |
 | P7 | GitHub runs the tests on its standard runner, with the official build of the Julia version that the project names. | A runner on this machine: a pull request of a stranger can run code on it, and it takes the cores of the agents. A build of our branch of Julia on GitHub: a user has the official build, and that build takes about an hour. |
@@ -111,7 +112,7 @@ start late.
 
 | Test work | When | Machine | Bound | Who waits |
 |---|---|---|---|---|
-| the test files that a change reaches | after an edit | this one | a file: 10 % of the budget, and 3,000 MB | the agent |
+| the test files that a change reaches | after an edit | this one | a file: 13 % of the budget, and 3,000 MB | the agent |
 | all test files | before a land | this one | the budget: 60 s with 8 free cores | the agent |
 | the short comparison of the changed part | before a land | this one | 30 s with 8 free cores | the agent |
 | all test files on a clean machine | after each push | GitHub | 15 minutes | nobody |
@@ -140,7 +141,7 @@ CloneTest                   7 checks        52.6 s    8.1 %
 | all files: at most 90 % of the budget | Nothing. |
 | all files: over 90 % | It prints that the budget is nearly full, with the five largest files. |
 | all files: over the budget | The exit code is 1, and it prints the five largest files. |
-| one file: over 10 % of the budget | This file did not pass, as with the limit of today. |
+| one file: over 13 % of the budget | This file did not pass, as with the limit of today. |
 | a run of chosen files | It shows the cost of each file, and checks no sum. |
 
 **When the budget is full,** the agent that adds a test makes room. It makes a test cheaper, or it moves random rounds from a test file to
@@ -264,9 +265,9 @@ of the owner.
     change showed a second fault of the runner: when a job ended just at its time limit, the question to its input stopped the whole runner with
     `EPIPE`. `ask_for_tasks` now accepts a job without input. `WorkersTest` passed 3 times of 3.
   *Part 3, the budget in the test command (done 2026-12-21):*
-  - `TestFiles.jl` has `BUDGET` (3,300 G), `FILE_SHARE` (10 %), `FULL_SHARE` (90 %) and `describe_budget`, beside the list of the files
-    (P3). The runner has `instruction_limit`, a limit of a job beside the time and the memory, and `runtests.jl` gives it 10 % of the
-    budget. The clock of a file is 180 s.
+  - `TestFiles.jl` has `BUDGET` (3,300 G), `FILE_SHARE` (10 %, and 13 % since decision 4), `FULL_SHARE` (90 %) and `describe_budget`, beside the list of the files
+    (P3). The runner has `instruction_limit`, a limit of a job beside the time and the memory, and `runtests.jl` gives it this share of
+    the budget. The clock of a file is 180 s.
   - Each line of a file ends with its share of the budget. A run of all files adds the share of all of them to its last line, and the lines
     of the table of section 5. A machine that can not count says so and checks no budget.
   - `WorkersTest` checks each row of the table: the sums with made results, and the limit of a file with a real job of more than 1 G
@@ -279,13 +280,13 @@ of the owner.
   - `TEST_FILES` has the order of the median time of each file in these runs. 3 runs in this order: 58.6, 59.3 and 62.0 s, with a load of
     6 to 19 from other sessions, and 90.9 to 91.4 % of the budget.
   - `CLAUDE.md` and the testing guide have the rule of the budget, and the guide has the table of section 5.
-  - **Open:** `CloneTest` costs 11.8 % of the budget, over the limit of a file of 10 % (P4), so each run of all files fails. Section 14 gave it
-    225 G after cut d, but that was the second form of d. With the first form, which decision 3 chose, `CloneTest` keeps both of its clones.
-    The cost of the checks that came from `SeedTest` is too small to see. The owner decides.
+  - `CloneTest` costs 11.8 % of the budget, so with a limit of a file of 10 % each run of all files failed. Section 14 gave it 225 G after
+    cut d, but that was the second form of d. With the first form, which decision 3 chose, `CloneTest` keeps both of its clones. The cost of
+    the checks that came from `SeedTest` is too small to see. The owner set the limit to 13 % (decision 4). One percent of the budget takes
+    about 3.7 s with 8 processes, so a file at the limit needs about 48 s, and `CloneTest` can grow by about 10 %.
   - **Measure 3 holds.** `NamesTest` and `RequestTest` got a loop of 1.15 × 10^10 steps each, 7.1 % of the budget each, in a change that was
     not committed. 5 runs of all files: 105.0 to 105.3 % of the budget, and each run printed "the test files are over the budget" with the
-    five largest files, and ended with exit code 1. A loop of 10^10 steps costs 6.0 % of the budget. Measures 1 and 2 wait for the decision
-    about `CloneTest`.
+    five largest files, and ended with exit code 1. A loop of 10^10 steps costs 6.0 % of the budget.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.
@@ -406,8 +407,8 @@ Three runs in the order by cost took 70.9 to 71.2 s, by turns with three runs in
 have the same instructions. In the order by cost, 7.3 of the 8 cores are busy, against 6.1.
 
 **The budget in the unit.** The median sum of the 25 runs is 3,904 G. With the order of today, 60 s are 3,904 G × 60 s / 84.2 s = 2,780 G.
-With the order by cost, 60 s are 3,904 G × 60 s / 71.0 s = 3,300 G. Step 2 brings the order by cost, so the budget is 3,300 G, and the limit
-of a file is 330 G (P4).
+With the order by cost, 60 s are 3,904 G × 60 s / 71.0 s = 3,300 G. Step 2 brings the order by cost, so the budget is 3,300 G. The limit of a
+file was 330 G here, 10 % of the budget. Decision 4 makes it 429 G.
 
 - The files of today need 118 % of the budget.
 - `CloneTest` (392 G) and `ExplanationTest` (336 G) are over the limit of a file. `SeedTest` (324 G) is just below it, and its range is
