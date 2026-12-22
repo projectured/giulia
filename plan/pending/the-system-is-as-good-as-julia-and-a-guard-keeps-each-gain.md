@@ -970,7 +970,7 @@ that landed made the exact run. The session that keeps the order of the lands as
 
 - **Each server gets 4 processors in place of 8.** Two of the 95 exact rows moved, and both got better, because fewer processes compile: `set` with 100
   texts by 3.1 %, and an edit of 100 definitions by code by 2.6 %.
-- **Five parts run at a time in place of six,** so the run needs at most 4.4 GB in place of 7.5 GB.
-- **The time:** 75 s from its start to its end on 4 cores without a compile of the package, and 44 s on 8 cores with the form before.
+- **Five parts run at a time in place of six,** so the run needed 4.5 GB in place of 7.5 GB.
+- **The time:** 70 s from its start to its end on 4 cores without a compile of the package, and 44 s on 8 cores with the form before.
 - **The counter chooses the processors by its process number.** With the first ones for each command, all servers of a job with 8 cores would use the same 4.
 - **The gain is the wait:** a session can make the exact run before its turn, beside the checks of the branch that lands.
