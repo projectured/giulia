@@ -16,9 +16,13 @@ mutable struct Load
     hashes::Union{Dict{String,String},Nothing}
 end
 
-"What a load gave. `state` is that of the branch, `commit_count` says how many commits were new, and `skipped` has the commits whose files are no program."
+"""
+What a load gave. `state` is that of the branch, and `faults` describes the errors of its program. `commit_count` says how many commits were new, and
+`skipped` has the commits whose files are no program.
+"""
 struct LoadReport
     state::BranchState
+    faults::NamedTuple
     commit_count::Int
     skipped::Vector{@NamedTuple{commit::String, error::String}}
 end
@@ -49,7 +53,7 @@ function load_branch!(server::Server, folder::String, branch::String, name::Stri
         end
         numbers = @lock store.lock intersect(find_programs(store, git.prefix, id), find_saves(store, compute_list_hash(hashes)))
         isempty(numbers) && throw(EditException("the files of the commit $name are no program, as the load of a later commit said"))
-        return LoadReport(give_program!(load, branch, only(numbers)), length(commits), skipped)
+        return LoadReport(give_program!(load, branch, only(numbers))..., length(commits), skipped)
     end
 end
 
@@ -218,21 +222,25 @@ end
 
 # --------------------------------------------------------------------------------------------------------------------------- the branch
 
-"Let a branch have a program that the load knows, and return its state."
+"""
+Let a branch have a program that the load knows. Return its state and the errors of its program. The errors are found before the branch changes, so a fault
+of the server in this work changes no branch.
+"""
 function give_program!(load::Load, branch::String, number::Int)
     (; server) = load
     (; store) = server
     while true
         known = find_near_state!(server, branch)
         is_new, is_old = @lock store.lock (!(branch in get_branches(store)), is_ancestor(store, number, known.number))
-        !is_new && is_old && return known
+        !is_new && is_old && return known, describe_faults(known.checked)
         is_new || is_made_from(store, number, known) || throw(RequestException(
             "the branch $branch has edits that the commit does not have; load the commit into another branch, and bring the two together with `giulia merge`"))
         program = @lock store.lock get_program(store, number, known.number, known.checked.program)
         source = BranchState(number, make_checked_program(program, known.checked), Dict())
+        faults = describe_faults(source.checked)
         state = is_new ? add_branch_state!(server, branch, known, source) : move_branch_state!(server, branch, known, source)
         # Another agent can change the branch, or make it, before this load ends.
-        state === nothing || return state
+        state === nothing || return state, faults
     end
 end
 

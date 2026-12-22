@@ -14,7 +14,7 @@ function find_checked_closure(checker::FunctionChecker, type::Int)::CheckedClosu
             return closure
         end
     end
-    return CheckedClosure(0, 0, 0, make_function_layout(), false)
+    return CheckedClosure(0, 0, 0, make_function_layout(), false, Int[])
 end
 
 # The text of a closure for the comparison of two passes of the check.
@@ -129,18 +129,19 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
             own_type = type
         end
     end
-    result_type = check_closure!(checker, node, values, slot, own_type)
+    inner = check_closure!(checker, node, values, slot, own_type)
     node.children = [node.children[1], node.children[2], node.children[3], make_node(NODE_LIST, 0, values)]
     if has_error
         return 0
     end
-    closure.result_type = result_type
+    closure.result_type = inner.result_type
     closure.is_open = false
+    closure.called_slots = inner.called_slots
     return type
 end
 
-# Check the block of a closure until its variables have the types of all their values, as `check_function` does for a method. Return the result type. The
-# shared variables get the types of the values that the closure gives them. `own_type` is the type of a local function that uses its own name, or 0.
+# Check the block of a closure until its variables have the types of all their values, as `check_function` does for a method. Return the checker of the
+# block. The shared variables get the types of the values that the closure gives them. `own_type` is the type of a local function that uses its own name, or 0.
 function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, own_type::Int)
     error_count = length(checker.error_nodes)
     warning_count = length(checker.warning_nodes)
@@ -173,7 +174,7 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
     checker.obstacle_node = inner.obstacle_node
     add_value_slots!(checker, inner.called_slots)
     add_value_slots!(checker, inner.value_slots)
-    return inner.result_type
+    return inner
 end
 
 # The code of a closure is a part of its method. So a call in a closure is a call of the method, and a run of the method can reach what its closures reach.

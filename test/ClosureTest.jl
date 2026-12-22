@@ -793,6 +793,109 @@ end
     end
 end
 
+# The own methods of an operation in closures and with functions as values.
+const OPERATION_TEXT = TEXT_FUNCTIONS * """
+    struct Color
+        red::Int
+    end
+    mutable struct Actions
+        items::Vector{Function}
+        count::Int
+    end
+    function Base.:(==)(a::Color, b::Color)
+        return rem(a.red, 10) == rem(b.red, 10)
+    end
+    function Base.isless(a::Color, b::Color)
+        return a.red < b.red
+    end
+    function Base.:+(a::Color, b::Color)
+        return Color(a.red + b.red)
+    end
+    function Base.getindex(actions::Actions, place::Int)
+        return actions.items[place]
+    end
+    function Base.setindex!(actions::Actions, action::Function, place::Int)
+        actions.items[place] = action
+        actions.count = actions.count + 1
+    end
+    function Base.length(actions::Actions)
+        return length(actions.items)
+    end
+    function Base.push!(actions::Actions, action::Function)
+        push!(actions.items, action)
+        return actions
+    end
+    function Base.pop!(actions::Actions)
+        actions.count = actions.count + 100
+        return
+    end
+    function join_numbers(numbers::Vector{Int})
+        texts = String[]
+        for number in numbers
+            push!(texts, make_number_text(number))
+        end
+        return join_texts(texts, " ")
+    end
+    function make_actions()
+        return Actions(Function[], 0)
+    end
+    function count_where(colors::Vector{Color}, test::Function)
+        count = 0
+        for color in colors
+            if test(color)::Bool
+                count = count + 1
+            end
+        end
+        return count
+    end
+    function run_compare(text::String)
+        colors = [Color(1), Color(11), Color(2), Color(ncodeunits(text))]
+        wanted = Color(21)
+        a = count_where(colors, color::Color -> color == wanted)
+        b = count_where(colors, color::Color -> color != wanted)
+        c = count_where(colors, color::Color -> color < wanted && wanted >= color)
+        return join_numbers([a, b, c])
+    end
+    function run_sum(text::String)
+        total = Color(0)
+        add = color::Color -> begin
+            total = total + color
+            return total.red
+        end
+        first = add(Color(3))
+        second = add(Color(ncodeunits(text)))
+        return join_numbers([first, second, total.red, Int(total == Color(3))])
+    end
+    function run_actions(text::String)
+        actions = make_actions()
+        push!(actions, x::Int -> x + 1)
+        add! = factor::Int -> push!(actions, x::Int -> x * factor)
+        add!(10)
+        actions[1] = x::Int -> x + ncodeunits(text)
+        change = () -> begin
+            actions[2] = x::Int -> x * 100
+            return length(actions)
+        end
+        before = actions[2](5)::Int
+        count = change()
+        return join_numbers([before, count, actions[1](5)::Int, actions[2](5)::Int, actions.count])
+    end
+    function run_short(text::String)
+        actions = make_actions()
+        clear = () -> pop!(actions)
+        clear()
+        clear()
+        return make_number_text(actions.count)
+    end
+    """
+
+@testset "closures with the own methods of an operation" begin
+    calls = [name => argument for name in ("run_compare", "run_sum", "run_actions", "run_short") for argument in ("", "abc")]
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
+        @test find_differences(OPERATION_TEXT, calls; copy_limit) == []
+    end
+end
+
 @testset "a run at level 2 ends when a function that a method calls breaks the declaration of the method" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"

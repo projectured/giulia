@@ -77,6 +77,7 @@ mutable struct CheckedClosure
     result_type::Int                         # `NAME_NOTHING` for a closure without a value, and 0 when an error hides the type
     layout::Layout                           # the variables that it uses
     is_open::Bool                            # the check of its block runs now, so only a written result type is known
+    called_slots::Vector{Int}                # the slots that the calls in its block have as their targets
 end
 
 # ----------------------------------------------------------------------------------------------------------------- the variables of a closure
@@ -417,12 +418,13 @@ function count_made_nodes(program::Program, tree::Node)
     return count
 end
 
-# `x -> show!(x)` returns the value of a call that can give no value. The name `nothing` of its `return` says so, as in a made function.
+# `x -> show!(x)` returns the value of a call that can give no value, and so does `() -> pop!(stack)` with an own `pop!`. The name `nothing` of its `return` says
+# so, as in a made function.
 function mark_short_result!(closure::Node)
     statements = closure.children[3].children
     if closure.children[2].kind == NODE_NONE && length(statements) == 1 && statements[1].kind == NODE_RETURN && length(statements[1].children) == 1
         call = statements[1].children[1]
-        if call.kind == NODE_VALUE_CALL || call.kind == NODE_CALL && !is_language_name(call.name)
+        if call.kind == NODE_VALUE_CALL || call.kind == NODE_CALL && (!is_language_name(call.name) || call.name < FIRST_SIGN && takes_methods(call.name))
             statements[1].name = NAME_NOTHING
         end
     end

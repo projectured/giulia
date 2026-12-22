@@ -1678,6 +1678,10 @@ These points are decisions of the assistant. They change or complete the design 
   a closure did not take a variable that only the measure of a loop uses; the check of such a measure read the list of the calls of the method in place of that of the closure;
   the error of a declaration could be at a wrong line in a method with a shared variable; a declaration of `throws` did not know the `TypeError`; and the reason of a broken measure in a closure
   looked for its loop in the method.
+- **The own methods of an operation** ([the plan of the operations](an-operation-is-a-call-of-a-function.md), step 2) came to `main` before the closures too. `x -> x == wanted` in a closure
+  calls the own method of `==`, and the method that has the closure is the caller. A closure such as `() -> pop!(stack)` gives no value when the own `pop!` gives none, as `x -> show!(x)` does.
+- **`uses f(Int)` had a fault,** which the merge with the own operations showed: it read the slot of a call in a closure from the list of the calls of the method. Now the checker keeps the
+  list of each closure. [QueryTest.jl](../../test/QueryTest.jl) has the case.
 - **`explain`** compares the calls of closures too. The text of an expression in a closure is missing until part 4.
 - **`explain` follows the call of a value.** The first form followed only the calls that the text of a function names. So the callers of a closure left out a function such as `apply(cell, 2)`,
   a write in the code of a value was no difference of the changed function that called it, and `last_calls` had no call of a value. Both servers had this fault, so their comparison did not

@@ -26,6 +26,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
     "fail_hasmethod" => ["0", "1"],
+    "fail_own_index" => ["1", "2", "3"],
     "run_open_argument" => ["", "héllo"],
     (name => ["", "error", "custom", "number"] for name in EXCEPTION_FUNCTIONS)...,
     (name => [FAULTS; FAULTS_WITH_MISSING_FIELD] for name in ["run_fault", "fail_fault", "fail_fault_again"])...,

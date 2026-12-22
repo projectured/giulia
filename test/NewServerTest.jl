@@ -1268,6 +1268,17 @@ end
                 return d(1) == 1
             end
             """
+        row = """
+            struct Row
+                size::Missing
+            end
+            function Row()
+                return
+            end
+            function use(value)
+                return Row(value)
+            end
+            """
         mktempdir() do folder
             with_new_server(folder) do send
                 explain(test) = last(send("explain", "main", test))
@@ -1275,6 +1286,24 @@ end
                 @test explain("test_keyword()") == "{\"error\": \"test_keyword() can not run, because bad() has an error\"}\n"
                 @test explain("test_written()") == "{\"error\": \"test_written() can not run, because h(Int) has an error\"}\n"
                 @test explain("test_default()") == "{\"error\": \"test_default() can not run, because d(Int, Int) has an error\"}\n"
+                @testset "a call that can select the default constructor of a struct with an error is blocked by the struct" begin
+                    # The compiler makes this constructor from the struct, so no question asks for the answer about its slot. The answer of the edit
+                    # names the struct, and the next edit gets the same answer.
+                    struct_error = "{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Missing\"}"
+                    for text in (row, "function other()\n    return 1\nend\n")
+                        code, answer = send("set", "main"; input = text)
+                        @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 5, ")
+                    end
+                    @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
+                    # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor.
+                    holder = "struct Loop\n    loop::Loop\nend\nstruct Good\n    size::Int\nend\nstruct Holder\n    part::Union{Good,Loop}\nend\n" *
+                             "function hold(part)\n    return Holder(part)\nend\n"
+                    for text in (holder, "function third()\n    return 1\nend\n")
+                        code, answer = send("set", "main"; input = text)
+                        @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 6, ")
+                    end
+                    @test endswith(last(send("show", "main", "hold")), "\"errors\": [], \"blocked_by\": \"Loop\"}\n")
+                end
             end
         end
     end
@@ -2452,6 +2481,51 @@ end
                 @test first(send("collect")) == 0
                 @test isempty(find_block_faults(folder))
                 @test length(list_code_files(folder)) == 1
+            end
+        end
+    end
+
+    # Both servers make the answer of a request that changes a branch before they store the change. Here the text of the stored answer about `bad` is
+    # shorter than it says, so each answer about the errors of the program has a fault. The check of an edit elsewhere does not read this text.
+    @testset "a fault in the answer of a request changes no branch" begin
+        make_good(value) = "function good()\n    return $value\nend\n"
+        "Replace a part of the stored answer about `bad`."
+        function change_answer!(folder, change)
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            try
+                run_query!(database, "UPDATE texts SET text = replace(text, ?, ?) WHERE number IN (SELECT answer FROM states WHERE question % 64 = ?)", change...,
+                           Giulia.CompilerInJulia.ASK_FUNCTION)
+            finally
+                Giulia.close_database!(database)
+            end
+        end
+        mktempdir() do folder
+            files = mkdir(joinpath(folder, "files"))
+            git(files, "init", "-q", "-b", "main")
+            read_branches(send) = [last(send("show", branch, "good")) for branch in ("main", "newer", "other")]
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = "function bad()\n    return nothing_here()\nend\n" * make_good(1))) == 0
+                send("branch", "newer", "main"), send("branch", "other", "main")
+                @test first(send("set", "newer"; input = make_good(2))) == 0
+                @test first(send("set", "other"; input = "const LIMIT = 3\n")) == 0
+                send("save", "newer", files), commit_folder(files)
+            end
+            message = "there is no function or struct nothing_here"
+            change = "$(length(message)):$message" => "$(length(message)):there"
+            change_answer!(folder, change)
+            requests = [(["set", "main", "--from", "2"], make_good(3)), (["merge", "newer", "main"], ""), (["merge", "newer", "other", "--only", "good"], ""),
+                        (["merge", "newer", "other"], ""), (["load", files, "main"], "")]
+            with_new_server(folder) do send
+                branches, programs = read_branches(send), read_row_counts(folder, ["programs"])
+                for (arguments, input) in requests
+                    code, answer = send_request(folder, arguments, input)
+                    @test code == 1 && startswith(answer, "{\"error\": \"a fault in the server: ")
+                    @test read_branches(send) == branches && read_row_counts(folder, ["programs"]) == programs
+                end
+            end
+            change_answer!(folder, reverse(change))
+            with_new_server(folder) do send
+                @test all(((arguments, input),) -> first(send(arguments...; input)) == 0, requests[2:4])
             end
         end
     end

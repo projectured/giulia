@@ -70,6 +70,11 @@ machine. So a block has the same bytes in each process, and its key can be the h
   code of `function f(a::Int) b = 2; return f(a, b) end`, which the compiler makes from the definition. The call in it selects its method as
   each other call does, so the method with the fewest types wins, as in Julia. No caller holds a copy of it, so a new default value changes
   only this code.
+- **The methods of the language.** `a + b` of two `Int` is an instruction in the code of the caller. `a != b` of two structs has the made slot
+  `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays, and `isless` of two numbers
+  ([LanguageMethod.gl](../../../compiler/LanguageMethod.gl),
+  [decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
+  A caller can hold a copy of such a code, as of each small function.
 - **The keywords.** A call with keywords goes to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the
   order of the call. The definition `function draw(text::String; color::Int = 0, size::Int)` stays in the slot `draw(String)`, whose code is
   the small code for a call without keywords. The body has the slot `draw(String; color::Int, size::Int)`, with all keywords in the order

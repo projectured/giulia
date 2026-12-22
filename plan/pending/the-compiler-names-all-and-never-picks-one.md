@@ -33,6 +33,8 @@ end
 
 `find_select_obstacle` of [Checker.gl](../../compiler/Checker.gl) returns the first method without a result type. The random comparison `proof` found this with the seed
 1002, and [plan B](a-call-selects-its-method-when-the-program-runs.md) has it as an open fault of its part 6.2 on the branch `open-types-proof`.
+The same comparison with `compare_three_systems(MersenneTwister(462), 24)` shows the fault with two methods that have an error:
+the server names `f1(T2, S2, T2)` for `test_9_1()`, and an empty store names `f1(T2, S2, S2)`.
 
 ### The second case: methods that call each other
 
@@ -101,6 +103,7 @@ Found by reading the code. Step 1 adds what it finds.
 | `find_slot_without_winner`, `Selection.gl` | the first list of types without a winner. It looks at 64 lists at most, so with more lists the order also decides which ones it sees. | gives all lists. With more than 64, the warning says that the compiler did not look at all of them, and names none. |
 | `find_winner` and `stop_selection`, `Machine.c` | the first two methods without a winner | names all of them |
 | the members of a `Union` in a shown text | nothing, but they come in the order of the numbers | the server puts them in the order of the alphabet |
+| `add_missing_function!` and `add_missing_method!`, `Checker.gl`: the methods of a name that no call fits | nothing, but they come in the order of the numbers | the server puts them in the order of the alphabet |
 
 Where a function has one obstacle today, it has a list of one afterwards. "After its first obstacle, a function asks for no other result type" stays: a function waits
 for one call, and this call can have many methods.

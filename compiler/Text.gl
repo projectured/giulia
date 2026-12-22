@@ -197,6 +197,13 @@ function has_number(numbers::Vector{Int}, number::Int)
     return false
 end
 
+# Put a number behind the others, when it is not there.
+function add_number!(numbers::Vector{Int}, number::Int)
+    if !has_number(numbers, number)
+        push!(numbers, number)
+    end
+end
+
 function has_same_numbers(numbers::Vector{Int}, others::Vector{Int})
     if length(numbers) != length(others)
         return false

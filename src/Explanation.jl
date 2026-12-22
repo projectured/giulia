@@ -192,19 +192,6 @@ function list_type_fields(checked::CheckedProgram, type::String)
     end
 end
 
-"The type that the code of a closure gives."
-find_closure_result_type(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
-    questions = use_questions!(checked)
-    return find_name(questions, read_answer(questions, slot).result_type)::String
-end
-
-"The arguments of the code of a closure. The first one is the closure, which has no name."
-list_closure_arguments(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
-    (; program) = use_questions!(checked)
-    tree = Compiler.make_closure_tree(program, Compiler.get_number!(program.names, slot))
-    [TypedName(index == 1 ? "" : program.names.texts[argument.name], program.names.texts[argument.children[1].name], 0) for (index, argument) in enumerate(tree.children[1].children)]
-end
-
 "The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
 function get_type_kind(program::Program, type::String)
     is_function_type(type) && return KIND_FUNCTION
@@ -231,6 +218,15 @@ find_select_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LO
     number = Compiler.get_question!(program, Compiler.ASK_RESULT_TYPE, slot_number)
     Compiler.find_answer!(program, number)
     program.answers.texts[program.questions[number].answer], length(Compiler.get_slot_types(program.names, slot_number))
+end
+
+"The arguments and the result type of a function whose tree the compiler makes. The first argument of the code of a closure is the closure, which has no name."
+find_made_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    get_text(number) = program.names.texts[number]
+    arguments = Compiler.list_code_arguments(program, Compiler.get_number!(program.names, slot))
+    get_name(index) = index == 1 && is_closure_slot(slot) ? "" : get_text(arguments[index].name)
+    [TypedName(get_name(index), get_text(first(arguments[index].children).name), 0) for index in eachindex(arguments)], first(find_select_signature(checked, slot))
 end
 
 "A call in an answer of the run process. `node` is the number of the expression that the function computes, or 0."
@@ -346,11 +342,11 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
     foreach(slot -> write(io, get_number!(slot), normal_offsets[slot], -1, 0), data_slots)
 
-    slots = filter(slot -> !is_made_slot(slot) || is_closure_slot(slot), traced_slots)
+    slots = filter(slot -> !is_made_slot(slot) || has_made_tree(slot), traced_slots)
+    made_signatures = Dict(slot => find_made_signature(traced.checked, slot) for slot in slots if has_made_tree(slot))
     get_arguments(slot) = is_select_slot(slot) ? [TypedName("argument $index", "Any", 0) for index in 1:last(select_signatures[slot])] :
-                          is_closure_slot(slot) ? list_closure_arguments(traced.checked, slot) : program.definitions[slot].arguments
-    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) :
-                            is_closure_slot(slot) ? find_closure_result_type(traced.checked, slot) : checks[slot].result_type
+                          has_made_tree(slot) ? first(made_signatures[slot]) : program.definitions[slot].arguments
+    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) : has_made_tree(slot) ? last(made_signatures[slot]) : checks[slot].result_type
     signature_slots = [slots; sort!(collect(keys(select_signatures)))]
     foreach(slot -> add_type!(types, traced.checked, String(chopprefix(slot, Compiler.TYPE_SLOT_START))), type_slots)
     foreach(slot -> (add_type!(types, traced.checked, get_result_type(slot)); foreach(argument -> add_type!(types, traced.checked, argument.type), get_arguments(slot))),
@@ -391,15 +387,13 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
-"A call with the values of its arguments. A call of `select f(T)` is a call of `f`."
-function describe_call(call::TracedCall)
-    slot = String(chopprefix(call.slot, Compiler.SELECT_SLOT_START))
-    return string(slot[1:prevind(slot, Compiler.find_slot_byte(slot, 40))], call.arguments)
-end
+"A call with the values of its arguments, as the program wrote it."
+describe_call(call::TracedCall) = Compiler.get_called_name(call.slot) * call.arguments
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
-function ended before its first call and before its first operation that can end the run, and when the compiler makes its code.
+function ended before its first call and before its first operation that can end the run, and for a function without a definition
+whose text has the expression, such as `==` of two arrays or the small code of a method with keywords.
 """
 function get_expression(program::TracedProgram, call::TracedCall)
     call.node <= 0 && return nothing
@@ -408,7 +402,7 @@ function get_expression(program::TracedProgram, call::TracedCall)
         slot = Compiler.get_number!(questions.program.names, call.slot)
         Compiler.find_code_thing(questions.bound, slot) == 0 ? "" : Compiler.find_shown_expression(questions.bound, slot, call.node)
     end
-    text == "" && return nothing
+    isempty(text) && return nothing
     line = replace(text, r"\s+" => " ")
     return length(line) > 100 ? first(line, 99) * "…" : line
 end

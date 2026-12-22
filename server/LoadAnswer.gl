@@ -82,14 +82,14 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     if number == 0
         refuse_request(store, combine_texts(["the files of the commit ", name, " are no program, as the load of a later commit said"]))
     end
-    number = give_program!(store, branch, number)
+    # The answer comes before the branch gets the program, so a fault in it changes no branch.
+    writer = start_load_answer(store, branch, number, length(commits))
+    known = give_program!(store, branch, number)
+    if known != number
+        # The branch keeps its program, which has the commit already.
+        writer = start_load_answer(store, branch, known, length(commits))
+    end
     finish_program(git.reader)
-    writer = make_json_writer()
-    open_object!(writer)
-    write_text_field!(writer, "branch", branch)
-    write_number_field!(writer, "program", number)
-    write_number_field!(writer, "commits", length(commits))
-    write_faults!(writer, open_program(store, number))
     if length(skipped) > 0
         write_key!(writer, "skipped")
         open_list!(writer)
@@ -104,6 +104,16 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     end
     close_object!(writer)
     return make_answer(true, writer)
+end
+
+function start_load_answer(store::Store, branch::String, number::Int, commit_count::Int)
+    writer = make_json_writer()
+    open_object!(writer)
+    write_text_field!(writer, "branch", branch)
+    write_number_field!(writer, "program", number)
+    write_number_field!(writer, "commits", commit_count)
+    write_faults!(writer, open_program(store, number))
+    return writer
 end
 
 function make_commit_files()
