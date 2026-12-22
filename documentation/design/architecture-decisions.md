@@ -2859,7 +2859,8 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
 - **The small code does what the call of Julia does, in the same order.** It goes over the keywords of the definition. A keyword that the call gives with a
   value of a type that does not fit throws a `TypeError`. A keyword that the call does not give gets its default value, or throws an `UndefKeywordError`. A
   keyword that the method does not have throws a `MethodError` after them. So the default values before the exception have their effects, as in Julia.
-- **Only the methods that have a keyword take part** in the selection of a call with keywords, when one of them fits. Stock Julia does the same: it gives each
+- **Only the methods that have a keyword take part** in the selection of a call with keywords, when one of them fits. The owner approved this rule on
+  2026-12-22, in place of a `MethodError` for each method without the keyword. Stock Julia does the same: it gives each
   such method a second method for the calls with keywords, and the call selects among these. So `wide(:name; size = 2)` runs `wide(value; size)` also when
   `wide(::Symbol)` has no keyword. Without this rule, an accepted program gives another result than Julia.
 - **The result type** is the join of the result types of the methods that can fit. A method that always throws for the keywords adds nothing, because the compiler

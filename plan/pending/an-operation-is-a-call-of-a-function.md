@@ -343,7 +343,7 @@ such a call itself.
 - **A method without the keyword** has an entry that throws the `MethodError` of Julia. When no method that can fit has the keyword, the edit is refused (decision 2).
   **This holds only for a method with other keywords.** Step 3 found that stock Julia selects a call with keywords only among the methods that have a keyword. A method without any keyword
   does not take part, so `show_row(:name; indent = 7)` runs the method of `Any` and throws nothing, also when `show_row(::Symbol)` exists. Giulia does the same, because an accepted program gives
-  the result of Julia. When no method that fits has a keyword, all of them stay, and each gives its error.
+  the result of Julia. When no method that fits has a keyword, all of them stay, and each gives its error. The owner approved this rule on 2026-12-22, which changes decision 2.
 - **A method with another type for the keyword.** The value must fit the type that the selected method declares. When it does not, the run throws the `TypeError` of Julia. When it fits no method, the edit is refused.
 - **A keyword without a default value** that the call does not give throws the `UndefKeywordError` of Julia.
 - **A value of an open type for a keyword** is tested in the entry of the method.
@@ -442,7 +442,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* this plan has the list and the numbers. **If a limit does not hold, or a method of the editor does not fit a rule, the plan stops for a decision of the owner.**
 - [ ] **Step 2: brackets and operations of a struct, with exact types.** Section 4: the names with `Base.`, the methods in the store, P1, the fallbacks, and `==` of two arrays with the same type of elements.
   *Done when* each form of section 4 has a test with a struct that compares with stock Julia, a program without such a method has the machine code of today, and the first two rows of section 10 come from the real server.
-- [x] **Step 3: keywords and `invoke`** (2026-12-22). Sections 7 and 8.
+- [x] **Step 3: keywords and `invoke`** (2026-12-22). Sections 7 and 8. The owner approved the land and the push on 2026-12-22.
   - [x] *Part 1: the keywords* (2026-12-22), with [decision 144](../../documentation/design/architecture-decisions.md#144-a-call-with-keywords-selects-its-method-when-the-program-runs).
     The tests found a fault of `main` in `giulia explain`: a call with keywords that differs ended the server in the language with an index of 0, and the server in Julia named no function. Step 2
     found the same fault for the calls of the language and corrected it in the branch `own-operations`. This branch has the same lines, and three things more: the server in Julia takes a keyword with a
