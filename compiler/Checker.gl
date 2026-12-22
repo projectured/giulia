@@ -1253,8 +1253,7 @@ end
 
 # Whether no path reaches the end of a statement that has no block.
 function ends_path(node::Node)
-    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE ||
-           node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW)
+    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE || is_throw(node)
 end
 
 # Go over code that never runs. Its variables get their places without a type, because the next check of the function can find that the code runs.

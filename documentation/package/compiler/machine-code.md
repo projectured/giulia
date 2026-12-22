@@ -106,6 +106,7 @@ measures ([The measure of a method](#the-measure-of-a-method)), and the last one
 | `arrive_at_check` | after a check that took the number of the checks below 0 |
 | `compute_open_object_id` | for `objectid` of a value of an open type |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
+| `count_memory` | gives the bytes that the run took for its values until now, for a method that declares `makes_nothing` ([The memory that a method takes](#the-memory-that-a-method-takes)) |
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
@@ -277,6 +278,18 @@ whose exception the declaration has, and the numbers of the declared types. A fa
 
 A `try` in a method with a declaration that takes the exception is no fault, because the exception does not leave the method. `start_run` gives each run
 the word 0, and `start_call` of a traced run gives the inner machine the word of the outer one.
+
+### The memory that a method takes
+
+At the safety level 2, the run also checks the declaration `makes_nothing` of a method
+([decision 160](../../design/architecture-decisions.md#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)).
+`write_memory_start!` asks `count_memory` for the bytes that the run took for its values, before the conditions of the method. `write_memory_end!` asks
+again at each end, after the checks of the `provides`. The run ends with the fault `FAULT_DECLARES` when the two numbers are different: the slot of the method
+with the number of the fact. An exception that leaves the method skips the check, because the fact speaks about a call that comes back.
+
+The number only grows, also when a search for free memory gives pages back or moves a value. In a run of `call_function` it has the bytes of each page that
+the run closed, those of each large value, and those of the room from its start to `next`. In a traced run it has the bytes of both regions of the side.
+A method without this declaration, and all code at the levels 1 and 0, does not ask for the number.
 
 ## Floats
 

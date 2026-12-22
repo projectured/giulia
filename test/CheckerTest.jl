@@ -654,6 +654,46 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         end
     end
 
+    @testset "a method declares that it makes no value" begin
+        find_messages, none, shapes = find_check_messages, NO_MESSAGES, SHAPES
+        errors(messages...) = (; errors = [messages...], warnings = [])
+        declare(line, lines = "") = "function f(values::Vector{Int})\n declares(makes_nothing)\n $line\nend\n$lines"
+        @test find_check_errors("function f(a::Int)\n declares(makes_nothing, limit = a)\n return a\nend") ==
+              Dict("f(Int)" => [(2, "`makes_nothing` takes no value")])
+        @test find_check_errors("function f(a::Int)\n declares(makes_nothing)\n declares(makes_nothing)\n return a\nend") ==
+              Dict("f(Int)" => [(3, "the method declares the fact of `makes_nothing` in a `declares` before this one")])
+        # The first step that can make a value is the error, and the message has the type of the value.
+        ending = ", and the method declares `makes_nothing`"
+        for (line, message) in ("return [1]" => "this makes a value of the type `Vector{Int}`", "push!(values, 1)" => "this makes a value of the type `Vector{Int}`",
+                                "return objectid(values)" => "`objectid` takes memory",
+                                "try\n  return values[1]\n catch\n  return 0\n end" => "this makes a value of the type `Exception`")
+            @test find_messages(declare(line), "f(Vector{Int})") == errors((3, message * ending))
+        end
+        make = "function g(values::Vector{Int})\n return copy(values)\nend\n"
+        @test find_messages(declare("return length(g(values))", make), "f(Vector{Int})") == errors((3, "g(Vector{Int}) can make a value" * ending))
+        # A value goes into a box: the result, and an argument whose variable also gets a value of another type.
+        @test find_messages("function f(count::Int)::Any\n declares(makes_nothing)\n return count\nend", "f(Int)") ==
+              errors((3, "this puts a value of the type `Int` into a box, because its place has an open type" * ending))
+        @test find_messages("function f(count::Int)\n declares(makes_nothing)\n if count > 0\n  count = nothing\n end\n return count === nothing\nend", "f(Int)") ==
+              errors((1, "this puts a value of the type `Int` into a box, because its place has an open type" * ending))
+        # The conditions of a method are a part of its run.
+        @test find_messages("function f(values::Vector{Int})\n requires(length(copy(values)) > 0)\n declares(makes_nothing)\n return 1\nend", "f(Vector{Int})") ==
+              errors((2, "this makes a value of the type `Vector{Int}`" * ending))
+        @test find_messages(make * "function f(values::Vector{Int})\n requires(length(g(values)) > 0)\n declares(makes_nothing)\n return 1\nend", "f(Vector{Int})") ==
+              errors((2, "g(Vector{Int}) can make a value" * ending))
+        not_needed = (; errors = [], warnings = [(2, "the compiler finds that the method makes no value, so this `declares` is not needed")])
+        for line in ("return length(values)", "values[1] = 2", "GC.gc()", "return \"a text\"", "if values[1] == 0\n  throw(ArgumentError(\"zero\"))\n end")
+            @test find_messages(declare(line), "f(Vector{Int})") == not_needed
+        end
+        # The declaration counts where the compiler can not say, and a caller reads it.
+        shape = shapes * "function f(shape::Shape)\n declares(makes_nothing)\n return describe(shape)\nend\nmutable struct Ring <: Shape\n size::Int\nend\n" *
+                "function describe(shape::Ring)\n return shape.size\nend\n"
+        @test find_messages(shape, "f(Shape)") == none
+        # A caller of a method that declares needs the declaration too, so its own one gets no warning.
+        caller = "function g(ring::Ring)\n declares(makes_nothing)\n return f(ring)\nend"
+        @test find_messages(shape * caller, "g(Ring)") == none
+    end
+
     @testset "a method declares what it changes" begin
         counter = "mutable struct Counter\n total::Int\n count::Int\nend\n"
         # Two methods of which a call selects one when the program runs. So nothing is known about a method that calls them with a shape.

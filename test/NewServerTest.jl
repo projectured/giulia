@@ -1564,6 +1564,69 @@ end
         end
     end
 
+    @testset "a run at level 2 ends when a method that declares `makes_nothing` made a value" begin
+        program = """
+            abstract type Shape end
+            mutable struct Ring <: Shape
+                size::Int
+            end
+            mutable struct Box <: Shape
+                sides::Vector{Int}
+            end
+            function get_size(shape::Ring)
+                return shape.size
+            end
+            function get_size(shape::Box)
+                return shape.sides[1]
+            end
+            function read_size(shape::Shape)
+                declares(makes_nothing)
+                return get_size(shape)
+            end
+            function read_ring(ring::Ring)
+                return read_size(ring)
+            end
+            function test_box()
+                return read_size(Box([4])) == 4
+            end
+            function test_ring()
+                return read_ring(Ring(4)) == 4
+            end
+            """
+        with_copy = "function get_size(shape::Box)\n    return copy(shape.sides)[1]\nend"
+        reason = "`read_size(Shape)` declares `makes_nothing`, and its run made a value"
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_copy), ask("test", "main"),
+                               ask("explain", "main", "test_box()")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
+        # The edit makes a value behind the declaration. It has no error, and the test stops at the end of the method that declares.
+        @test contains(julia_answers[3], "\"errors\": []")
+        @test contains(julia_answers[4], "\"passed\": 1, \"problems\": [{\"test\": \"test_box()\", \"outcome\": \"stopped\", \"reason\": \"$reason\"")
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$reason\", \"call\": \"read_size(")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:5] == julia_answers[2:5]
+                for level in ("1", "0")
+                    @test contains(last(send("test", "main", "--safety", level)), "\"passed\": 2, \"problems\": []")
+                end
+                # A run in the pages of an instance: each call that made a value ends its run, and the next one starts without this fault.
+                send("start", "main", "first")
+                for (text, answer) in ("read_size(Box([4]))" => "\"outcome\": \"stopped\", \"reason\": \"$reason\"", "read_ring(Ring(4))" => "\"outcome\": \"passed\", \"value\": \"4\"")
+                    @test contains(last(send("evaluate", "first", text)), answer)
+                end
+                send("stop", "first")
+                # A caller of the method that declares makes no value by this declaration, and `explain` says whose declaration it is.
+                explain_makes(method) = match(r"\"makes_nothing\": (\{(?:[^{}]|(?1))*\})", last(send("explain", "main", method, "--facts"))).captures[1]
+                own = "{\"value\": \"yes\", \"from\": \"the declaration\", \"cause\": [{\"method\": \"read_size(Shape)\", \"line\": 3, \"step\": \"calls select get_size(Shape)\"}"
+                @test startswith(explain_makes("read_size"), own)
+                @test explain_makes("read_ring") == "{\"value\": \"yes\", \"from\": \"the declaration of a called method\", \"cause\": [" *
+                    "{\"method\": \"read_ring(Ring)\", \"line\": 2, \"step\": \"calls read_size(Shape)\"}, " *
+                    "{\"method\": \"read_size(Shape)\", \"step\": \"declares `makes_nothing`\"}]}"
+            end
+        end
+    end
+
     @testset "a run at level 2 ends when a method that declares what it changes writes more" begin
         # A call with a value of an open type selects its method when the program runs. So the compiler can not say what `sum_sources` changes:
         # its declaration counts, and no method has an error.

@@ -150,6 +150,32 @@ function gives_no_value(node::Node)
                                       name == NAME_THROW || name == NAME_RETHROW)
 end
 
+# Whether a statement throws an exception and does nothing else.
+function is_throw(node::Node)
+    return node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW)
+end
+
+# Whether a run that enters a block leaves it only by an exception: its last statement throws, and no statement of it goes to another place.
+function leaves_by_exception(block::Node)
+    count = length(block.children)
+    return count > 0 && is_throw(block.children[count]) && !has_jump(block)
+end
+
+# Whether a `return`, a `break` or a `continue` is in a node, outside the closures in it.
+function has_jump(node::Node)::Bool
+    if node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
+        return true
+    elseif node.kind == NODE_CLOSURE
+        return false
+    end
+    for child in node.children
+        if has_jump(child)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether a closure is in a node.
 function has_closure(node::Node)::Bool
     if node.kind == NODE_CLOSURE

@@ -508,6 +508,62 @@ end
             end
             return ncodeunits("abc") + div(count, items[1])
         end
+        struct Refused <: Exception
+            items::Vector{Int}
+        end
+        function refuse_new(items::Vector{Int}, count::Int)
+            if count < 0
+                left = copy(items)
+                if length(left) > 1
+                    add_item!(left, count)
+                end
+                throw(Refused(left))
+            end
+            return count
+        end
+        function refuse_each(items::Vector{Int}, count::Int)
+            throw(Refused([count]))
+        end
+        function refuse_in_finally(items::Vector{Int}, count::Int)
+            try
+                if count < 0
+                    throw(Refused([count]))
+                end
+            finally
+                items[1] = count
+            end
+            return count
+        end
+        # These blocks have a way out that is no exception.
+        function refuse_or_return(items::Vector{Int}, count::Int)
+            if count < 0
+                left = copy(items)
+                if length(left) > 1
+                    return 0
+                end
+                throw(Refused(left))
+            end
+            return count
+        end
+        function refuse_or_stop(items::Vector{Int}, count::Int)
+            for item in items
+                if item == count
+                    add_item!(items, count)
+                    if length(items) > 1
+                        break
+                    end
+                    throw(Refused(items))
+                end
+            end
+            return count
+        end
+        function refuse_later(items::Vector{Int}, count::Int)
+            left = [count]
+            if count < 0
+                throw(Refused(left))
+            end
+            return count
+        end
         function make_array(items::Vector{Int}, count::Int)
             return [count]
         end
@@ -610,6 +666,33 @@ end
         function select_width(shape::Shape, count::Int)
             return width(shape)
         end
+        function select_declared(shape::Shape, count::Int)
+            declares(makes_nothing)
+            return width(shape)
+        end
+        # A caller of a method that declares makes no value by this declaration, and so does a caller of the caller, also in a cycle of calls.
+        function call_declared(ring::Ring, count::Int)
+            return select_declared(ring, count)
+        end
+        function call_twice(ring::Ring, count::Int)
+            return call_declared(ring, count) + select_declared(ring, count)
+        end
+        function call_down(ring::Ring, count::Int)::Int
+            if count == 0
+                return call_declared(ring, count)
+            end
+            return call_down(ring, count - 1)
+        end
+        function call_and_make(ring::Ring, count::Int)
+            return call_declared(ring, count) + length([count])
+        end
+        function call_and_select(ring::Ring, count::Int, shape::Shape)
+            return call_declared(ring, count) + width(shape)
+        end
+        function check_declared(ring::Ring, count::Int)
+            requires(call_declared(ring, count) == 1)
+            return count
+        end
         function get_parent(items::Vector{Int}, count::Int)
             return ccall((:getppid, LIBC), Int32, ())
         end
@@ -641,13 +724,14 @@ end
         return value, cause.kind, Compiler.get_text(program.names, cause.name)
     end
     # A struct that can not change is a part of its place. A written text is a part of the program. An exception ends the call.
-    for name in ("sum_items", "call_sum", "get_text", "check_count", "sum_down", "give_ring", "return_array", "store_nothing!", "pair_array", "get_parent")
+    for name in ("sum_items", "call_sum", "get_text", "check_count", "refuse_new", "refuse_each", "refuse_in_finally", "sum_down", "give_ring", "return_array", "store_nothing!", "pair_array", "get_parent")
         @test read_make(name) == yes
     end
     make, box, call, side_call = Compiler.STEP_MAKE, Compiler.STEP_BOX, Compiler.STEP_CALL, Compiler.STEP_SIDE_CALL
     for (name, cause) in ("make_array" => (make, "Vector{Int}"), "make_empty" => (make, "Vector{Int}"), "make_ring" => (make, "Ring"), "make_copy" => (make, "Vector{Int}"),
                           "make_text" => (make, "String"), "make_symbol" => (make, "Symbol"), "add_item!" => (make, "Vector{Int}"), "call_add!" => (call, "add_item!(Vector{Int}, Int)"),
                           "catch_fault" => (make, "Exception"), "get_number" => (make, "objectid"), "add_down!" => (make, "Vector{Int}"),
+                          "refuse_or_return" => (make, "Vector{Int}"), "refuse_or_stop" => (call, "add_item!(Vector{Int}, Int)"), "refuse_later" => (make, "Vector{Int}"),
                           "check_copy" => (make, "Vector{Int}"), "check_small" => (side_call, "is_small(Vector{Int})"),
                           # A value of an exact type gets a box in a place of an open type, but not an address, and not `nothing`.
                           "give_box" => (box, "Box"), "return_box" => (box, "Int"), "store_box!" => (box, "Int"), "make_pair" => (box, "Int"), "set_element!" => (box, "Int"),
@@ -655,6 +739,14 @@ end
         @test read_make(name) == (no, cause...)
     end
     @test read_make("select_width") == (unknown, call, "select width(Shape)")
+    # A declaration counts where the compiler can not say. A no and an unknown are stronger than a yes by a declaration.
+    declared_yes = Compiler.FACT_DECLARED_YES
+    for (name, cause) in ("select_declared" => (declared_yes, call, "select width(Shape)"), "call_declared" => (declared_yes, call, "select_declared(Shape, Int)"),
+                          "call_twice" => (declared_yes, call, "call_declared(Ring, Int)"), "call_down" => (declared_yes, call, "call_declared(Ring, Int)"),
+                          "call_and_make" => (no, make, "Vector{Int}"), "call_and_select" => (unknown, call, "select width(Shape)"),
+                          "check_declared" => (declared_yes, side_call, "call_declared(Ring, Int)"))
+        @test read_make(name) == cause
+    end
 end
 
 @testset "a method keeps nothing when nothing new holds an object of an argument after a call" begin

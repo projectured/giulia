@@ -1705,6 +1705,231 @@ end
     end
 end
 
+@testset "a run at level 2 ends when a method that declares `makes_nothing` made a value and comes back" begin
+    text = TEXT_FUNCTIONS * """
+        abstract type Action end
+        struct Read <: Action
+        end
+        struct Write <: Action
+        end
+        struct Collect <: Action
+        end
+        struct MakeArray <: Action
+        end
+        struct MakeText <: Action
+        end
+        struct MakeLarge <: Action
+        end
+        struct MakeAndCollect <: Action
+        end
+        struct Add <: Action
+        end
+        struct AddInRoom <: Action
+        end
+        struct Box <: Action
+        end
+        struct Catch <: Action
+        end
+        struct Refuse <: Action
+        end
+        struct Refused <: Exception
+            numbers::Vector{Int}
+        end
+        mutable struct Holder
+            value::Any
+        end
+        # A struct that can change goes to a call that selects its method as an address, and each other value gets a box there.
+        mutable struct State
+            numbers::Vector{Int}
+            holder::Holder
+        end
+        function act!(action::Read, state::State)
+            return state.numbers[1]
+        end
+        function act!(action::Write, state::State)
+            state.numbers[1] = 2
+            state.holder.value = nothing
+            return state.numbers[1]
+        end
+        function act!(action::Collect, state::State)
+            GC.gc()
+            return state.numbers[1]
+        end
+        function act!(action::MakeArray, state::State)
+            return length([1, 2]) + state.numbers[1]
+        end
+        function act!(action::MakeText, state::State)
+            return ncodeunits(make_number_text(state.numbers[1]))
+        end
+        # A value of this size has pages of its own, and it dies before the method ends.
+        function act!(action::MakeLarge, state::State)
+            return length(copy(make_numbers(3000)))
+        end
+        # The search for free memory gives the memory of the array back before the method ends.
+        function act!(action::MakeAndCollect, state::State)
+            count = length([1, 2])
+            GC.gc()
+            return count
+        end
+        function act!(action::Add, state::State)
+            count = length(state.numbers)
+            while length(state.numbers) < 4 * count + 16
+                push!(state.numbers, 1)
+            end
+            return state.numbers[1]
+        end
+        # The array has room for the element, so the run takes no memory.
+        function act!(action::AddInRoom, state::State)
+            pop!(state.numbers)
+            push!(state.numbers, 1)
+            return state.numbers[1]
+        end
+        function act!(action::Box, state::State)
+            state.holder.value = state.numbers[1]
+            return state.numbers[1]
+        end
+        function act!(action::Catch, state::State)
+            try
+                return state.numbers[100]
+            catch
+                return 7
+            end
+        end
+        # With another result type, the results of all methods would get a box, because the call selects its method when the program runs.
+        function act!(action::Refuse, state::State)::Int
+            throw(Refused([1, 2]))
+        end
+        function make_numbers(count::Int)
+            numbers = Int[]
+            for number in 1:count
+                push!(numbers, number)
+            end
+            return numbers
+        end
+        # The call of `act!` selects its method when the program runs, so the compiler can not say, and the declaration counts.
+        function act_only!(action::Action, state::State)
+            declares(makes_nothing)
+            return act!(action, state)
+        end
+        function act_with_condition!(action::Action, state::State)
+            requires(state.numbers[1] == 1)
+            provides(result -> result < 100)
+            declares(reads_only)
+            declares(makes_nothing)
+            return act!(action, state)
+        end
+        function act_two!(action::Action, state::State)
+            declares(makes_nothing)
+            if state.numbers[1] == 1
+                return act!(action, state)
+            end
+            return act_only!(action, state) + 1
+        end
+        function describe_action(action::Read, state::State)
+            return 5
+        end
+        function describe_action(action::Action, state::State)
+            return "an action"
+        end
+        function has_number(action::Action, state::State)
+            declares(makes_nothing)
+            return describe_action(action, state) isa Int
+        end
+        function find_action(text::String)::Action
+            actions = Action[]
+            push!(actions, Read())
+            push!(actions, Write())
+            push!(actions, Collect())
+            push!(actions, MakeArray())
+            push!(actions, MakeText())
+            push!(actions, MakeLarge())
+            push!(actions, MakeAndCollect())
+            push!(actions, Add())
+            push!(actions, AddInRoom())
+            push!(actions, Box())
+            push!(actions, Catch())
+            push!(actions, Refuse())
+            return actions[ncodeunits(text) + 1]
+        end
+        function make_state()
+            return State([1, 2], Holder(nothing))
+        end
+        function run_only(text::String)
+            return make_number_text(act_only!(find_action(text), make_state()))
+        end
+        function run_condition(text::String)
+            return make_number_text(act_with_condition!(find_action(text), make_state()))
+        end
+        function run_two(text::String)
+            return make_number_text(act_two!(find_action(text), make_state()))
+        end
+        # The methods give an `Int` and a `String`, so the number gets a box, and the text of the program is an address.
+        function run_mixed(text::String)
+            if has_number(find_action(text), make_state())
+                return "a number"
+            end
+            return "no number"
+        end
+        # An exception leaves the method, so the declaration says nothing about the values that the method made.
+        function run_caught(text::String)
+            try
+                return make_number_text(act_only!(find_action(text), make_state()))
+            catch exception
+                if exception isa Refused
+                    return make_number_text(length(exception.numbers))
+                end
+                return "other"
+            end
+        end
+        # The method that declares ended before the program makes a value.
+        function run_after(text::String)
+            state = make_state()
+            first = act_only!(Read(), state)
+            return make_number_text(first + act!(find_action(text), state))
+        end
+        """
+    kinds = [repeat("a", count) for count in 0:11]
+    values = ["1", "2", "1", "3", "1", "3000", "2", "1", "1", "1", "7"]
+    call_all(name) = [name => kind for kind in kinds]
+    outcomes(program, name) = [(result.outcome, result.text) for result in run_calls(program, call_all(name))]
+    passed(text) = (Giulia.passed, text)
+    broken(method) = (Giulia.stopped, "`$method(Action, State)` declares `makes_nothing`, and its run made a value")
+    refused = (Giulia.stopped, "Refused([1, 2])")
+    make_value = [false, false, false, true, true, true, true, true, false, true, true]
+    find_expected(method, values) = [is_made ? broken(method) : passed(value) for (is_made, value) in zip(make_value, values)]
+    searches = ("each value" => ("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1"), "the tests" => (),
+                "none" => ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing))
+    # A search for free memory changes no outcome, and a copy of a small function brings the code of its declaration.
+    for copy_limit in (100, 0)
+        program = compile_program(text; copy_limit)
+        for (_, settings) in searches
+            withenv(settings...) do
+                @test outcomes(program, "run_only") == [find_expected("act_only!", values); refused]
+                @test outcomes(program, "run_two") == [find_expected("act_two!", values); refused]
+                @test outcomes(program, "run_caught")[end] == passed("2")
+                # The declaration `reads_only` ends the run first, but not before the values are counted.
+                @test [first(outcome) for outcome in outcomes(program, "run_condition")] ==
+                      [index in (1,) ? Giulia.passed : Giulia.stopped for index in 1:12]
+            end
+        end
+        @test [first(outcome) for outcome in outcomes(program, "run_after")] == [fill(Giulia.passed, 11); Giulia.stopped]
+        @test outcomes(program, "run_mixed")[1:2] == [broken("has_number"), passed("no number")]
+    end
+    # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
+    plain = replace(text, r"    declares\([a-z_]*\)\n" => "")
+    slots = ["act_only!(Action, State)", "act_two!(Action, State)", "act!(MakeArray, State)"]
+    get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
+    for safety_level in (1, 0)
+        program = compile_program(text; safety_level)
+        @test outcomes(program, "run_only") == outcomes(program, "run_two") == [map(passed, values); refused]
+        @test get_codes(text, safety_level) == get_codes(plain, safety_level)
+    end
+    @test [contains(code, "@count_memory") for code in get_codes(text, 2)] == [true, true, false]
+    # Stock Julia has no check, so the calls that keep the declaration are the same there.
+    kept = [name => kind for name in ("run_only", "run_two", "run_caught") for (kind, is_made) in zip(kinds, make_value) if !is_made]
+    @test find_differences(text, kept) == []
+end
+
 @testset "a `catch` and a `finally` make the declarations active that were active at the start of their `try`" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"

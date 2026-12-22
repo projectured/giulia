@@ -3081,7 +3081,8 @@ end
 
 ## 160. A summary says whether a call makes a value, and what keeps an object of an argument
 
-**Built in [Summary.gl](../../compiler/Summary.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by step 7 of
+**Built in [Summary.gl](../../compiler/Summary.gl), [FactsAnswer.gl](../../server/FactsAnswer.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and
+[Machine.c](../../runtime/Machine.c)** by step 7 of
 [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The two facts, and an object for each
 step that makes a value: the owner, 2026-12-19 and 2026-12-22. The rest: a proposal.** The memory of a value can go back early only when nothing holds the
 value any more, so a caller must know what a call keeps.
@@ -3106,9 +3107,22 @@ end
   objects of the called method come from its declaration, this is still so, and "keeps nothing" is unknown.
 - **Both facts speak about a call that comes back.** An exception that leaves the call can hold each object that the call reaches: a `BoundsError` holds
   the array. **Rejected: an exception as a keeper.** Then each method that reads an element of an argument keeps the argument.
+- **A value that only an exception needs does not count:** a block whose last statement throws, without a `return`, a `break` or a `continue` in it, never
+  comes back. So `throw(NotFound(copy(names)))` leaves the fact as it is. A `try` with a `catch` makes a value in each case, the exception.
+- **`declares(makes_nothing)` counts where the compiler can not say,** as in decision 122: a computed no is an error at the first step that can make a value,
+  and a computed yes gives a warning. The compiler can not say it for a call that selects its method when the program runs. "Keeps nothing" has no word,
+  because its check needs a search of the memory at each end of a call.
+- **At level 2, the run compares the bytes that it took before the method and at each end of it.** So the values of the conditions count, and an exception
+  that leaves the method has no check. The number only grows, so a search for free memory in the method changes nothing. The reason is "`read_size(Shape)`
+  declares `makes_nothing`, and its run made a value". **Rejected: a stop at the first value,** because the method can still end by an exception, and then
+  the declaration is not broken. **Rejected: the place `next` of the room alone,** because a search moves it without a new value.
+- **A yes that needs the declaration of a called method stays apart from a yes of the compiler,** in each caller. A use of the memory can then trust only what
+  the compiler finds: a wrong declaration must never free a value that lives. For the other facts, the caller has a plain yes.
+- **Stock Julia has no check,** because it makes other values than the language.
 - **Two facts and not one,** because `add_total!` has a no and a yes. A value in the stack needs the second fact, and the limit of the memory of a
   call needs the first one.
-- **Shown by:** "a method makes no value when no step of it takes memory for one" and "a method keeps nothing when nothing new holds an object of an argument
+- **Shown by:** "a run at level 2 ends when a method that declares `makes_nothing` made a value and comes back" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), "a method makes no value when no step of it takes memory for one" and "a method keeps nothing when nothing new holds an object of an argument
   after a call" in [QuestionTest.jl](../../test/QuestionTest.jl), and `explain --facts` in [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## Open decisions

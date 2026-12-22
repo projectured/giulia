@@ -58,6 +58,8 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
             write_text_field!(writer, "from", "the measure of a loop")
         elseif is_declared_value(value) && fact == FACT_ENDS
             write_text_field!(writer, "from", "the measures of the cycle of calls")
+        elseif is_yes_of_call(program, slot, fact, value)
+            write_text_field!(writer, "from", "the declaration of a called method")
         elseif is_declared_value(value)
             write_text_field!(writer, "from", "the declaration")
         end
@@ -177,14 +179,15 @@ end
 
 # Write the cause of a value of a fact of a method: its own step, and then the step of each method that the step before calls, down to the
 # method whose own step is the cause. The solution of a cycle of calls writes down a step only one time, so the steps end. The cause of a
-# declared value is that of the unknown of the compiler. The cause of a no ends at a method that declares the no.
+# declared value is that of the unknown of the compiler. The cause of a no, and of a yes by the declaration of a called method, ends at the method that
+# declares.
 function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::Int, value::Int)
     program = bound.program
     names = program.names
     write_key!(writer, "cause")
     open_list!(writer)
     followed = value
-    if is_declared_value(value)
+    if is_declared_value(value) && !is_yes_of_call(program, slot, fact, value)
         followed = FACT_UNKNOWN
     end
     seen = Int[]
@@ -197,7 +200,7 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
         start_value!(writer)
         open_object!(writer)
         write_text_field!(writer, "method", get_text(names, current))
-        if current != slot && is_declared_value(found)
+        if current != slot && is_declared_value(found) && !is_yes_of_call(program, current, fact, found)
             write_text_field!(writer, "step", describe_declared_value(program, current, fact, found))
         elseif (found == followed || current == slot) && summary.causes[fact] != 0
             cause = find_cause_step(program, current, summary.causes[fact])
@@ -228,6 +231,15 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
     close_list!(writer)
 end
 
+# Whether a method makes no value by the declaration of a method that it calls, and not by its own one.
+function is_yes_of_call(program::Program, slot::Int, fact::Int, value::Int)
+    if fact != FACT_MAKES_NOTHING || value != FACT_DECLARED_YES
+        return false
+    end
+    tree = ask_tree(program, slot)
+    return tree.kind != NODE_FUNCTION || find_declared_value(program.names, tree.children[3], fact) == 0
+end
+
 # What the method in a slot declares about a fact, for a person. The word `same_result` says a yes about two facts, and `outside_effect` a no.
 function describe_declared_value(program::Program, slot::Int, fact::Int, value::Int)
     requires(is_declared_value(value))
@@ -240,6 +252,8 @@ function describe_declared_value(program::Program, slot::Int, fact::Int, value::
         word = THROWS_WORD
     elseif fact == FACT_THROWS_NOTHING
         word = THROWS_NOTHING_WORD
+    elseif fact == FACT_MAKES_NOTHING
+        word = MAKES_NOTHING_WORD
     elseif fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
         word = WRITES_WORD
     elseif fact == FACT_READS_ONLY
@@ -292,12 +306,8 @@ function describe_cause_step(program::Program, cause::CauseStep, fact::Int, is_c
         return describe_no_step(names, cause.name, fact)
     elseif cause.kind == STEP_THROW
         return combine_texts(["can throw `", get_text(names, cause.name), "`"])
-    elseif cause.kind == STEP_MAKE && cause.name >= FIRST_FUNCTION && cause.name <= LAST_FUNCTION
-        return combine_texts(["`", get_text(names, cause.name), "` takes memory"])
-    elseif cause.kind == STEP_MAKE
-        return combine_texts(["makes a value of the type `", get_text(names, cause.name), "`"])
-    elseif cause.kind == STEP_BOX
-        return combine_texts(["puts a value of the type `", get_text(names, cause.name), "` into a box, because its place has an open type"])
+    elseif is_make_step(cause.kind)
+        return describe_make(names, cause.kind, cause.name)
     elseif cause.kind == STEP_KEEP
         return "C can keep an address"
     elseif cause.kind == STEP_RETURN

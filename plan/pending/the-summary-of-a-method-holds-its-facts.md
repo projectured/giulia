@@ -1698,11 +1698,22 @@ end
   nothing. An exception that leaves a call can hold each object that the call reaches, which is the rule of a `catch` already.
 - **What a call puts into its arguments is now exact.** The summary has a list of keepers, and the caller reads it. Before, each changed object could hold everything that the call reaches. So
   `reset_both!(holder, items)` of the tests changes one object less.
-- **A limit:** a value that only a `throw` needs, such as the array of a text for the message, makes the fact a no, also when the call that comes back never makes it.
 
 **Part 3: the declaration and the check at level 2.** `declares(makes_nothing)`, for a call that selects its method when the program runs. The machine compares the memory that the run took before and after the
 call. As P6 says, a declared yes counts for `explain` and for fact 7, and never for a use of the memory: the summary keeps "yes by the declaration" apart from a yes of the compiler.
 "Keeps no reference" has no declaration, because a check needs a search of the memory at each end of a call.
+
+- [x] **Done 2026-12-22.** The compiler gives a declared method an error at the first step that can make a value, and a warning when it finds the yes itself. The run of level 2 ends at
+  the end of a method that made a value, in a normal run, a traced run, an instance and an executable. [Decision 160](../../documentation/design/architecture-decisions.md#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)
+  has the design.
+- **The machine counts the bytes that the run took, and not a place in its room: a decision of the work.** `GC.gc()` in the method moves the room without a new value, so a comparison of the
+  place ends the run of a correct method. The new number only grows.
+- **A value that only an exception needs does not count: a decision of the work.** Part 2 counted it, and a declaration made this limit an error in a correct method. No count of the
+  compiler source changes by this rule: its methods with such a value also make another one.
+- **A caller of a method that declares gets "yes by the declaration of a called method": a decision of the work, from P6.** With a plain yes in the caller, fact 11 would trust the
+  declaration one call later.
+- **What the check found at once:** a call that selects its method gives its result in a box when the methods that can fit give different result types. A method that only throws is
+  such a method, unless it has a written result type.
 
 **Part 4: the proof and the measures.** `questions` compares both facts. In `conditions` and `language`, a method with "makes no value" must leave the count of the memory as it was, and an object of
 an argument that nothing keeps must have no other holder at the end of the call, which a search of the memory shows. Then measures 1 to 4. Part 1 gives its own number: how many of the 1,005

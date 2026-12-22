@@ -413,6 +413,25 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     return 9
                 end
             end
+            function read_numbers(source::Fixed)
+                return source.number
+            end
+            function read_numbers(source::Source)
+                return length([source_number(source), 1])
+            end
+            function source_number(source::Source)
+                return 2
+            end
+            function read_only(source::Source)
+                declares(makes_nothing)
+                return read_numbers(source)
+            end
+            function show_made(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Parent(5))
+                return read_only(sources[length(arguments) + 1])
+            end
             function show_count(arguments::Vector{String})::Int
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -448,6 +467,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     @test run_file(`$path $arguments`) ==
                           (1, "", "count-2: `count_source(Source)` declares `same_result`, and its run called the function `$name`\ncount-2: made from program 2 of main\n")
                 end
+                path = joinpath(folder, "made-2")
+                @test first(send("build", "main", "show_made(Vector{String})", path)) == 0
+                @test run_file(`$path`) == (3, "", "")
+                @test run_file(`$path x`) == (1, "", "made-2: `read_only(Source)` declares `makes_nothing`, and its run made a value\nmade-2: made from program 2 of main\n")
                 # A `catch` takes the exception that the declaration names, and the other one ends the run.
                 path = joinpath(folder, "division-2")
                 @test first(send("build", "main", "show_division(Vector{String})", path)) == 0

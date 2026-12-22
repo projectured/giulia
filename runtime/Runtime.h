@@ -195,6 +195,9 @@ typedef struct {
     // the code of such a method writes the address of its record after the check of each `requires`, and writes the old value back at its end.
     // An exception that leaves the call takes the record away, and ends the run when the declaration does not name its type.
     const ThrowsRecord *active_throws;
+    // The code of a method that declares `makes_nothing` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that the run
+    // took for its values until now. A search for free memory does not change the number.
+    int64_t (*count_memory)(char **table);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -230,7 +233,7 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
 enum { DECLARATION_ARGUMENT_UNIT = 256 };
 // The numbers of the facts that a method gives the same result each time and that no exception leaves it, as in `compiler/Summary.gl`.
-enum { FACT_SAME_RESULT = 4, FACT_THROWS_NOTHING = 5 };
+enum { FACT_SAME_RESULT = 4, FACT_THROWS_NOTHING = 5, FACT_MAKES_NOTHING = 6 };
 
 // Why the last run ended, as data: the kind of the fault, two numbers, and a text. The text is that of `error`, the value of a broken `provides`,
 // or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.
