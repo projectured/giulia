@@ -1884,12 +1884,28 @@ end
             end
             return make_number_text(sum + divide_down(20, 4))
         end
+        # A small method, whose code a caller could hold: each call after a `catch` has the same measure again.
+        function divide_one(number::Int)
+            declares(ends, measure = number)
+            return div(1, number)
+        end
+        function run_small(text::String)
+            sum = 0
+            for number in 1:3
+                try
+                    sum = sum + divide_one(0)
+                catch
+                    sum = sum + number
+                end
+            end
+            return make_number_text(sum)
+        end
         """
-    calls = [name => "" for name in ("run_passes", "run_finally", "run_repeat", "run_fault")]
+    calls = [name => "" for name in ("run_passes", "run_finally", "run_repeat", "run_fault", "run_small")]
     passed(text) = (Giulia.passed, text)
     for safety_level in (2, 1, 0)
         results = run_calls(compile_program(text; safety_level), calls)
-        @test [(result.outcome, result.text) for result in results] == [passed("11"), passed("10"), passed("10"), passed("9")]
+        @test [(result.outcome, result.text) for result in results] == [passed("11"), passed("10"), passed("10"), passed("9"), passed("6")]
     end
     broken = "`repeat_down(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `repeat_down(Int, Int)` that it runs in"
     result = only(run_calls(compile_program(text; safety_level = 2), ["run_repeat" => "a"]))

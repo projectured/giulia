@@ -385,7 +385,7 @@ end
 # the text of the method, as that of `find_active_declaration`.
 function has_active_measure(program::Program, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
-    return get_safety_level(program) == 2 && find_declared_value(program.names, tree.children[3], FACT_ENDS) != 0
+    return find_declared_value(program.names, tree.children[3], FACT_ENDS) != 0 && get_safety_level(program) == 2
 end
 
 # The `declares` of a body that has the measure.

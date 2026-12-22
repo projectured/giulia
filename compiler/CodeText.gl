@@ -28,6 +28,10 @@ function compute_copy(program::Program, slot::Int)
     if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) > limit + 1
         return ""
     end
+    # The run finds the calls that an exception leaves by the places of their frames, so a method with a record in its frame has no copies.
+    if has_active_measure(program, tree)
+        return ""
+    end
     text = ask(program, ASK_FUNCTION, slot)
     if program.needed != 0 || !is_function_valid(read_function_answer(program, text))
         return ""

@@ -370,7 +370,8 @@ compiler says how small: the default is 20 ([questions.md](questions.md#the-sett
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, a slot with keywords and
 the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key. A function
-with a `try` is never copied either, because its handler belongs to its own frame.
+with a `try` is never copied either, because its handler belongs to its own frame. At the safety level 2, a method that declares `ends` is never
+copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames.
 
 The nodes of a side statement without code do not count for the limit: a condition whose check does not run at the safety level, and a
 `declares` that the run does not check. So such a statement does not change which callers hold a copy of the method.
