@@ -18,6 +18,7 @@ compiler/Tuple.gl
 compiler/Selection.gl
 compiler/Keyword.gl
 compiler/Closure.gl
+compiler/LanguageMethod.gl
 compiler/Checker.gl
 compiler/ClosureCheck.gl
 compiler/TupleCheck.gl

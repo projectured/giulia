@@ -7,7 +7,7 @@ const TEST_FILES = ["CloneTest", "LanguageTest", "NewServerTest", "WorkersTest",
                     "MergeTest", "BuildTest", "ManyAgentsTest", "CollectTest", "ExplanationTest",
                     "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
-                    "SaveTest", "LibraryTest", "LibraryFunctionTest", "WindowTest", "MeasureTableTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
+                    "SaveTest", "OperationServerTest", "LibraryTest", "LibraryFunctionTest", "WindowTest", "MeasureTableTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 
 # These tests say which functions an edit compiles. They hold when no function is copied into another.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",
@@ -49,10 +49,28 @@ function check_names(names)
     end
 end
 
-"The job that runs a test file. `project` is the folder of Giulia, or of a copy of it, and `arguments` are those of `run-test-file.jl` after the path."
-function make_test_job(name, arguments...; project = dirname(@__DIR__))
+"""
+Build the server in a process of its own, and show the time and the cost of the build, which belong to no test file. Return the path of the server, or
+`nothing` when it has no build. Then each file that needs the server builds it and shows the error.
+"""
+function build_test_server()
+    folder = joinpath(dirname(@__DIR__), "build")
+    (; fault, output, time, instructions) =
+        run_job(Job("the server", `$(make_julia_command()) --threads=$(find_process_count()) $(joinpath(dirname(@__DIR__), "server", "build.jl")) $folder`);
+                time_limit = 180, memory_limit = 6 * 2^30)
+    println("the server: ", isempty(fault) ? "" : "$fault, ", round(time; digits = 1), " s", instructions === nothing ? "" : ", $(format_share(instructions)) beside the budget")
+    isempty(fault) && return joinpath(folder, "giulia")
+    show_output(output)
+    return nothing
+end
+
+"""
+The job that runs a test file. `project` is the folder of Giulia, or of a copy of it, and `arguments` are those of `run-test-file.jl` after the path. `server`
+is the path of the server of this project, or `nothing` when the file builds it.
+"""
+function make_test_job(name, arguments...; project = dirname(@__DIR__), server = nothing)
     folder = joinpath(project, "test")
     path = name in TEST_FILES ? joinpath(folder, "$name.jl") : name
     command = `$(make_julia_command(project)) $(joinpath(folder, "run-test-file.jl")) $path $arguments`
-    return Job(name, addenv(command, "GIULIA_SETTINGS" => name in FILES_WITHOUT_COPIES ? "copy limit=0" : nothing))
+    return Job(name, addenv(command, "GIULIA_SETTINGS" => name in FILES_WITHOUT_COPIES ? "copy limit=0" : nothing, "GIULIA_TEST_SERVER" => server))
 end

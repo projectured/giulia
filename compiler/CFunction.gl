@@ -64,7 +64,7 @@ function write_c_function(program::Program, slot::Int)
     return make_text(bytes)
 end
 
-# The lines of the code of a C function that end the run when a declaration `no_outside_effect` is active: the word of the machine is then
+# The lines of the code of a C function that end the run when a declaration `no_outside_effect` or `same_result` is active: the word of the machine is then
 # not 0. The fault has the word, and the address of the name of the C function.
 function write_declaration_check()
     return combine_texts(["  %machine = load ptr, ptr %table

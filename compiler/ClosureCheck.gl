@@ -14,7 +14,7 @@ function find_checked_closure(checker::FunctionChecker, type::Int)::CheckedClosu
             return closure
         end
     end
-    return CheckedClosure(0, 0, 0, make_function_layout())
+    return CheckedClosure(0, 0, 0, make_function_layout(), false, Int[])
 end
 
 # The text of a closure for the comparison of two passes of the check.
@@ -59,15 +59,12 @@ end
 function find_closure_place!(checker::FunctionChecker, node::Node)
     if length(checker.closure_uses) == 0
         scan = scan_closures(checker.program.names, checker.tree)
-        for use in scan.uses
-            push!(checker.closure_uses, use)
-            shared = Int[]
-            for index in 1:length(use.names)
-                if is_shared_use(scan, use, index)
-                    push!(shared, use.names[index])
-                end
+        checker.closure_uses = scan.uses
+        for index in 1:length(scan.variables)
+            if scan.shared[index]
+                push!(checker.shared_names, scan.variables[index])
+                push!(checker.shared_scopes, scan.scopes[index])
             end
-            push!(checker.shared_names, shared)
         end
     end
     place = 1
@@ -77,28 +74,22 @@ function find_closure_place!(checker::FunctionChecker, node::Node)
     return place
 end
 
-# The type of a closure. The node gets a fourth child: a list with a name for each variable that the closure uses, whose values the code copies into the closure.
+# Take what another check of the same tree, or of the tree around it, knows about the closures.
+function use_closures!(checker::FunctionChecker, other::FunctionChecker)
+    checker.closures = other.closures
+    checker.closure_uses = other.closure_uses
+    checker.shared_names = other.shared_names
+    checker.shared_scopes = other.shared_scopes
+end
+
+# The type of a closure. The node gets a fourth child: a list with a name for each variable that the closure uses, whose values the code copies into the
+# closure. Of a shared variable, the closure gets the box, and the name has the type of the box. A local function can call itself in its block, so the check
+# knows its type and its written result type before it reads the block.
 function find_closure_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
-    if checker.is_request
-        add_check_error!(checker, node, "a closure in a request is not in the language yet; write a function, and call it in the request")
-        return 0
-    elseif node.name != 0
-        add_check_error!(checker, node, combine_texts(["a local function is not in the language yet; write `", get_text(names, node.name),
-            " = function (...) ... end`"]))
-        return 0
-    end
     place = find_closure_place!(checker, node)
     has_error = false
-    for name in checker.shared_names[place]
-        add_check_error!(checker, node, combine_texts(["the variable ", get_text(names, name), " can get another value after the closure is made, and this ",
-            "is not in the language yet; give the closure a variable of its own that keeps its value"]))
-        has_error = true
-    end
-    if has_error
-        return 0
-    end
     type = make_closure_type(names, checker.closure_number + place, checker.closure_method)
     slot = make_closure_slot(names, type, node)
     layout = make_function_layout()
@@ -108,6 +99,10 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
         value = make_node(NODE_NAME, name, Node[])
         value.number = node.number
         value_type = find_value_type!(checker, value)
+        if value_type != 0 && value.target != 0 && is_shared(checker, value.target)
+            value_type = make_shared_type(names, value_type)
+            value.type = value_type
+        end
         push!(values, value)
         push!(layout.field_names, name)
         push!(layout.field_types, value_type)
@@ -119,30 +114,41 @@ function find_closure_type!(checker::FunctionChecker, node::Node)
         end
     end
     layout.fields_type = combine_texts(["{ ", join_texts(llvm_types, ", "), " }"])
-    result_type = check_closure!(checker, node, values, slot)
+    own_type = 0
+    closure = find_checked_closure(checker, type)
+    if !has_error
+        if closure.type == 0
+            closure.type = type
+            push!(checker.closures, closure)
+        end
+        closure.slot = slot
+        closure.layout = layout
+        closure.result_type = node.children[2].name
+        closure.is_open = true
+        if checker.closure_uses[place].uses_itself
+            own_type = type
+        end
+    end
+    inner = check_closure!(checker, node, values, slot, own_type)
     node.children = [node.children[1], node.children[2], node.children[3], make_node(NODE_LIST, 0, values)]
     if has_error
         return 0
     end
-    closure = find_checked_closure(checker, type)
-    if closure.type == 0
-        push!(checker.closures, CheckedClosure(type, slot, result_type, layout))
-    else
-        closure.slot = slot
-        closure.result_type = result_type
-        closure.layout = layout
-    end
+    closure.result_type = inner.result_type
+    closure.is_open = false
+    closure.called_slots = inner.called_slots
     return type
 end
 
-# Check the block of a closure until its variables have the types of all their values, as `check_function` does for a method. Return the result type.
-function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int)
+# Check the block of a closure until its variables have the types of all their values, as `check_function` does for a method. Return the checker of the
+# block. The shared variables get the types of the values that the closure gives them. `own_type` is the type of a local function that uses its own name, or 0.
+function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, own_type::Int)
     error_count = length(checker.error_nodes)
     warning_count = length(checker.warning_nodes)
     field_count = length(checker.field_nodes)
     closure_count = length(checker.closures)
     before = describe_closures(checker, closure_count)
-    inner = check_closure_once!(checker, node, values, slot, Int[])
+    inner = check_closure_once!(checker, node, values, slot, own_type, Int[])
     while has_grown_type(inner) || before != describe_closures(checker, closure_count)
         cut_numbers!(checker.error_nodes, error_count)
         cut_texts!(checker.error_messages, error_count)
@@ -152,13 +158,23 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
         cut_numbers!(checker.field_names, field_count)
         closure_count = length(checker.closures)
         before = describe_closures(checker, closure_count)
-        inner = check_closure_once!(checker, node, values, slot, inner.variable_types)
+        inner = check_closure_once!(checker, node, values, slot, own_type, inner.variable_types)
+    end
+    argument_count = length(node.children[1].children)
+    for index in 1:length(values)
+        if inner.box_scopes[argument_count + index] == GIVEN_BOX
+            variable = values[index].target
+            whole = join_types(checker.program, checker.variable_types[variable], inner.variable_types[argument_count + index])
+            if whole != 0
+                checker.variable_types[variable] = whole
+            end
+        end
     end
     checker.obstacle = inner.obstacle
     checker.obstacle_node = inner.obstacle_node
     add_value_slots!(checker, inner.called_slots)
     add_value_slots!(checker, inner.value_slots)
-    return inner.result_type
+    return inner
 end
 
 # The code of a closure is a part of its method. So a call in a closure is a call of the method, and a run of the method can reach what its closures reach.
@@ -170,9 +186,9 @@ function add_value_slots!(checker::FunctionChecker, slots::Vector{Int})
     end
 end
 
-# The variables of the closure are its arguments and then those that it uses, which have the types of here. Its errors, its warnings and its uses of
-# fields go to the checker of the method.
-function check_closure_once!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, known_types::Vector{Int})
+# The variables of the closure are its arguments, then those that it uses, which have the types of here, and then its own name. Its errors, its warnings and
+# its uses of fields go to the checker of the method.
+function check_closure_once!(checker::FunctionChecker, node::Node, values::Vector{Node}, slot::Int, own_type::Int, known_types::Vector{Int})
     inner = make_checker(checker.program, slot, node, false, known_types)
     inner.layout_names = checker.layout_names
     inner.layouts = checker.layouts
@@ -186,9 +202,8 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.obstacle_node = checker.obstacle_node
     inner.closure_number = checker.closure_number
     inner.closure_method = checker.closure_method
-    inner.closure_uses = checker.closure_uses
-    inner.shared_names = checker.shared_names
-    inner.closures = checker.closures
+    inner.base_scope = node.number
+    use_closures!(inner, checker)
     error_count = length(checker.error_nodes)
     arguments = node.children[1].children
     names = checker.program.names
@@ -196,7 +211,15 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
         add_argument!(inner, get_argument_name(names, arguments[index], index), find_argument_type!(inner, arguments[index]))
     end
     for value in values
-        add_variable!(inner, value.name, value.type)
+        if value.type != 0 && is_shared_type(checker.program.names, value.type)
+            variable = add_variable!(inner, value.name, get_shared_content(checker.program.names, value.type))
+            inner.box_scopes[variable] = GIVEN_BOX
+        else
+            add_variable!(inner, value.name, value.type)
+        end
+    end
+    if own_type != 0
+        add_variable!(inner, node.name, own_type)
     end
     for index in 1:length(arguments)
         if has_part_names(arguments[index])
@@ -316,7 +339,10 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
         return NAME_ANY
     end
     result = closure.result_type
-    if closure.type == 0 && checker.obstacle == 0
+    if closure.is_open && result == 0
+        add_check_error!(checker, node, combine_texts([describe_called_closure(checker, node), " calls itself and has no written result type"]))
+        return 0
+    elseif closure.type == 0 && checker.obstacle == 0
         text = ask(program, ASK_RESULT_TYPE, slot)
         if text == ""
             set_obstacle!(checker, slot, node)
@@ -329,6 +355,15 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
         return result
     end
     return find_type!(checker, result, node)
+end
+
+# The called closure as an error names it: the name of a local function, or the type.
+function describe_called_closure(checker::FunctionChecker, node::Node)
+    called = node.children[1]
+    if called.kind == NODE_NAME
+        return get_text(checker.program.names, called.name)
+    end
+    return get_text(checker.program.names, called.type)
 end
 
 # Whether a name is that of a function of the program, with or without a method.

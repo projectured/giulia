@@ -149,6 +149,15 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         collect_block_uses!(uses, names, node.children[1], variables)
         add_type_uses!(uses, names, node.children[2])
         return
+    elseif node.kind == NODE_DECLARES && get_text(names, node.name) == THROWS_WORD
+        for value in node.children
+            if value.kind == NODE_NAME
+                add_type_uses!(uses, names, value)
+            else
+                collect_block_uses!(uses, names, value, variables)
+            end
+        end
+        return
     elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD && length(node.children) == 2 && node.children[2].kind == NODE_PARAMETERS
         # The function of `hasmethod` is a name, and `Tuple{...}` holds types and calls of `typeof`.
         collect_block_uses!(uses, names, node.children[1], variables)

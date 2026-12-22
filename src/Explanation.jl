@@ -174,10 +174,14 @@ find_type_definition(program::Program, type::String) = get(() -> get(DEFINED_TYP
 "Whether a type is that of a closure or of a function with a name."
 is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) || startswith(type, Compiler.NAMED_FUNCTION_TYPE_START)
 
-"The fields of a struct, the variables that a closure uses, or the parts of a tuple, with their types. Each other type has none."
+"Whether a type is that of the box of a variable that closures share, such as `Shared{Int}`."
+is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
+
+"The fields of a struct, the variables that a closure uses, the parts of a tuple, or the value in a box, which has no name, with their types. Each other type has none."
 function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
     definition isa StructDefinition && return definition.fields
+    is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
     startswith(type, Compiler.TUPLE_TYPE_START) && return list_tuple_parts(checked, type)
     startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
     return @lock COMPILER_LOCK begin
@@ -195,22 +199,10 @@ list_tuple_parts(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK be
     [TypedName(string(index), names.texts[part], 0) for (index, part) in enumerate(Compiler.get_part_types(names, Compiler.get_number!(names, type)))]
 end
 
-"The type that the code of a closure gives."
-find_closure_result_type(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
-    questions = use_questions!(checked)
-    return find_name(questions, read_answer(questions, slot).result_type)::String
-end
-
-"The arguments of the code of a closure. The first one is the closure."
-list_closure_arguments(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
-    (; program) = use_questions!(checked)
-    tree = Compiler.make_closure_tree(program, Compiler.get_number!(program.names, slot))
-    [TypedName(program.names.texts[argument.name], program.names.texts[argument.children[1].name], 0) for argument in tree.children[1].children]
-end
-
 "The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
 function get_type_kind(program::Program, type::String)
     is_function_type(type) && return KIND_FUNCTION
+    is_shared_type(type) && return KIND_MUTABLE_STRUCT
     definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
@@ -235,6 +227,15 @@ find_select_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LO
     number = Compiler.get_question!(program, Compiler.ASK_RESULT_TYPE, slot_number)
     Compiler.find_answer!(program, number)
     program.answers.texts[program.questions[number].answer], length(Compiler.get_slot_types(program.names, slot_number))
+end
+
+"The arguments and the result type of a function whose tree the compiler makes. The first argument of the code of a closure is the closure, which has no name."
+find_made_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    get_text(number) = program.names.texts[number]
+    arguments = Compiler.list_code_arguments(program, Compiler.get_number!(program.names, slot))
+    get_name(index) = index == 1 && is_closure_slot(slot) ? "" : get_text(arguments[index].name)
+    [TypedName(get_name(index), get_text(first(arguments[index].children).name), 0) for index in eachindex(arguments)], first(find_select_signature(checked, slot))
 end
 
 "A call in an answer of the run process. `node` is the number of the expression that the function computes, or 0."
@@ -350,11 +351,11 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
     foreach(slot -> write(io, get_number!(slot), normal_offsets[slot], -1, 0), data_slots)
 
-    slots = filter(slot -> !is_made_slot(slot) || is_closure_slot(slot), traced_slots)
+    slots = filter(slot -> !is_made_slot(slot) || has_made_tree(slot), traced_slots)
+    made_signatures = Dict(slot => find_made_signature(traced.checked, slot) for slot in slots if has_made_tree(slot))
     get_arguments(slot) = is_select_slot(slot) ? [TypedName("argument $index", "Any", 0) for index in 1:last(select_signatures[slot])] :
-                          is_closure_slot(slot) ? list_closure_arguments(traced.checked, slot) : program.definitions[slot].arguments
-    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) :
-                            is_closure_slot(slot) ? find_closure_result_type(traced.checked, slot) : checks[slot].result_type
+                          has_made_tree(slot) ? first(made_signatures[slot]) : program.definitions[slot].arguments
+    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) : has_made_tree(slot) ? last(made_signatures[slot]) : checks[slot].result_type
     signature_slots = [slots; sort!(collect(keys(select_signatures)))]
     foreach(slot -> add_type!(types, traced.checked, String(chopprefix(slot, Compiler.TYPE_SLOT_START))), type_slots)
     foreach(slot -> (add_type!(types, traced.checked, get_result_type(slot)); foreach(argument -> add_type!(types, traced.checked, argument.type), get_arguments(slot))),
@@ -395,23 +396,22 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
-"A call with the values of its arguments. A call of `select f(T)` is a call of `f`."
-function describe_call(call::TracedCall)
-    slot = String(chopprefix(call.slot, Compiler.SELECT_SLOT_START))
-    return string(slot[1:prevind(slot, Compiler.find_slot_byte(slot, 40))], call.arguments)
-end
+"A call with the values of its arguments, as the program wrote it."
+describe_call(call::TracedCall) = Compiler.get_called_name(call.slot) * call.arguments
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
-function ended before its first call and before its first operation that can end the run. It is `nothing` for a closure too, whose numbers of nodes
-are not those of its method.
+function ended before its first call and before its first operation that can end the run, and for a function without a definition
+whose text has the expression, such as `==` of two arrays or the small code of a method with keywords.
 """
 function get_expression(program::TracedProgram, call::TracedCall)
-    (call.node <= 0 || is_closure_slot(call.slot)) && return nothing
+    call.node <= 0 && return nothing
     text = @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
-        Compiler.find_shown_expression(questions.bound, Compiler.find_slot_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot)), call.node)
+        slot = Compiler.get_number!(questions.program.names, call.slot)
+        Compiler.find_code_thing(questions.bound, slot) == 0 ? "" : Compiler.find_shown_expression(questions.bound, slot, call.node)
     end
+    isempty(text) && return nothing
     line = replace(text, r"\s+" => " ")
     return length(line) > 100 ? first(line, 99) * "…" : line
 end
@@ -448,14 +448,16 @@ end
 "What the call that differs gave in the new program. It is empty when the run ended there at a broken condition."
 describe_new_value(report::RunReport) = isempty(report.new_value) ? describe_run_fault(report.new_program.checked, report.fault) : report.new_value
 
-"The reason of the end of a run at a call. A fault in a condition names this condition. A closure has no conditions."
+"The reason of the end of a run at a call. A fault in a condition names this condition."
 function describe_end_of_run(program::TracedProgram, fault::RunFault, call::TracedCall)
     reason = describe_run_fault(program.checked, fault)
-    (Compiler.is_condition_fault(fault.kind) || call.node <= 0 || is_closure_slot(call.slot)) && return reason
+    (Compiler.is_condition_fault(fault.kind) || call.node <= 0) && return reason
     return @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         (; bound) = questions
-        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, call.slot)))
+        thing = Compiler.find_code_thing(bound, Compiler.get_number!(questions.program.names, call.slot))
+        thing == 0 && return reason
+        definition = Compiler.show_definition(bound, thing)
         Compiler.describe_fault_at_node(Compiler.read_shown_tree(bound, definition), definition, call.slot, call.node, reason)
     end
 end

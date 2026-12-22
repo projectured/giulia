@@ -115,30 +115,20 @@ end
 
 # `==` of two floats is false for `NaN`, and true for `0.0` and `-0.0`, as in Julia.
 function write_equal!(writer::LlvmWriter, node::Node)
+    if is_float_type(node.children[1].type)
+        return write_operation!(writer, node, "fcmp oeq ")
+    elseif node.children[1].type != NAME_STRING
+        return write_operation!(writer, node, "icmp eq ")
+    end
     left = write_value!(writer, node.children[1])
     right = write_value!(writer, node.children[2])
-    if is_tuple_type(writer.checker.program.names, node.children[1].type)
-        return write_equal_tuples!(writer, left, right, node.children[1].type, node.children[2].type)
-    end
-    return write_equal_values!(writer, left, right, node.children[1].type)
-end
-
-# `==` of two values of a type which is no tuple.
-function write_equal_values!(writer::LlvmWriter, left::String, right::String, type::Int)
-    if type == NAME_STRING
-        return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_EQUAL_TEXTS), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
-    end
-    instruction = "icmp eq "
-    if is_float_type(type)
-        instruction = "fcmp oeq "
-    end
-    return add_value!(writer, [instruction, get_llvm_type!(writer.checker, type), " ", left, ", ", right])
+    return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_EQUAL_TEXTS), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
 end
 
 function write_not_equal!(writer::LlvmWriter, node::Node)
     if is_float_type(node.children[1].type)
         return write_operation!(writer, node, "fcmp une ")
-    elseif node.children[1].type != NAME_STRING && !is_tuple_type(writer.checker.program.names, node.children[1].type)
+    elseif node.children[1].type != NAME_STRING
         return write_operation!(writer, node, "icmp ne ")
     end
     return add_value!(writer, ["xor i1 ", write_equal!(writer, node), ", true"])

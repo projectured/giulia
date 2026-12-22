@@ -173,6 +173,8 @@ const PIECES = [
     "for (y, z::Int) in x f(y) end", "for (y, (z, w)) in x f(y) end", "for y in (1, 2) f(y) end", "for (y, z) = x f(y) end", " do (y, z), w\n f(y)\nend", " do ((y, z))\n f(y)\nend", " do ((y, z),)\n f(y)\nend", " do (y, z)::Tuple{Int,Int}\n f(y)\nend",
     "function ((y, z),) f(y) end", "function ((y, z)) f(y) end", "g((y, z)) = y", "function g((y, z)) f(y) end", "::Tuple{}", "::Tuple{Int}", "::Tuple{Int,Vector{Int}}", "::Tuple", "::NTuple{3,Int}", "::NTuple{0,Int}", "::NTuple{Int,3}", "::NTuple{3}", "::NTuple{-1,Int}",
     "::Tuple{3}", "Tuple{Int,Int}[]", "Tuple{Int}", "Tuple", "Tuple{Int}(x)", "Tuple(x)", "Tuple{Int,Int}[(1, 2)]", "!(x, y)", "-(x, y)", "- (x, y)", "(x, y)'", "[(x, y), (1, 2)]", "x[(1, 2)]", "f((x, y))", "f((x, y),)", "x ? (1, 2) : (2, 3)",
+    "x[]", "x[1, 2]", "x[1, 2] = 3", "x[] = 3", "f(x)[]", "x[1][]", "Int[] = 1", "x[1; 2]", "x[1, y = 2]", "x[1, 2,]", "getindex(x, 1)", "setindex!(x, 1, 2)", "isless(x, x)",
+    " Base.length", " Base.:(==)", " Base.:+", " Base.:length", " Base.:(length)", " Base.:!", " Base.sin", " Base.Int", " Base.error", " Main.length", " Base.length.x", " Base . length", " Base.:(===)", " Base.:(", " Base.:",
     "x::Vector{Int}[1]", "x::f(x)", "f(x)::Int = 1", "x.y::Int = 1", "x::(Int) -> x", "x::Int < 2", "x::Int:3"]
 const PLACES = [
     "function f(x::Int)|\n return x\nend", "function f(x::Int)\n if x < 1|\n  return 1\n end\n return x\nend",
@@ -187,7 +189,7 @@ const PLACES = [
     "function f(x::Vector{Int})\n y = [x|]\nend", "function f(x::Vector{Int})\n y = [|x]\nend", "function f(x::Vector{Int})\n y = [x,|]\nend",
     "function f(x::Vector{Int})\n |\nend", "function f(x::Vector{Int})\n for y in x|\n  f(y)\n end\nend", "function f(x::Int)\n while x|\n  f(x)\n end\nend",
     "function f(x::Vector|)\nend", "function f(x::Int)\n return |\nend", "|", "function f(x::Int)\n x = Vector|\nend", "function f(x::Int)\n x.y| = 1\nend",
-    "function f(x::Int)\n x = g(x, |)\nend"]
+    "function f(x::Int)\n x = g(x, |)\nend", "function|(x::State, y::State)\n return x\nend"]
 
 "The text of each definition of the compiler."
 function read_compiler_definitions()

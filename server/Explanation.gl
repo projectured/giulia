@@ -570,8 +570,9 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, 0)
             append_word!(bytes, length(layout.field_names))
             for index in 1:length(layout.field_names)
+                # The value in the box of a shared variable has no name, so the way to it is that to the variable.
                 name = ""
-                if index <= count_shown_fields(type, length(layout.field_names))
+                if index <= count_shown_fields(type, length(layout.field_names)) && !is_shared_type(names, type)
                     name = write_plain_names(programs, get_text(names, layout.field_names[index]))
                 end
                 append_sized_text!(bytes, name)
@@ -603,9 +604,14 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, get_type_slot_number!(program, ask_function_answer(bound, name).result_type))
             arguments = list_code_arguments(program, name)
             append_word!(bytes, length(arguments))
-            for argument in arguments
-                append_sized_text!(bytes, write_plain_names(programs, get_text(names, argument.name)))
-                append_word!(bytes, get_type_slot_number!(program, argument.children[1].name))
+            for index in 1:length(arguments)
+                # The first argument of the code of a closure is the closure, which has no name.
+                argument_name = ""
+                if index > 1 || !is_closure_slot(names, name)
+                    argument_name = write_plain_names(programs, get_text(names, arguments[index].name))
+                end
+                append_sized_text!(bytes, argument_name)
+                append_word!(bytes, get_type_slot_number!(program, arguments[index].children[1].name))
             end
         end
     end
@@ -620,19 +626,6 @@ end
 # The result type of a call with values of open types, which the compiler gives for its slot `select f(T)`.
 function get_select_result_type(program::Program, slot::Int)
     return get_number!(program.names, find_question_text!(program, ASK_RESULT_TYPE, slot))
-end
-
-# The arguments of the code of a function, as typed names. The code of the definition of a method with keywords is the small code for a call
-# without keywords, and the body takes the keywords after the other arguments.
-function list_code_arguments(program::Program, slot::Int)
-    arguments = Node[]
-    tree = get_code_tree(program, slot, ask_tree(program, slot))
-    if tree.kind == NODE_FUNCTION
-        for argument in tree.children[1].children
-            push!(arguments, get_argument(argument))
-        end
-    end
-    return arguments
 end
 
 # Whether a type is a struct, the type of a function, or a tuple type.
@@ -779,23 +772,20 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
-# A call with the values of its arguments. A call of `select f(T)` is a call of `f`.
+# A call with the values of its arguments, as the program wrote it.
 function describe_call(bound::BoundProgram, call::TracedCall)
-    slot = get_text(bound.program.names, call.slot)
-    start = 1
-    if starts_with(slot, SELECT_SLOT_START)
-        start = ncodeunits(SELECT_SLOT_START) + 1
-    end
-    return combine_texts([get_text_part(slot, start, find_slot_byte(slot, 40) - 1), call.arguments])
+    return combine_texts([get_called_name(get_text(bound.program.names, call.slot)), call.arguments])
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first
-# call and before its first operation that can end the run. It is "" for a closure, whose numbers of nodes are not those of its method.
+# call and before its first operation that can end the run, and for a function without a definition whose text has the expression, such as
+# `==` of two arrays or the small code of a method with keywords.
 function get_expression(bound::BoundProgram, call::TracedCall)
-    if call.node <= 0 || is_closure_slot(bound.program.names, call.slot)
+    thing = find_code_thing(bound, call.slot)
+    if call.node <= 0 || thing == 0
         return ""
     end
-    text = make_one_line(find_shown_expression(bound, find_slot_thing(bound, call.slot), call.node))
+    text = make_one_line(find_shown_expression(bound, call.slot, call.node))
     bytes = UInt8[]
     append_text!(bytes, text)
     if count_characters(bytes) <= 100
@@ -900,13 +890,17 @@ function write_difference!(writer::JsonWriter, program::TracedProgram, report::R
     write_text_field!(writer, "note", combine_texts(parts))
 end
 
-# The reason of the end of a run at a call. A fault in a condition names this condition. A closure has no conditions.
+# The reason of the end of a run at a call. A fault in a condition names this condition.
 function describe_end_of_run(bound::BoundProgram, fault::RunFault, call::TracedCall)
     reason = describe_run_fault(bound, fault)
-    if is_condition_fault(fault.kind) || call.node <= 0 || is_closure_slot(bound.program.names, call.slot)
+    if is_condition_fault(fault.kind) || call.node <= 0
         return reason
     end
-    definition = show_definition(bound, find_slot_thing(bound, call.slot))
+    thing = find_code_thing(bound, call.slot)
+    if thing == 0
+        return reason
+    end
+    definition = show_definition(bound, thing)
     return describe_fault_at_node(read_shown_tree(bound, definition), definition, get_text(bound.program.names, call.slot), call.node, reason)
 end
 

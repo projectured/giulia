@@ -117,6 +117,9 @@ static char **start_call(char **table, Call *call, int64_t slot, const char *arg
     // The inner machine has words of its own for the declarations that are active.
     side->inner_machine.machine.active_declaration = ((const SideMachine *)table[0])->machine.active_declaration;
     side->inner_machine.machine.active_writes_declaration = ((const SideMachine *)table[0])->machine.active_writes_declaration;
+    memcpy(side->inner_machine.machine.active_measures, ((const SideMachine *)table[0])->machine.active_measures,
+           sizeof side->inner_machine.machine.active_measures);
+    side->inner_machine.machine.active_throws = ((const SideMachine *)table[0])->machine.active_throws;
     return side->inner.table;
 }
 
@@ -399,7 +402,8 @@ static void read_fields(Type *type) {
     for (int64_t index = 0; index < type->field_count; index++) {
         type->fields[index].name = read_text();
         type->fields[index].type = read_number();
-        if (type->fields[index].name->count > 0) type->shown_count = index + 1;
+        // The value in the box of a shared variable is the only field, and it has no name.
+        if (type->fields[index].name->count > 0 || type->field_count == 1) type->shown_count = index + 1;
     }
 }
 

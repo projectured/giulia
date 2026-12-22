@@ -281,29 +281,6 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- comparison
 
-# `==` of two tuples: each pair of parts is equal. Two tuples with different counts are not.
-function write_equal_tuples!(writer::LlvmWriter, left::String, right::String, left_type::Int, right_type::Int)::String
-    names = writer.checker.program.names
-    parts = get_part_types(names, left_type)
-    others = get_part_types(names, right_type)
-    if length(parts) != length(others)
-        return "false"
-    end
-    result = "true"
-    for index in 1:length(parts)
-        part = write_part!(writer, left, left_type, index)
-        other = write_part!(writer, right, right_type, index)
-        is_equal = "true"
-        if is_tuple_type(names, parts[index])
-            is_equal = write_equal_tuples!(writer, part, other, parts[index], others[index])
-        else
-            is_equal = write_equal_values!(writer, part, other, parts[index])
-        end
-        result = add_value!(writer, ["and i1 ", result, ", ", is_equal])
-    end
-    return result
-end
-
 # `===` of two tuples: each pair of parts is the same.
 function write_identical_tuples!(writer::LlvmWriter, left::String, right::String, left_type::Int, right_type::Int)::String
     names = writer.checker.program.names
@@ -393,7 +370,7 @@ function write_tuple_loop!(writer::LlvmWriter, node::Node)
     has_pass = add_value!(writer, ["icmp ule i64 ", index, ", ", make_number_text(length(parts))])
     add_line!(writer, ["br i1 ", has_pass, ", label %body", number, ", label %end", number])
     add_label!(writer, "body", number)
-    write_loop_value!(writer, node, write_chosen_part!(writer, memory, type, index), find_common_type(parts))
+    write_loop_variable!(writer, node, write_chosen_part!(writer, memory, type, index), find_common_type(parts))
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     passed = add_value!(writer, ["load i64, ptr ", counter])
@@ -402,14 +379,15 @@ function write_tuple_loop!(writer::LlvmWriter, node::Node)
     add_label!(writer, "end", number)
 end
 
-# Give the variable of a loop its value for a pass, and the variables of `for (a, b) in values` their parts.
-function write_loop_value!(writer::LlvmWriter, node::Node, value::String, type::Int)
+# Give the variables of `for (a, b) in values` the parts of the value of a pass. A name such as `_` is no variable.
+function write_loop_parts!(writer::LlvmWriter, node::Node, value::String, type::Int)
     checker = writer.checker
-    write_store_variable!(writer, node.target, write_converted!(writer, value, type, checker.variable_types[node.target]))
-    if node.name == 0
-        places = list_given_places(node)
-        for index in 1:length(places)
-            write_variable_part!(writer, places[index], write_read_part!(writer, node, value, type, index), get_read_type(checker, type, index))
+    places = list_given_places(node)
+    for index in 1:length(places)
+        part = write_read_part!(writer, node, value, type, index)
+        variable = places[index].target
+        if variable != 0
+            write_store_variable!(writer, variable, write_converted!(writer, part, get_read_type(checker, type, index), checker.variable_types[variable]))
         end
     end
 end
@@ -438,7 +416,7 @@ function write_read_part!(writer::LlvmWriter, node::Node, value::String, type::I
     return add_value!(writer, ["load ", llvm_type, ", ptr ", address])
 end
 
-# `a, b = value`. The places get their parts in the order that `check_taken_apart!` describes. Return the whole value.
+# `a, b = value`. The places get their parts in the order that `check_taken_apart!` describes, and a name such as `_` is no variable. Return the whole value.
 function write_taken_apart!(writer::LlvmWriter, node::Node)
     places = node.children[1].children
     source = node.children[2]
@@ -449,7 +427,9 @@ function write_taken_apart!(writer::LlvmWriter, node::Node)
         part = write_read_part!(writer, node, value, source.type, index)
         push!(parts, part)
         if places[index].kind == NODE_NAME
-            write_variable_part!(writer, places[index], part, get_read_type(writer.checker, source.type, index))
+            if places[index].target != 0
+                write_given_value!(writer, places[index].target, part, get_read_type(writer.checker, source.type, index))
+            end
         elseif has_values
             write_place!(writer, places[index], part, get_read_type(writer.checker, source.type, index))
         end
@@ -462,12 +442,4 @@ function write_taken_apart!(writer::LlvmWriter, node::Node)
         end
     end
     return value
-end
-
-# Give a variable a part. A name such as `_` is no variable.
-function write_variable_part!(writer::LlvmWriter, place::Node, part::String, type::Int)
-    if place.target != 0
-        write_store_variable!(writer, place.target, write_converted!(writer, part, type, writer.checker.variable_types[place.target]))
-        set_request_flag!(writer, place.target)
-    end
 end

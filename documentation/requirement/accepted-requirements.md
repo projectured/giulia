@@ -202,6 +202,12 @@ a condition is data of the store, a field of a thing, and that a method has it.
   declaration against an effect that it finds, so a test with an effect does not run unless it declares `outside_effect`. At the safety level 2,
   the run ends when such a method or test reaches a C function without the pure declaration
   ([decision 122](../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
+- A method in a cycle of calls declares that it ends, with a measure that gets smaller at each call inside of a call. A condition calls only
+  methods that end, so it can not run without end. At the safety level 2, the run ends when a measure does not get smaller
+  ([decision 138](../design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
+- A method declares that it gives the same result each time. The compiler refuses this against a step that can give another one, and at the safety
+  level 2 the run ends at such a step
+  ([decision 140](../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
 - The compiler checks 79 conditions of its own source
   ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in
@@ -223,7 +229,7 @@ need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
 ### GR-KEPT-GAIN
 
 A measured number does not get worse without a decision. The owner approved this requirement with the plan of the measures on 2026-12-20. A
-number that a change makes worse needs the word of the owner and a reason in its row of the table
+number that a change makes worse needs a reason in its row of the table, and a loss of more than 2 % in one land needs the word of the owner
 ([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
 The exact run before each land keeps the exact numbers. The run of the times of each day, which keeps the times, is open.
 

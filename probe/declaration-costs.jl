@@ -1,19 +1,36 @@
-# Measure 3 of the steps 2 and 3 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact at
+# Measure 3 of the steps 2 to 6 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact at
 # the safety level 2, against the same call at level 0. The limit is 2 times.
 #
 # At level 2, the code of a method that declares `no_outside_effect` keeps the word `active_declaration` of the machine, writes its own slot
 # there, and writes the old value back at its end. The code of a method that declares `reads_only` also asks the machine for a number of the
-# content of each argument, at its start and at its end. At level 0 the method has none of this code. The probe builds each program into
-# executables at both levels, and a third executable at level 2 from the program without the `declares`:
+# content of each argument, at its start and at its end. The code of a method that declares `ends` computes its measure, walks from the word
+# of the machine for its group of methods to the record of the nearest call of the same method, compares the two measures, and keeps a record
+# of its own in its frame. The code of a `while` with a measure computes the measure at each pass and compares it with that of the pass before. The code
+# of a method that declares `throws_nothing` or `throws` keeps a record in its frame with the declared types, and only a throw reads it. At
+# level 0 the method has none of this code. The probe builds each program into executables at both levels, and a third
+# executable at level 2 from the program without the `declares`:
 #
 #   selects      the method declares `no_outside_effect` and calls a function with a value of an open type, so the call selects its method
 #                when the program runs. This is the call for which a declaration counts, because the compiler can not say what it reaches.
 #   leaf         the method declares `no_outside_effect`, computes a number and calls nothing.
+#   same nested  the method of `selects` runs inside of a method that declares `same_result`, so each pass has two methods that declare.
+#   number       the program asks for the number of a struct that can change, and declares nothing. The machine reads the word at each level.
 #   reads small  the method declares `reads_only`, and its arguments are a value of an open type and a struct with two numbers.
 #   reads first  the method declares `reads_only`, gets an array of 1,000 numbers, and reads one of them.
 #   reads sum    the method declares `reads_only`, gets an array of 1,000 numbers, and adds them all.
+#   ends self    the method declares `ends` and calls itself two times, so its calls are a tree. The record of the nearest call is one step away.
+#   ends pair    two methods call each other, and one of them declares `ends`. At level 0 each call is the last work of its method.
+#   ends far     a method that declares `ends` runs inside of 1 to 1,000 calls of another method that declares `ends`. The two methods are
+#                in two groups, so the walk passes no record of these calls.
+#   loop search  the `while` of a binary search in an array of 1,024 numbers declares `ends`, so a call has about 10 passes.
+#   loop sum     the `while` that adds the 1,000 numbers of an array declares `ends`.
+#   throws small the method declares `throws_nothing` and reads one number of an array. It is the smallest method that needs the declaration.
+#   throws open  the method declares `throws_nothing` and calls a function with a value of an open type.
+#   throws catch the method declares `throws, BoundsError`, and each second call throws one, which its caller catches.
 #
-# Run: julia --startup-file=no --project probe/declaration-costs.jl
+# Run: julia --startup-file=no --project probe/declaration-costs.jl [<program> ...]
+#
+# With the names of some programs, such as `ends-self ends-far`, the probe runs only these.
 #
 # The probe works in /var/tmp/giulia-declaration-costs, and removes the folder at its end.
 
@@ -85,6 +102,26 @@ const SELECTS = """
             total = total + read_declared(sources[1 + rem(index, 2)])
         end
         return rem(total, 200)
+    end
+    """
+
+const SAME_NESTED = replace(SELECTS, "function run_loop" => """
+    function read_same(source::Source)
+        declares(same_result)
+        return read_declared(source)
+    end
+    function run_loop""", "total + read_declared(" => "total + read_same(")
+
+const NUMBER = """
+    mutable struct Tally
+        total::Int
+    end
+    function run_loop(arguments::Vector{String})::Int
+        tally = Tally(length(arguments))
+        for index in 1:(200000000 + length(arguments))
+            tally.total = tally.total + Int(objectid(tally) & UInt64(1))
+        end
+        return rem(tally.total, 200)
     end
     """
 
@@ -176,7 +213,168 @@ make_array_program(body::String, count::Int) = """
 const READS_FIRST = make_array_program("    return numbers[1] + read_source(source)", 2000000)
 const READS_SUM = make_array_program("    sum = read_source(source)\n    for number in numbers\n        sum = sum + number\n    end\n    return sum", 2000000)
 
-remove_declaration(program::String) = replace(program, r"    declares\([a-z_]+\)\n" => "")
+const ENDS_SELF = """
+    function count_nodes(depth::Int)::Int
+        declares(ends, measure = depth)
+        if depth <= 1
+            return 1
+        end
+        return count_nodes(depth - 1) + count_nodes(depth - 2) + 1
+    end
+    function run_loop(arguments::Vector{String})::Int
+        total = 0
+        for index in 1:(1000 + length(arguments))
+            total = rem(total + count_nodes(22 + length(arguments)), 1000000)
+        end
+        return rem(total, 200)
+    end
+    """
+
+const ENDS_PAIR = """
+    function is_even(number::Int)::Bool
+        declares(ends, measure = number)
+        if number == 0
+            return true
+        end
+        return is_odd(number - 1)
+    end
+    function is_odd(number::Int)::Bool
+        if number == 0
+            return false
+        end
+        return is_even(number - 1)
+    end
+    function run_loop(arguments::Vector{String})::Int
+        total = 0
+        for index in 1:(4000000 + length(arguments))
+            if is_even(40 + rem(index, 7) + length(arguments))
+                total = total + 1
+            end
+        end
+        return rem(total, 200)
+    end
+    """
+
+const ENDS_FAR = """
+    function walk_down(depth::Int, value::Int)::Int
+        declares(ends, measure = depth)
+        if depth <= 0
+            return read_leaf(value)
+        end
+        return rem(walk_down(depth - 1, value) + read_leaf(depth), 1000000)
+    end
+    function read_leaf(value::Int)::Int
+        declares(ends, measure = 1)
+        return value * 2 + 1
+    end
+    function run_loop(arguments::Vector{String})::Int
+        total = 0
+        for index in 1:(100000 + length(arguments))
+            total = rem(total + walk_down(1000 + length(arguments), index), 1000000)
+        end
+        return rem(total, 200)
+    end
+    """
+
+const LOOP_SEARCH = """
+    function find_place(values::Vector{Int}, value::Int)
+        low = 1
+        high = length(values)
+        while low < high
+            declares(ends, measure = high - low)
+            middle = div(low + high, 2)
+            if values[middle] < value
+                low = middle + 1
+            else
+                high = middle
+            end
+        end
+        return low
+    end
+    function run_loop(arguments::Vector{String})::Int
+        values = Int[]
+        for index in 1:1024
+            push!(values, index * 3)
+        end
+        total = 0
+        for index in 1:(4000000 + length(arguments))
+            total = rem(total + find_place(values, rem(index * 7919, 3072)), 1000000)
+        end
+        return rem(total, 200)
+    end
+    """
+
+const LOOP_SUM = """
+    function sum_values(values::Vector{Int})
+        total = 0
+        index = 1
+        while index <= length(values)
+            declares(ends, measure = length(values) - index)
+            total = total + values[index]
+            index = index + 1
+        end
+        return total
+    end
+    function run_loop(arguments::Vector{String})::Int
+        values = Int[]
+        for index in 1:(1000 + length(arguments))
+            push!(values, index)
+        end
+        total = 0
+        for index in 1:(300000 + length(arguments))
+            values[1] = index
+            total = rem(total + sum_values(values), 1000000)
+        end
+        return rem(total, 200)
+    end
+    """
+
+const THROWS_SMALL = """
+    function read_value(values::Vector{Int}, index::Int)
+        declares(throws_nothing)
+        return values[index]
+    end
+    function run_loop(arguments::Vector{String})::Int
+        values = Int[]
+        for index in 1:(1000 + length(arguments))
+            push!(values, index)
+        end
+        total = 0
+        for index in 1:(200000000 + length(arguments))
+            total = total + read_value(values, 1 + rem(index, 1000))
+        end
+        return rem(total, 200)
+    end
+    """
+
+const THROWS_OPEN = replace(SELECTS, "declares(no_outside_effect)" => "declares(throws_nothing)")
+
+const THROWS_CATCH = """
+    function read_value(values::Vector{Int}, index::Int)
+        declares(throws, BoundsError)
+        return values[index]
+    end
+    function read_or_zero(values::Vector{Int}, index::Int)
+        try
+            return read_value(values, index)
+        catch
+            return 0
+        end
+    end
+    function run_loop(arguments::Vector{String})::Int
+        values = Int[]
+        for index in 1:(1000 + length(arguments))
+            push!(values, index)
+        end
+        total = 0
+        for index in 1:(4000000 + length(arguments))
+            total = total + read_or_zero(values, 1 + rem(index, 2) * 5000)
+        end
+        return rem(total, 200)
+    end
+    """
+
+remove_declaration(program::String) = replace(program, r"    declares\([^\n]*\)\n" => "")
 
 "The median and the range of the runs of each executable of a program, in turns: level 2, level 0, and level 2 without the `declares`."
 function compare_levels(giulia::String, name::String, program::String)
@@ -195,7 +393,11 @@ function run_measure()
     mkpath(WORK)
     try
         giulia = Giulia.build_server(joinpath(WORK, "build"))
-        for (name, program) in (("selects", SELECTS), ("leaf", LEAF), ("reads-small", READS_SMALL), ("reads-first", READS_FIRST), ("reads-sum", READS_SUM))
+        for (name, program) in (("selects", SELECTS), ("leaf", LEAF), ("same-nested", SAME_NESTED), ("number", NUMBER),
+                                ("reads-small", READS_SMALL), ("reads-first", READS_FIRST), ("reads-sum", READS_SUM),
+                                ("ends-self", ENDS_SELF), ("ends-pair", ENDS_PAIR), ("ends-far", ENDS_FAR), ("loop-search", LOOP_SEARCH), ("loop-sum", LOOP_SUM),
+                                ("throws-small", THROWS_SMALL), ("throws-open", THROWS_OPEN), ("throws-catch", THROWS_CATCH))
+            isempty(ARGS) || name in ARGS || continue
             level_2, level_0, without = compare_levels(giulia, name, program)
             println("$name: level 2 ", format_time(level_2), ", level 0 ", format_time(level_0), ", level 2 without the `declares` ", format_time(without),
                     "; level 2 against level 0: ", round(first(level_2) / first(level_0); digits = 2), " times")

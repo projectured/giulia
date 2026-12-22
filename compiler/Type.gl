@@ -71,13 +71,72 @@ function get_closure_method(names::TextTable, type::Int)
     return get_number!(names, get_text_part(text, find_comma(text, 1) + 2, ncodeunits(text) - 1))
 end
 
+# The closures of a request belong to a method whose name is `request ` and the text of the request, two letters from `a` to `p` for each byte. So the type of
+# a closure, such as `Closure{1, request hihi}`, has all that the compiler needs to make its code again, in a later request and in a newer program. The letters
+# hide the braces and the commas of the text.
+const REQUEST_METHOD_START = "request "
+
+function is_request_method(names::TextTable, slot::Int)
+    return starts_with(get_text(names, slot), REQUEST_METHOD_START)
+end
+
+# The name of the method of a request with a text.
+function make_request_method(names::TextTable, text::String)
+    bytes = UInt8[]
+    append_text!(bytes, REQUEST_METHOD_START)
+    for index in 1:ncodeunits(text)
+        byte = Int(get_byte(text, index))
+        append_byte!(bytes, 97 + div(byte, 16))
+        append_byte!(bytes, 97 + rem(byte, 16))
+    end
+    return get_number!(names, make_text(bytes))
+end
+
+# The text of the request that a method belongs to.
+function get_request_text(names::TextTable, method::Int)
+    text = get_text(names, method)
+    bytes = UInt8[]
+    index = ncodeunits(REQUEST_METHOD_START) + 1
+    while index < ncodeunits(text)
+        append_byte!(bytes, 16 * (Int(get_byte(text, index)) - 97) + Int(get_byte(text, index + 1)) - 97)
+        index = index + 2
+    end
+    return make_text(bytes)
+end
+
 # The name of the function that has the type `Typeof{width}`.
 function get_named_function(names::TextTable, type::Int)
     text = get_text(names, type)
     return get_number!(names, get_text_part(text, ncodeunits(NAMED_FUNCTION_TYPE_START) + 1, ncodeunits(text) - 1))
 end
 
-# A text in which each type of a function is as a person reads it: `closure 1 of f(Int)` for `Closure{1, f(Int)}`, and `typeof(width)` for `Typeof{width}`.
+# A variable that a closure shares with the code around it lies in a box: a value of a type such as `Shared{Int}`, which is a struct that can change, with
+# one field. No program can name this type.
+const SHARED_TYPE_START = "Shared{"
+
+function is_shared_type(names::TextTable, type::Int)
+    return starts_with(get_text(names, type), SHARED_TYPE_START)
+end
+
+# The type of the box of a variable with a type.
+function make_shared_type(names::TextTable, content::Int)
+    return get_number!(names, combine_texts([SHARED_TYPE_START, get_text(names, content), "}"]))
+end
+
+# The type of the variable that lies in a box.
+function get_shared_content(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return get_number!(names, get_text_part(text, ncodeunits(SHARED_TYPE_START) + 1, ncodeunits(text) - 1))
+end
+
+function make_shared_tree(names::TextTable, type::Int)
+    children = Node[]
+    add_field!(children, names, "value", get_shared_content(names, type))
+    return make_node(NODE_MUTABLE_STRUCT, type, children)
+end
+
+# A text in which each type of a function is as a person reads it: `closure 1 of f(Int)` for `Closure{1, f(Int)}`, `closure 1 of a request` for a closure of a
+# request, and `typeof(width)` for `Typeof{width}`.
 function show_function_types(text::String)
     if find_byte(text, 123) == 0
         return text
@@ -95,6 +154,12 @@ function show_function_types(text::String)
             append_text!(bytes, " of ")
             push!(ends, "")
             index = comma + 2
+            if has_text_at(text, index, REQUEST_METHOD_START)
+                append_text!(bytes, "a request")
+                while get_byte(text, index) != 125
+                    index = index + 1
+                end
+            end
         elseif has_text_at(text, index, NAMED_FUNCTION_TYPE_START)
             append_text!(bytes, "typeof(")
             push!(ends, ")")
