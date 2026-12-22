@@ -614,6 +614,58 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         end
     end
 
+    @testset "an address comes only from C, and `===` of two types of addresses is always false" begin
+        address_rule = "`Ptr{T}` is the address of a value of C: `T` is a type of numbers, `Cvoid`, another address, or a struct that can not change and has only fields of these types"
+        for (statement, message) in (
+                "y = p === C_NULL" => "`===` finds a Ptr{Int32} and a Ptr{Nothing} always different; write `==` to compare the two addresses",
+                "y = p !== q" => "`!==` finds a Ptr{Int32} and a Ptr{Row} always different; write `!=` to compare the two addresses",
+                "y = p == 0" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Ptr{Int32} and Int",
+                "y = Ptr{UInt8}(x)" => "Ptr{UInt8} needs another address, x gives Int; an address comes only from C, and a call of C takes an array or a text itself",
+                "y = Ptr{Int}(v)" => "Ptr{Int} needs another address, v gives Vector{Int}; an address comes only from C, and a call of C takes an array or a text itself",
+                "y = Ptr{UInt8}(a)" => "Ptr{UInt8} needs a value of an exact type, a gives Any; test it with `isa` first",
+                "y = p + 1.5" => "`+` moves an address by a whole number of bytes, as in `address + 4`, it gets Ptr{Int32} and Float64",
+                "y = 1 + p" => "`+` moves an address by a whole number of bytes, as in `address + 4`, it gets Int and Ptr{Int32}",
+                "y = p - p" => "`-` moves an address by a whole number of bytes, as in `address + 4`, it gets Ptr{Int32} and Ptr{Int32}",
+                "y = p + a" => "`+` needs a value of an exact type, a gives Any; test it with `isa` first",
+                "y = p * 2" => "`*` needs two numbers of one type, it gets Ptr{Int32} and Int",
+                "y = p < q" => "`<` needs two numbers of one type, it gets Ptr{Int32} and Ptr{Row}",
+                "y = Int32(p)" => "Int32 needs a number or a character, p gives Ptr{Int32}",
+                "p = q" => "p is Ptr{Int32}, q gives Ptr{Row}",
+                "y = Ptr{Nobody}[]" => "there is no type Nobody",
+                "y = Ptr{Table}(p)" => "Table is no type of a value of C; $address_rule",
+                "y = Ptr{Ptr{Named}}[]" => "Named is no type of a value of C; $address_rule",
+                "y = Ptr{Shape}(p)" => "Shape is no type of a value of C; $address_rule",
+                "ccall((:free, LIBC), Cvoid, (Ptr{Cvoid},), \"a\")" => "C needs Ptr{Nothing}, the value gives String",
+                "ccall((:free, LIBC), Cvoid, (Ptr{Cint},), x)" => "C needs Ptr{Int32}, x gives Int",
+                "ccall((:free, LIBC), Cvoid, (Ptr{Cint},), [\"a\"])" => "C needs Ptr{Int32}, the value gives Vector{String}",
+                "ccall((:abs, LIBC), Cint, (Cint,), p)" => "C needs Int32, p gives Ptr{Int32}")
+            text = """
+                const LIBC = "libc.so.6"
+                struct Row
+                    count::Cint
+                    next::Ptr{Row}
+                end
+                struct Named
+                    row::Row
+                    name::String
+                end
+                mutable struct Table
+                    count::Int
+                end
+                abstract type Shape end
+                function f(p::Ptr{Cint}, q::Ptr{Row}, x::Int, v::Vector{Int}, a::Any)
+                    $statement
+                end
+                """
+            @test find_check_errors(text) == Dict("f(Ptr{Int32}, Ptr{Row}, Int, Vector{Int}, Any)" => [(2, message)])
+        end
+        @test find_check_errors("struct A\n b::Ptr{B}\nend") == Dict("A" => [(2, "there is no type B")])
+        @test find_check_errors("mutable struct B\n x::Int\nend\nstruct A\n b::Ptr{B}\nend") == Dict("A" => [(2, "B is no type of a value of C; $address_rule")])
+        # A struct can hold the address of a value of its own type, and Julia needs each of two structs before the other one here.
+        @test isempty(find_check_errors("struct A\n next::Ptr{A}\nend\nfunction f(a::A)\n return a.next == C_NULL\nend"))
+        @test !isempty(find_check_errors("struct A\n b::Ptr{B}\nend\nstruct B\n a::Ptr{A}\nend"))
+    end
+
     @testset "a test gives a Bool" begin
         @test find_check_errors("function test_f()\n return 1\nend") == Dict("test_f()" => [(1, "a test gives a Bool, test_f() gives Int")])
         @test isempty(find_check_errors("function test_f(x::Int)\n return 1\nend"))

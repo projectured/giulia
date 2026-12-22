@@ -1,6 +1,6 @@
 # A program opens a window
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Step 1 is done. Step 2 needs no other plan. Step 4 needs the type
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 and 2 are done. Step 3 needs no other plan. Step 4 needs the type
 > parameters, which are step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
 
 ## 1. The goal
@@ -222,9 +222,20 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   - The test takes 3.4 to 4.0 s with 2 cores, beside other work. The start of the server takes 1.9 s of it, as in each other test with a server. So measure 4
     does not hold on such a machine. Step 3 measures it alone, with 8 cores.
   - The test uses 0.7 % of the budget of all test files. One file can use 13 %.
-- [ ] **Step 2: addresses and the names of C.** Section 5.1, the forms of step 2 in section 4, and their messages.
+- [x] **Step 2: addresses and the names of C.** Section 5.1, the forms of step 2 in section 4, and their messages.
   *Done when* each form gives the result of stock Julia in `LanguageProgram.gl`, each message has a test, both servers give the same answers, and an instance, the
   state of `giulia run` and an executable hold an address.
+  **Done on 2026-12-22** ([decision 128](../../documentation/design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
+  What the work found and decided, as proposals of the assistant:
+  - `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia, so `show` prints `Ptr{Nothing}`.
+  - A plain struct is a target of an address in this step already, and an array of plain structs goes to C. So the program of the window has its structs with
+    the names of their fields, such as `Rectangle`, and gives C `[rectangle]`. Step 3 adds the reads and the writes.
+  - A struct can hold an address of its own type. The checker finds from the trees of the structs that a struct is plain, because its layout needs this answer.
+  - `n + address` and `address - address` get the message of `address + n`. Julia has both, and the editor uses neither.
+  - `address === other` with two types is an error with the way around it. Julia gives `false`.
+  - The names of C are those of Linux on an x86-64 processor: `Cchar` is `Int8`, and `Clong` is `Int`.
+  - The state of `giulia run` found a fault that was older than this step: the server in the language read past the end of a list of sizes for a state with a
+    `Symbol`. The list has a size for each type now, and a test runs such a state in both servers.
 - [ ] **Step 3: the memory of C.** Sections 5.3 and 5.4, plain structs, and the forms of step 3.
   *Done when* a small C library and a program exchange 1,000 random plain structs with the values and the layout of stock Julia, `explain --facts` gives the
   table of section 5.4, a test shows that a read of a wrong address gives `crashed`, and measures 1 to 4 hold.
