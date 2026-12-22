@@ -286,15 +286,21 @@ for an `Item`". What is behind the slot is one method, or the code that selects 
 
 ## 20. A closure is named by its place
 
-**Planned** for the language of the editor, in [its plan](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md).
-**A proposal.** The type of a closure is its function and its number there,
-with the types that it captures. Its value holds the slot of its code.
+**Built** in part 2 of step 3 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **A proposal** of the assistant.
+The type of a closure is the slot of its method and its number in the text there: `Closure{1, make_adder(Int)}`. An answer shows it as
+`closure 1 of make_adder(Int)`. A value of this type holds the variables that the closure uses, in the order of their first use, and nothing else.
 
-- **Why:** a new body of a closure changes one function. The code of a function that takes closures is the same
-  for all closures that give one type.
+- **The check of the method checks each closure in place,** with the types that the variables have there. `ASK_CLOSURE` gives the slot of the code of one closure
+  and its variables, so the code of a closure reads only its own part of the tree and this answer.
+- **Why:** a new body of a closure compiles one function, the code of this closure. The code of a function that takes closures is the same
+  for all closures.
 - **Rejected:** a type that holds the text of the closure. The function that takes it was then compiled again
-  after each edit.
-- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl).
+  after each edit. **Rejected:** the check of a closure as a question of its own, which asks for the types of the variables. The method asks for the result
+  type of the closure, so the two wait for each other.
+- **Cost:** the number of a closure moves when a new closure comes before it. So an update of an instance is refused when a variable can hold a closure, until part 4
+  of the step compares the closures of the two programs.
+- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl), and [ClosureTest.jl](../../test/ClosureTest.jl), which compares programs with closures with stock Julia.
 
 ## 21. The use of a field reads only this field
 
@@ -1538,7 +1544,7 @@ this type:
 | --- | --- |
 | text | the hash of its bytes, as the text table of the compiler computes it, so two texts with the same bytes have the same number |
 | array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
-| number, `Bool`, `Ptr{UInt8}` | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
+| number, `Bool`, address of C | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
 | struct that can not change | its type number ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)), mixed with the number of each field, so two such structs with the same fields have the same number |
 
 - **Why:** Julia promises the same. A value that can change has a number of its own, and each other value gets its number from its contents. Julia
@@ -1581,7 +1587,7 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
 *open* types: their values can have more than one type. A value in a place of an open type is an address with the number of its type in the 8 bytes before it.
 
 - **A text, an array and a struct that can change** are such an address already.
-- **A number, a `Bool`, `Ptr{UInt8}`, a type and a struct that can not change** get a box: a new value in a page with the number of its type and the value. Its description is
+- **A number, a `Bool`, an address of C, a type and a struct that can not change** get a box: a new value in a page with the number of its type and the value. Its description is
   that of its type.
 - **`nothing`** is a constant in the code of each function that uses it, outside the pages. `x === nothing` tests the type, so two copies give the same answer.
 - **A value of `DataType`** is the address of the description of its type. So `typeof(x)` reads the number of the type before the value, and takes the entry of its slot.
@@ -2570,6 +2576,57 @@ and its last 4,950 bytes, with whole UTF-8 characters.
 - **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
   shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
+## 125. A copy of an instance is an instance
+
+**Built** in step 2 of [the plan of the copy](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md)
+([InstanceRun.c](../../runtime/InstanceRun.c), [Instance.gl](../../server/Instance.gl), [instance.md](../package/runtime/instance.md#a-copy)). **The owner**,
+on 2026-12-22, on proposals of the assistant. `giulia copy-instance <name> <new name>` makes a copy of an instance with all its variables. The copy has a name
+of its own, and each command of an instance works on it. `giulia update <name> --branch <branch>` gives an instance the program of another branch.
+
+- **How:** the instance makes a copy of its process with `fork`, as it does for the backup before each request. The copy takes a socket file and a control
+  socket of its own, which the request made and gave to the instance. It searches its memory, and then answers the request. The instance does not wait for it.
+- **Why:** a table that took 3 s to make can then serve five versions of a function, each in a process of its own. An edit that is wrong ends or changes
+  only the copy. A copy costs only the pages that one of the two processes writes.
+- **The life:** a copy ends with `giulia stop`, with its branch or with the server. It has no pause of one hour, because the copy can be the way back to older
+  data. `giulia instances` shows its origin and its own memory.
+- **The memory:** a copy is refused when the machine has less free memory than the process of the instance uses. The system ends no copy to make room, because a copy
+  can hold the only values that are right.
+- **Rejected:** commands of their own for a try and for a question, because they repeat `copy-instance`, `evaluate` and `stop` with all their options. Also
+  rejected: the branch as an option of `copy-instance`, because the program of an instance then changes in two ways.
+- **Cost:** a search moves no value out of a page that both processes have, so while a copy lives, the instance can keep pages with few values
+  ([decision 97](#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). A copy that nobody stops keeps this memory.
+- **Shown by:** the tests of [InstanceTest.jl](../../test/InstanceTest.jl) with a copy, one of them with a kill at each point, and the test "five copies of an
+  instance run the programs of five branches, and the instance stays as it was" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+
+## 128. An address comes only from C, and `Ptr{T}` is a type as `Vector{T}` is
+
+**Built** in step 2 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([Type.gl](../../compiler/Type.gl),
+[Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [CFunction.gl](../../compiler/CFunction.gl)). **Proposals** 1 to 4 and 7 of
+the plan, which the owner approved on 2026-12-22. The other points are proposals of the assistant in the work on the step.
+
+- **The value.** An address is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. A program can make none
+  from a number or from its own array.
+- **The type.** `Ptr{T}` has the name of `T` in its text, so a rename of a struct changes no use of `Ptr{Row}`. `T` is a type of numbers, `Cvoid`, another
+  address, or a plain struct: a struct that can not change and has only fields of these types and other plain structs. The checker finds this from the trees of
+  the structs and not from their layouts, so a struct can hold an address of its own type.
+- **The names of C**, such as `Cint`, are other names of the types of numbers. The reader puts the type into the program, so `show` prints `Int32`.
+  `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia.
+- **The operations** are those of Julia: `address + n` counts bytes for each type, `==` compares two addresses of two types, and `Ptr{T}(address)` changes only
+  the type. `Int(address)` gives its bits without a check. `===` of addresses of two types is always `false`, and the checker refuses it with the way around it.
+- **Why only from C:** the store keeps the result of a test that reached no C function without the pure declaration. An own array has another address in each
+  run. So `pointer(values)` could give such a test another result each time, and the store would keep the first one. With this rule, the record of a test
+  needs no new part.
+- **Why the names of C are only names:** Julia has one type with two names too. Each part of the compiler that compares two types then knows one of them.
+- **Rejected:** `pointer(values)` and `Ptr{T}(n)`, for the reason above. Also rejected: a type `Ptr` without a target, because `unsafe_load` needs the type of the
+  value. Also rejected: a mark at a struct that C knows, because the layout of a plain struct is that of C already. Also rejected: a struct by value in a call
+  of C. The rules of the processor for it are long, and the editor has one such call, with a struct of 4 bytes, which is a `UInt32` for C.
+- **Cost:** a C function that wants a place for a struct gets an array with one element until the program has `Ref`. The names of C hold only for Linux on an
+  x86-64 processor, where `Cchar` is `Int8` and `Clong` is `Int`.
+- **Shown by:** the functions `run_addresses`, `run_address_places`, `run_c_types` and `run_c_arrays` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which
+  give the results of stock Julia, the test "an address comes only from C, and `===` of two types of addresses is always false" of
+  [CheckerTest.jl](../../test/CheckerTest.jl), the test "a struct behind an address of C" of [BinderTest.jl](../../test/BinderTest.jl), and
+  [WindowTest.jl](../../test/WindowTest.jl).
+
 ## 130. A run process that prints for the person itself keeps the names of each block of methods beside its table
 
 **Built** in part 6.1 of the plan
@@ -2634,6 +2691,34 @@ end
 - **Shown by:** "a function that gives no value" of [CheckerTest.jl](../../test/CheckerTest.jl), `run_methods_without_value` of
   [LanguageProgram.gl](../../test/LanguageProgram.gl), and the random programs of the language, whose functions with many methods can have a method that never
   comes back.
+
+## 132. The call of a value finds its code in the description of the type of the value
+
+**Built** in part 2 of step 3 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **A proposal** of the assistant. That a
+used result needs a `return` is the decision of **the owner** of [decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none), and **the owner** added
+`value::Type` to the step on 2026-12-22.
+
+```julia
+struct Cell
+    compute::Function
+end
+function read(cell::Cell, item::Int)
+    return cell.compute(item)::Int
+end
+```
+
+- **Each value of an open type has the number of its type before it.** The description of the type has a list of calls: for each number of arguments, the slot of
+  an entry `called …`, which gets each argument as a pointer. The code of `read` is the same for each function in the field.
+- **A direct call when the compiler knows the function:** `add = x -> x + 1` and then `add(2)` calls the code of the closure, and a small closure is copied into its caller.
+- **The result has the type `Any`,** and `value::Type` makes it exact again. A value of another type throws the `TypeError` of Julia.
+- **A function without a value** gives its caller the address 0. The caller stops the run only when it uses the result. No `catch` takes this stop, because no program of Julia has it.
+- **Why:** a new closure adds one description and changes no list, so an edit of one function compiles nothing in the functions that call values.
+- **Rejected:** the table of the selections, with one row for each type of a closure. [closure-costs.c](../../probe/closure-costs.c) shows the same time for a call, 2.5 ns against
+  2.6 ns for one closure and 15.3 ns against 15.4 ns for 400 closures, and each new closure then changes the list of the methods.
+  **Rejected:** a slot of the caller for each type of a closure that it gets, as Julia makes them. One function then has more than one code.
+- **Cost:** a call of one of 2 closures in an array needs 8.4 ns, and 6.4 ns in Julia. A function as a value reaches all its methods, so all of them compile before a test that uses it runs.
+- **Shown by:** [ClosureTest.jl](../../test/ClosureTest.jl), and the three tests about closures of [CheckerTest.jl](../../test/CheckerTest.jl).
 
 ## Open decisions
 

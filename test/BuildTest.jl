@@ -280,6 +280,56 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable calls closures and functions as values, and names them in the reason of its end" begin
+        program = """
+            struct Cell
+                name::String
+                compute::Function
+            end
+            function double(value::Int)
+                return 2 * value
+            end
+            function find_action(name::String, limit::Int)
+                if name == "add"
+                    return value -> value::Int + limit
+                elseif name == "double"
+                    return double
+                elseif name == "text"
+                    return value -> "a"
+                elseif name == "two"
+                    return (first, second) -> 1
+                end
+                return nothing
+            end
+            function call_all(arguments::Vector{String})::Int
+                cells = Cell[]
+                for name in arguments
+                    push!(cells, Cell(name, () -> find_action(name, length(cells))))
+                end
+                total = 1
+                for cell in cells
+                    total = total + cell.compute()(total)::Int
+                end
+                return total
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "call-all")
+                @test first(send("build", "main", "call_all(Vector{String})", path)) == 0
+                # The total is 1, then 1 + (1 + 2), and then 4 + 2 * 4.
+                @test run_file(`$path add double`) == (12, "", "")
+                for (name, reason) in ("text" => "the value has the type String, and its place needs a value of the type Int64",
+                                       "two" => "no method fits the call of closure 3 of find_action(String, Int) with 1 value",
+                                       "none" => "no method fits the call of a value of the type Nothing, which is no function")
+                    code, output, errors = run_file(`$path $name`)
+                    @test (code, output) == (1, "") && startswith(errors, "call-all: $reason\n")
+                end
+            end
+        end
+    end
+
     @testset "the arguments of the command line are values of their types" begin
         program = """
             struct Held <: Exception

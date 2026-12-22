@@ -120,8 +120,9 @@ end
 
 # The kinds of types in `runtime/TracedRun.h`.
 const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3, "Int32" => 4, "UInt32" => 5, "UInt64" => 6, "Int8" => 7, "Int16" => 8,
-                        "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15, "Ptr{UInt8}" => 16,
+                        "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
                         "DataType" => 21)
+const KIND_ADDRESS = 16
 const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION = 17, 18, 19, 20, 22
 
 """
@@ -168,6 +169,12 @@ function list_type_fields(checked::CheckedProgram, type::String)
     end
 end
 
+"The type that the code of a closure gives."
+find_closure_result_type(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    questions = use_questions!(checked)
+    return find_name(questions, read_answer(questions, slot).result_type)::String
+end
+
 "The arguments of the code of a closure. The first one is the closure."
 list_closure_arguments(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
     (; program) = use_questions!(checked)
@@ -181,6 +188,7 @@ function get_type_kind(program::Program, type::String)
     definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
+    startswith(type, "Ptr{") && return KIND_ADDRESS
     return get(TYPE_KINDS, type, KIND_ARRAY)
 end
 
@@ -317,7 +325,8 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
     slots = filter(slot -> !is_made_slot(slot) || is_closure_slot(slot), traced_slots)
     get_arguments(slot) = is_select_slot(slot) ? [TypedName("argument $index", "Any", 0) for index in 1:last(select_signatures[slot])] :
                           is_closure_slot(slot) ? list_closure_arguments(traced.checked, slot) : program.definitions[slot].arguments
-    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) : checks[slot].result_type
+    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) :
+                            is_closure_slot(slot) ? find_closure_result_type(traced.checked, slot) : checks[slot].result_type
     signature_slots = [slots; sort!(collect(keys(select_signatures)))]
     foreach(slot -> add_type!(types, traced.checked, String(chopprefix(slot, Compiler.TYPE_SLOT_START))), type_slots)
     foreach(slot -> (add_type!(types, traced.checked, get_result_type(slot)); foreach(argument -> add_type!(types, traced.checked, argument.type), get_arguments(slot))),

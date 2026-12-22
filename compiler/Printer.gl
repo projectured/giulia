@@ -76,6 +76,8 @@ function get_printed_name(names::TextTable, name::Int)::String
     text = get_text(names, name)
     if is_vector_type(names, name)
         return combine_texts(["Vector{", get_printed_name(names, get_element_type(names, name)), "}"])
+    elseif is_address_type(names, name)
+        return combine_texts(["Ptr{", get_printed_name(names, get_address_target(names, name)), "}"])
     elseif is_union_type(names, name)
         members = String[]
         for member in get_member_types(names, name)

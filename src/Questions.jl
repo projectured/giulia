@@ -132,7 +132,8 @@ function make_check(questions::Questions, slot::String)
     definition isa Union{StructDefinition,AbstractTypeDefinition} && return StructCheck(errors, obstacle)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
-    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings)
+    value_slots = [program.names.texts[name] for name in answer.value_slots]
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots)
 end
 
 function read_answer(questions::Questions, slot::String)
@@ -212,7 +213,7 @@ whose answer is not valid is blocked by the definition of its method, which has 
 """
 function make_made_check(questions::Questions, slot::String)
     called_slots = filter(!=(slot), last(get_llvm_text(questions, slot)))
-    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [])
+    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [], [])
 end
 
 "The definition that blocks a slot without a definition, or `nothing`. The answer about the code of the slot read the answer about its function."

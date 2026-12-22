@@ -422,7 +422,7 @@ function write_slot_module(program::Program, slot::Int, checker::FunctionChecker
             push!(code.callers, "")
         end
     end
-    answer = FunctionAnswer(NAME_ANY, Int[], String[], 0, checker.called_slots, code, Int[], Int[], Int[], String[], String[])
+    answer = FunctionAnswer(NAME_ANY, Int[], String[], 0, checker.called_slots, code, Int[], Int[], Int[], String[], String[], Int[])
     module_writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
     add_function!(module_writer, answer, 1, "define ", " #0 ")
     text = ""

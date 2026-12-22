@@ -53,18 +53,19 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | `Symbol` | a name as a value, such as `:size`. Two symbols are equal when their texts are equal. A symbol prints as `repr` of Julia, such as `:size`, `:(==)` and `Symbol("a b")`. |
 | `Bool` | `true` or `false` |
 | `String` | a text. Its bytes do not change. |
-| `Ptr{UInt8}` | an address for C |
+| `Ptr{T}` | an address of C, where `T` is a type of numbers, `Cvoid`, another `Ptr`, or a plain struct. A *plain struct* can not change, and each of its fields has one of these types or is a plain struct. It has the layout of C. An address prints as in Julia, such as `Ptr{Int32}(0x00007f12a4c81010)` ([decision 128](../../design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)). |
 | the name of a struct | a struct of the program |
 | `Nothing` | the type of the value `nothing` |
 | `DataType` | the type of a type, such as the value of `typeof(value)` |
 | `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
-| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `UndefKeywordError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
+| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `TypeError`, `UndefKeywordError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
 | the name of an abstract type | each value of a struct below it |
 | `Any` | each value |
 | `Union{A,B}` | each value of one of the types |
 | `Vector{T}` | an array, where `T` is a type of the rows above or an array. An array of one type is no array of another one, as in Julia. |
-| `Cvoid` | only as the result type of a `ccall` |
+| `Cvoid` | the result type of a `ccall` without a result, and the target of an address without a type. `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia, and the program shows it so. |
+| `Cint`, `Cuint`, `Cshort`, `Cushort`, `Clong`, `Culong`, `Clonglong`, `Culonglong`, `Cchar`, `Cuchar`, `Csize_t`, `Cssize_t`, `Cfloat`, `Cdouble` | other names of the types of numbers, as Julia gives them on Linux with an x86-64 processor. The program holds the type itself, so it shows `Int32` for `Cint`. |
 
 `Any`, an abstract type and a union are *open* types: their values can have more than one type. Each other type is *exact*. An operation, a
 field need a value of an exact type. So a program tests a value of an open type before it uses it. A call with a value of an open type selects
@@ -117,9 +118,16 @@ place of an open type is an address also, and a number there gets a box
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | an error | `error(text)` throws an `ErrorException` with the text |
 | a call of C | `ccall((:name, LIBRARY), Result, (Type,), value)`, where `LIBRARY` is a constant with the name of the library |
+| an address of C | `C_NULL`, a `Ptr{Cvoid}`; `address + n` and `address - n`, which is `n` bytes away for each type; `Ptr{T}(address)`, the same address with another type; `==` and `!=`, also of addresses of two types; `Int(address)` and `UInt64(address)` |
 | the memory | `GC.gc()`, `objectid(value)`, `fix_address!(value)`, `free_address!(value)` ([memory.md](../runtime/memory.md)) |
 
-A call of C takes and gives only numbers, `Bool` and `Ptr{UInt8}`. A text or an array goes to C as `Ptr{UInt8}`.
+A call of C takes and gives only numbers, `Bool` and addresses. An argument with the type `Ptr{T}` takes an address of each type and an array of
+numbers, of addresses or of plain structs. A `Ptr{UInt8}` and a `Ptr{Int8}` also take a text. This is the rule of Julia. C gets a struct only by its
+address, so a program gives C an array with this struct as its element, such as `[rectangle]`.
+
+An address comes only from C. It is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. So a test
+that depends on an address reached a C function, and the server keeps no result of it
+([decision 128](../../design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
 
 `fix_address!` and `free_address!` are not functions of stock Julia. The file that gives a program to stock Julia defines them there, and
 they only keep the value alive ([decision 93](../../design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
@@ -229,14 +237,17 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
 | a call that selects its method and finds none, or two without a winner | `MethodError` | |
+| a call of a value that is no function, or of a function that does not take these values | `MethodError` | |
+| `value::Type` with a value of another type | `TypeError` | `func`, `context`, `expected`, `got` |
 | a C function or its library that the system does not have | `ErrorException` | `msg` |
 | a broken `requires` or `provides` | `ConditionError`, a type of the language that stock Julia does not have | `kind`: `:requires` when the caller is wrong, `:provides` when the method is wrong; `value`: what the method gave when the condition names it, else `nothing` |
 
 - **Three fields are not in the language yet:** `i` of a `BoundsError` and `args` of an `InexactError` or a `MethodError` are tuples, and `f` of a
-  `MethodError` is a function as a value. The compiler refuses to read them and names the plan that gives them. A program can not make a value of these three
+  `MethodError` can be a type, which is no value of its own yet. The compiler refuses to read them and names the plan that gives them. A program can not make a value of these three
   types itself. The print of such an exception shows what the field holds now: `BoundsError([5, 2, 3], 6)`, where Julia prints `BoundsError([5, 2, 3], (6,))`.
 - **`UndefKeywordError`** is only for a `throw` of the program. The compiler finds each call that does not give a keyword without a default value.
-- **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, and the exponent of a float outside of -4096 to 24576. A broken
+- **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, the exponent of a float outside of -4096 to 24576, and a use
+  of the result of a called value that gave none. A broken
   declaration ends the run too, because the program then states a wrong fact about itself. A full stack ends the run until part 3 of step 3 of
   [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) gives it its exception.
 - **A `ConditionError`** has no text for the program. The reason of a run that it ends names the condition and the method with the names of now, also
@@ -297,7 +308,7 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``a `finally` block runs to its end, so that it does not hide an exception`` | a `return`, `break` or `continue` that leaves the block of a `finally` |
 | ``` `rethrow()` is only in a `catch` block``` | `rethrow()` outside of a `catch` |
 | ``` `rethrow` takes no value; write `throw(exception)` for a new exception``` | `rethrow(value)` |
-| ``ErrorException is a type of the language`` | a definition with the name `Exception` or of an exception type of Julia |
+| ``ErrorException is a type of the language`` | a definition with the name of a type of the language, such as `Exception`, `Int` or `Cint`, and a variable with a name of C such as `Cint` |
 | ``the field i of BoundsError is not in the language yet, because …`` | a read of a field of an exception that needs a tuple or a function as a value |
 | ``BoundsError takes no values yet: the field i …`` | `BoundsError(…)`, `InexactError(…)` or `MethodError(…)`, whose values need these fields |
 | ``the operators are `+`, `-`, …`` | another operator |
@@ -312,9 +323,13 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``` `length` takes no keyword``` | a keyword in a call of a function of the language |
 | ``the call gives the keyword b two times`` | the same keyword two times in one call |
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
-| ``a function inside another one is not in the language yet`` | a closure or a local function |
-| ``the call of a value is not in the language yet`` | a call of a variable, a field or another value |
-| ``the type of a value, as `value::Type`, is not in the language yet`` | `value::Type` |
+| ``a local function is not in the language yet; …`` | `name(x) = value` inside a function |
+| ``the variable count can get another value after the closure is made, and this is not in the language yet; …`` | a closure that assigns a variable from outside, or a variable that gets a value behind the closure |
+| ``a closure in a request is not in the language yet; …`` | a closure in a request of an instance |
+| ``length is a function of the language, which is no value; …`` | a function of the language in the place of a value |
+| ``a call needs a function, size gives Int`` | a call of a value that is never a function |
+| ``closure 1 of f(Int) takes 1 values, the call gives 2`` | a call of a closure that the compiler knows, with another number of values. A value of a type that never fits gets ``the value 1 of closure 1 of f(Int) is Int, x gives String`` |
+| ``x gives Int, which is never a String`` | `x::String` for a value that never has this type |
 | ``Julia gives a function without a name no result type; …`` | `function (x)::Int` … `end` |
 | ``write a function inside another one as `argument -> value`, …`` | another form of closure or local function, such as one with `where` |
 | ``a function with a name is a statement; …`` | a local function in the place of a value |
@@ -327,22 +342,28 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``a condition and a `declares` hold no closure; …`` | a closure in a `requires`, a `provides` or a `declares` |
 | ``… needs a value of an exact type, … gives …; test it with `isa` first`` | a use of a value of an open type without a test |
 | ``a type is `Int`, `UInt8`, …`` | another type |
-| ``C takes and gives only numbers, `Bool` and `Ptr{UInt8}`; …`` | another type in a `ccall` |
+| ``C takes and gives only numbers, `Bool` and addresses; …`` | another type in a `ccall` |
+| ``C takes and gives a struct only by its address; …`` | a struct as a type in a `ccall`. A struct of at most 8 bytes can also go as a `UInt32` or a `UInt64`. |
+| `` `Ptr{T}` is the address of a value of C: …`` | `Ptr{T}` with another `T`, such as `Ptr{String}`, `Ptr{Bool}` or a struct that is not plain. For a struct, the message starts with its name. |
+| ``Ptr{UInt8} needs another address, x gives Int; …`` | `Ptr{T}(x)` with a number, an array or a text |
+| `` `+` moves an address by a whole number of bytes, as in `address + 4`, …`` | an address with another value than a whole number after it, `n + address`, and `address - address` |
+| `` `===` finds a Ptr{Int32} and a Ptr{Nothing} always different; write `==` …`` | `===` or `!==` of addresses of two types, such as `address === C_NULL` |
 
 The messages are constants at the start of [Parser.gl](../../../compiler/Parser.gl) and in [Reader.gl](../../../compiler/Reader.gl). The
 messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state, no closures that run, no type parameters of the program, no tasks and no `Dict`.
+The language has no macros, no global state, no variables that a closure changes, no type parameters of the program, no tasks and no `Dict`.
 Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
-| closures, type parameters, a function as a value | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| a variable that a closure changes, local functions, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| tuples, dictionaries, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| tuples, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| a read and a write of the memory of C, `Ref` | [a-program-opens-a-window.md](../../../plan/pending/a-program-opens-a-window.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | weak references, a full stack as an exception, the text of an exception (`showerror`), `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
@@ -374,6 +395,8 @@ Each of them has a plan:
 - A call with values of open types calls the run process each time, also when its table has the row. Part 6 of
   [the plan of the calls](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) measures whether the code of the caller must
   read the table itself.
+- An address has no `<`, a program can not write `n + address` or `address - address`, and `Ptr{T}(n)` of a number and `pointer(values)` do not exist.
+  Julia has all of them.
 - `hasmethod` stops the run for two methods without a winner, where Julia gives `false`. The rule of the language finds no winner for some pairs
   where Julia finds one, so it does not give `false`. With written types, the compiler refuses such a question.
 - `hasmethod` of a struct with the default constructor is refused. Julia gives `true` for each type that the default constructor converts.

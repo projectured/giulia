@@ -15,6 +15,10 @@ join_parts(parts...) = string("(", join(parts, ' '), ")")
 is_line(value) = value isa LineNumberNode
 get_parts(block) = filter(!is_line, block.args)
 
+# The names of the types of C, and the types that they mean in the language.
+const C_TYPES = Dict(name => (type = getfield(Base, name); type === Int ? "Int" : string(type))
+                     for name in (:Cint, :Cuint, :Cshort, :Cushort, :Clong, :Culong, :Clonglong, :Culonglong, :Cchar, :Cuchar, :Csize_t, :Cssize_t, :Cfloat, :Cdouble))
+
 "The definitions of a text, or `nothing` when the text holds anything else."
 function describe_definitions(text::String)
     try
@@ -157,7 +161,7 @@ function describe_typed_parts(expression)
 end
 
 function describe_type(type)
-    type isa Symbol && return (check(!(type in (:Vector, :Ptr, :Union, :nothing, :Cvoid))); describe_name(type))
+    type isa Symbol && return (check(!(type in (:Vector, :Ptr, :Union, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     check(Meta.isexpr(type, :curly) && length(type.args) > 1)
     if type.args[1] === :Union
         # A union has one form: without another union in it, each type one time, and in the order of the language.
@@ -166,8 +170,8 @@ function describe_type(type)
         return "Any" in members ? "Any" : length(members) == 1 ? only(members) : string("Union{", join(members, ","), "}")
     end
     check(length(type.args) == 2 && type.args[1] in (:Vector, :Ptr))
-    check(type.args[1] === :Vector || type.args[2] === :UInt8)
-    return string(type.args[1], "{", describe_type(type.args[2]), "}")
+    # `Cvoid` is another name of `Nothing`, and the language takes it only behind an address.
+    return string(type.args[1], "{", type.args == [:Ptr, :Cvoid] ? "Nothing" : describe_type(type.args[2]), "}")
 end
 
 "The types in the text of a union, or the one type of another text."
@@ -265,7 +269,7 @@ is_symbol(value) = value isa QuoteNode && value.value isa Symbol
 function describe_value(value)
     value isa Union{Int,Bool,String,Float64,Float32,Char} && return repr(value)
     is_symbol(value) && return repr(value.value)
-    value isa Symbol && return describe_variable(value)
+    value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)
     (; head, args) = value
     if head in (:&&, :||)
@@ -300,7 +304,10 @@ function describe_value(value)
     end
     check(head === :call)
     args[1] == :(GC.gc) && return join_parts("GC.gc", map(describe_value, args[2:end])...)
-    if !(args[1] isa Symbol)
+    if Meta.isexpr(args[1], :curly) && args[1].args[1] === :Ptr
+        check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
+        return join_parts(describe_type(args[1]), describe_value(args[2]))
+    elseif !(args[1] isa Symbol)
         check(!Meta.isexpr(args[1], :curly) && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
         return join_parts("call", map(describe_value, args)...)
     end
@@ -327,7 +334,7 @@ function describe_value(value)
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
     check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Bool, :Vector, :Ptr, :Nothing, :DataType, :Any, :Union, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
-    return join_parts(args[1], values...)
+    return join_parts(get(C_TYPES, args[1], args[1]), values...)
 end
 
 "The name of a keyword of a call: `name = value`, or `name` alone after the `;`."

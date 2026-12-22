@@ -161,7 +161,8 @@ end
 
 """
 What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
-stop the run, and it blocks nothing.
+stop the run, and it blocks nothing. `value_slots` holds the slots that the
+closures of the function call, and the slot `type Typeof{f}` of each function `f` that it has as a value.
 """
 struct FunctionCheck <: Check
     result_type::Union{String,Nothing}
@@ -169,6 +170,7 @@ struct FunctionCheck <: Check
     errors::Vector{CodeError}
     blocked_by::Union{String,Nothing}
     warnings::Vector{CodeError}
+    value_slots::Vector{String}
 end
 
 """
@@ -179,7 +181,7 @@ is_valid(check::Check) = isempty(check.errors) && check.blocked_by === nothing
 """
 The functions that can not run, each with the definition whose error stops it. A function can not run
 when a run of it can reach a function that is not valid. When it can reach more than one, the first one in the
-order of `sort_slots!` counts, so the answer does not depend on the edits before.
+order of `sort_slots!` counts, so the answer does not depend on the edits before. A function that has `f` as a value can reach each method of `f`.
 """
 function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     obstacles = Dict{String,String}()
@@ -188,12 +190,13 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     for (slot, check) in checks
         check isa FunctionCheck || continue
         is_valid(check) || (obstacles[slot] = find_error_slot(checks, slot))
-        foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), check.called_slots)
+        foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), [check.called_slots; check.value_slots])
     end
+    get_callers(slot) = [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]
     for invalid_slot in sort_slots!(collect(keys(obstacles)))
         waiting = [invalid_slot]
         while !isempty(waiting)
-            for caller in get(callers, pop!(waiting), String[])
+            for caller in get_callers(pop!(waiting))
                 haskey(obstacles, caller) && continue
                 obstacles[caller] = obstacles[invalid_slot]
                 push!(waiting, caller)
@@ -203,6 +206,9 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     return obstacles
 end
 
+"The slot of the type of the function that a slot calls."
+make_function_type_slot(slot::String) = string(Compiler.TYPE_SLOT_START, Compiler.NAMED_FUNCTION_TYPE_START, first(split(slot, '('; limit = 2)), '}')
+
 function find_error_slot(checks::Dict{String,Check}, slot::String)
     while isempty(checks[slot].errors)
         slot = checks[slot].blocked_by::String
@@ -210,12 +216,12 @@ function find_error_slot(checks::Dict{String,Check}, slot::String)
     return slot
 end
 
-"For each of some slots, the functions that call the function in it."
+"For each of some slots, the functions that call the function in it, also in a closure."
 function find_callers(checks::Dict{String,Check}, slots::Vector{String})
     callers = Dict(slot => Set{String}() for slot in slots)
     isempty(callers) && return callers
     for (caller, check) in checks
-        check isa FunctionCheck && foreach(slot -> haskey(callers, slot) && push!(callers[slot], caller), check.called_slots)
+        check isa FunctionCheck && foreach(slot -> haskey(callers, slot) && push!(callers[slot], caller), [check.called_slots; check.value_slots])
     end
     return callers
 end
@@ -239,25 +245,37 @@ end
 """
 What the code of a signature is made from. This code calls a function of the signature: `function(table, address, result, arguments)`. It
 reads the arguments from memory, where they lie as the fields of a struct, and it writes the result into memory. A process that is not
-written in the language calls each function in this way. `structs` holds each struct that a type of the signature reaches.
+written in the language calls each function in this way. `structs` holds each struct that lies in a value of the signature. `targets` holds the
+other structs that a type of the signature names behind an address of C. The values do not hold them, but the check of a field needs them.
 """
 struct SignatureInput
     argument_types::Vector{String}
     result_type::String
     structs::Vector{StructDefinition}
+    targets::Vector{StructDefinition}
 end
 
 function make_signature_input(program::Program, argument_types::Vector{String}, result_type::String)
-    structs = Dict{String,StructDefinition}()
-    foreach(type -> collect_structs!(structs, program, type), [argument_types; result_type])
-    return SignatureInput(argument_types, result_type, sort!(collect(values(structs)); by = definition -> definition.name))
+    types = [argument_types; result_type]
+    structs, reached = collect_structs(program, types, identity), collect_structs(program, types, get_address_target)
+    return SignatureInput(argument_types, result_type, structs, filter(definition -> !any(other -> other.name == definition.name, structs), reached))
 end
 
-function collect_structs!(structs::Dict{String,StructDefinition}, program::Program, type::String)
-    definition = get(program.definitions, type, nothing)
-    definition isa StructDefinition && !haskey(structs, type) || return
-    structs[type] = definition
-    foreach(field -> collect_structs!(structs, program, field.type), definition.fields)
+"The type of the value at an address of C, also behind more than one address. Each other type gives itself."
+get_address_target(type::String) = startswith(type, "Ptr{") ? get_address_target(type[5:end-1]) : type
+
+"The structs that some types reach through the fields of structs, in the order of their names. `find_name` gives the name of the struct that a type means."
+function collect_structs(program::Program, types::Vector{String}, find_name::Function)
+    structs = Dict{String,StructDefinition}()
+    function add_struct!(type)
+        name = find_name(type)
+        definition = get(program.definitions, name, nothing)
+        definition isa StructDefinition && !haskey(structs, name) || return
+        structs[name] = definition
+        foreach(field -> add_struct!(field.type), definition.fields)
+    end
+    foreach(add_struct!, types)
+    return sort!(collect(values(structs)); by = definition -> definition.name)
 end
 
 find_struct(structs::Vector{StructDefinition}, name::String) = structs[findfirst(definition -> definition.name == name, structs)]

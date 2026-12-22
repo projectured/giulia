@@ -55,8 +55,11 @@ const USAGE = """
                                                 run code in an instance, with - for the input as the code; a request
                                                 that fails changes no variable, and the answer has the value; the code
                                                 stops after 10 s of processor time, or after the seconds of --time
-      giulia update <name>                      give an instance the newest program of its branch; it is refused when a
-                                                variable holds a struct that changed
+      giulia copy-instance <name> <new name>    make a copy of an instance with all its variables; the copy is an
+                                                instance with a name of its own, and lives until giulia stop
+      giulia update <name> [--branch <branch>]  give an instance the newest program of its branch, or of another
+                                                branch, to which it belongs then; it is refused when a variable holds
+                                                a struct that changed
       giulia forget <name> <variable>...        remove variables from an instance
       giulia stop <name>                        end an instance
       giulia instances                          give the state of each instance: its branch, program, memory and
@@ -149,7 +152,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language writes a seed"))
     elseif command == "build" && length(parameters) == 3
         throw(RequestException("only the server in the language builds an executable"))
-    elseif command in ("start", "evaluate", "update", "forget", "stop", "instances")
+    elseif command in ("start", "evaluate", "copy-instance", "update", "forget", "stop", "instances")
         throw(RequestException("only the server in the language has instances"))
     end
     return Answer(false, USAGE)
@@ -382,7 +385,9 @@ function describe_changes(before::CheckedProgram, after::CheckedProgram, edited:
         result = results[slot]
         result.old == result.new && return (; slot, change, result)
         # A function that selects the method when it runs calls it only through slots that the compiler makes, so it is no direct caller.
-        callers = filter(caller -> haskey(after.checks, caller) && !is_selection_slot(caller), union(old_callers[slot], new_callers[slot]))
+        # The code of a closure is a part of its method, which is the caller.
+        is_shown(caller) = haskey(after.checks, caller) && !is_selection_slot(caller) && !is_closure_slot(caller)
+        callers = filter(is_shown, union(old_callers[slot], new_callers[slot]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
     end
 end
@@ -456,7 +461,7 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     errors = [(; error.line, error.message) for error in describe_errors(checked, slot)]
     check isa StructCheck && return show_names(checked, (; slot, group, text, errors, check.blocked_by))
     # A struct with an error can name a function in the place of a type.
-    is_caller(user) = (user_check = get(checks, user, nothing); user_check isa FunctionCheck && slot in user_check.called_slots)
+    is_caller(user) = (user_check = get(checks, user, nothing); user_check isa FunctionCheck && (slot in user_check.called_slots || slot in user_check.value_slots))
     callers = filter(is_caller, [get_thing_slot(program, user) for user in users])
     sort_by_names!(checked, callers)
     return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, check.blocked_by))

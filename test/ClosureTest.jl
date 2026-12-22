@@ -320,10 +320,23 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         if ncodeunits(text) == 0
             g = hide(double)
         end
-        values = [a === b, a === c, f === g, f === double, f === a, a === a]
+        values = [a === b, a === c, f === g, f === double, f === a, a === a, objectid(a) == objectid(b), objectid(a) == objectid(c)]
         texts = String[]
         for value in values
             push!(texts, show(value))
+        end
+        return join_texts(texts, " ")
+    end
+    function has_wide(value)
+        return value isa Shape
+    end
+    function run_hasmethod(text::String)
+        # The first question needs the type of the run. The compiler answers the other two.
+        asks = [shape -> hasmethod(width, Tuple{typeof(shape)}), shape -> hasmethod(width, Tuple{Box}), shape -> hasmethod(width, Tuple{String}) || has_wide(shape)]
+        texts = String[]
+        for ask in asks
+            push!(texts, show(ask(find_shape(text))))
+            push!(texts, show(ask(ncodeunits(text))))
         end
         return join_texts(texts, " ")
     end
@@ -413,14 +426,14 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
 const PLACES_OF_FUNCTIONS = ["a"^count for count in 0:10]
 
 "The calls of the functions of the program that get a text."
-function make_closure_calls()
+function make_value_slots()
     names = [String(m.captures[1]) for m in eachmatch(r"^function ((?:run|fail)_\w+)\(text::String\)"m, CLOSURE_TEXT)]
     has_places(name) = startswith(name, "fail_") || name == "run_catch"
     return [name => argument for name in names for argument in (has_places(name) ? PLACES_OF_FUNCTIONS : ["", "abc"])]
 end
 
 @testset "closures and functions as values" begin
-    calls = make_closure_calls()
+    calls = make_value_slots()
     for copy_limit in (Compiler.COPY_LIMIT, 0)
         @test find_differences(CLOSURE_TEXT, calls; copy_limit) == []
     end

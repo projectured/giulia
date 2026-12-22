@@ -156,7 +156,18 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
     end
     checker.obstacle = inner.obstacle
     checker.obstacle_node = inner.obstacle_node
+    add_value_slots!(checker, inner.called_slots)
+    add_value_slots!(checker, inner.value_slots)
     return inner.result_type
+end
+
+# The code of a closure is a part of its method. So a call in a closure is a call of the method, and a run of the method can reach what its closures reach.
+function add_value_slots!(checker::FunctionChecker, slots::Vector{Int})
+    for slot in slots
+        if !has_number(checker.value_slots, slot)
+            push!(checker.value_slots, slot)
+        end
+    end
 end
 
 # The variables of the closure are its arguments and then those that it uses, which have the types of here. Its errors, its warnings and its uses of

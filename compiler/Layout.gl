@@ -88,7 +88,14 @@ function add_field_type!(program::Program, layout::Layout, field::Node, type::In
             return ""
         end
     end
-    if is_plain_type(type) || is_open_type(program, type) || is_vector_type(names, type)
+    if is_address_type(names, type)
+        message = describe_address_fault(program, type)
+        if message != ""
+            add_layout_error!(layout, field, message)
+            return ""
+        end
+    end
+    if is_plain_or_address(names, type) || is_open_type(program, type) || is_vector_type(names, type)
         layout.has_data = layout.has_data || type != NAME_NOTHING_TYPE
         return ask_llvm_type(program, type)
     elseif ask_tree(program, type).kind == NODE_MUTABLE_STRUCT
@@ -110,11 +117,15 @@ function get_type_slot(names::TextTable, type::Int)
     return get_number!(names, combine_texts([TYPE_SLOT_START, get_text(names, type)]))
 end
 
-# The struct that a type names, alone or as the element of an array, or 0.
+# The struct that a type names, alone, as the element of an array or behind an address, or 0.
 function find_named_struct(names::TextTable, type::Int)
     name = type
-    while is_vector_type(names, name)
-        name = get_element_type(names, name)
+    while is_vector_type(names, name) || is_address_type(names, name)
+        if is_vector_type(names, name)
+            name = get_element_type(names, name)
+        else
+            name = get_address_target(names, name)
+        end
     end
     if is_plain_type(name) || is_function_type(names, name)
         return 0
@@ -285,7 +296,7 @@ end
 function ask_llvm_type(program::Program, type::Int)
     requires(type >= 1 && type <= length(program.names.texts))
     provides(result -> ncodeunits(result) > 0)
-    if is_plain_type(type)
+    if is_plain_or_address(program.names, type)
         return get_plain_llvm_type(type)
     elseif is_vector_type(program.names, type) || is_open_type(program, type)
         return "ptr"
@@ -297,7 +308,7 @@ end
 function ask_has_data(program::Program, type::Int)
     if type == NAME_NOTHING || type == NAME_NOTHING_TYPE
         return false
-    elseif is_plain_type(type) || is_vector_type(program.names, type) || is_open_type(program, type)
+    elseif is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_open_type(program, type)
         return true
     end
     layout = ask_layout(program, type)

@@ -76,7 +76,7 @@ function compute_request(program::Program, name::Int)
             end
             writer = ModuleWriter(program, [request.tree.name], [""], Int[], UInt8[], UInt8[])
             function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[],
-                                             Int[], String[], String[])
+                                             Int[], String[], String[], Int[])
             add_function!(writer, function_answer, 1, "define ", " #0 ")
             answer.code = write_code(program, writer.slots, finish_module!(writer))
             if program.needed != 0
@@ -395,7 +395,7 @@ function compute_memory_layout(program::Program, type::Int)::MemoryLayout
         return MemoryLayout(bytes, bytes, Int[])
     elseif type == NAME_NOTHING_TYPE
         return MemoryLayout(0, 1, Int[])
-    elseif is_plain_type(type) || is_vector_type(program.names, type) || is_open_type(program, type)
+    elseif is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_open_type(program, type)
         return MemoryLayout(8, 8, Int[])
     end
     layout = ask_layout(program, type)

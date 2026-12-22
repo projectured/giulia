@@ -3,6 +3,7 @@
 
 const NUMBER_TYPES = ["Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"]
 const FLOAT_TYPES = ["Float64", "Float32"]
+const ADDRESS_TYPES = ["Ptr{Nothing}", "Ptr{Int32}", "Ptr{Ptr{Float64}}"]
 
 struct LanguageStruct
     name::String
@@ -57,8 +58,8 @@ A random program as a text, without the functions of `Text.gl`, the names of its
 knows the structs, the constants and the functions of the program.
 """
 function make_language_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:8))
-    types = [NUMBER_TYPES; FLOAT_TYPES; "Int"; "Int"; "Bool"; "Bool"; "String"; "Char"; "Symbol"; "Vector{Int}"; "Vector{UInt8}"; "Vector{String}";
-             "Vector{Vector{Int32}}"; "Vector{Float64}"; "Vector{Char}"; "Vector{Symbol}"; "Any"]
+    types = [NUMBER_TYPES; FLOAT_TYPES; ADDRESS_TYPES; "Vector{Ptr{Int32}}"; "Int"; "Int"; "Bool"; "Bool"; "String"; "Char"; "Symbol"; "Vector{Int}";
+             "Vector{UInt8}"; "Vector{String}"; "Vector{Vector{Int32}}"; "Vector{Float64}"; "Vector{Char}"; "Vector{Symbol}"; "Any"]
     generator = LanguageGenerator(random, [], Dict(), [], types, 0, 0)
     parts = make_abstract_types!(generator)
     for index in 1:struct_count
@@ -417,7 +418,7 @@ function make_description(generator, type)
         "if value\nreturn \"yes\"\nend\nreturn \"no\"\n"
     elseif type == "UInt64"
         "return combine_texts([make_number_text(Int(value >>> 1)), \":\", make_number_text(Int(value & UInt64(1)))])\n"
-    elseif type in NUMBER_TYPES
+    elseif type in NUMBER_TYPES || type in ADDRESS_TYPES
         "return make_number_text(Int(value))\n"
     elseif type == "Char"
         # A character whose bytes are no UTF-8 has no code point, so its description ends the run, as in Julia.
@@ -629,6 +630,7 @@ function make_smallest_value(generator, variables, type)
     type in ("Int", "Bool", "String", "Float64", "Float32", "Char", "Symbol") && return make_literal(generator, type)
     type in NUMBER_TYPES && return "$type($(choose(generator, type == "Int8" ? (0, 1, 2, 7, 100, 127) : (0, 1, 2, 7, 127, 200))))"
     is_array(type) && return "$(get_element(type))[]"
+    type in ADDRESS_TYPES && return type == "Ptr{Nothing}" ? "C_NULL" : "$type(C_NULL)"
     return "$type($(join((make_smallest_value(generator, variables, field) for field in find_struct_of(generator, type).field_types), ", ")))"
 end
 
@@ -673,18 +675,23 @@ function make_value(generator, variables, type, depth)
               () -> "Char($(part("Int")) & 1048575)")
     elseif type == "Symbol"
         push!(choices, () -> make_literal(generator, type), () -> "Symbol($(part("String")))")
+    elseif type in ADDRESS_TYPES
+        # Each address is `C_NULL` with a number added, so its number is the same in each run.
+        push!(choices, () -> "($(part(type)) $(choose(generator, ("+", "-"))) $(part(choose(generator, NUMBER_TYPES))))", () -> "$type($(part(choose(generator, ADDRESS_TYPES))))")
     end
     if type == "Int"
         array = choose(generator, filter(is_array, generator.types))
         push!(choices, () -> make_literal(generator, type), () -> "length($(part(array)))", () -> "ncodeunits($(part("String")))",
-              () -> "Int($(part("Char")))")
+              () -> "Int($(part("Char")))", () -> "Int($(part(choose(generator, ADDRESS_TYPES))))")
     elseif type == "Bool"
         for _ in 1:3
             push!(choices, () -> "($(part("Bool")) $(choose(generator, ("&&", "||", "&", "|", "==", "!="))) $(part("Bool")))", () -> "!$(part("Bool"))",
                   () -> (number = choose(generator, [NUMBER_TYPES; FLOAT_TYPES; "Char"]); "($(part(number)) $(choose(generator, ("<", "<=", ">", ">=", "==", "!="))) $(part(number)))"))
         end
         push!(choices, () -> "($(part("String")) $(choose(generator, ("==", "!="))) $(part("String")))", () -> "is_before($(part("String")), $(part("String")))",
-              () -> "($(part("Symbol")) $(choose(generator, ("==", "!=", "===", "!=="))) $(part("Symbol")))")
+              () -> "($(part("Symbol")) $(choose(generator, ("==", "!=", "===", "!=="))) $(part("Symbol")))",
+              () -> "($(part(choose(generator, ADDRESS_TYPES))) $(choose(generator, ("==", "!="))) $(part(choose(generator, ADDRESS_TYPES))))",
+              () -> (address = choose(generator, ADDRESS_TYPES); "($(part(address)) $(choose(generator, ("===", "!=="))) $(part(address)))"))
         append!(choices, list_type_questions(generator, part))
     elseif type == "String"
         push!(choices, () -> make_literal(generator, type), () -> "make_number_text($(part("Int")))", () -> "combine_texts([$(part("String")), $(part("String"))])",
@@ -696,7 +703,7 @@ function make_value(generator, variables, type, depth)
         push!(choices, () -> "$element[]", () -> "copy($(part(type)))")
     elseif is_open(type)
         append!(choices, fill(() -> make_open_value(generator, variables, type, depth), 3))
-    elseif !(type in NUMBER_TYPES || type in FLOAT_TYPES || type == "Char" || type == "Symbol")
+    elseif !(type in NUMBER_TYPES || type in FLOAT_TYPES || type in ADDRESS_TYPES || type == "Char" || type == "Symbol")
         append!(choices, fill(() -> "$type($(join(map(part, find_struct_of(generator, type).field_types), ", ")))", 2))
     end
     return choose(generator, choices)()

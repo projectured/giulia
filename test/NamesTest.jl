@@ -13,7 +13,7 @@ const SIGN_TEXTS = Dict(
     "INEXACT_ERROR" => "InexactError", "DOMAIN_ERROR" => "DomainError", "ARGUMENT_ERROR" => "ArgumentError", "METHOD_ERROR" => "MethodError",
     "UNDEF_KEYWORD_ERROR" => "UndefKeywordError", "CODE_POINT_ERROR" => "Base.CodePointError{UInt32}", "INVALID_CHAR_ERROR" => "Base.InvalidCharError{Char}",
     "CONDITION_ERROR" => "ConditionError", "FUNCTION_TYPE" => "Function", "TYPE_ERROR" => "TypeError",
-    "IDENTICAL" => "===", "NOT_IDENTICAL" => "!==", "DIVIDE" => "/", "NAN" => "NaN", "NAN32" => "NaN32")
+    "IDENTICAL" => "===", "NOT_IDENTICAL" => "!==", "DIVIDE" => "/", "NAN" => "NaN", "NAN32" => "NaN32", "C_NULL" => "C_NULL")
 
 "The names that no function can have: the types that `Core` and `Base` give to each module, and the two functions of each module."
 function find_julia_names()
