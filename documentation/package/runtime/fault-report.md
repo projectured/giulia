@@ -79,6 +79,8 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a
   function prints only this type.
 - **An expression with a closure of many lines**, such as a call with a `do` block, ends after the first line of the closure: `each(numbers) do number::Int …`.
+- **A function that calls a value can call each value whose code ran.** The text of `cell.compute(2)` names no slot. So the server takes the functions with such a call from
+  their local facts, and gives traced code to them and to the code of each value that the run called. The callers, the writes and the last calls are then complete.
 - **The types that the server sends** are those that the code that ran reaches, with each type that they hold. A value can only have a type
   whose number this code writes.
 

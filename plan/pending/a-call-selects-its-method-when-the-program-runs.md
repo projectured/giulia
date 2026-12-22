@@ -1671,6 +1671,9 @@ These points are decisions of the assistant. They change or complete the design 
 - **A method that has a function as a value can reach all its methods.** So it can not run while one of them has an error, as it can not when it calls it.
 - **The cause of an unknown fact** ends at the step "calls a value, whose code the run finds".
 - **`explain`** compares the calls of closures too. The text of an expression in a closure is missing until part 4.
+- **`explain` follows the call of a value.** The first form followed only the calls that the text of a function names. So the callers of a closure left out a function such as `apply(cell, 2)`,
+  a write in the code of a value was no difference of the changed function that called it, and `last_calls` had no call of a value. Both servers had this fault, so their comparison did not
+  find it. Now the local facts say which functions call a value, and each of these can call each value whose code ran. The last calls also have the method of a call that selects.
 
 **A request** calls the closure or the function that a variable of the instance holds, as `add(1)`, and keeps a closure that a function made. When its last statement is
 the call of a value and the function gives none, the request gives no value. A closure in the text of a request is refused until part 4.
