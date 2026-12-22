@@ -18,6 +18,7 @@ digraph plan_map {
   P [label="The port of the editor\n0 of 6 steps\n(step 1 can start now)"];
   W [label="Window, C libraries\n0 of 4 steps\n(step 1 can start now)"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n0 of 7 steps\n(step 1 can start now)"];
+  S5 [label="Stage 5 · the copy\nof a live program\n0 of 6 steps\n(step 1 can start now)"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n0 of 6 steps\n(step 1 can start now)"];
 
   // waits for a decision of the owner
@@ -38,7 +39,6 @@ digraph plan_map {
   // a stage of the roadmap without a plan
   node [style="rounded,filled,dashed", fillcolor="#ffffff", color="#777777"];
   S3 [label="Stage 3 · the run process\n(no plan yet)"];
-  S5 [label="Stage 5 · the copy\nof a live program\n(no plan yet)"];
   S8 [label="Stages 8 to 10 · a team,\na part of a program,\nthe results\n(no plan yet)"];
 
   // a step -> a step that needs it
@@ -62,7 +62,7 @@ digraph plan_map {
   S1 -> S2;
   S2 -> S3 [style=dashed];
   E -> S4;
-  S4 -> S5;
+  S4 -> S5 [label="steps 5, 6"];
   S5 -> S6;
   P -> S6;
   S1 -> S7 [style=dashed];

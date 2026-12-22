@@ -3,19 +3,20 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows which step of a plan needs which other step, which steps are in work, and which steps can start now. It has the state of
-2026-12-22, 10:16. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+2026-12-22, 10:26. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 18 open plans in [plan/pending/](../../plan/pending/) have 114 steps: 31 are done and on `main`, and 83 are open. The port of the editor is a
+The 19 open plans in [plan/pending/](../../plan/pending/) have 120 steps: 31 are done and on `main`, and 89 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## What can start now
 
-Nobody works on these four steps, and they wait for no other step:
+Nobody works on these five steps, and they wait for no other step:
 
 | Step | Plan |
 | --- | --- |
 | the probe of the update: the time and the memory of the conversion of old values, and 50 real changes of structs | [a live program takes a changed struct](../../plan/pending/a-live-program-takes-a-changed-struct.md), step 1 |
-| the probe of the copy: the name of a version, and two stores that merge the same two versions | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md), step 1 |
+| the probe of a live copy: a copy that lives for hours, its files and connections, and a window in a copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md), step 1 |
+| the probe of the copy between stores: the name of a version, and two stores that merge the same two versions | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md), step 1 |
 | the converter, which puts the Julia program of the editor into a store | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
 | a test that opens a window without a screen, and compares its pixels with stock Julia | [a program opens a window](../../plan/pending/a-program-opens-a-window.md), step 1 |
 
@@ -69,12 +70,13 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 ## A live program
 
-![The tasks, the update of a live program, and stages 5 and 6 of the roadmap](../design/diagrams/plan-map-live-program.svg)
+![The tasks, the update and the copy of a live program, and stage 6 of the roadmap](../design/diagrams/plan-map-live-program.svg)
 
 | Name | Plan |
 | --- | --- |
 | E | [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | Update | [a live program takes a changed struct](../../plan/pending/a-live-program-takes-a-changed-struct.md) |
+| Live copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md) |
 
 ## The system becomes its own program
 
