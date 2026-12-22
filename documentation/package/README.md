@@ -10,7 +10,7 @@ and why it is built so. Read the document of a part before you change the part.
 | [compiler/](compiler/compiler.md) | [compiler/](../../compiler/) | the compiler, written in its own language |
 | [runtime/](runtime/runtime.md) | [runtime/](../../runtime/) | the program `giulia` in C: the client, and the process of each run |
 | [server/](server/server.md) | [server/](../../server/) | the server in the language, with its store |
-| [julia/](julia/julia-package.md) | [src/](../../src/) | the Julia package: the first runner of the compiler, and the server that agents use today |
+| [julia/](julia/julia-package.md) | [src/](../../src/) | the Julia package: the first runner of the compiler, and a second server for the tests and the comparisons |
 
 ## The documents
 
