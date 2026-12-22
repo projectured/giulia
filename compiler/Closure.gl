@@ -371,6 +371,28 @@ function make_closure_tree(program::Program, slot::Int)
     return make_node(NODE_FUNCTION, type, [make_node(NODE_LIST, 0, arguments), closure.children[2], make_node(NODE_BLOCK, 0, statements)])
 end
 
+# The number that a node of the code of a closure has in the tree of its method, or 0 for a node that `make_closure_tree` added and for a closure of a method
+# that the compiler made. The statements of the closure are the last ones of its code.
+function find_method_node(program::Program, slot::Int, number::Int)
+    type = find_function_name(program, slot)
+    method = get_closure_method(program.names, type)
+    code = ask_tree(program, slot)
+    if code.kind != NODE_FUNCTION || is_made_slot(program.names, method) || is_request_method(program.names, method)
+        return 0
+    end
+    uses = scan_closures(program.names, ask_tree(program, method)).uses
+    statements = uses[get_closure_number(program.names, type)].closure.children[3].children
+    made = code.children[3].children
+    for index in 1:length(statements)
+        place = length(statements) - index + 1
+        first = made[length(made) - index + 1].number
+        if first <= number
+            return statements[place].number + number - first
+        end
+    end
+    return 0
+end
+
 # The nodes that `make_closure_tree` adds to the text of a closure: its first argument, and an assignment for each variable that it uses. The rule for a copy
 # counts only what the text has. For another function it is 0.
 function count_made_nodes(program::Program, tree::Node)

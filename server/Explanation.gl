@@ -514,8 +514,9 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, 0)
             append_word!(bytes, length(layout.field_names))
             for index in 1:length(layout.field_names)
+                # The value in the box of a shared variable has no name, so the way to it is that to the variable.
                 name = ""
-                if index <= count_shown_fields(type, length(layout.field_names))
+                if index <= count_shown_fields(type, length(layout.field_names)) && !is_shared_type(names, type)
                     name = write_plain_names(programs, get_text(names, layout.field_names[index]))
                 end
                 append_sized_text!(bytes, name)
@@ -547,9 +548,14 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, get_type_slot_number!(program, ask_function_answer(bound, name).result_type))
             arguments = list_code_arguments(program, name)
             append_word!(bytes, length(arguments))
-            for argument in arguments
-                append_sized_text!(bytes, write_plain_names(programs, get_text(names, argument.name)))
-                append_word!(bytes, get_type_slot_number!(program, argument.children[1].name))
+            for index in 1:length(arguments)
+                # The first argument of the code of a closure is the closure, which has no name.
+                argument_name = ""
+                if index > 1 || !is_closure_slot(names, name)
+                    argument_name = write_plain_names(programs, get_text(names, arguments[index].name))
+                end
+                append_sized_text!(bytes, argument_name)
+                append_word!(bytes, get_type_slot_number!(program, arguments[index].children[1].name))
             end
         end
     end
@@ -727,12 +733,12 @@ function describe_call(bound::BoundProgram, call::TracedCall)
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first
-# call and before its first operation that can end the run. It is "" for a closure, whose numbers of nodes are not those of its method.
+# call and before its first operation that can end the run.
 function get_expression(bound::BoundProgram, call::TracedCall)
-    if call.node <= 0 || is_closure_slot(bound.program.names, call.slot)
+    if call.node <= 0
         return ""
     end
-    text = make_one_line(find_shown_expression(bound, find_slot_thing(bound, call.slot), call.node))
+    text = make_one_line(find_shown_expression(bound, call.slot, call.node))
     bytes = UInt8[]
     append_text!(bytes, text)
     if count_characters(bytes) <= 100

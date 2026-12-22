@@ -158,11 +158,11 @@ is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) |
 "Whether a type is that of the box of a variable that closures share, such as `Shared{Int}`."
 is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
 
-"The fields of a struct, the variables that a closure uses, or the value in a box, with their types. Each other type has none."
+"The fields of a struct, the variables that a closure uses, or the value in a box, which has no name, with their types. Each other type has none."
 function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
     definition isa StructDefinition && return definition.fields
-    is_shared_type(type) && return [TypedName("value", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
+    is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
     startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
     return @lock COMPILER_LOCK begin
         (; program) = use_questions!(checked)
@@ -179,11 +179,11 @@ find_closure_result_type(checked::CheckedProgram, slot::String) = @lock COMPILER
     return find_name(questions, read_answer(questions, slot).result_type)::String
 end
 
-"The arguments of the code of a closure. The first one is the closure."
+"The arguments of the code of a closure. The first one is the closure, which has no name."
 list_closure_arguments(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
     (; program) = use_questions!(checked)
     tree = Compiler.make_closure_tree(program, Compiler.get_number!(program.names, slot))
-    [TypedName(program.names.texts[argument.name], program.names.texts[argument.children[1].name], 0) for argument in tree.children[1].children]
+    [TypedName(index == 1 ? "" : program.names.texts[argument.name], program.names.texts[argument.children[1].name], 0) for (index, argument) in enumerate(tree.children[1].children)]
 end
 
 "The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
@@ -380,15 +380,15 @@ end
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
-function ended before its first call and before its first operation that can end the run. It is `nothing` for a closure too, whose numbers of nodes
-are not those of its method.
+function ended before its first call and before its first operation that can end the run.
 """
 function get_expression(program::TracedProgram, call::TracedCall)
-    (call.node <= 0 || is_closure_slot(call.slot)) && return nothing
+    call.node <= 0 && return nothing
     text = @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
-        Compiler.find_shown_expression(questions.bound, Compiler.find_slot_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot)), call.node)
+        Compiler.find_shown_expression(questions.bound, Compiler.get_number!(questions.program.names, call.slot), call.node)
     end
+    text == "" && return nothing
     line = replace(text, r"\s+" => " ")
     return length(line) > 100 ? first(line, 99) * "…" : line
 end

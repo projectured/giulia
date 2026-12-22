@@ -1531,11 +1531,11 @@ end
         @test has_answer(""""reason": "no method fits the call of closure 1 of test_count() with 1 value\"""")
         @test has_answer(""""reason": "the value has the type String, and its place needs a value of the type Int64\"""")
         @test has_answer(""""reason": "the called function gives no value, and the place of its call needs one\"""")
-        @test has_answer(""""reason": "the index 3 is outside, the number of elements is 2", "call": "closure 1 of test_index()(closure 1 of test_index(), 3)", "expression": null""")
-        @test has_answer(""""first_difference": {"call": "closure 1 of make_adder(Int)(closure 1 of make_adder(Int), 4)", "place": "result", "before": "7", "now": "1", "callers": [{"call": "test_adder()", "expression": "make_adder(3)(4)"}]}""")
+        @test has_answer(""""reason": "the index 3 is outside, the number of elements is 2", "call": "closure 1 of test_index()(3)", "expression": "[1, 2][value]\"""")
+        @test has_answer(""""first_difference": {"call": "closure 1 of make_adder(Int)(4)", "place": "result", "before": "7", "now": "1", "callers": [{"call": "test_adder()", "expression": "make_adder(3)(4)"}]}""")
         # The value of a shared variable in its box, and the call of a local function that calls itself.
-        @test has_answer(""""call": "closure 1 of count_large(Vector{Int})(closure 1 of count_large(Vector{Int}), 5)", "place": "closure value.count.value", "before": "1", "now": "2\"""")
-        @test has_answer(""""call": "closure 1 of find_depth(Int)(closure 1 of find_depth(Int), 5)", "place": "result", "before": "4", "now": "6\"""")
+        @test has_answer(""""call": "closure 1 of count_large(Vector{Int})(5)", "place": "count", "before": "1", "now": "2\"""")
+        @test has_answer(""""call": "closure 1 of find_depth(Int)(5)", "place": "result", "before": "4", "now": "6\"""")
         @test has_answer(""""blocked": [{"test": "test_cell()", "error_in": "double(Int)"}, {"test": "test_nothing()", "error_in": "double(Int)"}, {"test": "test_sum()", "error_in": "double(Int)"}]""")
     end
 

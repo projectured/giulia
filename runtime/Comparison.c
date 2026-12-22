@@ -378,9 +378,13 @@ static void add_fields(Description *description, const SideInput *input, const T
         return;
     }
     int64_t end = description->count + room;
+    bool is_first = true;
     add_format(description, "(");
     for (int64_t index = 0; index < type->shown_count; index++) {
-        if (index > 0) add_format(description, ", ");
+        // The closure of a call is an argument without a name, and the name of the call shows it.
+        if (type->fields[index].name->count == 0) continue;
+        if (!is_first) add_format(description, ", ");
+        is_first = false;
         add_value(description, input, type->fields[index].type, value + type->fields[index].offset,
                   (end - description->count) / (type->shown_count - index));
     }
@@ -499,12 +503,18 @@ static void add_visit(Visit *visits, int64_t *count, const SideInput *input, int
     visits[(*count)++] = (Visit){type, value, parent, step};
 }
 
+// Adds a name to the way to a value, with a dot between two names. The closure of a call and the value in a box have no name.
+static void add_way_name(Description *description, const Text *name) {
+    if (name->count == 0) return;
+    if (description->count > 0 && description->bytes[description->count - 1] != '(') add_format(description, ".");
+    add_name(description, name);
+}
+
 static void add_steps(Description *description, const Visit *visits, int64_t visit) {
     if (visits[visit].parent >= 0) add_steps(description, visits, visits[visit].parent);
     const Step *step = &visits[visit].step;
-    if (!step->name) add_format(description, "[%" PRId64 "]", step->index);
-    else if (visits[visit].parent >= 0) add_format(description, ".");
-    if (step->name) add_name(description, step->name);
+    if (step->name) add_way_name(description, step->name);
+    else add_format(description, "[%" PRId64 "]", step->index);
 }
 
 // Writes the shortest way from the arguments or the result of a call to an object, when the search finds one in time.
@@ -597,9 +607,8 @@ void describe_difference(const Side *side, Description *place, Description *old_
     }
     for (int64_t index = 0; index < difference.step_count; index++) {
         const Step *step = &difference.steps[index];
-        add_format(place, step->name ? "." : "[");
-        if (step->name) add_name(place, step->name);
-        else add_format(place, "%" PRId64 "]", step->index);
+        if (step->name) add_way_name(place, step->name);
+        else add_format(place, "[%" PRId64 "]", step->index);
     }
     if (is_length) {
         add_format(place, ")");

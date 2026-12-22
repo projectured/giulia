@@ -1028,6 +1028,13 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_value("grow(1)") == "2"
             @test ask_value("function grow(x::Int)::Int\n    if x > 100\n        return x\n    end\n    return grow(3 * x)\nend\ngrow(5)") == "135"
             @test ask_value("grow(200)") == "200"
+            # A closure that uses a closure of an older request holds the text of both, so a long chain has an end, and the last good one still works.
+            ask_value("next_0 = (x::Int) -> x")
+            chain = [ask_json(send, "evaluate", "a", "next_$index = (x::Int) -> next_$(index - 1)(x) + 1") for index in 1:16]
+            last_good = findlast(answer -> answer["code"] == 0, chain)
+            @test 8 <= last_good < 16 && ask_value("next_$last_good(1)") == string(last_good + 1)
+            @test chain[last_good+1]["errors"][1]["message"] ==
+                  "the text of the request and of the older requests whose closures it uses is too long for a closure; write a function in the program"
             # Closures of many requests in one place of an open type.
             ask_value("cells = Cell[]")
             @test [ask_value("add_cell!(cells, $code)") for code in ("(x::Int) -> double(x)", "(x::Int) -> x + limit", "double", "(x::Int) -> \"{(, x\"")] == ["1", "2", "3", "4"]

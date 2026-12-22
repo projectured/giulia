@@ -7,6 +7,7 @@
 # `return`, gives the request no value.
 
 const REQUEST_NAME = "request"
+const REQUEST_METHOD_LIMIT = 200000          # the most bytes of the name of the method that the closures of a request belong to
 
 # The code of a request, read as the body of a function whose arguments are variables of the instance. The reading holds no definition.
 mutable struct RequestReading
@@ -101,6 +102,10 @@ function compute_request(program::Program, name::Int)
     request = read_request_text(program, get_text(program.names, name))
     answer = make_request_answer()
     reading = request.reading
+    if length(reading.error_lines) == 0 && ncodeunits(get_text(program.names, request.tree.name)) > REQUEST_METHOD_LIMIT
+        # The type of a variable that is a closure of an older request holds the text of that request, so a chain of such closures grows with each request.
+        add_error!(reading, 1, "the text of the request and of the older requests whose closures it uses is too long for a closure; write a function in the program")
+    end
     if length(reading.error_lines) == 0
         checker = check_request(program, request)
         if program.needed != 0
