@@ -449,7 +449,7 @@ give them `make_program(text)`, `check_program`, `make_checked_program` and `is_
 
 The number of parts is fixed. Each part ends with its tests green, the documents up to date, and one commit.
 
-1. **The frame:** `test/groups`, the helpers in Giulia, the Julia file that runs the branch `tests`, and `ReaderTest.gl`. `ReaderTest.jl` asks Julia
+1. **Done on 2026-12-22 ([section 14](#14-what-step-4-gave)). The frame:** `test/groups`, the helpers in Giulia, the Julia file that runs the branch `tests`, and `ReaderTest.gl`. `ReaderTest.jl` asks Julia
    nothing and needs only `Example.jl`.
 2. `PrinterTest`, `NamesTest`, `RequestTest`, `SelfCompileTest` and `MutationTest`.
 3. `CheckerTest` and `CheckedProgramTest`, with the tables of types as arrays.
@@ -473,3 +473,20 @@ The report of part 7 names each open branch that changes one of the 12 files.
   it lacks.
 - **The helpers in Giulia can have the name of a function of the compiler.** The checker refuses the program, and the helper gets another name.
 - **The time of a run from an empty store** grows with each part. Part 1 measures it, and measure 3 of section 6 has its limit.
+
+## 14. What step 4 gave
+
+### Part 1: the frame and the tests of the reader
+
+Part 1 ran on 2026-12-22. The design of section 13 holds.
+
+- **The program of the tests** is the 43 files of the compiler in the order of `src/CompilerInJulia.jl`, then `test/Reading.gl` with 22 helpers, and
+  `test/ReaderTest.gl` with 92 tests. The server takes it in the branch `tests` of an empty store without an error.
+- **The tests of the reader:** `ReaderTest.jl` has 402 checks when each case of a loop counts as one. 401 of them are in the 92 tests. The one that
+  stays out checks the print of a `ReadException` by `showerror`, which is a part of `src/` and goes away with it in step 5.
+- **The time:** `TestProgramTest.jl` needs 14.9 s for the start of the server, the edit with the whole program and `giulia test tests`.
+- **A test can fail:** with a wrong part of a message in one case, 91 tests passed, the changed one failed, and the file printed the answer of
+  `giulia explain`. This answer names the call that gave `false`, with its arguments. When a test checks a list of cases with one call, such as
+  `are_refused`, it does not name the case. So a test that checks a list must keep its cases short enough to read in this answer.
+- **A copy:** `make_example_text` in `Reading.gl` has the text of `EXAMPLE` from `test/Example.jl`. The copy stays until `Example.jl` goes in step 5, because the tests of the server also use it.
+

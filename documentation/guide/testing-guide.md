@@ -36,7 +36,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the 41 files, and says which 13 need the setting `copy limit=0`. These tests say which
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the 44 files, and says which 13 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
@@ -112,6 +112,7 @@ A test file starts with the names of the helper files that it uses, for example
 |---|---|
 | `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
 | `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl` | the texts of programs, and pieces of text for each place of a definition |
+| `Reading.gl` | the helpers of the tests of the reader in Giulia: each one reads a text with the reader of the compiler ([below](#the-tests-in-giulia)) |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, and edits of values of open types and of addresses for a report |
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
@@ -129,6 +130,20 @@ A test file starts with the names of the helper files that it uses, for example
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
 | `make-symbol-text.jl` | writes `runtime/SymbolText.h`, the tables of the print of a symbol, from the parser of the version of Julia that the tests compare with, and checks the list of operators against it |
+
+## The tests in Giulia
+
+The tests of the compiler move from Julia into Giulia, one file after the other, in
+[step 4 of the plan that removes Julia](../../plan/pending/the-system-needs-no-julia.md#13-the-design-of-step-4). A test in Giulia is a function
+`test_…()` without arguments that gives a `Bool`, as in each program of Giulia.
+
+- [groups](../../test/groups) names the files of the program of the tests, in their order: the compiler in its form without a store, the helpers,
+  and the tests.
+- A file `<Name>Test.gl` holds the tests that take the place of `<Name>Test.jl`. A helper file has no `Test` in its name, such as `Reading.gl`.
+- [TestProgramTest.jl](../../test/TestProgramTest.jl) starts a server with an empty store, gives its branch `tests` this program, runs
+  `giulia test tests`, and checks that each test passed. For each test that does not pass, it prints the answer of `giulia explain`.
+- A new test goes into the file of its subject. A new file also needs its line in `groups`.
+- The language has no closures, dictionaries, tuples and macros yet, so a test uses arrays, structs and loops.
 
 ## What the tests prove
 

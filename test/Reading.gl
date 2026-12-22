@@ -1,0 +1,233 @@
+# The helpers of the tests of the reader: each one reads a text with the reader of the compiler.
+
+# The slots of the definitions of a text, one in each line, or "" when the reader gives an error.
+function read_slot_lines(text::String)::String
+    names = make_names()
+    reading = read_definitions(text, names)
+    if length(reading.error_lines) > 0
+        return ""
+    end
+    slots = String[]
+    for definition in reading.definitions
+        push!(slots, get_text(names, definition.slot))
+    end
+    return join_texts(slots, "\n")
+end
+
+# Whether the reader takes a text without an error.
+function is_read(text::String)
+    return length(read_definitions(text, make_names()).error_lines) == 0
+end
+
+# Whether the reader gives one error for a text, on a line, with a message that holds a part.
+function is_rejected(text::String, line::Int, part::String)
+    reading = read_definitions(text, make_names())
+    return length(reading.error_lines) == 1 && reading.error_lines[1] == line && has_text_part(reading.error_messages[1], part)
+end
+
+# Whether a text holds another text.
+function has_text_part(text::String, part::String)
+    size = ncodeunits(part)
+    for first in 1:(ncodeunits(text) - size + 1)
+        if get_text_part(text, first, first + size - 1) == part
+            return true
+        end
+    end
+    return false
+end
+
+# A function with two arguments around a body.
+function wrap_in_function(body::String)
+    return combine_texts(["function f(a::Int, b::Bool)\n", body, "\nend"])
+end
+
+# A text that the reader refuses, with the line of its one error and a part of its message.
+struct RefusedText
+    text::String
+    line::Int
+    part::String
+end
+
+# Whether the reader takes each text without an error.
+function are_read(texts::Vector{String})::Bool
+    for text in texts
+        if !is_read(text)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the reader gives an error for each text.
+function are_unread(texts::Vector{String})::Bool
+    for text in texts
+        if is_read(text)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the reader gives one error for each text, on one line, with a message that holds a part.
+function are_rejected(texts::Vector{String}, line::Int, part::String)::Bool
+    for text in texts
+        if !is_rejected(text, line, part)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the reader refuses each case with its one error.
+function are_refused(cases::Vector{RefusedText})::Bool
+    for case in cases
+        if !is_rejected(case.text, case.line, case.part)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether one of the errors of a text is on a line.
+function has_error_on_line(text::String, line::Int)::Bool
+    for error_line in read_definitions(text, make_names()).error_lines
+        if error_line == line
+            return true
+        end
+    end
+    return false
+end
+
+# Whether each text has an error on a line.
+function are_faulted_on_line(texts::Vector{String}, line::Int)::Bool
+    for text in texts
+        if !has_error_on_line(text, line)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the errors of a text are on these lines, in this order.
+function has_error_lines(text::String, lines::Vector{Int})::Bool
+    reading = read_definitions(text, make_names())
+    if length(reading.error_lines) != length(lines)
+        return false
+    end
+    for index in 1:length(lines)
+        if reading.error_lines[index] != lines[index]
+            return false
+        end
+    end
+    return true
+end
+
+# The refused case of a body inside a function with two arguments.
+function make_refused_body(body::String, line::Int, part::String)::RefusedText
+    return RefusedText(wrap_in_function(body), line, part)
+end
+
+# The refused case of a function that returns an expression; its error is on the line of the `return`.
+function make_refused_return(expression::String, part::String)::RefusedText
+    return make_refused_body(combine_texts(["return ", expression]), 2, part)
+end
+
+# Each body inside a function with two arguments.
+function wrap_each_in_function(bodies::Vector{String})::Vector{String}
+    texts = String[]
+    for body in bodies
+        push!(texts, wrap_in_function(body))
+    end
+    return texts
+end
+
+# The text of these bytes, for the bytes that a text literal can not write.
+function make_text_of_bytes(bytes::Vector{UInt8})::String
+    return String(copy(bytes))
+end
+
+# The text of the example program of the plans.
+function make_example_text()::String
+    return combine_texts([
+        "struct State\n    position::Int\n    speed::Int\nend\n\n",
+        "function make_state()\n    return State(0, 2)\nend\n\n",
+        "function wrap(position::Int)\n    if position < 100\n        return position\n    else\n        return 0\n    end\nend\n\n",
+        "function advance(state::State)\n    return State(wrap(state.position + state.speed), state.speed)\nend\n\n",
+        "function test_make_state()\n    return make_state().speed == 2\nend\n\n",
+        "function test_wrap()\n    return wrap(100) == 0\nend\n\n",
+        "function test_advance()\n    return advance(State(5, 2)).position == 7\nend\n\n",
+        "function test_second_step()\n    return advance(make_state()).speed == 2\nend\n"])
+end
+
+# The slots of the tests of a text, one in each line, or "" when the reader gives an error.
+function read_test_slot_lines(text::String)::String
+    names = make_names()
+    reading = read_definitions(text, names)
+    if length(reading.error_lines) > 0
+        return ""
+    end
+    slots = String[]
+    for definition in reading.definitions
+        slot = get_text(names, definition.slot)
+        if starts_with(slot, "test_")
+            push!(slots, slot)
+        end
+    end
+    return join_texts(slots, "\n")
+end
+
+# Whether a text is one definition, and that is a function without a method.
+function is_one_function_name(text::String)::Bool
+    reading = read_definitions(text, make_names())
+    if length(reading.error_lines) > 0 || length(reading.definitions) != 1
+        return false
+    end
+    return reading.definitions[1].tree.kind == NODE_FUNCTION_NAME
+end
+
+# The texts of the definitions of a text, with a line `---` between two, or "" when the reader gives an error.
+function read_joined_texts(text::String)::String
+    reading = read_definitions(text, make_names())
+    if length(reading.error_lines) > 0
+        return ""
+    end
+    texts = String[]
+    for index in 1:length(reading.definitions)
+        push!(texts, get_read_definition_text(reading, index))
+    end
+    return join_texts(texts, "\n---\n")
+end
+
+# Whether the trees of the definitions of a text are on these lines, each line counted in the text of its definition.
+function has_definition_lines(text::String, lines::Vector{Int})::Bool
+    reading = read_definitions(text, make_names())
+    if length(reading.error_lines) > 0 || length(reading.definitions) != length(lines)
+        return false
+    end
+    for index in 1:length(lines)
+        definition = reading.definitions[index]
+        if definition.tree.line - definition.line + 1 != lines[index]
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the text of each definition of a text, read alone, gives one definition with the same text.
+function are_texts_kept_alone(text::String)::Bool
+    reading = read_definitions(text, make_names())
+    if length(reading.error_lines) > 0
+        return false
+    end
+    for index in 1:length(reading.definitions)
+        definition_text = get_read_definition_text(reading, index)
+        alone = read_definitions(definition_text, make_names())
+        if length(alone.error_lines) > 0 || length(alone.definitions) != 1
+            return false
+        end
+        if get_read_definition_text(alone, 1) != definition_text
+            return false
+        end
+    end
+    return true
+end
