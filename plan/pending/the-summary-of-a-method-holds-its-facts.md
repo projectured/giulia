@@ -2,8 +2,8 @@
 
 > **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
 > [a method says what it requires and provides](../done/a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
-> ("approve the facts plan"). Step 1 is on `main` since 2026-12-21 (8ff44b4), and step 2 is in work on the branch `facts`. The plan adds no fact to
-> the list of the owner. The decisions
+> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and step 7 is done on the branch
+> `allocation-facts`. The plan adds no fact to the list of the owner. The decisions
 > that section 2 marks as proposals are the assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -251,7 +251,8 @@ plan comes last.
 - [x] **Step 6: fact 3, faults.** *Done 2026-12-22 on the branch `facts`, with the four parts of
   [section 20](#20-step-6-the-design-in-the-work).* The kinds of faults are types of exceptions. Measure 3 does not hold for the smallest method. Value: grows with stage 4. Cost: each fault site.
   *Done when* each kind of fault has a test, and level 2 names the declaration of a method that gave a fault that it declared away.
-- [ ] **Step 7: fact 6, allocation and references.** Value: fact 11 needs it. Cost: small, from the summary of step 4.
+- [x] **Step 7: fact 6, allocation and references.** *Done 2026-12-23 on the branch `allocation-facts`, with the four parts of
+  [section 21](#21-step-7-the-design-in-the-work).* Value: fact 11 needs it. Cost: small, from the summary of step 4.
   *Done when* each form that makes a value gives "allocates", and each way to keep an object gives "keeps a reference".
 - [ ] **Step 8: fact 11, a fresh result.** Value: the memory plans need it. Cost: the objects of made values.
   *Done when* the fact is exact for the methods of the compiler that make and give back an array or a struct, as `copy` does, and a count says how
@@ -1718,3 +1719,38 @@ call. As P6 says, a declared yes counts for `explain` and for fact 7, and never 
 **Part 4: the proof and the measures.** `questions` compares both facts. In `conditions` and `language`, a method with "makes no value" must leave the count of the memory as it was, and an object of
 an argument that nothing keeps must have no other holder at the end of the call, which a search of the memory shows. Then measures 1 to 4. Part 1 gives its own number: how many of the 1,005
 functions of the compiler that are not known to end now get a yes.
+
+- [x] **Done 2026-12-23.** Each of the three comparisons has the two facts, and no round of them has a difference.
+- **`questions` compares both facts.** A random function can declare `makes_nothing`, select its method without a box, and let a field keep an array. The counts have
+  each value: yes, no, and a yes that comes from a declaration.
+- **`language` proves "makes no value".** Each method for which the compiler finds a yes gets the declaration, about 150 in a round of 20 programs. A run then ends
+  when the method made a value, and its outcome differs from stock Julia.
+- **`conditions` has a declaration that is right for one test and wrong for another one,** at the three levels. Stock Julia does not check it, so the comparison knows itself
+  which method makes a value.
+- **Stock Julia proves "keeps nothing", and not a search of the memory: a decision of the work.** Before a call, the check writes down which objects each argument reaches. After it, the result
+  and each old object can hold only what the summary says. So the check compares the whole answer, who keeps what, and not only the yes. A search in the run process sees only that
+  a value has some holder. It would also need the machine code of each program, and this check needs none.
+  [KeptObjects.jl](../../test/KeptObjects.jl) has it.
+- **The programs of `language` put almost no object of one argument into another one:** 7 of 171 functions, and no call of 3 rounds. So the check has programs of its own: functions that put objects
+  into each other, call each other in cycles, and get one object for two arguments. In a round of 20 of them, about 130 objects of an argument are held by another
+  argument after a call and not before it.
+- **Faults on purpose show that the proof works.** 12 faults in the rules of "who keeps what" are all found by 40 programs. Of 16 faults in "makes a value", the random programs find 7, in 5 to
+  30 programs each. They did not find the other 9 in 60 to 150 programs, because a random method with such a step, for example `Symbol(text)` or a box in a field, most often makes another value
+  too. The test "a method makes no value
+  when no step of it takes memory for one" has a method for each way.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.688 s, the local facts 0.233 s and the summaries 0.279 s, the median of 3 rounds. This is 0.74 times the time of
+  the check, against 0.60 times after step 6, and 0.42 times its memory, against 0.33 times. `answers_differ 0` in three orders.
+- **Measure 2 holds:** its test in `QuestionTest` passes.
+- **Measure 3 holds for a method with work of its own, and does not hold for the smallest method:**
+
+  | Program | Level 2 | Level 0 | Ratio, and the cost of a call |
+  |---|---|---|---|
+  | `makes-small`: 200,000,000 calls of a method with `makes_nothing` that reads one number of an array | 0.554 s | 0.120 s | 4.61 times, 2.2 ns more for each call |
+  | `makes-open`: 100,000,000 calls of a method with `makes_nothing` whose call selects its method | 1.697 s | 1.495 s | 1.14 times, 2.0 ns more for each call |
+
+  The two calls of `count_memory` are the cost. Only the second program needs the declaration, because the compiler finds the yes of the first one itself. **A proposal, not a decision of
+  the owner:** the limit for this fact is a cost, as for the facts 1 to 3: at most 3 ns for each call.
+- **Measure 4 holds:** the machine code of the 210 functions of the language tests, which declare nothing, is the same text as before step 7 at each of the three levels.
+- **The number of part 1:** 424 of the 1,450 functions of the compiler are known to end, against 410 of 1,419 before. The objects of the made values do not help the others: each of them has a call that
+  selects its method when the program runs (556), a cycle of calls (311), a `while` without a measure (103), or a `for` whose array the body can change (56) as its first cause.
+- **The comparison `language` takes 22 % more time,** 47.7 s in place of 39.1 s for 6 rounds, so a night has 500 rounds in place of 600.

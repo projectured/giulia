@@ -1,7 +1,7 @@
 # The random comparisons of the language: the reader with the parser of Julia, the printer with the reader, and the results of a program with
 # those of stock Julia.
 
-load_helpers("Example", "JuliaReader", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
+load_helpers("Example", "JuliaReader", "KeptObjects", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
 const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has"
@@ -168,17 +168,46 @@ function compare_random_prints(random, count)
 end
 
 const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
+# The same functions with the check of the objects of the arguments.
+const CHECKED_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS; change = add_kept_check)
+
+"""
+The text of a program in which each method that makes no value declares it, and how many methods do. A run at level 2 then ends when such a method made
+a value, so the outcome of its call differs from stock Julia.
+"""
+function declare_made_nothing(program, text)
+    lines, declared = split(text, '\n'), 0
+    parts = Meta.parseall(text).args
+    for (place, expression) in zip(parts[1:2:end], parts[2:2:end])
+        Meta.isexpr(expression, :function) || continue
+        slot = describe_body_slot(expression.args[1])
+        # A method with keywords takes no declaration.
+        occursin(';', slot) && continue
+        Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot)) == Compiler.FACT_YES || continue
+        lines[place.line] *= "\n    declares(makes_nothing)"
+        declared += 1
+    end
+    return join(lines, '\n'), declared
+end
 
 """
 Run `count` random programs of the whole language, and compare each call with stock Julia. Also compare the selections of the methods of the
-families of each program with stock Julia.
+families of each program with stock Julia. Each run also proves two facts of the methods: a method that makes no value declares it, and stock Julia
+checks what the result and the objects of the arguments hold after each call. After them, `count` programs of objects get this check too.
 """
 function compare_language_programs(random, count)
-    calls = different = no_winner = selections = 0
+    calls = different = no_winner = selections = made_nothing = checked = kept = results = 0
     for _ in 1:count
         text, runs = make_language_program(random)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
-        differences = find_differences(text, program_calls; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE, is_interpreted = true, time_limit = 0.02)
+        program = ask_about(TEXT_FUNCTIONS * text)
+        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)))
+        declared_text, declared = declare_made_nothing(program, text)
+        differences = find_differences(declared_text, program_calls; known_text = TEXT_FUNCTIONS, known = CHECKED_TEXT_MODULE, is_interpreted = true,
+                                       time_limit = 0.02, change = add_kept_check)
+        made_nothing, checked, kept, results = made_nothing + declared, checked + sum(values(check.calls); init = 0), kept + check.kept, results + check.results
+        different += length(check.faults)
+        isempty(check.faults) || println("The objects differ from the summary: ", join(unique(check.faults), '\n'), "\nin the program:\n$text\n")
         calls += length(program_calls)
         program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
         limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
@@ -186,12 +215,14 @@ function compare_language_programs(random, count)
         differences = setdiff(differences, limits)
         different += length(differences)
         isempty(differences) || println("These calls differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
-        counts = compare_selections(random, text, program_module)
+        counts = compare_selections(random, program, text, program_module)
         selections += counts.compared
         no_winner += counts.no_winner
         different += counts.different
     end
-    return (; calls, different, no_winner, selections)
+    objects = compare_kept_objects(random, count)
+    return (; calls, different = different + objects.different, no_winner, selections, made_nothing, checked = checked + objects.checked,
+            kept = kept + objects.kept, results = results + objects.results)
 end
 
 """
@@ -243,11 +274,10 @@ list, the answer of `ASK_SELECTION` must name the method that `which` of Julia g
 when Julia finds two without a winner. Where Julia finds a winner and the compiler two methods without one, among them the winner of Julia, the
 list counts as a `no_winner`, the limit of section 4 of the plan of the selection.
 """
-function compare_selections(random, text, program_module)
+function compare_selections(random, program, text, program_module)
     compared = no_winner = different = 0
     families = Dict(found[1] => length(collect(eachmatch(r"\ba\d+\b", found[2]))) for found in eachmatch(r"^function (h\d+)\((.*)\)::"m, text))
     isempty(families) && return (; compared, no_winner, different)
-    program = ask_about(TEXT_FUNCTIONS * text)
     exact_types = [[found[1] for found in eachmatch(r"^(?:mutable )?struct (S\d+)"m, text)]; "Int"; "String"; "Nothing"]
     for (name, argument_count) in sort!(collect(families))
         for _ in 1:8

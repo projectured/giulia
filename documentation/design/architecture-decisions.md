@@ -3123,7 +3123,9 @@ end
   call needs the first one.
 - **Shown by:** "a run at level 2 ends when a method that declares `makes_nothing` made a value and comes back" in
   [LanguageTest.jl](../../test/LanguageTest.jl), "a method makes no value when no step of it takes memory for one" and "a method keeps nothing when nothing new holds an object of an argument
-  after a call" in [QuestionTest.jl](../../test/QuestionTest.jl), and `explain --facts` in [NewServerTest.jl](../../test/NewServerTest.jl).
+  after a call" in [QuestionTest.jl](../../test/QuestionTest.jl), and `explain --facts` in [NewServerTest.jl](../../test/NewServerTest.jl). In the comparison
+  `language`, each method of a random program that makes nothing declares it, so a run ends when the compiler was wrong. And stock Julia compares, after each call of a method,
+  what the result and the objects of the arguments hold with the summary of the method ([KeptObjects.jl](../../test/KeptObjects.jl)).
 
 ## Open decisions
 

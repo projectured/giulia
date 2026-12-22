@@ -1,6 +1,6 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+load_helpers("KeptObjects", "LanguageComparison", "LanguageRun", "LanguageText")
 
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
@@ -1928,6 +1928,17 @@ end
     # Stock Julia has no check, so the calls that keep the declaration are the same there.
     kept = [name => kind for name in ("run_only", "run_two", "run_caught") for (kind, is_made) in zip(kinds, make_value) if !is_made]
     @test find_differences(text, kept) == []
+end
+
+# A small round. The comparison `language` of `run-comparisons.jl` does the large rounds, with new seeds.
+@testset "the result and the arguments hold after a call only what the summary of the method says" begin
+    counts = compare_kept_objects(MersenneTwister(1), 6)
+    @test counts.different == 0
+    @test counts.checked >= 200 && counts.results >= 100 && counts.kept >= 20
+    # The check finds a summary that misses what the result is, what it holds, or what an argument keeps.
+    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.given = 0).different > 0
+    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.held = 0).different > 0
+    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> foreach(empty!, (summary.keepers, summary.kept))).different > 0
 end
 
 @testset "a `catch` and a `finally` make the declarations active that were active at the start of their `try`" begin

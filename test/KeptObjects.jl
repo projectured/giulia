@@ -1,0 +1,381 @@
+# Checks in stock Julia what the summary of a method says about the objects of its arguments: which of them the result can be or hold, and which
+# object can hold another one after the call. An object is an array, a struct that can change, or a text. A struct that can not change is no
+# object, because Julia can copy it, so the objects that it holds belong to the object or to the argument that holds the struct.
+
+load_helpers("LanguageRun")
+
+"An object of a run. Two texts with the same bytes are two objects, so the address names an object. Julia never moves one."
+get_address(object) = UInt(ccall(:jl_value_ptr, Ptr{Cvoid}, (Any,), object))
+# Julia has only one empty text.
+is_object(value) = Giulia.is_content_object(value) || value isa String && !isempty(value)
+
+"Give the object that a value is to `action`, or each object that a struct holds which can not change."
+function visit_objects(action, value)
+    is_object(value) && return action(value)
+    (value isa Union{String,Symbol,Type,Module} || isprimitivetype(typeof(value))) && return nothing
+    foreach(index -> isdefined(value, index) && visit_objects(action, getfield(value, index)), 1:nfields(value))
+end
+
+"Give each object that an object holds to `action`, but not the objects that these ones hold."
+function visit_parts(action, object)
+    if object isa Array
+        isbitstype(eltype(object)) || foreach(place -> isassigned(object, place) && visit_objects(action, object[place]), eachindex(object))
+    elseif !(object isa String)
+        foreach(index -> isdefined(object, index) && visit_objects(action, getfield(object, index)), 1:nfields(object))
+    end
+end
+
+list_objects(visit, value) = (objects = Any[]; visit(object -> push!(objects, object), value); objects)
+
+"""
+The objects of the arguments of a call before it. `held` has the addresses of the objects that each object holds. `named` has the addresses of
+the objects that each object of the summary stands for: an argument, or its parts. The objects stay in `objects`, so no new one gets the address of one of them.
+"""
+struct CallStart
+    slot::String
+    objects::Dict{UInt,Any}
+    held::Dict{UInt,Set{UInt}}
+    named::Dict{Int,Set{UInt}}
+end
+
+"""
+The check of the calls of a program: the summary of each method, the objects of the constants, which each method reaches without its arguments, the
+faults, and what the check saw. `calls` has the calls of each method that the check read.
+"""
+mutable struct KeptCheck
+    find_summary::Any
+    const summaries::Dict{String,Any}
+    const constants::Set{UInt}
+    const faults::Vector{String}
+    const calls::Dict{String,Int}
+    kept::Int                                # the objects of an argument that another object held after a call, and not before it
+    results::Int                             # the results that were or held an object of an argument
+end
+
+const KEPT_CHECK = KeptCheck(nothing, Dict{String,Any}(), Set{UInt}(), String[], Dict{String,Int}(), 0, 0)
+
+"Start the check of a program. `find_summary` gives the summary of a slot."
+function start_kept_check!(find_summary)
+    foreach(empty!, (KEPT_CHECK.summaries, KEPT_CHECK.constants, KEPT_CHECK.faults, KEPT_CHECK.calls))
+    KEPT_CHECK.find_summary = find_summary
+    KEPT_CHECK.kept = KEPT_CHECK.results = 0
+    return KEPT_CHECK
+end
+
+"The largest number of calls of one method that the check reads."
+const CHECKED_CALLS = 30
+
+"""
+A definition of a program with the check of each of its calls. Each text in a method is a new text in each call, because Julia gives one object for
+each run of a literal, and this object can then also be an argument. A method without a `return` that has a value gives no value in the language, and
+stock Julia gives the last one of its body, which the check does not read.
+"""
+function add_kept_check(expression)
+    if Meta.isexpr(expression, :const)
+        return :($expression; $add_constant($(expression.args[1].args[1])))
+    end
+    Meta.isexpr(expression, :function) || return expression
+    head, body = copy_texts(expression).args
+    slot = describe_body_slot(head)
+    named_head, arguments = Giulia.name_each_argument(head)
+    start, result = gensym(:start), gensym(:result)
+    return Expr(:function, named_head, quote
+        $start = $start_kept_call($slot, Any[$(first.(arguments)...)])
+        $result = (() -> $body)()
+        $check_kept_call($start, $(has_result(body) ? result : nothing))
+        return $result
+    end)
+end
+
+has_result(body) = body isa Expr && (Meta.isexpr(body, :return) ? body.args != [nothing] : any(has_result, body.args))
+copy_texts(expression) = expression isa String ? Expr(:call, copy_text, expression) :
+                         !(expression isa Expr) || Giulia.is_c_call(expression) ? expression : Expr(expression.head, map(copy_texts, expression.args)...)
+copy_text(text::String) = String(copy(codeunits(text)))
+add_constant(value) = visit_objects(object -> push!(KEPT_CHECK.constants, get_address(object)), value)
+
+"The slot of the body of a method: the types of the arguments, and then each keyword with its type."
+function describe_body_slot(head)
+    call = Meta.isexpr(head, :(::)) ? head.args[1] : head
+    write_type(argument) = Meta.isexpr(argument, :kw) ? write_type(argument.args[1]) :
+                           Meta.isexpr(argument, :(::)) ? replace(string(last(argument.args)), ", " => ",") : "Any"
+    is_group(argument) = Meta.isexpr(argument, :parameters)
+    types = [write_type(argument) for argument in call.args[2:end] if !is_group(argument)]
+    keywords = ["$(Giulia.get_argument_name(keyword))::$(write_type(keyword))" for group in call.args[2:end] if is_group(group) for keyword in group.args]
+    return "$(call.args[1])($(join(types, ", "))$(isempty(keywords) ? "" : "; " * join(keywords, ", ")))"
+end
+
+"The objects of the arguments of a call, or `nothing` for a call that the check does not read."
+function start_kept_call(slot, arguments)
+    count = get(KEPT_CHECK.calls, slot, 0)
+    count < CHECKED_CALLS || return nothing
+    summary = get!(() -> KEPT_CHECK.find_summary(slot), KEPT_CHECK.summaries, slot)
+    summary.values[Compiler.FACT_KEEPS_NOTHING] == Compiler.FACT_UNKNOWN && return nothing
+    KEPT_CHECK.calls[slot] = count + 1
+    start = CallStart(slot, Dict{UInt,Any}(), Dict{UInt,Set{UInt}}(), Dict{Int,Set{UInt}}())
+    for (place, argument) in enumerate(arguments)
+        roots = list_objects(visit_objects, argument)
+        start.named[place] = Set(map(get_address, roots))
+        # The parts of a struct that can not change are its objects and all that they reach.
+        parts = is_object(argument) ? list_objects(visit_parts, argument) : copy(roots)
+        foreach(root -> read_object!(start, root), roots)
+        reached = Set{UInt}()
+        while !isempty(parts)
+            part = pop!(parts)
+            get_address(part) in reached && continue
+            push!(reached, get_address(part))
+            read_object!(start, part)
+            append!(parts, list_objects(visit_parts, part))
+        end
+        start.named[place + Compiler.ARGUMENT_LIMIT] = reached
+    end
+    return start
+end
+
+function read_object!(start::CallStart, object)
+    address = get_address(object)
+    start.objects[address] = object
+    start.held[address] = Set(map(get_address, list_objects(visit_parts, object)))
+end
+
+"The addresses of the objects that some objects of a summary stand for."
+find_named(start::CallStart, bits) = reduce(union, (addresses for (object, addresses) in start.named if Compiler.has_object(bits, object)); init = Set{UInt}())
+
+"""
+The old objects among some objects of a run and among all that they hold through new objects, and whether an array or a struct among them is new.
+"""
+function find_old_objects(start::CallStart, objects)
+    old, new, waiting, is_new = Set{UInt}(), Dict{UInt,Any}(), copy(objects), any(object -> !(object isa String || haskey(start.objects, get_address(object))), objects)
+    while !isempty(waiting)
+        object = pop!(waiting)
+        address = get_address(object)
+        if haskey(start.objects, address)
+            address in KEPT_CHECK.constants || push!(old, address)
+        elseif !haskey(new, address)
+            new[address] = object
+            append!(waiting, list_objects(visit_parts, object))
+        end
+    end
+    return old, is_new
+end
+
+"Compare what the result and the objects of the arguments are and hold after a call with the summary of its method."
+function check_kept_call(start::CallStart, result)
+    summary = KEPT_CHECK.summaries[start.slot]
+    is_old = is_object(result) && haskey(start.objects, get_address(result))
+    objects, _ = find_old_objects(start, list_objects(visit_objects, result))
+    KEPT_CHECK.results += !isempty(objects)
+    # A result that can not change holds the objects of the struct that it is, so `given` counts for it too.
+    allowed = find_named(start, is_old ? summary.given : is_object(result) ? summary.held : summary.given | summary.held)
+    issubset(objects, allowed) || add_kept_fault!(start, summary, "the result of the type $(typeof(result)) $(is_old ? "is" : "holds")", setdiff(objects, allowed))
+    summary.is_kept_known || return nothing
+    for (address, object) in start.objects
+        objects, is_new = find_old_objects(start, list_objects(visit_parts, object))
+        setdiff!(objects, start.held[address])
+        isempty(objects) && !is_new && continue
+        kept = reduce(|, (kept for (keeper, kept) in zip(summary.keepers, summary.kept) if keeper != Compiler.KEEPER_C && address in start.named[keeper]); init = 0)
+        KEPT_CHECK.kept += length(objects)
+        issubset(objects, find_named(start, kept)) || add_kept_fault!(start, summary, "an object of the type $(typeof(object)) holds", setdiff(objects, find_named(start, kept)))
+        is_new && !Compiler.has_object(kept, Compiler.KEPT_NEW_VALUES) && add_kept_fault!(start, summary, "an object of the type $(typeof(object)) holds a new value", ())
+    end
+    return nothing
+end
+check_kept_call(::Nothing, result) = nothing
+
+function add_kept_fault!(start::CallStart, summary, text, addresses)
+    names = [object > Compiler.ARGUMENT_LIMIT ? "a part of the argument $(object - Compiler.ARGUMENT_LIMIT)" : "the argument $object"
+             for (object, named) in sort!(collect(start.named); by = first) if !isdisjoint(named, addresses)]
+    push!(KEPT_CHECK.faults, "after a call of $(start.slot), $text $(join(names, " or ")), and its summary has given = $(summary.given), held = $(summary.held), keepers = $(summary.keepers), kept = $(summary.kept)")
+    return nothing
+end
+
+# The random programs of this check. Their values are objects of a few types, and their functions put them into each other, so many calls let an object of an
+# argument hold one of another argument. Each function `k1` to `k6` can call each other one, with a smaller `depth`, so there are cycles of calls too. They also call
+# the functions of this text, each of which needs one rule of the summaries: a write into one argument that a read of another argument sees, a part of a part of an
+# argument, a new value that a result or an argument holds and that holds an argument, and a write into a part of an argument.
+const OBJECT_PROGRAM = """
+    mutable struct Item
+        name::String
+        items::Vector{Item}
+        other::Any
+    end
+    struct Both
+        item::Item
+        items::Vector{Item}
+    end
+    function get_item(items::Vector{Item}, item::Item)::Item
+        if length(items) > 0
+            return items[length(items)]
+        end
+        return item
+    end
+    function read_other(item::Item, other::Item, value::Item)::Any
+        item.other = value
+        return other.other
+    end
+    function get_deep(item::Item)::Item
+        return get_item(get_item(item.items, item).items, item)
+    end
+    function make_holder(item::Item)::Item
+        return Item("h", [item], nothing)
+    end
+    function read_holder(item::Item)::Item
+        holder = Item("g", [make_holder(item)], nothing)
+        return get_deep(holder)
+    end
+    function read_held(item::Item)::Vector{Item}
+        holder = make_holder(item)
+        return holder.items
+    end
+    function keep_new(item::Item, value::Item)
+        item.items = [make_holder(value)]
+    end
+    function read_kept(item::Item, value::Item)::Vector{Item}
+        keep_new(item, value)
+        return item.items
+    end
+    function keep_in_part(items::Vector{Item}, item::Item, value::Item)
+        part = get_item(items, item)
+        part.other = value
+    end
+    """
+# The functions of this text with the types of their arguments and of their result. They have no `depth`.
+const OBJECT_FUNCTIONS = [("read_other", ["Item", "Item", "Item"], "Any"), ("get_deep", ["Item"], "Item"), ("make_holder", ["Item"], "Item"),
+                          ("read_holder", ["Item"], "Item"), ("read_held", ["Item"], "Vector{Item}"), ("keep_new", ["Item", "Item"], ""),
+                          ("read_kept", ["Item", "Item"], "Vector{Item}"), ("keep_in_part", ["Vector{Item}", "Item", "Item"], "")]
+const OBJECT_TYPES = ("Item", "Item", "Item", "Item", "Vector{Item}", "Vector{Item}", "Any", "Any", "Both", "String", "Vector{Any}")
+
+"The functions of a program that can be called, each with the types of its arguments and of its result, and the calls that the text of a function can still get."
+mutable struct ObjectGenerator
+    const random::MersenneTwister
+    const functions::Vector{Tuple{String,Vector{String},String}}
+    call_count::Int
+    variable_count::Int
+end
+
+"A random value of a type, as a text. `variables` has the type of each variable."
+function make_object(generator, variables, type, depth)
+    (; random) = generator
+    make(other) = make_object(generator, variables, other, depth - 1)
+    names = [name for (name, other) in variables if other == type]
+    !isempty(names) && rand(random) < (depth > 0 ? 0.4 : 0.9) && return rand(random, names)
+    callable = [callee for callee in generator.functions if callee[3] == type]
+    if depth > 0 && generator.call_count > 0 && !isempty(callable) && rand(random) < 0.3
+        return make_object_call(generator, variables, rand(random, callable), depth)
+    end
+    choice = rand(random)
+    if type == "Item"
+        depth <= 0 && return "Item(\"a\", Item[], nothing)"
+        choice < 0.3 && return "Item($(make("String")), $(make("Vector{Item}")), $(make(rand(random, OBJECT_TYPES))))"
+        return choice < 0.4 ? "$(make("Both")).item" : "get_item($(make("Vector{Item}")), $(make("Item")))"
+    elseif type == "Vector{Item}"
+        depth <= 0 && return "Item[]"
+        choice < 0.2 && return "[$(join((make("Item") for _ in 1:rand(random, 1:2)), ", "))]"
+        return choice < 0.35 ? "copy($(make("Vector{Item}")))" : choice < 0.9 ? "$(make("Item")).items" : "$(make("Both")).items"
+    elseif type == "Both"
+        return "Both($(make("Item")), $(make("Vector{Item}")))"
+    elseif type == "String"
+        return depth <= 0 || choice < 0.4 ? "\"b\"" : "$(make("Item")).name"
+    elseif type == "Vector{Any}"
+        return depth <= 0 || choice < 0.7 ? "Any[]" : "copy($(make("Vector{Any}")))"
+    end
+    return "$(make("Item")).other"
+end
+
+"A call. Most of its values are variables, so two of them are often one object."
+function make_object_call(generator, variables, (name, argument_types, _), depth)
+    generator.call_count -= 1
+    values = [make_object(generator, variables, type, rand(generator.random) < 0.6 ? 0 : depth - 1) for type in argument_types]
+    startswith(name, 'k') && isdigit(last(name)) && push!(values, "depth - 1")
+    return "$name($(join(values, ", ")))"
+end
+
+"The text of some random statements. A variable that a block makes is not there after the block."
+function make_object_statements!(generator, variables, count, depth)
+    (; random) = generator
+    make(type) = make_object(generator, variables, type, rand(random, 1:3))
+    # Most writes go into a variable or into what it holds, because a new value goes away after the statement.
+    make_target(type) = make_object(generator, variables, type, rand(random, 0:1))
+    lines = String[]
+    for _ in 1:count
+        choice = rand(random)
+        if choice < 0.2
+            element = rand(random, ("Item", "Any"))
+            push!(lines, "push!($(make_target("Vector{$element}")), $(make(element == "Any" ? rand(random, OBJECT_TYPES) : element)))")
+        elseif choice < 0.4
+            field, type = rand(random, (("name", "String"), ("items", "Vector{Item}"), ("other", rand(random, OBJECT_TYPES))))
+            push!(lines, "$(make_target("Item")).$field = $(make(type))")
+        elseif choice < 0.65
+            type = rand(random, OBJECT_TYPES)
+            names = [name for (name, other) in variables if other == type && !startswith(name, 'e')]
+            # A variable of type `Any` keeps the type of its first value, which is a field.
+            name = !isempty(names) && rand(random) < 0.5 ? rand(random, names) : "v$(generator.variable_count += 1)"
+            push!(lines, "$name = $(make(type))")
+            any(((other, _),) -> other == name, variables) || push!(variables, name => type)
+        elseif choice < 0.75 && depth > 0
+            body = make_object_statements!(generator, copy(variables), rand(random, 1:2), depth - 1)
+            append!(lines, ["if length($(make("Vector{Item}"))) > $(rand(random, 0:1))"; body])
+            rand(random) < 0.5 && append!(lines, ["else"; make_object_statements!(generator, copy(variables), rand(random, 1:2), depth - 1)])
+            push!(lines, "end")
+        elseif choice < 0.85 && depth > 0
+            # The loop has at most 3 passes, because its body and the calls in it can add elements to the array.
+            name = "e$(generator.variable_count += 1)"
+            body = make_object_statements!(generator, [variables; name => "Item"], rand(random, 1:2), depth - 1)
+            append!(lines, ["count$name = 0"; "for $name in $(make("Vector{Item}"))"; "count$name = count$name + 1"; "if count$name > 3"; "break"; "end"; body; "end"])
+        elseif choice < 0.92 && depth > 0 && any(((_, type),) -> type == "Any", variables)
+            name = rand(random, [name for (name, type) in variables if type == "Any"])
+            narrow = [other => (other == name ? "Item" : type) for (other, type) in variables]
+            # In the block, the variable is the value of its narrow type, so no statement of the block gives it another one.
+            body = ["e$name = $name"; make_object_statements!(generator, [filter(((other, _),) -> other != name, variables); "e$name" => "Item"], rand(random, 1:2), depth - 1)]
+            any(((other, _),) -> other == "e$name", variables) || append!(lines, ["if $name isa Item"; body; "end"])
+        elseif generator.call_count > 0
+            push!(lines, make_object_call(generator, variables, rand(random, generator.functions), 2))
+        end
+    end
+    return lines
+end
+
+"A random program of objects. Its function `run_objects` gets a text and gives one."
+function make_object_program(random)
+    own_functions = [("k$index", String[rand(random, OBJECT_TYPES) for _ in 1:rand(random, 1:4)], rand(random, OBJECT_TYPES)) for index in 1:6]
+    functions = [own_functions; OBJECT_FUNCTIONS]
+    parts = [OBJECT_PROGRAM]
+    for (name, argument_types, result_type) in own_functions
+        generator = ObjectGenerator(random, functions, 2, 0)
+        variables = ["a$place" => type for (place, type) in enumerate(argument_types)]
+        base = make_object(ObjectGenerator(random, [], 0, 0), variables, result_type, 1)
+        lines = make_object_statements!(generator, variables, rand(random, 1:3), 1)
+        push!(parts, "function $name($(join(("a$place::$type" for (place, type) in enumerate(argument_types)), ", ")), depth::Int)::$result_type\n" *
+                     "if depth <= 0\nreturn $base\nend\n$(join(lines, '\n'))\nreturn $(make_object(generator, variables, result_type, rand(random, 1:4)))\nend\n")
+    end
+    # Each function of the text gets one call at least.
+    generator = ObjectGenerator(random, functions, 12 + length(OBJECT_FUNCTIONS), 0)
+    variables = ["text" => "String", "items" => "Vector{Item}", "item" => "Item", "others" => "Vector{Any}"]
+    lines = [make_object_statements!(generator, variables, 12, 2); [make_object_call(generator, variables, callee, 1) for callee in shuffle(random, OBJECT_FUNCTIONS)]]
+    push!(parts, "function run_objects(text::String)::String\ndepth = 3\nitems = Item[]\nitem = Item(text, items, nothing)\nothers = Any[]\n$(join(lines, '\n'))\nreturn text\nend\n")
+    return join(parts, '\n')
+end
+
+"""
+Run `count` random programs of objects in stock Julia, and compare what the result and the objects of the arguments hold after each call with the summaries
+of the compiler. Return the calls that the check read, the results that were or held an object of an argument, the objects that something kept, and the
+differences. `change!` can make each summary wrong, which shows that the check finds a wrong one.
+"""
+function compare_kept_objects(random, count; change! = identity)
+    checked = results = kept = different = 0
+    for _ in 1:count
+        text = make_object_program(random)
+        program = ask_about(text)
+        errors = find_errors(program)
+        isempty(errors) || error("$(join(errors, '\n')) in the program:\n$text")
+        check = start_kept_check!() do slot
+            summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+            change!(summary)
+            return summary
+        end
+        outcome, reason, _ = run_in_julia(define_in_julia(text; is_interpreted = true, change = add_kept_check), "run_objects", "text")
+        outcome == Giulia.passed || error("$reason in the program:\n$text")
+        checked, results, kept, different = checked + sum(values(check.calls)), results + check.results, kept + check.kept, different + length(check.faults)
+        isempty(check.faults) || change! !== identity || println("The objects differ from the summary: ", join(unique(check.faults), '\n'), "\nin the program:\n$text\n")
+    end
+    return (; checked, results, kept, different)
+end
