@@ -3,8 +3,10 @@
 //
 // Run: cc -O2 -Wall -Wextra -o /tmp/command-parent probe/command-parent.c -lutil && /tmp/command-parent test [<software|opengl> <x11|offscreen> [<crashes>]]
 // Each test starts the command in a new terminal (`forkpty`), types into it, and sends requests to the instance. With a renderer and a driver, one more test opens a
-// window with SDL2: the functions for it are those of `window-copy.c`, which must be in the same folder or in a folder of `-I`. Each backup loads the library one more time,
-// so a window comes back after 6 crashes in a row, and after 15 with GLIBC_TUNABLES=glibc.rtld.nns=16, because glibc has 16 namespaces.
+// window with SDL2: the functions for it are those of `window-copy.c`, which must be in the same folder or in a folder of `-I`. The instance closes its
+// window before it makes the copy, and the process that continues opens it again. A copy has the memory of the library but not its threads, so it can not close an open window:
+// it waits without end. To load the library one more time in each copy works only 6 times in a row, because of the namespaces of glibc.
+// A test that can not reach the graphics card: bwrap --dev-bind / / --tmpfs /dev/dri --proc /proc env -u DISPLAY -u WAYLAND_DISPLAY /tmp/command-parent test opengl offscreen 50
 //
 // The three processes:
 //   the command    starts the instance and waits. It is the subreaper of its children, so the system gives it a backup whose parent ended.
@@ -43,7 +45,7 @@
 #include <time.h>
 #include <unistd.h>
 
-typedef struct { pid_t command, instance; int is_over, code, restores; double restore_time; char window[200]; } Common;    // the harness and all processes see it
+typedef struct { pid_t command, instance; int is_over, code, restores, threads; double restore_time, open_time; char window[200]; } Common;    // the harness and all processes see it
 static Common *shared;
 static char socket_path[100];
 static double get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return 1e3 * t.tv_sec + 1e-6 * t.tv_nsec; }
@@ -52,11 +54,23 @@ static void fail(const char *text) { perror(text); _exit(3); }
 
 // ── the window ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 static const char *window_driver;                       // or 0
+static void close_window(void) {                        // the code of `--close`: the library ends its threads, so a copy lacks nothing
+#if HAS_WINDOW
+    CALL(void, SDL_Quit, (void)); window = renderer = 0;
+    int threads = 2;                                    // the kernel lists a thread for a moment after its end, so count again for up to 20 ms
+    for (double end = get_time() + 20; threads > 1 && get_time() < end;) {
+        DIR *folder = opendir("/proc/self/task"); struct dirent *entry; threads = 0; while ((entry = readdir(folder))) threads += entry->d_name[0] != '.';
+        closedir(folder);
+    }
+    if (threads > shared->threads) shared->threads = threads;
+#endif
+}
 static void use_window(int is_first, int opens) {       // draws 50 frames and compares the last one; the answers of `window-copy.c` come through a pipe
 #if HAS_WINDOW
     int ends[2]; if (pipe(ends)) fail("pipe");
     answers[me][1] = ends[1];
-    if (opens) { load_library(!is_first, 0); open_window(); }
+    if (is_first) load_library(0, 0);
+    if (opens) open_window();
     draw();
     char text[4000]; ssize_t size = read(ends[0], text, sizeof text); int at = 0; shared->window[0] = 0;
     for (; at < size; at += strlen(text + at) + 1) snprintf(shared->window, sizeof shared->window, "%s", text + at);      // the last answer
@@ -97,6 +111,11 @@ _Noreturn static void run_instance(int listener) {
         int connection = accept4(listener, 0, 0, SOCK_CLOEXEC), done[2]; char request = 0;
         if (connection < 0 || read(connection, &request, 1) != 1 || pipe2(done, O_CLOEXEC)) { close(connection); continue; }
         if (request == 'e') { close(connection); _exit(7); }                      // the first call ends
+        if (request == 'x') {                           // a request without a copy ends with an exception: its change stays, and the window too
+            count++; if (window_driver) use_window(0, 0);
+            answer_request(connection, "failed without a copy"); close(done[0]); close(done[1]); continue;
+        }
+        if (window_driver) close_window();
         set_terminal_signals(SIG_BLOCK);
         pid_t backup = fork();
         if (backup == 0) {
@@ -109,11 +128,12 @@ _Noreturn static void run_instance(int listener) {
             continue;
         }
         set_terminal_signals(SIG_UNBLOCK); close(done[0]);
+        if (window_driver) { double start = get_time(); use_window(0, 1); shared->open_time = get_time() - start; }
         count++;               // the code of the request
         if (request == 'w' || request == 'W') { double end = get_time() + 300; while (get_time() < end) sleep_for(5); }      // a signal does not end it
         if (request == 'p') { if (fork() == 0) execlp("sleep", "sleep", "0.3", (char *)0); sleep_for(20); }                 // the program starts another program
         if (request == 'r') { struct termios raw; tcgetattr(0, &raw); cfmakeraw(&raw); tcsetattr(0, TCSANOW, &raw); }
-        if (request == 'd' && window_driver) use_window(1, 0);
+        if (request == 'd' && window_driver) use_window(0, 0);
         if (request == 'c' || request == 'W' || request == 'p') { signal(SIGSEGV, SIG_DFL); raise(SIGSEGV); }
         if (write(done[1], "d", 1) != 1) fail("write");
         close(done[1]); waitpid(backup, 0, 0);
@@ -241,11 +261,13 @@ static void test_terminal(void) {
     check("no process stays", count_left() == 0, ""); close_terminal();
 }
 static void test_window(int crash_count) {
-    printf("a window, and %d requests that crash\n", crash_count); start_command(0); ask('d'); check("the first window draws", strstr(shared->window, "are right") != 0, shared->window);
-    for (int i = 0; i < crash_count; i++) {
-        char seen[300]; check_text("a request that crashes", "failed 1", ask('c'));
-        snprintf(seen, sizeof seen, "%s; the window was there again after %.0f ms", shared->window, shared->restore_time); check("the backup opens a window and draws", strstr(shared->window, "are right") != 0, seen);
-    }
+    printf("a window, and %d requests that crash\n", crash_count); start_command(0); int right = 0; double sum = 0;
+    check_text("a good request", "good 1", ask('d')); check("the window draws", strstr(shared->window, "are right") != 0, shared->window);
+    for (int i = 0; i < crash_count; i++) { right += !strcmp(ask('c'), "failed 1") && strstr(shared->window, "are right"); sum += shared->restore_time; }
+    char seen[300]; snprintf(seen, sizeof seen, "%d of %d; the window opened and drew 50 frames in %.0f ms", right, crash_count, sum / crash_count); check("the backup opens the window again and draws", right == crash_count, seen);
+    snprintf(seen, sizeof seen, "%d thread", shared->threads); check("no thread of the library stays after the close", shared->threads == 1, seen);
+    check_text("a request without a copy fails, and its change stays", "failed without a copy 2", ask('x')); check("its window draws on", strstr(shared->window, "are right") != 0, shared->window);
+    check_text("the next request with a copy", "good 3", ask('d')); check("the window draws", strstr(shared->window, "are right") != 0, shared->window);
     check("the command still runs", find_exit_code(50) == -1, ""); type("\003"); check_end(130);
 }
 int main(int argument_count, char **arguments) {
