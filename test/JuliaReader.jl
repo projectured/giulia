@@ -18,7 +18,7 @@ get_parts(block) = filter(!is_line, block.args)
 "The definitions of a text, or `nothing` when the text holds anything else."
 function describe_definitions(text::String)
     try
-        return map(describe_definition, collect_definitions(Meta.parseall(text)))
+        return map(describe_definition, mapreduce(split_struct, vcat, collect_definitions(Meta.parseall(text)); init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
         # The parser of Julia stops with such errors for some wrong texts, such as `.:=`.
@@ -29,6 +29,18 @@ end
 
 "The definitions of a text. Those with a `;` between them are a list in the list."
 collect_definitions(expression) = Meta.isexpr(expression, :toplevel) ? mapreduce(collect_definitions, vcat, get_parts(expression); init = []) : [expression]
+
+"A struct and the methods inside it, which stand after the fields and have its name, as definitions of their own. Another definition stays alone."
+function split_struct(definition)
+    Meta.isexpr(definition, :struct) || return [definition]
+    is_mutable, head, block = definition.args
+    parts = get_parts(block)
+    count = something(findfirst(part -> Meta.isexpr(part, :function), parts), length(parts) + 1) - 1
+    methods = parts[(count + 1):end]
+    name = Meta.isexpr(head, :(<:)) ? head.args[1] : head
+    check(all(method -> Meta.isexpr(method, :function, 2) && Meta.isexpr(method.args[1], :call) && method.args[1].args[1] === name, methods))
+    return [Expr(:struct, is_mutable, head, Expr(:block, parts[1:count]...)); methods]
+end
 
 "The name of a definition or of a type."
 describe_name(name) = (check(name isa Symbol && Base.isidentifier(name)); string(name))
