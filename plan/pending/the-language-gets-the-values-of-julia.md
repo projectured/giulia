@@ -1128,17 +1128,17 @@ The branch `open-types-proof` has the correction in `finish_module!` and `add_fu
 **A small merge brings a function without what it calls today.** `giulia merge library main --only startswith` brings `startswith` alone, and the errors name what is missing. This section showed the command as if it brought all.
 [Step 3 of the small merge](a-merge-brings-single-definitions.md#4-the-steps) gives the option for it.
 
-**The time** of a call beside Julia, on a machine with other work, with the best of about 60 ms for each number:
+**The time** of a call beside Julia ([library-times.jl](../../probe/library-times.jl)), on a machine with other work, with the best of about 60 ms for each number:
 
 | Call | Time of Julia | Giulia against Julia |
 |---|---|---|
 | the numbers, `isempty`, `isdigit`, `thisind`, `nextind`, `prevind` | 1 to 29 ns | 0.3 to 1.3; `ceil` 1.6 |
-| `startswith` with a text of 10 / 10,000 bytes | 4.9 / 115 ns | 1.9 / 1.0 |
-| `endswith` with a text of 10 / 10,000 bytes | 4.0 / 123 ns | 2.6 / 40 |
+| `startswith` with a text of 10 / 10,000 bytes | 4.9 / 107 to 115 ns | 1.9 / 1.0 to 1.1 |
+| `endswith` with a text of 10 / 10,000 bytes | 4.0 / 112 to 123 ns | 2.6 / 40 to 43 |
 | `occursin` with a text of 10 / 10,000 bytes | 9.5 / 6,818 ns | 2.2 / 0.4 |
-| `join` of 10 / 10,000 texts | 0.12 / 75 to 98 us | 1.1 to 1.5 / 1.8 to 2.3 |
-| `repeat` of a text, 10 / 10,000 times | 17 ns / 10 us | 2.8 / 2.2 |
-| `repeat` of a character, 10 / 10,000 times | 9 ns / 0.13 us | 6.3 / 112 |
+| `join` of 10 / 10,000 texts | 0.12 to 0.19 / 75 to 130 us | 1.0 to 1.5 / 1.7 to 2.3 |
+| `repeat` of a text, 10 / 10,000 times | 17 ns / 10 us | 2.5 to 2.8 / 1.9 to 2.2 |
+| `repeat` of a character, 10 / 10,000 times | 9 ns / 0.13 us | 6.4 / 112 to 123 |
 
 - **`join` and `repeat`** write one byte after the other into a list that grows, and `String` needs a copy of it. `Vector{UInt8}(undef, n)` of part 4.1 removes both.
 - **`endswith`** compares one byte after the other, because the language can not give C an address inside of a text. `startswith` uses `memcmp`. The limit of 1.5 belongs to measure 4 of step 6.
