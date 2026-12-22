@@ -11,7 +11,7 @@ digraph plan_map_progress {
   C [label="C · memory, exceptions\n2 of 6 done", group=C];
   A [label="A · values, library\n1 of 6 done", group=A];
   D [label="D · fields by name\n1 of 6 done", group=D];
-  J [label="Operations\n1 of 7 done", group=J];
+  J [label="Operations\n2 of 7 done", group=J];
   E [label="E · tasks and files\n1 of 7 done", group=E];
   W [label="Window, C libraries\n2 of 4 done", group=W];
   PR [label="Print of plain values\n0 of 4 done", group=PR];
@@ -38,6 +38,7 @@ digraph plan_map_progress {
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
   J1 [label="1 · probe", group=J];
+  J2 [label="2 · brackets and\noperations", group=J];
   B1 [label="1 · probe", group=B];
   C1 [label="1 · probe", group=C];
   C2 [label="2 · search for\nfree memory", group=C];
@@ -101,7 +102,6 @@ digraph plan_map_progress {
   T7 [label="7 · comparison\nwith agents\n(100 runs at 20:00)", group=T];
   F5 [label="5 · same result\neach time\n(in work)", group=F];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
-  J2 [label="2 · brackets and\noperations\n(in work)", group=J];
   I1 [label="1 · two kinds\nof tables\n(in work)", group=I];
   Y6 [label="6 · night run\n(in work)", group=Y];
   B2 [label="2 · abstract types\n5 of 6 parts done\n(in work)", group=B];

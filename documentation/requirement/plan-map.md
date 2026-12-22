@@ -5,7 +5,7 @@
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
 state of 2026-12-22, 16:35. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 48 are done and on `main`, and 101 are open. The port of the editor is a
+The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 49 are done and on `main`, and 100 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 9 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -139,7 +139,6 @@ those of `main`.
 | `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is started. |
 | `loop-measure`, `facts` | Facts 4 | Done: a condition calls only methods that end, and a method in a cycle of calls, or a `while`, declares a measure. The owner approved the land, which waits for `open-types-proof`. |
 | `facts` | Facts 5 | In work: a method has the same result each time. Parts 1 to 3 of 4 are done. |
-| `own-operations` | Operations 2 | In work: a program writes methods of the functions and operators of the language for its own structs, such as `c[]` and an own `==`. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
 | `agent-tasks` | Tools 7, part 4 | 60 runs of agents in a small program are done. All runs solved their task, and the tools cost a little more than text files there. The owner approved the 100 runs in a program of about 45 times the size. They start on 2026-12-22 at 20:00. |
 | `live-copy` | Live copy 3 | Done: an instance and its copy change places, with the command `exchange-instances`. The owner approved the proposals 22 to 25. The land is open. |

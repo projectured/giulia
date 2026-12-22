@@ -183,8 +183,11 @@ is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
 constructor of a struct, a method of the language, a method of default values, or a slot with keywords.
 """
-is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) ||
-    startswith(slot, Compiler.DEFAULT_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) || occursin(';', slot)
+is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
+
+"Whether the compiler makes the tree of a slot: a method of the language, a method of default values, or a slot with keywords."
+has_made_tree(slot::String) =
+    startswith(slot, Compiler.LANGUAGE_SLOT_START) || startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && occursin(';', slot)
 
 """
 The slots without a definition that the functions in some slots need, and the slots without a definition that the code of these needs in turn, such as

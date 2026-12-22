@@ -1362,8 +1362,25 @@ function paint(circle::Circle, coats::Int = 2, factor::Int = coats + 1)
     return coats * factor
 end
 
+# Only the default value of these two functions calls `combine_texts`. Another small function in the code of one caller calls it too.
+function choose_text(text::String = combine_texts(["a", "b"]))
+    return text
+end
+
+function close_text(text::String)
+    return combine_texts([text, "."])
+end
+
+function choose_closed_text(text::String = combine_texts(["c", "d"]))
+    return close_text(text)
+end
+
+function choose_all_texts(text::String)
+    return join_texts([choose_text(text), close_text(text), choose_text(), choose_closed_text(text), choose_closed_text()], "-")
+end
+
 function run_default_values(text::String)
-    texts = String[]
+    texts = [choose_all_texts(text)]
     add_mark!(texts)
     add_mark!(texts, text)
     shapes = Shape[]

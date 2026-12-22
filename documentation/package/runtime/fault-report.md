@@ -78,6 +78,18 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **The types that the server sends** are those that the code that ran reaches, with each type that they hold. A value can only have a type
   whose number this code writes.
 
+## Calls of functions that have no text in the program
+
+The compiler makes some functions itself: `==` of two arrays, `!=` and `<=` of a struct, and the function that a call with fewer arguments
+or with keywords calls ([decision 143](../../design/architecture-decisions.md)). The list of the callers has their calls with their names
+and their arguments. The field `expression` of such a call is `null`, because the program has no text of it:
+
+```json
+{"call": "==(Color(1), Color(1))", "place": "result", "before": "true", "now": "false",
+ "callers": [{"call": "==([Color(1)], [Color(1)])", "expression": null},
+             {"call": "test_same()", "expression": "make_colors() == [Color(1)]"}]}
+```
+
 ## The bounds of a traced run
 
 | Bound | Value |

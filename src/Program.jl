@@ -225,7 +225,7 @@ function find_callers(checks::Dict{String,Check}, slots::Vector{String})
 end
 
 function find_defined_callers(direct_callers::Dict{String,Set{String}}, slot::String)
-    found, seen, waiting = Set{String}(), Set([slot]), [slot]
+    found, seen, waiting = Set{String}(), Set{String}(), [slot]
     while !isempty(waiting)
         for caller in get(direct_callers, pop!(waiting), ())
             caller in seen && continue

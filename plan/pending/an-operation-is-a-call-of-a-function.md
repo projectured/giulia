@@ -2,7 +2,7 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
 > (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). The owner approved its seven
-> corrections C1 to C7 on the same day, and the rules below have them. Steps 2, 3 and 4 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
+> corrections C1 to C7 on the same day, and the rules below have them. Step 2 is done (2026-12-22): [what it gave](#what-step-2-gave). Steps 3 and 4 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -426,7 +426,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
      them are in `*`, `==`, `-`, `+`, `copy`, `getindex` and `length`.
 
   *Done when* this plan has the list and the numbers. **If a limit does not hold, or a method of the editor does not fit a rule, the plan stops for a decision of the owner.**
-- [ ] **Step 2: brackets and operations of a struct, with exact types.** Section 4: the names with `Base.`, the methods in the store, P1, the fallbacks, and `==` of two arrays with the same type of elements.
+- [x] **Step 2: brackets and operations of a struct, with exact types** (2026-12-22). Section 4: the names with `Base.`, the methods in the store, P1, the fallbacks, and `==` of two arrays with the same type of elements.
   *Done when* each form of section 4 has a test with a struct that compares with stock Julia, a program without such a method has the machine code of today, and the first two rows of section 10 come from the real server.
 - [ ] **Step 3: keywords and `invoke`.** Sections 7 and 8.
   *Done when* each rule of the two sections has a test that compares with stock Julia, also the ones that throw. *Needs* no more than `main` has.
@@ -443,6 +443,45 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
 **The order.** Steps 2 and 3 come first, because the tests of the cells need them. Steps 2, 3 and 4 do not need each other. The JSON editor needs steps 5 and 6 too: the kernel finds the wrappers and
 the backends of an editor in the methods of a function.
+
+### What step 2 gave
+
+**A program writes methods of 22 functions of the language, of 16 operators and of the types of numbers for its structs,** as in Julia. [language.md](../../documentation/package/compiler/language.md#the-own-methods-of-an-operation) has the
+list, the rules and the messages, and [decision 143](../../documentation/design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs) the design.
+
+**A program without such a method has the machine code of before.** The compiler of `main` and that of the branch compiled the same 302 programs: the compiler itself, the program of the language tests, and 300 random
+programs. The texts for LLVM of all 18,793 functions are equal.
+
+**The cost of an edit,** from the server in the language, in a program with 401 functions, where 100 functions compare two colors and 100 tests reach them:
+
+| Edit | Functions that compile | Tests that run |
+|---|---|---|
+| a new struct with its own `length` | 0, because no test reaches it | 0 of 200 |
+| the first own `==` of `Color` | 101 | 100 of 201 |
+| a new body of it, of which each caller holds a copy | 101 | 100 of 201 |
+| a new body of it that is too large for a copy | 1 | 100 of 201 |
+
+Section 10 expected 1 function for the first edit. The server compiles a function only when a test needs it.
+
+**The proof against stock Julia.** The random programs have up to eight own operations each. In 42 rounds of `language`, about 5,000 calls gave the result of stock Julia. The other 17 kinds of random comparisons have own
+operations in their programs too, where the kind makes programs, and none of them found a difference at the end.
+
+**What the assistant decided in the work.** These are proposals, and the owner can change each one:
+
+1. *The function of the language is a thing that no program has.* Its number is its name. So a method of `length` can belong to it, and an edit of the function itself stops with an error.
+2. *The name alone means its own methods.* `giulia show main length` shows the one own method, or the answer lists all and asks for the types.
+3. *The fallbacks are trees of the language,* in made slots such as `language !=(Color, Color)`. So the first own `==` compiles the callers of `!=` again without a rule of its own.
+4. *Only brackets call `getindex` and `setindex!`.* A call by the name is refused, because one meaning has one form. The editor has no such call.
+5. *`isless` of two numbers of one type, two characters and two `Bool`* came with this step, because an own `isless` of a struct compares its fields with it.
+6. *An operator with a written negative exponent,* `color ^ -1`, is refused. Julia calls `inv` there, and Giulia has no `inv`.
+7. *In git,* the line of an own method in the file `numbers` starts with the name of the function: `==(12, 12) v5t8q1x4zn`.
+8. *`uses` and the callers of an own method* come from the answers of the checker, because the text `a + b` names no method. They go through the made slots, so `uses` of `==(Color, Color)` finds `a != b`.
+9. *A small merge* of an own method, `giulia merge alice main --only '==(Color, Color)'`, brings its group and not the function, which each program has.
+
+**Faults that the work found, and that are corrected:** the reader took `2true` for two values, where Julia reads a product. `[1] == 1` gave an error about `length` in the first version of the step, and the random programs did not find it. They
+now compare an array with values of other types too.
+
+**What stays out until a later step:** an operation with a value of an open type (step 5), two kinds of numbers (step 4), `hasmethod(length, …)`, which needs a function as a value, and `NAME[]` with a constant.
 
 ## 12. The proof and the measures
 

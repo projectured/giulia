@@ -162,6 +162,13 @@ function finish_traced_module!(writer::ModuleWriter)
     return combine_texts([make_text(writer.constants), make_text(writer.bytes)])
 end
 
+# Whether the code of a function does not call the function in one of its called slots. The check of a definition covers its default values, and the code of
+# a default value is in a slot of its own, such as `default f(Int)`.
+function is_only_checked(names::TextTable, answer::FunctionAnswer, index::Int)
+    slot = answer.called_slots[index]
+    return answer.code.callers[index] == "" && !is_type_slot(names, slot) && !is_selection_slot(names, slot)
+end
+
 # Add a function to the module. Its slots get the numbers that they have there.
 function add_function!(writer::ModuleWriter, answer::FunctionAnswer, place::Int, start::String, attributes::String)
     numbers = [place - 1]
@@ -171,7 +178,9 @@ function add_function!(writer::ModuleWriter, answer::FunctionAnswer, place::Int,
         while number <= length(writer.slots) && writer.slots[number] != slot
             number = number + 1
         end
-        if number > length(writer.slots)
+        if number > length(writer.slots) && is_only_checked(writer.program.names, answer, index)
+            number = 1
+        elseif number > length(writer.slots)
             push!(writer.slots, slot)
             bytes = UInt8[]
             caller_numbers = make_zeros(index + 1)

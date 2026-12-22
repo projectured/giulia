@@ -115,9 +115,53 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test contains(ask("show", "==(Paint, Paint)"), "function Base.:(==)(a::Paint, b::Paint)")
             ask("delete", "==(Paint, Paint)")
             @test contains(ask("test"), "\"passed\": 4")
+            # A function that calls itself is one of its callers.
+            ask("set"; input = "function count_down(x::Int)::Int\n    if x == 0\n        return 0\n    end\n    return count_down(x - 1)\nend")
+            @test contains(ask("show", "count_down"), "\"callers\": [\"count_down(Int)\"]")
             # An operation of the language has no definition that an edit can change.
             ask("delete", "+")
             ask("rename", "length", "size")
+        end
+    end
+
+    @testset "the report of a fault goes through a function that the language or a default value makes" begin
+        with_both_servers() do ask
+            ask("set"; input = """
+                struct Color
+                    red::Int
+                end
+                function Base.:(==)(a::Color, b::Color)
+                    return a.red == b.red
+                end
+                function Base.isless(a::Color, b::Color)
+                    return a.red < b.red
+                end
+                function test_different()
+                    return !([Color(1)] != [Color(1)])
+                end
+                function test_order()
+                    return Color(1) <= Color(2)
+                end
+                function scale(x::Int, factor::Int = 2)
+                    return x * factor
+                end
+                function test_scale()
+                    return scale(4) == 8
+                end
+                """)
+            # Such a function has no text, so its call has its name and its arguments, and no expression.
+            ask("set"; input = "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red + 1\nend")
+            answer = ask("explain", "test_different")
+            @test contains(answer, "{\"call\": \"==(Color(1), Color(1))\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\"")
+            @test contains(answer, "{\"call\": \"==([Color(1)], [Color(1)])\", \"expression\": null}, {\"call\": \"!=([Color(1)], [Color(1)])\", \"expression\": null}, ")
+            @test contains(answer, "{\"call\": \"test_different()\", \"expression\": \"[Color(1)] != [Color(1)]\"}")
+            ask("set"; input = "function Base.isless(a::Color, b::Color)\n    return div(a.red, b.red - 2) == 0\nend")
+            answer = ask("explain", "test_order")
+            @test contains(answer, "{\"call\": \"<=(Color(1), Color(2))\", \"expression\": null}") && contains(answer, "\"expression\": \"div(a.red, b.red - 2)\"")
+            ask("set"; input = "function scale(x::Int, factor::Int = 2)\n    return x + factor\nend")
+            answer = ask("explain", "test_scale")
+            @test contains(answer, "{\"call\": \"scale(4, 2)\", \"place\": \"result\", \"before\": \"8\", \"now\": \"6\"")
+            @test contains(answer, "[{\"call\": \"scale(4)\", \"expression\": null}, {\"call\": \"test_scale()\", \"expression\": \"scale(4)\"}]")
         end
     end
 end
