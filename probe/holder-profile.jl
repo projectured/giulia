@@ -1,4 +1,4 @@
-# The profiles of steps 1 and 2 of plan/pending/a-holder-keeps-the-program-of-a-branch.md: requests as copies of the holder of probe/holder-server.patch, with perf. Each
+# The profiles of steps 1 and 2 of plan/done/a-holder-keeps-the-program-of-a-branch.md: requests as copies of the holder of probe/holder-server.patch, with perf. Each
 # request has a new start of the server, so that it is a new copy of a new holder. The server must be built with frame pointers into the folder `BUILD`,
 # with the patch applied: the LLVM text of each function has `"frame-pointer"="all"` in its group of attributes. With `HOLDER=""` the requests are those of the server without a holder.
 #

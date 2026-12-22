@@ -1095,7 +1095,11 @@ end
                 @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", yes, yes))
             end
         end
-        @test chomp(with_server(server -> ask_server(server, "explain", "main", "add", "--facts").text)) == "{\"error\": \"only the server in the language takes --facts\"}"
+        with_server() do server
+            for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")))
+                @test chomp(ask_server(server, command...).text) == "{\"error\": \"only the server in the language takes $option\"}"
+            end
+        end
     end
 
     @testset "a test that calls a slot with keywords or of default values is blocked by the definition of its method" begin
@@ -2102,8 +2106,11 @@ end
                 mark[] += 1
                 request = start_set(mark[])
                 @test endswith(read_message(run), """"changed": []}""") && first(fetch(request)) == 0
-                kill(run)
+                # The request of the run. Its program prints the fault in the place of the next message.
+                ccall(:kill, Cint, (Cint, Cint), runner, 9)
+                @test read_message(run) == "{\"error\": \"a fault in the server: the process of the request ended with the signal 9\"}"
                 wait(run)
+                @test run.exitcode == 1
                 # The keeper. Without it, the last request that closes the store writes the log of SQLite into it.
                 ccall(:kill, Cint, (Cint, Cint), keeper, 9)
                 @test first(send("set", "main"; input = make_fault_program(0))) == 0

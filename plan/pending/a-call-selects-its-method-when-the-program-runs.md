@@ -473,8 +473,8 @@ The tests of the cells have 459 checks:
 | 2 | step 3 of this plan | each computation is a closure |
 | 3 | step 4 of this plan | `ReactiveCell{T}` |
 | 4 | step 3 of [plan C](the-program-gets-its-memory-back.md) | a computation that throws |
-| 5 | symbols, tuples and keyword arguments of [plan A](the-language-gets-the-values-of-julia.md) | the small values that the cells use |
-| 6 | scoped values and sets of step 4 of plan C. A `WeakRef` keeps its value until the search exists. | the scope of a fault, and the list of the readers |
+| 5 | symbols, plain tuples and keyword arguments of [plan A](the-language-gets-the-values-of-julia.md) | the small values that the cells use |
+| 6 | weak references, scoped values and sets, which are parts 1, 2 and 4 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) | the scope of a fault, and the list of the readers |
 | 7 | a small converter in the repository of projectured | the cells and their tests as a Giulia program |
 
 The report of the converter found on 2026-12-22 that this table misses two parts: the brackets of a cell, `c[]`, and a method with a default value for a keyword and an argument of an
@@ -497,8 +497,8 @@ Three rules make the way short:
 
 ### What goes first while many sessions work
 
-One chain decides when the JSON editor is ready, and each step of it needs the one before it: abstract types, closures, type parameters, scoped values and tuples, the cells, the JSON
-editor. More sessions can not make this chain shorter, but they can slow it: on 2026-12-22 at 14:55, the tests of the exceptions waited for free processors while seven jobs of other
+One chain decides when the JSON editor is ready, and each step of it needs the one before it: abstract types, closures, type parameters, dictionaries, the cells, the JSON
+editor. The plain tuples, the weak references and the scoped values, which the cells need too, go on beside this chain. More sessions can not make this chain shorter, but they can slow it: on 2026-12-22 at 14:55, the tests of the exceptions waited for free processors while seven jobs of other
 plans ran.
 
 **The owner, 2026-12-22,** agreed to three more rules. No session stops because of them:
@@ -1808,10 +1808,12 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 | Part on `main` | What can start |
 |---|---|
-| 2 | the tuples, part 6 of step 2 of [plan A](the-language-gets-the-values-of-julia.md); `Ref`, step 4 of [the window](a-program-opens-a-window.md) |
-| 3 | the dictionaries, step 4 of [plan C](the-program-gets-its-memory-back.md); the index of an array of unknown elements in step 5 of the operations |
+| 2 | `Ref`, step 4 of [the window](a-program-opens-a-window.md) |
+| 3 | the dictionaries, step 4 of [plan C](the-program-gets-its-memory-back.md); the index of an array of unknown elements in step 5 of the operations; the tuples of each length, part 6.2 of step 2 of [plan A](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples) |
 | 4 | `Type{T}` and `Val{key}` in step 6 of the operations |
 | 5 | the cells, step 3 of the port, when the other steps that they need are ready too |
+
+**The plain tuples do not wait for this step.** Part 6.1 of step 2 of plan A needs only `open-types-proof` on `main`.
 
 **The order with the closures.** Part 1 touches the text only, so it can go on beside part 2 of the closures.
 

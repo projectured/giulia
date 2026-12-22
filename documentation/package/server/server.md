@@ -42,6 +42,18 @@ Each request that is no read of a holder has a process of its own
 or a request without an end, stops nothing else. When a read in a holder has a fault or its agent leaves, only this branch gets a new holder. The server sends the reason of the fault to the agent, also for a `SIGKILL` of the system. When
 an agent does not wait for its answer, the server ends the process.
 
+A process can end at each place of its work
+([decision 137](../../design/architecture-decisions.md#137-a-process-of-a-holder-can-end-at-each-place)):
+
+- **The agent gets one answer.** The process can have sent a part of its answer before its end, or all of it. So the server sends a zero byte before the fault, and
+  the command `giulia` takes only the fault.
+- **An answer has an end.** The last byte of each answer is a line end. The server does not wait for an agent, so an agent that takes no bytes can lose the
+  fault. The command then ends with `the server gave only a part of the answer` and the exit code 100.
+- **An edit is in the store as a whole, or not at all.** The process writes it in one transaction before it sends its answer. So an edit can be in the store
+  although its agent got a fault, and `show` tells which program the branch has.
+- **One process at most does a request.** A holder writes a mark into the file of the fault before it makes the copy for a request, and it tells the server the number of the
+  copy after it. When the holder ends between the two, the server gives the agent the fault, and the copy ends its work without a watch.
+
 ## The server is a loop
 
 [Server.c](../../../runtime/Server.c) loads the machine code of the server. It calls `make_state` one time and then `advance` again and again. Each
@@ -116,7 +128,7 @@ this program, and reads from the store only what the holder does not have.
 | Command | How it works | File |
 | --- | --- | --- |
 | `uses`, `list`, `compare` | read the things of the programs from the store | [QueryAnswer.gl](../../../server/QueryAnswer.gl) |
-| `merge` | finds the last common programs with a recursive query of SQLite, and merges the things that changed since them | [MergeAnswer.gl](../../../server/MergeAnswer.gl) |
+| `merge` | reads the programs behind both branches with one query of SQLite, finds the last common programs of each definition, and merges the things that changed since them. With `--only`, it merges the things of the named definitions. | [MergeAnswer.gl](../../../server/MergeAnswer.gl), [OriginGraph.gl](../../../server/OriginGraph.gl) |
 | `run` | The request stays with its client. It waits with `poll` for the client and for a change of the file `news`, and sends each new program of the branch. A request that adds or moves a branch writes one byte into `news` after its commit. A copy of the request makes each message, so a fault in it gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program runs with the branch ([decision 79](../../design/architecture-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)). | [ProgramRun.gl](../../../server/ProgramRun.gl) |
 | `explain` | makes the traced code of the functions that changed, and runs `giulia compare-test-runs` | [Explanation.gl](../../../server/Explanation.gl) |
 | `explain --facts` | reads the summary of each method that the name gives, and follows the cause of a fact through the summaries of the called methods | [FactsAnswer.gl](../../../server/FactsAnswer.gl) |
@@ -196,6 +208,7 @@ last process that closes the store brings the log into the database.
 | [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the machine code of the functions of a program in the code file |
 | [TestRun.gl](../../../server/TestRun.gl) | runs the tests of a program with the run process, and keeps their results |
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
+| [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
 | [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
 | [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause |
@@ -214,11 +227,11 @@ last process that closes the store brings the log into the database.
 | Test | What it checks |
 | --- | --- |
 | [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the facts of a method with their causes, the faults of each kind of process, and the files of a store |
-| [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders |
+| [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the seed; the start of a clone; a clone whose server has an error |
 
-The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
+The random comparison `kills` ends the processes of a holder at each place. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
 ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
 ## Limits of today
