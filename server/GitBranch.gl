@@ -4,8 +4,9 @@
 # between any two steps, so the entries of the list go away only when the disk has the commits, and a later try first looks if git has them already.
 
 const NO_COMMIT = "-"                        # stands for the newest commit of a git branch that does not exist
-const BATCH_LIMIT = 50                       # the most commits in one text for git
+const BATCH_LIMIT = 50                       # the most commits in one text for git, when no commit has two parents
 const TRY_LIMIT = 5                          # how often the store tries again when another writer moves the git branch at the same time
+const LOCK_PAUSE = 100                       # the milliseconds that a move waits for the end of another git that has a lock
 
 # The value `<repository>:<branch>:<folder>` of the setting `git`.
 struct GitSetting
@@ -205,6 +206,15 @@ function compute_git_id(text::String, size::Int)
     return compute_sha1(bytes)
 end
 
+# The same for the text of a file, which keeps the number beside it.
+function get_file_git_id!(saved::SavedText, size::Int)
+    # An id has 64 digits in a repository with SHA-256, and 40 in each other one.
+    if saved.git_id == "" || (ncodeunits(saved.git_id) == 64) != (size == 64)
+        saved.git_id = compute_git_id(saved.text, size)
+    end
+    return saved.git_id
+end
+
 # --------------------------------------------------------------------------------------------------------------------------------- the state
 
 # What the store knows about the git branch of a branch.
@@ -266,7 +276,7 @@ function try_waiting_commits!(store::Store, branch::Int, number::Int, bounds::Ve
     tries = 0
     try
         while true
-            entries = list_waiting_commits(store, branch, BATCH_LIMIT)
+            entries = list_waiting_commits(store, branch)
             if length(entries) == 0
                 return ""
             end
@@ -296,7 +306,7 @@ struct CommitStart
     programs::Vector{Int}                    # what each of them stands for
 end
 
-# Make the commits of some entries, or find those that an earlier try made. Return the number of the entries that git has now, or 0 when the caller must try again.
+# Make the commits of the first entries, or find those that an earlier try made. Return the number of the entries that git has now, or 0 when the caller must try again.
 function make_commits!(store::Store, setting::GitSetting, branch::Int, entries::Vector{WaitingCommit}, number::Int, bounds::Vector{BoundProgram})
     tip = read_git_tip(setting)
     if tip.folder != ""
@@ -314,6 +324,17 @@ function make_commits!(store::Store, setting::GitSetting, branch::Int, entries::
         keep_made_commits!(store, setting, branch, entries, [tip.commit], start)
         return 1
     end
+    # The print of an old program takes long, so the store first looks for a lock. After a fault, it prints one program until git takes a text again.
+    check_git_locks(setting, known.fault == "")
+    limit = BATCH_LIMIT
+    if known.fault != ""
+        limit = 1
+    end
+    # The git branch can go on only with the commit that has both parents.
+    if limit < start.merge_place
+        limit = start.merge_place
+    end
+    entries = get_first_commits(entries, limit)
     files = write_commit_texts(store, setting, start, entries, number, bounds)
     write_start!(store, entries, files.hashes, tip.commit)
     ended = run_lasting_program(make_git_command(setting, ["-c", "core.fsync=all", "fast-import", "--quiet"]), files.input)
@@ -322,10 +343,21 @@ function make_commits!(store::Store, setting::GitSetting, branch::Int, entries::
         keep_made_commits!(store, setting, branch, entries, split_lines(ended.output), start)
         return length(entries)
     end
-    if read_git_tip(setting).commit == tip.commit && !delete_old_lock(setting)
-        throw(GitFault(describe_git_refusal(setting, ended)))
+    if read_git_tip(setting).commit == tip.commit
+        check_git_locks(setting, false)
+        throw(GitFault(describe_git_end(setting, ended)))
     end
     return 0
+end
+
+function get_first_commits(entries::Vector{WaitingCommit}, count::Int)
+    first = WaitingCommit[]
+    for entry in entries
+        if length(first) < count
+            push!(first, entry)
+        end
+    end
+    return first
 end
 
 function make_plain_start(tip::String)
@@ -407,15 +439,18 @@ function find_commit_start(store::Store, setting::GitSetting, newest::String, ti
         end
     end
     programs = find_commit_programs(store, setting.prefix, tip)
-    for place in 1:length(entries)
-        if length(programs) > 0 && has_all_edits(store, entries[place].program, programs)
-            if place > 1
-                return CommitStart(false, newest, tip, place, String[], Int[])
-            end
-            return CommitStart(length(programs) == 1 && programs[1] == entries[1].program, tip, "", 0, String[], Int[])
-        end
+    # Each program of the branch has the edits of those before it.
+    if length(programs) == 0 || !has_all_edits(store, entries[length(entries)].program, programs)
+        throw(GitFault(describe_other_commit(setting, is_behind, changed, tip, length(programs) > 0)))
     end
-    throw(GitFault(describe_other_commit(setting, is_behind, changed, tip, length(programs) > 0)))
+    place = 1
+    while !has_all_edits(store, entries[place].program, programs)
+        place = place + 1
+    end
+    if place > 1
+        return CommitStart(false, newest, tip, place, String[], Int[])
+    end
+    return CommitStart(length(programs) == 1 && programs[1] == entries[1].program, tip, "", 0, String[], Int[])
 end
 
 function has_all_edits(store::Store, number::Int, others::Vector{Int})
@@ -478,11 +513,11 @@ function write_commit_texts(store::Store, setting::GitSetting, start::CommitStar
         end
         printed = print_commit_files(store, entry.program, number, bounds)
         push!(hashes, printed.hash)
-        new_files = GitFiles(printed.files.names, String[])
-        for text in printed.files.texts
-            push!(new_files.ids, compute_git_id(text, id_size))
+        new_files = GitFiles(printed.names, String[])
+        for saved in printed.texts
+            push!(new_files.ids, get_file_git_id!(saved, id_size))
         end
-        append_file_changes!(input, setting, files, new_files, printed.files.texts)
+        append_file_changes!(input, setting, files, new_files, printed.texts)
         append_text!(input, combine_texts(["get-mark ", mark, "\n"]))
         files = new_files
     end
@@ -492,21 +527,31 @@ end
 
 # The files of a program as `giulia save` writes them, with the file `hash`.
 struct PrintedCommit
-    files::FolderFiles
+    names::Vector{String}
+    texts::Vector{SavedText}
     hash::String
 end
 
 function print_commit_files(store::Store, program::Int, number::Int, bounds::Vector{BoundProgram})
-    files = FolderFiles(String[], String[])
+    files = SavedFile[]
     if program == number && length(bounds) > 0
-        files = make_folder_files(print_files!(bounds[1]))
+        files = print_files!(bounds[1])
     else
-        files = make_folder_files(print_files!(open_program(store, program)))
+        files = print_files!(open_program(store, program))
     end
-    hash = compute_files_hash(files)
-    push!(files.names, HASH_FILE)
-    push!(files.texts, combine_texts([hash, "\n"]))
-    return PrintedCommit(files, hash)
+    names = String[]
+    texts = SavedText[]
+    hashes = String[]
+    for file in files
+        push!(names, file.name)
+        push!(texts, file.saved)
+        push!(hashes, get_file_sha256!(file.saved))
+    end
+    hash = compute_list_hash(names, hashes)
+    push!(names, HASH_FILE)
+    push!(texts, make_saved_text())
+    texts[length(texts)].text = combine_texts([hash, "\n"])
+    return PrintedCommit(names, texts, hash)
 end
 
 function append_git_data!(input::Vector{UInt8}, text::String)
@@ -518,7 +563,7 @@ function append_git_data!(input::Vector{UInt8}, text::String)
 end
 
 # Write each file that is not in the commit before, or is there with another text, and delete each one that the program does not have.
-function append_file_changes!(input::Vector{UInt8}, setting::GitSetting, files::GitFiles, new_files::GitFiles, texts::Vector{String})
+function append_file_changes!(input::Vector{UInt8}, setting::GitSetting, files::GitFiles, new_files::GitFiles, texts::Vector{SavedText})
     places = make_text_table()
     for name in files.names
         get_number!(places, name)
@@ -528,7 +573,7 @@ function append_file_changes!(input::Vector{UInt8}, setting::GitSetting, files::
         if place == 0 || files.ids[place] != new_files.ids[index]
             append_text!(input, "M 100644 inline ")
             append_git_path!(input, setting, new_files.names[index])
-            append_git_data!(input, texts[index])
+            append_git_data!(input, texts[index].text)
         end
     end
     new_places = make_text_table()
@@ -617,24 +662,31 @@ function list_git_locks(setting::GitSetting)
     return locks
 end
 
+# Refuse the commits when git finds a lock file. With `is_patient`, first wait a short time for the end of another git, as git does too.
+function check_git_locks(setting::GitSetting, is_patient::Bool)
+    end_time = get_time()
+    if is_patient
+        end_time = end_time + LOCK_PAUSE
+    end
+    while true
+        delete_old_locks(setting)
+        locks = list_git_locks(setting)
+        if length(locks) == 0
+            return
+        elseif get_time() >= end_time
+            throw(GitFault(combine_texts(["git finds the lock ", join_texts(locks, " and "), "; another git holds it, or a git that somebody stopped left it, and then a person must delete it"])))
+        end
+        wait_some_time(5)
+    end
+end
+
 # Delete the lock files that are older than the last start of the computer. No process of that time runs. Another computer can use a repository that is not on a disk
-# of this one, so a lock file there stays. Return whether one went away.
-function delete_old_lock(setting::GitSetting)
-    is_deleted = false
+# of this one, so a lock file there stays.
+function delete_old_locks(setting::GitSetting)
     for path in list_git_locks(setting)
         state = read_file_state(path)
         if length(state) > 0 && state[2] < get_machine_start() && is_local_folder(setting.repository)
             delete_file(path)
-            is_deleted = true
         end
     end
-    return is_deleted
-end
-
-function describe_git_refusal(setting::GitSetting, ended::ProgramEnd)
-    locks = list_git_locks(setting)
-    if length(locks) > 0
-        return combine_texts(["git finds the lock ", join_texts(locks, " and "), "; another git holds it, or a git that somebody stopped left it, and then a person must delete it"])
-    end
-    return describe_git_end(setting, ended)
 end

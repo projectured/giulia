@@ -566,6 +566,11 @@ function get_time()
     return read_clock(CLOCK_OF_MACHINE)
 end
 
+# Let this process do nothing for some milliseconds.
+function wait_some_time(milliseconds::Int)
+    ccall((:usleep, LIBC), Int32, (UInt32,), UInt32(1000 * milliseconds))
+end
+
 # The time of the day, in seconds since the start of 1970.
 function get_time_of_day()
     return div(read_clock(CLOCK_OF_DAY), 1000)

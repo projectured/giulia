@@ -87,8 +87,8 @@ end
 
 # Take the git branch of a branch away, with the commits that wait. Return their number. The git branch stays as it is.
 function drop_git_branch!(store::Store, number::Int)
-    count = count_waiting_commits(store, number)
-    for entry in list_waiting_commits(store, number, count)
+    entries = list_waiting_commits(store, number)
+    for entry in entries
         delete_waiting_commit!(store, entry)
     end
     for command in ["DELETE FROM branch_settings WHERE branch = ? AND name = 'git'", "DELETE FROM git_branches WHERE branch = ?"]
@@ -96,7 +96,7 @@ function drop_git_branch!(store::Store, number::Int)
         bind_number!(statement, 1, number)
         run_statement!(statement)
     end
-    return count
+    return length(entries)
 end
 
 # The setting that a value means, with the whole path of the repository. The request ends when git can not use it.

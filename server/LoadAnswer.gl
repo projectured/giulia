@@ -325,7 +325,7 @@ function make_printed_files(saved::Vector{SavedFile})
     files = make_commit_files()
     for file in saved
         push!(files.names, file.name)
-        push!(files.hashes, compute_text_sha256(file.text))
+        push!(files.hashes, get_file_sha256!(file.saved))
     end
     return files
 end

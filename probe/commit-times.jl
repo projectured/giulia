@@ -10,7 +10,8 @@ load_helpers("NewServerUse")
 
 const ROUND_COUNT = parse(Int, ARGS[1])
 const FUNCTION_COUNT = length(ARGS) > 1 ? parse(Int, ARGS[2]) : 10000
-const WAITING_COUNTS = (10, 50, 100)
+const WAITING_COUNTS = (10, 30)
+const PAUSE = 0.3                            # the seconds before a move, as an agent has them too; a holder then searches for free memory
 
 make_work(index, number) = "function work_$index(x::Int)\n    return x + $number\nend\n"
 
@@ -30,6 +31,7 @@ function measure_moves(ask, name, move)
     times = Dict("main" => Float64[], "plain" => Float64[])
     for round in 0:ROUND_COUNT, branch in (iseven(round) ? ("main", "plain") : ("plain", "main"))
         arguments, input = move(branch, round)
+        sleep(PAUSE)
         time = @elapsed answer = ask(arguments...; input)
         contains(answer, "\"commit\"") == (branch == "main") || error("$branch: $(first(answer, 500))")
         round > 0 && push!(times[branch], time)
@@ -65,7 +67,20 @@ mktempdir() do folder
             ask("set", "$(branch)_$round", "part_3.gl"; input = make_work(201 + round, 5000 + round))
         end
         measure_moves(ask, "a merge of one function", (branch, round) -> (["merge", "$(branch)_$round", branch], ""))
-        println("`giulia branches` with $(2ROUND_COUNT + 4) branches: ", show_times([@elapsed(ask("branches")) for _ in 1:ROUND_COUNT]))
+        # The next branch is made from the newest program, so the merge takes its program as it is.
+        measure_moves(ask, "a merge into a branch that did not move", function (branch, round)
+            ask("branch", "$(branch)_next_$round", branch)
+            ask("set", "$(branch)_next_$round", "part_3.gl"; input = make_work(231 + round, 6000 + round))
+            return ["merge", "$(branch)_next_$round", branch], ""
+        end)
+        # Each edit names the program before the last edit, as when another agent was faster.
+        olds = Dict{String,String}()
+        measure_moves(ask, "an edit from an older program", function (branch, round)
+            old = get(olds, branch, numbers[branch])
+            olds[branch], numbers[branch] = numbers[branch], old
+            return ["set", branch, "part_5.gl"], make_work(401 + round, 7000 + round)
+        end)
+        println("`giulia branches` with $(4ROUND_COUNT + 6) branches: ", show_times([@elapsed(ask("branches")) for _ in 1:ROUND_COUNT]))
         lock = joinpath(repository, "refs", "heads", "main.lock")
         for count in WAITING_COUNTS
             touch(lock)

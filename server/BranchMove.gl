@@ -170,11 +170,10 @@ function delete_waiting_commit!(store::Store, entry::WaitingCommit)
     run_statement!(statement)
 end
 
-# The first commits that wait for a branch, at most `limit`.
-function list_waiting_commits(store::Store, branch::Int, limit::Int)
-    statement = prepare_query!(store, QUERY_WAITING, "SELECT number, program, author, time, message, start FROM waiting_commits WHERE branch = ? ORDER BY number LIMIT ?")
+# The commits that wait for a branch, the oldest first.
+function list_waiting_commits(store::Store, branch::Int)
+    statement = prepare_query!(store, QUERY_WAITING, "SELECT number, program, author, time, message, start FROM waiting_commits WHERE branch = ? ORDER BY number")
     bind_number!(statement, 1, branch)
-    bind_number!(statement, 2, limit)
     entries = WaitingCommit[]
     while next_row!(statement)
         push!(entries, WaitingCommit(read_number_column(statement, 1), read_number_column(statement, 2), read_text_column(statement, 3),

@@ -109,7 +109,8 @@ end
                 @test contains(answer, "\"waiting_commits\": {\"count\": 1, \"reason\": \"the branch main of $(followed.repository) has the commit $theirs of another writer")
                 @test contains(ask("set", "main"; input = "const A = 5"), "\"waiting_commits\": {\"count\": 2,") && read_tip(followed) == theirs
                 @test contains(ask("branches"), "\"waiting_commits\": {\"count\": 2,") && contains(last(send("delete-branch", "main")), "2 commits of the branch main are not in git yet")
-                # `collect` keeps the programs of the commits that wait.
+                # `collect` keeps the programs of the commits that wait. One text for git has all of them with the merge, although others have at most 50.
+                foreach(value -> ask("set", "main"; input = "const A = $value"), 6:56)
                 ask("collect")
                 merge = read_commit(bring_in(ask, followed, clone, "theirs"))
                 @test merge == read_tip(followed) && git(followed.repository, "rev-parse", "$merge^2") == theirs
@@ -134,7 +135,7 @@ end
                 ask = follow(send, followed)
                 first_tip = read_tip(followed)
                 # A text that ends too early: git makes no commit, and the commit waits.
-                for size in (20, 200, 500)
+                for size in (20, 150, 300)
                     write(followed.faults, "cut $size\n")
                     @test contains(ask("set", "main", "a.gl"; input = "const A = $size"), "\"waiting_commits\"") && read_tip(followed) == first_tip
                 end
@@ -167,8 +168,8 @@ end
 
     # A small round. The comparison `git-moves` of `run-comparisons.jl` does the large rounds, with new seeds.
     @testset "random moves, other writers and kills" begin
-        counts = compare_followed_moves(MersenneTwister(14), 15)
-        @test counts[:commits] > 5
+        counts = compare_followed_moves(MersenneTwister(25), 15)
+        @test counts[:commits] > 10
     end
 
     @testset "the settings" begin

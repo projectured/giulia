@@ -179,7 +179,7 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
     while true
         bound = edited
         if number != known
-            merged = merge_edit(edited, known, number, chance)
+            merged = merge_edit(holder, edited, known, number, chance)
             if !merged.refusal.is_good
                 return StoredEdit(BoundProgram[], known, PartChange[], merged.refusal)
             end
@@ -206,9 +206,9 @@ end
 
 # The program `target` of the branch with an edit that a request made in the older program `base`. The whole edit holds, or the answer has the conflicts or
 # the errors of the merged program.
-function merge_edit(edited::BoundProgram, target::Int, base::Int, chance::UInt64)
+function merge_edit(holder::Holder, edited::BoundProgram, target::Int, base::Int, chance::UInt64)
     link = edited.program.store
-    bound = open_program(link.store, target)
+    bound = open_held_program(holder, link.store, target)
     numbers = String[]
     versions = String[]
     things = list_merged_things(edited)

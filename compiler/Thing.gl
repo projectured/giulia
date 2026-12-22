@@ -48,6 +48,8 @@ mutable struct SavedText
                                              # group: its things, each with the version of its text
     version::Int                             # 0 before the text is made
     text::String
+    sha256::String                           # the SHA-256 of the text, or "" before somebody asked for it
+    git_id::String                           # the same for the number that git gives to a file with this text
 end
 
 mutable struct BoundProgram
@@ -69,11 +71,17 @@ mutable struct BoundProgram
     error_messages::Vector{String}
     saved_texts::Vector{SavedText}           # the texts of the things in the files of git, by their places in `things`
     shown_texts::Vector{SavedText}           # the same for the texts that an agent sees
+    saved_numbers::SavedText                 # the text of the file `numbers`
     last_text_version::Int
 end
 
 function make_bound_program(program::Program)
-    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", Int[], String[], SavedText[], SavedText[], 0)
+    return BoundProgram(program, Thing[], Int[], Int[], 0, NamedThings[], Int[], Int[], Int[], Int[], Int[], Int[], UInt64(0), "", Int[], String[], SavedText[], SavedText[],
+                        make_saved_text(), 0)
+end
+
+function make_saved_text()
+    return SavedText("", "", "", "", 0, Int[], 0, "", "", "")
 end
 
 # The entry of a list that grows, or 0.

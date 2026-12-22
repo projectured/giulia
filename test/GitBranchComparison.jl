@@ -201,8 +201,8 @@ function check_history(round)
     first_program = 2
     moves = [first_program; Int[program for (program,) in run_store_query(followed.folder, "SELECT program FROM test_moves ORDER BY number")]]
     history = read_history(followed)
-    # A version that the branch took from git has the commit of the other writer.
-    taken = [program for program in moves if any(row -> isone(row[1]), run_store_query(followed.folder,
+    # A version that the branch took from git has the commit of the other writer, and also his later ones that changed no file of the program.
+    taken = [program for program in moves if any(row -> row[1] > 0, run_store_query(followed.folder,
              "SELECT COUNT(*) FROM commits WHERE program = ? AND id NOT IN ($(join(("'$(entry.commit)'" for entry in history), ", ")))", program)) &&
              !any(entry -> entry.program == program, history)]
     [entry.program for entry in history] == filter(!in(taken), moves) || error("the moves are $moves, those from git are $taken, and git has $([entry.program for entry in history])")
