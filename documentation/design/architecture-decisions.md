@@ -515,6 +515,10 @@ takes its place only when the code fails.
 - **Without a backup:** the owner decided on 2026-12-18 that the backup is there by default, and that `giulia start --no-backup` makes an instance
   without it. It is for many short requests in a large instance, and for a C library with threads of its own, which a copy can stop. When the code of
   such an instance fails, the variables can be changed in part, and the answer says so. The branch still takes an edit only when the code ends well.
+- **Planned: a program with a window** has a backup only when the request asks for it with `--copy`. The owner decided on 2026-12-22 that this is an exception
+  to the rule: when a request without `--copy` fails, its changes stay, and the answer says so
+  ([section 3.7 of the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)). **Rejected:** a backup
+  before each request. A copy of the process needs a closed window, so the window of the person then goes away for a moment at each request of an agent.
 - **Shown by:** [instance-kill.c](../../probe/instance-kill.c), where a process dies at each point of a request, and
   [instance-copy.c](../../probe/instance-copy.c) for the cost.
 
@@ -2546,7 +2550,6 @@ and its last 4,950 bytes, with whole UTF-8 characters.
 | --- | --- |
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
 | Must an accepted program still give the result of stock Julia when the editor runs in Giulia? | Yes, with the exceptions of [decision 1](#1-a-subset-of-julia-with-the-same-result) |
-| What does a request that fails leave in a program with a window? | Its changes stay, and the answer says so, because a copy closes the window. [GAR-ALL-OR-NOTHING](../rule/architecture-invariants.md#gar-all-or-nothing) has no such exception yet ([section 3.7 of the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)). |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
 | How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
 | How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |

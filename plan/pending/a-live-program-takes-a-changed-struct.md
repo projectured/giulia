@@ -55,6 +55,7 @@ that fits better."
 | D | The application closes what C holds before the pass, and opens it again after it. | the same |
 | E | An expression reads only old data. Ordinary code computes what needs finished new values, after each reference is correct. | the owner: "yes, write the plan file with this rule" |
 | F | The application says how to close and how to open what a copy of the process can not have, such as a window. The system closes it before it makes a copy, and the process that continues opens it again. This occurs only when the agent asks for a copy. | the owner, after the probe: "making the initialization and teardown support explicit in the application to start a copy", and "only when the agent asks for a copy" |
+| G | A request without `--copy`, in an instance with `--close`, has no backup. When it fails, its changes stay, and the answer says so. This is an exception to the rule that a request takes effect completely, or not at all (section 3.7). | the owner, on the same day, after a proposal of the assistant: "yes, write the exception into the plan" |
 
 These decisions of [the roadmap](the-roadmap.md) also bind this plan: an update is explicit work of the agent (5), and the proof uses a small
 program with a window and a background task, and not the editor (11). Decision 3 of the roadmap changes: the agent writes no function for a whole
@@ -276,6 +277,11 @@ giulia run main editor 'start_editor()' --close 'close_window!(editor)' --open '
 - **A request without `--copy`** has no copy when the instance has a code for `--close`, and the window stays. When the request fails, its changes stay
   too, and the answer says so, as with `--no-backup` today. A crash then ends the program. An instance without `--close` has a copy for each request, as
   today.
+  - *This is an exception* (decision G) to [GAR-ALL-OR-NOTHING](../../documentation/rule/architecture-invariants.md#gar-all-or-nothing). A backup needs a
+    closed window, so without the exception the window of the person goes away for a moment at each request of an agent.
+  - *It is only about the values of the program.* The branch takes an edit of the request only when the code ends well, and an update still takes effect
+    completely, or not at all.
+  - *An agent that wants no half change* sends the request with `--copy`, or tries it on [a copy of the program](an-agent-works-on-a-copy-of-a-live-program.md).
 - **`giulia run <branch>` without a name** stays as it is, with `make_state` and `advance`.
 - **`giulia instances`** also shows an instance of a person, with its terminal. `giulia stop` ends it.
 - **When the server stops,** the program runs on. The next server finds it by its socket file.
@@ -356,7 +362,8 @@ design stops the plan and asks the owner.
   **Done on 2026-12-22.** The measures 1 to 4 hold. [Section 9](#9-the-probe-of-step-1) has the numbers and what the probe found.
 - [ ] **Step 2: a program that a person starts.** Section 3.7, with `--close` and `--open`, and new code after `collect`.
   *Done when* a program with a window and a background task runs from a terminal, an agent calls its functions with `evaluate`, and 100
-  requests with `--copy` that fail give the window back through the backup, while the command does not end. The program runs on when the server stops, and the next server
+  requests with `--copy` that fail give the window back through the backup, while the command does not end. A request without `--copy` that fails keeps its change, its answer says so, the
+  branch takes none of its edits, and the window stays open. The program runs on when the server stops, and the next server
   reaches it. It takes a new function after a `collect`.
   *The test on a real screen.* The probe ran without a screen and without the graphics card. So this step repeats the 100 requests with a window that a person
   sees, with OpenGL and the driver of the graphics card. After each request, the pixels are right, no thread of the library stays after `--close`, and the
@@ -425,6 +432,9 @@ If a limit does not hold, the report names the cause. The owner then decides how
   the agent saves the data in a generic form by hand, gets this plan in its place.
 
 - **[GR-LIVE-UPDATE](../../documentation/requirement/accepted-requirements.md#gr-live-update)** has the rule of this plan since 2026-12-22.
+- **[GAR-ALL-OR-NOTHING](../../documentation/rule/architecture-invariants.md#gar-all-or-nothing)** and
+  [decision 37](../../documentation/design/architecture-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup) have the
+  exception of decision G since 2026-12-22.
 
 ## 7. Not in this plan
 
@@ -449,6 +459,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **An agent agrees too fast.** The list says what is dropped, and an agent can send the update without a look. The way back of stage 5 helps here.
 - **An error in the pass breaks the memory of a program that holds the work of a person.** The settings of the tests that check each value after a
   search ([memory.md](../../documentation/package/runtime/memory.md#the-settings-of-the-tests)) also run after each pass.
+- **A request without `--copy` that fails can leave the data of a person half changed** (decision G). The answer says so, but nothing takes the change
+  back. The documents for agents name `--copy` for a request that changes much.
 - **A code of `--close` that leaves something open** makes a copy that can wait without end. Proposal 23 looks for the threads that stay.
 - **This plan waits for many steps of other plans.** Their design can change until then. So step 3 starts with a look at sections 3.2 to 3.6.
 
