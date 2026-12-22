@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 21:26. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 21:48. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 24 open plans in [plan/pending/](../../plan/pending/) have 143 steps: 48 are done and on `main`, and 95 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
@@ -133,16 +133,16 @@ those of `main`.
 | `closures`, `closures-shared` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Parts 2 to 4 are done on the branches: their code, the variables that closures share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
 | `type-parameters` | B4, part 1 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. It lands after the closures. Part 2, the exact types and their code, is next. |
 | `plain-tuples` | A2, part 6.1 | Done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. It lands after the closures. |
-| `library-arrays` | A5, part 2 of 3 | In work: the functions of the library for arrays, the functions that take a function, and the order. |
+| on `main`, in the folder `probe/` | A5, part 2 of 3 | The first half is done: 40 functions for arrays, for functions that take a function, and for the order. They give the same results as those of Julia, in Julia itself. The second half, the same comparison in Giulia, waits for the closures, the type parameters and the ranges. |
 | no branch yet | D2 | Started: `x.a` where only the run knows the type of `x`. |
 | no branch yet | A4, part 1 of 5 | Started: the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. |
-| in the repository of the editor | Port 1, part 3 of 3 | In work: the converter runs once a day, runs the tests that can run in both languages, and compares its report with that of the day before. Parts 1 and 2 are on `main` there: 7,650 of 36,381 definitions are in the store. |
+| in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-29 at the earliest. Parts 1 and 2 are on `main` there: 7,650 of 36,381 definitions are in the store. |
 | `weak-references` | C4 | Part 1 of 5 is done: `WeakRef(x)` and `@noinline`. It lands after the closures. |
 | `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is done on the branch. |
 | `own-operations` | Operations 2 | In work: a program writes methods of the functions and operators of the language for its own structs, such as `c[]` and an own `==`. |
 | `keyword-calls` | Operations 3 | Done: calls with keywords that select their method when the program runs, and `invoke`. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
-| `agent-tasks` | Tools 7, part 4 | 60 runs of agents in a small program are done. All runs solved their task, and the tools cost a little more than text files there. The owner approved the 100 runs in a program of about 45 times the size. They start on 2026-12-22 at 20:00. |
+| `agent-tasks` | Tools 7, part 4 | Done on the branch: 60 runs of agents in a small program, and 100 runs in a program of about 45 times the size. All runs solved their task. In the large program, a run with the tools takes 42 % of the time of a run with text files, and the agent reads 21 % more text. The land needs the word of the owner. |
 | `live-copy` | Live copy 3 | Done: an instance and its copy change places, with the command `exchange-instances`. The owner approved the proposals 22 to 25. The land is open. |
 | `c-memory` | Window 3 | Done: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The last tests run before the land. |
 | `output-of-a-test` | Print 1 | Done: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |

@@ -208,7 +208,7 @@ function add_thing!(things::StoredThings, number::Int)
 end
 
 # The things of the definitions that `only` names, with what they hold in the source and in the target. The function, the struct and the group of a thing are in
-# the list too when the target does not have them.
+# the list too when the target does not have them. A function of the language, such as `length`, is in each program.
 function list_named_things(bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, source::String, only::Vector{String})
     things = StoredThings(Int[], make_number_map())
     for reference in only
@@ -220,7 +220,7 @@ function list_named_things(bound::BoundProgram, source_bound::BoundProgram, base
     while place <= length(things.numbers)
         thing = load_thing!(source_bound, find_stored_thing!(source_bound, things.numbers[place]))
         for other in [thing.owner, thing.group]
-            if other != 0
+            if other != 0 && !is_language_thing(load_thing!(source_bound, other))
                 number = get_stored_number!(source_bound, other)
                 if !is_live(load_thing!(bound, find_stored_thing!(bound, number)))
                     add_thing!(things, number)
@@ -264,7 +264,7 @@ function find_live_definition(bound::BoundProgram, reference::String)
     if length(found) == 0
         return 0
     elseif length(found) > 1
-        refuse_request(store, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), "; write its number too"]))
+        refuse_request(store, describe_same_names(bound, reference, found))
     elseif is_field(load_thing!(bound, found[1]))
         refuse_request(store, combine_texts([reference, " is a field; it comes only with its struct"]))
     end

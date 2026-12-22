@@ -3021,6 +3021,32 @@ end
   when a method that declares `same_result` reaches a C function or the number of a value that can change" in [LanguageTest.jl](../../test/LanguageTest.jl),
   with stock Julia, and the tests of decision 122 in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl).
 
+## 143. An operation is a call of a function, and a program writes methods of it for its structs
+
+**Built** in step 2 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md) ([LanguageMethod.gl](../../compiler/LanguageMethod.gl),
+[Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [Thing.gl](../../compiler/Thing.gl), [Edit.gl](../../compiler/Edit.gl)). **The owner**, on
+2026-12-22: brackets on a struct call `getindex` and `setindex!`, and the operations of the language are functions with methods. The owner approved the rules P1 and P3 of the
+plan with it. The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#the-own-methods-of-an-operation) has the forms.
+
+- **A call whose values have only types of the language** has the instructions that it had before. The rule P1 makes this sure: an own method takes at one place or more only
+  structs and abstract types of the program. The compiler asks no question for such a call, so no answer, no code and no record of a test gets a new part.
+- **A call with a value of a struct** selects from the own methods. When none fits, it takes the method of the language: `a === b` for `==`, and the fallbacks of Julia for the other
+  comparisons. Such a method has a tree and a made slot, such as `language !=(Color, Color)`. So the first own `==` compiles the callers of `!=` again, as each new method that wins does.
+- **The function belongs to the language, and its methods to the program.** The thing of `length` has its name as its number, and it is in no store. A method names it as its owner. So
+  `rename` and `move` of `length` have nothing to change, and two branches that add methods of it have no conflict.
+- **A name such as `length` in a command** means the own methods of the program, because the function has no definition that a command could show.
+- **In git**, the line of such a method in the file `numbers` starts with the name of the function: `==(12, 12) v5t8q1x4zn`. A small number for `length` would be a number that
+  no thing of the program has, and another one in each store.
+- **The callers** of an own method come from the answers of the checker, also through made slots, because a content has only the operator `+`. For the same reason, `uses` of
+  `==(Color, Color)` finds `a != b`.
+- **Rejected:** a method with an argument `Any`, as in Julia. One edit could then change what `values[1]` means in the whole program. **Rejected:** a call `getindex(values, 1)` by its
+  name. One form for one meaning keeps the text of a program equal to its tree, and the editor has only one such call. **Rejected:** `Base.:==` without parentheses, which Julia does not read.
+- **Cost:** an operation whose values have an open type stays an error until step 5 of the plan, also when the struct has an own method for it. `a ^ -1` is an error for a struct, because Julia calls `inv` there.
+- **Shown by:** the functions `run_own_operators`, `run_equal_fallbacks` and `run_order_fallbacks` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the results of stock Julia; the random programs of
+  [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) and [RandomOperation.jl](../../test/RandomOperation.jl); the tests of the rules in [CheckerTest.jl](../../test/CheckerTest.jl) and
+  [ReaderTest.jl](../../test/ReaderTest.jl); [OperationServerTest.jl](../../test/OperationServerTest.jl) for the edits, the counts and the commands in both servers; [LoadTest.jl](../../test/LoadTest.jl) and
+  [MergeTest.jl](../../test/MergeTest.jl) for git and two branches. The plan has the comparison of the machine code of 18,793 functions with that of the compiler before this decision.
+
 ## 146. The tests before a land have a budget, and GitHub does the heavy work
 
 **Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run

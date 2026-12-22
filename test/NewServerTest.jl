@@ -1213,6 +1213,14 @@ end
                         @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 5, ")
                     end
                     @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
+                    # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor.
+                    holder = "struct Loop\n    loop::Loop\nend\nstruct Good\n    size::Int\nend\nstruct Holder\n    part::Union{Good,Loop}\nend\n" *
+                             "function hold(part)\n    return Holder(part)\nend\n"
+                    for text in (holder, "function third()\n    return 1\nend\n")
+                        code, answer = send("set", "main"; input = text)
+                        @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 6, ")
+                    end
+                    @test endswith(last(send("show", "main", "hold")), "\"errors\": [], \"blocked_by\": \"Loop\"}\n")
                 end
             end
         end

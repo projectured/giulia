@@ -100,7 +100,7 @@
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M1060.28,-181.14C1060.28,-181.14 963.38,-181.14 963.38,-181.14 957.38,-181.14 951.38,-175.14 951.38,-169.14 951.38,-169.14 951.38,-144 951.38,-144 951.38,-138 957.38,-132 963.38,-132 963.38,-132 1060.28,-132 1060.28,-132 1066.28,-132 1072.28,-138 1072.28,-144 1072.28,-144 1072.28,-169.14 1072.28,-169.14 1072.28,-175.14 1066.28,-181.14 1060.28,-181.14"/>
 <text xml:space="preserve" text-anchor="middle" x="1011.83" y="-166.37" font-family="Helvetica,sans-Serif" font-size="11.00">A5 · library: arrays,</text>
 <text xml:space="preserve" text-anchor="middle" x="1011.83" y="-152.87" font-family="Helvetica,sans-Serif" font-size="11.00">functions, order</text>
-<text xml:space="preserve" text-anchor="middle" x="1011.83" y="-139.37" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="1011.83" y="-139.37" font-family="Helvetica,sans-Serif" font-size="11.00">(first half done)</text>
 </g>
 <!-- A5T&#45;&gt;A5 -->
 <g id="edge13" class="edge">

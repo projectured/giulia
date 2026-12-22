@@ -22,7 +22,7 @@ function compare_edits(random, edit_count)
             if rand(random) < 0.15 && !isempty(definitions)
                 delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
             else
-                definition = only(read_definitions(make_random_definition(random, checked.program)))
+                definition = only(read_definitions(make_random_definition(random, checked.program; operation_chance = 0.2)))
                 definitions[get_slot(definition)] = definition
             end
         end
@@ -127,5 +127,8 @@ end
             @test checks["use(Any)"].blocked_by == "Row" && isempty(checks["use(Any)"].errors)
             @test Giulia.find_obstacles(checks) == Dict("use(Any)" => contains(row, "Part") ? "Part" : "Row")
         end
+        # `Row` has no error when its field can hold a value of another type. So the type with the error blocks the function.
+        checks = check_program(make_program("struct Part\n part::Part\nend\nstruct Row\n part::Union{Int,Part}\nend\n" * beside))
+        @test checks["use(Any)"].blocked_by == "Part" && Giulia.find_obstacles(checks) == Dict("use(Any)" => "Part")
     end
 end

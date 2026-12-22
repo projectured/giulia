@@ -420,3 +420,16 @@ function get_code_tree(program::Program, slot::Int, tree::Node)
     end
     return tree
 end
+
+# The arguments of the code of a function, as typed names. The code of the definition of a method with keywords is the small code for a call
+# without keywords, and the body takes the keywords after the other arguments.
+function list_code_arguments(program::Program, slot::Int)
+    arguments = Node[]
+    tree = get_code_tree(program, slot, ask_tree(program, slot))
+    if tree.kind == NODE_FUNCTION
+        for argument in tree.children[1].children
+            push!(arguments, get_argument(argument))
+        end
+    end
+    return arguments
+end
