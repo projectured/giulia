@@ -82,11 +82,12 @@ add_entry() {
     git merge-tree --write-tree origin/main "$change" > /dev/null && place="an entry of the queue before it, up to $(name_entry "$end")"
     fail 2 "$branch has a conflict with $place. Merge it by hand, and start the command again. The files: $(tail -n +2 <<< "$tree" | sort -u | paste -sd' ')"
   fi
-  message="Merge $branch: $(git log -1 --format=%s "$change")"
+  # The last commit of a branch is often a merge of `main`, which says nothing about the branch.
+  message="Merge $branch: $(git log -1 --no-merges --format=%s "$change" --not "$end")"
   [ -z "$kinds" ] || message+=$'\n\n'"Comparisons: ${kinds//,/ }"
   commit=$(git commit-tree "$tree" -p "$end" -p "$change" -m "$message")
   entry="queue/$(git rev-list --count "$commit")-$branch"
-  git push -q origin "$commit:refs/heads/$entry"
+  git push -q origin "$commit:refs/heads/$entry" 2> >(grep -v '^remote:' >&2)
   echo "$entry is entry $((${#chain[@]} + 1)) of the queue, commit ${commit:0:8}"
 }
 
