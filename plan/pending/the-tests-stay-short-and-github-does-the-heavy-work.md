@@ -1,0 +1,284 @@
+# The tests stay short, and GitHub does the heavy work
+
+> **Status (2026-12-20):** written after a discussion with the owner, who made decisions 1 and 2 of section 2 on 2026-12-20. Approved by the
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Step 1 started. The decisions that section 2 marks as proposals are the
+> assistant's, and the owner approved them with the plan.
+
+## 1. The goal
+
+The owner, 2026-12-20: "I want GitHub CI tests for the giulia project. I also want to add guards to protect against the test framework becoming
+so big and slow that the development cycle becomes slow and agents are continuously waiting on test results. Let's create a plan for this."
+
+**The problem.** The tests grow with each plan, and one machine does all of their work:
+
+- A test file has a limit of 60 s and 3,000 MB. All files together have no limit. [The plan of 2026-12-17](../done/the-tests-run-in-many-processes.md)
+  set 35 s for all files on 8 cores and measured 23.9 s. No command checks this number, and three days later all files take 60 to 116 s.
+- A file that reaches its limit is split, so each file keeps its limit and the whole still grows. `SeedTest` became three files on 2026-12-20.
+- On 2026-12-20, the test jobs of all sessions took 442 minutes together. The random comparisons and the fault runs were 326 of them.
+- The same files take 60 s at night and 116 s beside other work. A limit by the clock then stops a run that has no fault, and the agent
+  runs it again.
+- No other machine runs the tests. [README.md](../../README.md) says what Giulia needs, and nothing shows that a clean machine with the
+  official Julia can run it.
+
+This plan answers one question:
+
+**Which test work does an agent wait for, what bounds it, and which machine does the rest?**
+
+| What the owner asked for | What the plan gives | Section |
+|---|---|---|
+| "GitHub CI tests" | A run of all test files on a clean machine of GitHub after each push, and a run of the heavy random work each night. | 6, 7 |
+| "guards to protect against the test framework becoming so big and slow" | A budget for all test files, a limit of a file in the same unit, and a fixed size of the comparison before a land. | 4, 5 |
+| "agents are continuously waiting on test results" | An agent waits for at most 90 s of test work before a land, with 8 free cores. No agent waits for GitHub. | 4, 8 |
+
+## 2. What is decided
+
+| | Decision | Source |
+|---|---|---|
+| 1 | The job of GitHub: "agreed, it's B". Option B was: after each push to `main`, GitHub runs all test files on a clean machine with the official Julia. Each night, GitHub also runs the random comparisons with many rounds, and the fault runs. Before a land, an agent runs all test files and a short comparison of its part. The cost: a fault that only many rounds find reaches `main`, and shows up to one day later. | the owner, 2026-12-20 |
+| 2 | The budget of all test files before a land: "agreed, the budget is 60 s". The number is the time that an agent waits for all files, with 8 free cores. | the owner, 2026-12-20 |
+
+The other decisions are proposals of the assistant, approved with the plan on 2026-12-20.
+
+| | Proposal | Rejected |
+|---|---|---|
+| P1 | The test command counts the budget in a unit that the load of the machine does not move: the instructions in user mode, or the processor time. Step 1 selects the unit, and gives the count that equals 60 s. | The clock: the same files took 60 to 116 s on one day, so the work of other sessions would stop a run. |
+| P2 | When all files run and their cost is over the budget, `runtests.jl` ends with exit code 1 and names the largest files. From 90 % on, it prints a line. Only the owner changes the budget. | A report of each day only: the whole grows between two reports, and the agent that adds a test does not see its cost. |
+| P3 | The budget is a constant of the test command, beside the limits of a file. The clock number of decision 2 is also the limit of the row "the time of all test files on 8 cores" of [the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), which a quiet machine measures each day. | A second record of results in this plan. A row of the table of the measures as the only guard: its exact run would run all test files a second time before each land. |
+| P4 | The limit of a file counts in the same unit, and it is 10 % of the budget. With 8 processes, such a file needs at most 48 s. The clock keeps one job: it ends a file that hangs, after 180 s. | The limit of 60 s by the clock: `CloneTest` takes 52.6 s beside other work, so the load decides if it passes. |
+| P5 | A test file has no check of a time. A check of a time is a measure, with a limit in [run-measures.jl](../../test/run-measures.jl). | The check `@elapsed(...) < 2` in `CheckerTest`, which got 2.4 s at a load of 9. |
+| P6 | The comparison before a land has a fixed count of rounds for each kind, which takes at most 30 s with 8 free cores. `run-comparisons.jl <kind>` without a count runs it. | "20 to 100 rounds" as text in the guide: each agent selects a count, and the counts grow. |
+| P7 | GitHub runs the tests on its standard runner, with the official build of the Julia version that the project names. | A runner on this machine: a pull request of a stranger can run code on it, and it takes the cores of the agents. A build of our branch of Julia on GitHub: a user has the official build, and that build takes about an hour. |
+| P8 | The run after a push starts for each push to `main`, for each pull request, and by hand. It has a limit of 15 minutes. A push that changes only plans and documents runs only the check of the documents. | A run for each branch: the branches of the agents are not on GitHub. |
+| P9 | A red run on `main` is a fault of `main`. The session that pushed reads the result before it ends, and corrects the fault before more work lands. It does not wait for the run while it has other work. | A land that waits for GitHub: each land then waits some minutes. |
+| P10 | The night run has one job for each kind of comparison and one for the faults, each with a limit of 60 minutes. The first seed of a night comes from its date, so each night does new random work. | The same seeds each night, which test the same work again. One job for all kinds, which ends at the first fault. |
+| P11 | A job of the night that finds a fault opens an issue with the commit, the seed and the command that repeats the round. While the issue of a kind is open, the next night adds a comment to it. No agent starts. | An agent that the workflow starts. A mail only, which keeps no state. |
+| P12 | The fault run of the night is a report: the faults that no test found, for each part of the compiler. A missed fault does not make the job red. | A red job for each missed fault: some faults change nothing that a program can see, so the job would always be red. |
+| P13 | A new requirement, `GR-BOUNDED-TESTS`: the tests of the system have a budget, and an agent does not wait for more. | The rule only in the testing guide. |
+
+## 3. What exists today
+
+- **Three commands.** [runtests.jl](../../test/runtests.jl) runs the 39 test files, each in a process of its own, at most 8 at a time.
+  [run-comparisons.jl](../../test/run-comparisons.jl) runs one of 21 kinds of random comparison with many rounds, and a round has a limit of
+  120 s. [run-faults.jl](../../test/run-faults.jl) puts random faults into the compiler and shows which ones no test finds.
+  [The testing guide](../../documentation/guide/testing-guide.md) describes them.
+- **No workflow.** The repository on GitHub is public and has no file in `.github/`.
+- **The plan of the measures** is approved, and its step 1 is in work. Its run of each day measures "the time of all test files on 8 cores",
+  without a limit. It leaves GitHub out.
+
+**How the tests grew.** The source is the record of the jobs of `bounded-run` in the checkouts of Giulia. A time is from the ask of a job to
+its end, and the runs used 1 to 8 processes.
+
+| Day | Test files | All files: median of the runs that passed | Runs of chosen files |
+|---|---|---|---|
+| 2026-12-17 | 25 | 31 s (1 run) | 0 |
+| 2026-12-18 | 34 | 91 s (8 runs) | 75, median 8 s |
+| 2026-12-19 | 37 | 79 s (3 runs) | 120, median 13 s |
+| 2026-12-20 | 39 | 103 s (10 runs) | 142, median 17 s |
+
+- On 2026-12-20, two runs of all files at night took 60 s each, and one run with one process took 420 s.
+- 36 of the 60 runs of all files since 2026-12-16 ended with exit code 1. Nobody looked at the causes.
+- The 442 minutes of 2026-12-20: 46 for all files, 70 for chosen files, 80 for 41 runs of comparisons, and 246 for four fault runs. One fault
+  run with 2,000 faults took 212 minutes.
+
+**One run of all files,** on the `main` of 2026-12-20 (7bd1294), with 8 processes and a load of about 9 from other sessions: 110.7 s, 70,647
+checks. The memory cap of the job was 12 GB, the system ended two processes, and their files ran again, so the time is some seconds too
+long. The times of the files add up to 662 s, and eleven files have 382 s of them:
+
+| File | Time | File | Time |
+|---|---|---|---|
+| `CloneTest` | 52.6 s | `SelfCompileTest` | 33.4 s |
+| `LanguageTest` | 40.0 s | `InstanceCommandTest` | 29.8 s |
+| `QuestionTest` | 39.5 s | `CheckerTest` | 25.1 s, failed at its check of a time |
+| `ExplanationTest` | 38.2 s | `ProgramRunTest` | 24.8 s |
+| `SeedTest` | 38.0 s | `WorkersTest` | 24.8 s |
+| `MergeTest` | 36.2 s | the other 28 files | 279.6 s |
+
+**What GitHub gives, and what Giulia needs.** The numbers of GitHub are those of its documents, and step 3 checks them.
+
+| Giulia needs | The standard runner of GitHub |
+|---|---|
+| Linux on x86-64 | Ubuntu 24.04, 4 cores, 16 GB, without a cost for a public repository |
+| Julia 1.14. The Julia of this machine is a build of our own from a branch of 1.14.0-beta2. | The official build. The newest one is 1.14.0-rc1 of 2026-12-19. Nobody ran the tests with an official build. |
+| LLVM 20 to 23 as a library of the system, SQLite 3, `cc` | `cc` is there. Step 3 finds the package of LLVM. |
+| `bwrap` for one test of `BuildTest` | Not sure. The test skips itself where `bwrap` can not make a container. |
+| a counter of instructions, if step 1 selects this unit | No counter. So the budget is a guard of this machine, and GitHub has limits by the clock. |
+
+A job of GitHub can run for 6 hours at most, and 20 jobs can run at the same time. A run by a schedule uses the files of `main`, and it can
+start late.
+
+## 4. Where each kind of test work runs
+
+| Test work | When | Machine | Bound | Who waits |
+|---|---|---|---|---|
+| the test files that a change reaches | after an edit | this one | a file: 10 % of the budget, and 3,000 MB | the agent |
+| all test files | before a land | this one | the budget: 60 s with 8 free cores | the agent |
+| the short comparison of the changed part | before a land | this one | 30 s with 8 free cores | the agent |
+| all test files on a clean machine | after each push | GitHub | 15 minutes | nobody |
+| each comparison with many rounds and new seeds | each night | GitHub | 60 minutes a job | nobody |
+| the faults that no test finds | each night | GitHub | 60 minutes a job | nobody |
+| the measures of speed and size | before a land, and each day | this one | the plan of the measures | that plan says |
+
+So before a land, an agent waits for at most 90 s of test work when 8 cores are free.
+
+## 5. The budget of all test files
+
+The problem that it solves: each new test adds a little time, no single test is the cause, and nothing stops the sum.
+
+**The cost of a file** is the count of the unit for all processes that the file starts: its own process, each server, each run process and
+each compiler. `runtests.jl` shows it for each file, as a share of the budget. When all files run, the last line shows the sum. The two
+shares of this example are not measured:
+
+```
+CloneTest                   7 checks        52.6 s    8.1 %
+…
+39 files passed, 70,647 checks, 110.7 s, 93 % of the budget
+```
+
+| The cost | What the command does |
+|---|---|
+| all files: at most 90 % of the budget | Nothing. |
+| all files: over 90 % | It prints that the budget is nearly full, with the five largest files. |
+| all files: over the budget | The exit code is 1, and it prints the five largest files. |
+| one file: over 10 % of the budget | This file did not pass, as with the limit of today. |
+| a run of chosen files | It shows the cost of each file, and checks no sum. |
+
+**When the budget is full,** the agent that adds a test makes room. It makes a test cheaper, or it moves random rounds from a test file to
+the comparison of the night, or it asks the owner. A change of the budget is a commit of its own with the word of the owner, and the report of
+the land names it.
+
+**The unit (P1).** The cost must be equal on a quiet machine and beside other work. Step 1 measures the instructions in user mode and the
+processor time of each file 20 times, and selects the unit with the smaller range. The limit for the range is 3 %. The budget is the cost of
+all files of today, times 60 s, divided by the time that they take with 8 free cores on a quiet machine. A count of instructions holds for one
+processor and one version of Julia and of LLVM. A change of one of them is a commit of its own, which measures the budget again. On a machine
+that can not count the unit, the command says so and checks nothing.
+
+**A test that waits.** A file that waits and does no work has nearly no cost in the unit. Two things keep it short: the clock ends a file
+after 180 s, and the run of each day of the plan of the measures measures the time of all files on a quiet machine against 60 s (P3).
+
+**No check of a time (P5).** The check of `CheckerTest` at line 562 becomes a limit of `run-measures.jl`, and the test keeps the check of
+the result.
+
+## 6. GitHub after each push
+
+The problem that it solves: a fault that only another machine shows reaches a user, such as a library that only this machine has.
+
+The workflow `.github/workflows/tests.yml` has two jobs:
+
+1. **The documents:** `julia test/DocumentationTest.jl`, which needs no package. It runs for each push.
+2. **The tests:** it installs the official Julia, LLVM, SQLite and `bwrap`, and runs `julia --project test/runtests.jl` with the limits of a
+   file for this machine, which step 3 gives. The summary of the run shows the line of each file. The job has a limit of 15 minutes.
+
+The run is the proof of the list in the README. So the workflow installs only what the README names, and a new need of Giulia changes both in
+one commit. The README gets the badge of the workflow.
+
+A session that pushed reads the result with `gh run list --commit <commit>` before it ends its work (P9).
+
+## 7. GitHub each night
+
+The problem that it solves: many rounds of random work find rare faults, and they are most of the time that the agents wait today.
+
+The workflow `.github/workflows/night.yml` starts by a schedule on `main`, and by hand with a kind, a count and a seed.
+
+- **A job for each kind** runs `julia --project test/run-comparisons.jl <kind> --night --seed <the seed of the night>`. The count of rounds
+  of a night is in the table of the kinds, beside the count of the short comparison (P6). Step 5 fits it to half of the limit of the job.
+- **The job of the faults** runs `test/run-faults.jl random` for each part of the compiler with the test files of this part, and writes the
+  faults that no test found into the summary of the run (P12).
+- **A job that finds a difference** opens an issue (P11). Its text has the kind, the commit, each seed with a difference, the command that
+  repeats one round on this machine, and the commits of `main` after the last night without a fault.
+- **An open issue of the night is a fault of `main`.** The owner gives it to a session.
+
+## 8. What an agent runs, and when
+
+These rules go into [CLAUDE.md](../../CLAUDE.md) and into the testing guide. Step 6 changes the rule of the comparison, when the night run
+works.
+
+| When | Today | With this plan |
+|---|---|---|
+| after an edit | the test files of the part | the same |
+| before a land | all test files | the same, with the budget |
+| before a land | the comparison of the part "with much work", such as `proof 100` | the short comparison of the part: `run-comparisons.jl proof` |
+| after new tests for a part of the compiler | `run-faults.jl random 200` for this part | `random 20` for a first look, and the report of the next night |
+| after a push | nothing | read the result of GitHub before the session ends |
+| a plan that needs a heavy proof | the heavy run on this machine | the same. The plan says so, and the agent does other work while it runs. |
+
+## 9. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. Each push to GitHub needs the yes
+of the owner.
+
+- [ ] **Step 1: the probe of the unit.** `probe/test-cost-spread.jl` runs each test file 10 times alone on a quiet machine, and all files 10
+  times with 8 processes, 5 of them beside other work. It measures the time, the processor time and the instructions in user mode of each file,
+  and the time of one round of each kind of comparison.
+  *Done when* this plan has the cost of each file, the range of each unit, the selected unit, the time of all files with 8 free cores on a
+  quiet machine, and the budget in the unit. If the files of today need more than 60 s, the step ends with the cuts that give the room, and
+  the owner decides before step 2.
+- [ ] **Step 2: the budget in the test command.** The cost of a file, the sum, the table of section 5, the limit of a file in the unit, and
+  the clock of 180 s. The check of a time moves to `run-measures.jl`. A new test checks each row of the table of section 5 with made jobs.
+  The row of the time of all test files in the plan of the measures gets the limit of 60 s (P3), after a look at the branch of that plan.
+  *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
+- [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
+  names and runs all test files.
+  *Done when* this plan has the package of LLVM, the result of each file with the official Julia, the time of the setup, of the build and of
+  each file, and the list of what must change. If the official Julia can not run the tests, or the run can not fit into 15 minutes, the work
+  stops for the owner.
+- [ ] **Step 4: the run after each push.** `tests.yml` with its two jobs, the badge, and the rule of a red run.
+  *Done when* measures 4 and 5 hold.
+- [ ] **Step 5: the two counts of each comparison.** The table of the kinds gets the count of the short comparison and the count of a night.
+  `run-comparisons.jl` gets the run without a count and `--night`, and `run-faults.jl` gets the form of a report.
+  *Done when* measure 6 holds for each kind.
+- [ ] **Step 6: the night run.** `night.yml` with a job for each kind, the seed of the night, the issue, and the report of the faults. The
+  rules of section 8 go into `CLAUDE.md` and into the testing guide.
+  *Done when* measures 7 and 8 hold. Then this plan moves to `plan/done/`.
+
+## 10. The proof and the measures
+
+A guard that stops nothing proves nothing, and a guard that stops a good run makes an agent wait. So each guard gets a change that it must
+stop, and runs that it must not stop. The limits of the measures 3 to 8 are proposals of the assistant.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | all test files with 8 free cores on a quiet machine, the median of 5 runs | 60 s |
+| 2 | 20 runs of all files of one commit, 10 of them beside other work: the runs that do not pass | 0 |
+| 3 | a branch with new tests in two files, which make the cost of all files 5 % larger than the budget, 5 runs: the runs that the budget stops | 5 |
+| 4 | the run of GitHub, from the push to its result, for 5 pushes to `main` in a row | 15 minutes each, and each one green |
+| 5 | a pull request with one broken test: the run | is red, and its summary names the test |
+| 6 | the short comparison of each kind, with 8 free cores | 30 s |
+| 7 | each job of the night, in three nights in a row | 60 minutes |
+| 8 | a fault that all test files and the short comparison miss, and that 100 rounds find: a night run by hand on its branch | opens one issue, and the command of the issue shows the fault on this machine. A second run adds a comment and no second issue. |
+
+At its end, the plan also records the minutes of the test jobs of one work day from the record of the jobs, beside the 442 minutes of
+2026-12-20. This number has no limit, because it grows with the number of sessions.
+
+## 11. What changes in the system
+
+- **New:** the folder `.github/workflows/` with `tests.yml` and `night.yml`; the cost and the budget in [Workers.jl](../../test/Workers.jl),
+  [runtests.jl](../../test/runtests.jl) and [TestFiles.jl](../../test/TestFiles.jl); the two counts of each kind in `run-comparisons.jl`; the
+  form of a report in `run-faults.jl`; the probe of step 1; one limit more in `run-measures.jl`.
+- **`CLAUDE.md`** gets the rules of sections 5 and 8.
+- **The documents:** the testing guide gets the budget, the two runs of GitHub and the table of section 8; the setup guide and the README
+  name the run that proves their list; a decision for each proposal of section 2; the requirement of P13; a row in the roadmap.
+- **Nothing changes** in the language, the compiler, the server or the commands of an agent.
+
+## 12. Not in this plan
+
+- A heavy run on GitHub for a branch that is not on `main`. It needs a push of the branch without a yes of the owner.
+- A map from a changed source file to the test files that it reaches. The agent selects the files, as today.
+- A report of the time that the agents wait, from the records of the sessions.
+- The measures of speed and size, and the row of the time of all test files. They belong to the plan of the measures (P3).
+- A limit for the share of the faults that no test finds.
+- A second version of Julia or of LLVM on GitHub, and a system other than Linux on x86-64.
+
+## 13. Risks
+
+- **The official Julia does not run the tests, or runs them much slower.** Our build has changes that the official one does not have. Step 3
+  shows it before a workflow is built, and the owner decides.
+- **The runner of GitHub has 4 slower cores.** A test that depends on a time or on the count of the cores can fail there. Step 3 lists each
+  such test, and step 4 corrects it or gives it a reason.
+- **No unit has a range below 3 %.** Then step 1 ends with the ranges, and the owner decides between a wider margin and a guard of each day
+  only.
+- **The files of today are over the budget.** Step 1 shows it, with the cuts, before the guard exists.
+- **A fault of the night is one day old,** and many lands can be between two nights. The issue names these commits, and its seed repeats the
+  round.
+- **A change of a workflow has its test only on GitHub.** Each try is a push, which needs the yes of the owner.
+- **GitHub changes what it gives without a cost,** or starts a night run late. The limits of the measures 4 and 7 show it.
+- **Two plans change `run-measures.jl`, `CLAUDE.md` and the testing guide.** Each step looks at the other branches first.

@@ -557,6 +557,240 @@ end
         end
     end
 
+    @testset "explain gives the facts of a method, each with its cause" begin
+        program = """
+            function get_size(values::Vector{Int})
+                return length(values)
+            end
+            function add(values::Vector{Int}, value::Int)
+                total = get_size(values)
+                push!(values, value)
+                return total
+            end
+            function add_two(others::Vector{Int}, values::Vector{Int})
+                total = get_size(others)
+                add(values, 1)
+                return total + add(values, 2)
+            end
+            function clean(values::Vector{Int})
+                total = get_size(values)
+                GC.gc()
+                return total
+            end
+            const LIBC = "libc.so.6"
+            function report(values::Vector{Int})
+                total = get_size(values)
+                ccall((:getppid, LIBC), Int32, ())
+                return total
+            end
+            function set_first(values::Vector{Int})
+                values[1] = 0
+                return clean(values) + report(values)
+            end
+            function broken(values::Vector{Int})
+                return missing_function(values)
+            end
+            function uses_broken(values::Vector{Int})
+                return get_size(values) + broken(values)
+            end
+            function reports_broken(values::Vector{Int})
+                return report(values) + broken_typed(values)
+            end
+            function broken_typed(values::Vector{Int})::Int
+                return missing_function(values)
+            end
+            function uses_typed(values::Vector{Int})
+                total = get_size(values)
+                return total + broken_typed(values)
+            end
+            function walk(values::Vector{Int}, count::Int)::Int
+                if count == 0
+                    return 0
+                end
+                return step(values, count - 1)
+            end
+            function step(values::Vector{Int}, count::Int)::Int
+                push!(values, count)
+                return walk(values, count)
+            end
+            function walk(values::Vector{Int})
+                return walk(values, 3)
+            end
+            struct Bundle
+                left::Vector{Int}
+                right::Int
+            end
+            function Bundle(left::Vector{Int})
+                return Bundle(left, add(left, 1))
+            end
+            function keep(values::Vector{Int}; size::Int = 1)
+                return add(values, size)
+            end
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function describe(shape::Box)
+                return shape.size
+            end
+            function describe(shape::Circle)
+                return 0
+            end
+            function show_shape(shape::Shape)
+                declares(no_outside_effect)
+                return describe(shape)
+            end
+            function print_shape(shape::Shape)
+                declares(outside_effect)
+                return describe(shape)
+            end
+            function use_shapes(box::Box)
+                return show_shape(box) + print_shape(box)
+            end
+            mutable struct Counter
+                total::Int
+                items::Vector{Int}
+            end
+            function count!(counter::Counter, item::Int)
+                push!(counter.items, item)
+                counter.total = counter.total + item
+                return counter.total
+            end
+            function count_two!(first::Counter, second::Counter)
+                return count!(second, 2)
+            end
+            function count_shape!(shape::Shape, counter::Counter)
+                declares(writes, counter)
+                counter.total = counter.total + describe(shape)
+                return counter.total
+            end
+            function count_box!(box::Box, counter::Counter)
+                return count_shape!(box, counter)
+            end
+            function measure(shape::Shape, counter::Counter)
+                declares(reads_only)
+                return describe(shape) + counter.total
+            end
+            function set_shape!(shape::Shape, first::Counter, second::Counter)
+                declares(writes, Counter.total, second)
+                first.total = describe(shape)
+                return first.total
+            end
+            """
+        write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
+                                                         for (method, line, step) in steps), ", "), "]")
+        yes = "\"value\": \"yes\""
+        changes(names, steps...) = string("\"value\": \"no\", \"changes\": [", join((string('"', name, '"') for name in (names isa String ? (names,) : names)), ", "), "], ",
+                                          write_cause(steps))
+        write_list(texts) = string("[", join((string('"', text, '"') for text in texts), ", "), "]")
+        changes_fields(names, fields, steps...) = string("\"value\": \"no\", \"changes\": ", write_list(names), ", \"fields\": ", write_list(fields), ", ", write_cause(steps))
+        has_effect(steps...) = string("\"value\": \"no\", ", write_cause(steps))
+        unknown(steps...) = string("\"value\": \"unknown\", ", write_cause(steps))
+        declared(value, steps...) = string("\"value\": \"", value, "\", \"from\": \"the declaration\", ", write_cause(steps))
+        declared_changes(names, fields, steps...) =
+            string("\"value\": \"no\", \"from\": \"the declaration\", \"changes\": ", write_list(names),
+                   isempty(fields) ? "" : string(", \"fields\": ", write_list(fields)), ", ", write_cause(steps))
+        write_facts(method, reads_only, no_outside_effect) =
+            string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}}}")
+        write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                explain(method) = send("explain", "main", method, "--facts")
+                send("set", "main"; input = program)
+                push_step = ("add(Vector{Int}, Int)", 3, "`push!` changes a value")
+                call_of_add(method, line) = (method, line, "calls add(Vector{Int}, Int)")
+                @test explain("get_size") == write_answer(write_facts("get_size(Vector{Int})", yes, yes))
+                @test explain("add") == write_answer(write_facts("add(Vector{Int}, Int)", changes("values", push_step), yes))
+                # A cause goes through the calls, down to the method whose own step it is. Only the second argument of `add_two` changes.
+                add_two = "add_two(Vector{Int}, Vector{Int})"
+                @test explain(add_two) == write_answer(write_facts(add_two, changes("values", call_of_add(add_two, 3), push_step), yes))
+                # `GC.gc` changes the memory of the run, which is no effect outside of the program. Only a C function is one.
+                gc_step = ("clean(Vector{Int})", 3, "`GC.gc` changes the memory of the run")
+                @test explain("clean") == write_answer(write_facts("clean(Vector{Int})", changes("the memory of the run", gc_step), yes))
+                c_step = ("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` has an effect outside of the program")
+                @test explain("report") == write_answer(write_facts("report(Vector{Int})", yes, has_effect(c_step)))
+                # Each fact has its own cause.
+                @test explain("set_first") ==
+                      write_answer(write_facts("set_first(Vector{Int})", changes(("values", "the memory of the run"), ("set_first(Vector{Int})", 2, "an assignment changes a value")),
+                                               has_effect(("set_first(Vector{Int})", 3, "calls report(Vector{Int})"), c_step)))
+                # Nothing is known about a method with an error, about a method that the compiler can not check, and about a method that calls one of them.
+                has_error = unknown(("broken(Vector{Int})", 0, "has an error"))
+                @test explain("broken") == write_answer(write_facts("broken(Vector{Int})", has_error, has_error))
+                no_check = unknown(("uses_broken(Vector{Int})", 0, "the compiler can not check it, because broken(Vector{Int}) has an error"))
+                @test explain("uses_broken") == write_answer(write_facts("uses_broken(Vector{Int})", no_check, no_check))
+                through_call = unknown(("uses_typed(Vector{Int})", 3, "calls broken_typed(Vector{Int})"), ("broken_typed(Vector{Int})", 0, "has an error"))
+                @test explain("uses_typed") == write_answer(write_facts("uses_typed(Vector{Int})", through_call, through_call))
+                # A step that shows an effect is stronger than a call about which nothing is known.
+                @test explain("reports_broken") ==
+                      write_answer(write_facts("reports_broken(Vector{Int})", unknown(("reports_broken(Vector{Int})", 2, "calls broken_typed(Vector{Int})"), ("broken_typed(Vector{Int})", 0, "has an error")),
+                                               has_effect(("reports_broken(Vector{Int})", 2, "calls report(Vector{Int})"), c_step)))
+                # The two methods of a cycle of calls: the cause of each one ends at the step of `step`. A name gives each of its methods.
+                step_cause = ("step(Vector{Int}, Int)", 2, "`push!` changes a value")
+                walk_cause = ("walk(Vector{Int}, Int)", 5, "calls step(Vector{Int}, Int)")
+                walk_facts = write_facts("walk(Vector{Int}, Int)", changes("values", walk_cause, step_cause), yes)
+                @test explain("step") == write_answer(write_facts("step(Vector{Int}, Int)", changes("values", step_cause), yes))
+                @test explain("walk(Vector{Int}, Int)") == write_answer(walk_facts)
+                @test explain("walk") == write_answer(walk_facts, write_facts("walk(Vector{Int})", changes("values", ("walk(Vector{Int})", 2, "calls walk(Vector{Int}, Int)"),
+                                                                                                           walk_cause, step_cause), yes))
+                # A struct gives the methods that make it. The code for a call without keywords has no line, and the body of the method has its lines.
+                @test explain("Bundle") == write_answer(write_facts("Bundle(Vector{Int})", changes("left", call_of_add("Bundle(Vector{Int})", 2), push_step), yes))
+                @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", changes("values", ("keep(Vector{Int})", 0, "calls keep(Vector{Int}; size::Int)"),
+                                                                                               call_of_add("keep(Vector{Int}; size::Int)", 2), push_step), yes))
+                # An assignment to a field names the field, and a write of the array of a field changes the parts of the argument. A caller has
+                # the fields of the method that it calls.
+                count_step = ("count!(Counter, Int)", 2, "`push!` changes a value")
+                @test explain("count!") == write_answer(write_facts("count!(Counter, Int)", changes_fields(("counter", "the parts of counter"), ("Counter.total",), count_step), yes))
+                @test explain("count_two!") ==
+                      write_answer(write_facts("count_two!(Counter, Counter)", changes_fields(("second", "the parts of second"), ("Counter.total",),
+                                                                                              ("count_two!(Counter, Counter)", 2, "calls count!(Counter, Int)"), count_step), yes))
+                # A call with a value of an open type selects its method when the program runs, so the compiler can not say. The declaration of
+                # the method gives the value then, and the cause says why the compiler can not find it.
+                selects(method) = ((method, 3, "calls select describe(Shape)"), ("select describe(Shape)", 0, "selects its method when the program runs"))
+                @test explain("show_shape") ==
+                      write_answer(write_facts("show_shape(Shape)", unknown(selects("show_shape(Shape)")...), declared("yes", selects("show_shape(Shape)")...)))
+                @test explain("print_shape") ==
+                      write_answer(write_facts("print_shape(Shape)", unknown(selects("print_shape(Shape)")...), declared("no", selects("print_shape(Shape)")...)))
+                # A declared yes is a yes for a caller. The cause of a no ends at the method that declares it.
+                @test explain("use_shapes") ==
+                      write_answer(write_facts("use_shapes(Box)", unknown(("use_shapes(Box)", 2, "calls show_shape(Shape)"), selects("show_shape(Shape)")...),
+                                               has_effect(("use_shapes(Box)", 2, "calls print_shape(Shape)"), ("print_shape(Shape)", 0, "declares `outside_effect`"))))
+                # A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each
+                # object of an argument. `reads_only` declares that it changes nothing. The cause says why the compiler can not find it.
+                selects_shape = selects("count_shape!(Shape, Counter)")
+                @test explain("count_shape!") ==
+                      write_answer(write_facts("count_shape!(Shape, Counter)", declared_changes(("counter", "the parts of counter"), (), selects_shape...), unknown(selects_shape...)))
+                @test explain("measure") ==
+                      write_answer(write_facts("measure(Shape, Counter)", declared("yes", selects("measure(Shape, Counter)")...), unknown(selects("measure(Shape, Counter)")...)))
+                selects_set = selects("set_shape!(Shape, Counter, Counter)")
+                @test explain("set_shape!") ==
+                      write_answer(write_facts("set_shape!(Shape, Counter, Counter)",
+                                               declared_changes(("shape", "the parts of shape", "first", "the parts of first", "second", "the parts of second"), ("Counter.total",),
+                                                                selects_set...),
+                                               unknown(selects_set...)))
+                # A caller has the declared changes, and its cause ends at the method that declares them.
+                call_of_count = ("count_box!(Box, Counter)", 2, "calls count_shape!(Shape, Counter)")
+                @test explain("count_box!") ==
+                      write_answer(write_facts("count_box!(Box, Counter)", changes(("counter", "the parts of counter"), call_of_count, ("count_shape!(Shape, Counter)", 0, "declares `writes`")),
+                                               unknown(call_of_count, selects_shape...)))
+                @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
+                @test explain("Bundle.left") == (1, "{\"error\": \"the branch main has no method Bundle.left\"}\n")
+                @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.USAGE)
+                # An edit moves the step of `add`: the cause has the new line. Then `add` writes no more, and each method that changed its argument
+                # through `add` only reads it.
+                send("set", "main"; input = "function add(values::Vector{Int}, value::Int)\n total = get_size(values)\n total = total + 1\n push!(values, value)\n return total\nend\n")
+                @test explain(add_two) == write_answer(write_facts(add_two, changes("values", call_of_add(add_two, 3), ("add(Vector{Int}, Int)", 4, "`push!` changes a value")), yes))
+                send("set", "main"; input = "function add(values::Vector{Int}, value::Int)\n return get_size(values) + value\nend\n")
+                @test explain("add") == write_answer(write_facts("add(Vector{Int}, Int)", yes, yes))
+                @test explain(add_two) == write_answer(write_facts(add_two, yes, yes))
+                @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", yes, yes))
+            end
+        end
+        @test chomp(with_server(server -> ask_server(server, "explain", "main", "add", "--facts").text)) == "{\"error\": \"only the server in the language takes --facts\"}"
+    end
+
     @testset "a test that calls a slot with keywords or of default values is blocked by the definition of its method" begin
         program = """
             function bad()
@@ -647,6 +881,250 @@ end
         end
     end
 
+    @testset "the store keeps the `declares` of a method, and the answers are those of the server in Julia" begin
+        method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    # the part gets small\n" *
+                 "    declares(terminates, decreases = part)\n    return div(part * 100, whole)\nend"
+        edited = replace(method, "decreases = part" => "decreases = whole")
+        ask_all(ask) = chomp.([ask("set", "main"; input = method), ask("show", "main", "get_share"), ask("set", "main"; input = edited), ask("show", "main", "get_share"),
+                               ask("set", "main"; input = edited)])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        # No fact takes a declaration, so the method has an error. An edit of the declaration is a change of the method.
+        @test contains(julia_answers[1], "`terminates` is no fact that a method can declare")
+        @test contains(julia_answers[2], "    # the part gets small\\n    declares(terminates, decreases = part)\\n    return div(part * 100, whole)\\n")
+        @test contains(julia_answers[3], "\"change\": \"changed\"") && contains(julia_answers[4], "    declares(terminates, decreases = whole)\\n")
+        @test contains(julia_answers[5], "\"changes\": []")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+            end
+            # Another server reads the part from the store, so the same text is no edit.
+            with_new_server(folder) do send
+                @test chomp(last(send("show", "main", "get_share"))) == julia_answers[4]
+                @test chomp(last(send("set", "main"; input = edited))) == julia_answers[5]
+            end
+        end
+    end
+
+    @testset "the store keeps a side statement of a method with keywords and of a method with an argument without a name" begin
+        # The language has no side statement of a method with keywords yet, so both servers answer with the error, and the store keeps the text.
+        keyword = "function get_scaled(number::Int; scale::Int = 1)\n    requires(scale > 0)\n    return number * scale\nend"
+        declared = replace(keyword, "requires(scale > 0)" => "declares(no_outside_effect)")
+        unnamed = "function get_fixed(::Int, size::Int)\n    requires(size > 0)\n    return size\nend"
+        ask_all(ask) = chomp.([ask("set", "main"; input = keyword), ask("show", "main", "get_scaled"), ask("set", "main"; input = declared),
+                               ask("show", "main", "get_scaled"), ask("set", "main"; input = unnamed), ask("show", "main", "get_fixed")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"message\": \"a condition of a method with keywords is not in the language yet\"")
+        @test contains(julia_answers[2], "    requires(scale > 0)\\n    return number * scale\\n")
+        @test contains(julia_answers[3], "\"message\": \"a `declares` of a method with keywords is not in the language yet\"")
+        @test contains(julia_answers[4], "    declares(no_outside_effect)\\n    return number * scale\\n")
+        @test contains(julia_answers[5], "{\"slot\": \"get_fixed(Int, Int)\", \"change\": \"added\"")
+        @test contains(julia_answers[6], "    requires(size > 0)\\n    return size\\n")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+            end
+        end
+    end
+
+    @testset "a test with an effect outside of the program does not run, unless it declares the effect" begin
+        program = """
+            const LIBC = "libc.so.6"
+            function get_parent()
+                return ccall((:getppid, LIBC), Int32, ())
+            end
+            function test_parent()
+                return get_parent() != Int32(0)
+            end
+            function test_plain()
+                return 1 + 1 == 2
+            end
+            """
+        declared = "function test_parent()\n    declares(outside_effect)\n    return get_parent() != Int32(0)\nend"
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = declared), ask("test", "main")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        # The edit that gives the test its effect shows the error, and the test is blocked by its own error. The other test runs.
+        @test contains(julia_answers[1], "\"errors\": [{\"slot\": \"test_parent()\", \"line\": 2, \"message\": " *
+                                         "\"get_parent() can have an effect outside of the program, and a test has none unless it declares `outside_effect`\"}]")
+        @test contains(julia_answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
+        @test contains(julia_answers[3], "\"errors\": []") && contains(julia_answers[4], "\"passed\": 2, \"problems\": [], \"blocked\": []")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[[1, 3]] == julia_answers[[1, 3]]
+                @test contains(answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
+                @test contains(answers[4], "\"passed\": 2, \"problems\": [], \"blocked\": []")
+            end
+        end
+    end
+
+    @testset "a run at level 2 ends when a test or a method that declares `no_outside_effect` reaches a C function" begin
+        # A call with a value of an open type selects its method when the program runs. So the compiler can not say whether the callers have an
+        # effect outside of the program: the declaration of `sum_sources` counts, and no test has an error.
+        program = """
+            const LIBC = "libc.so.6"
+            abstract type Source end
+            struct Fixed <: Source
+                number::Int
+            end
+            struct Parent <: Source
+                scale::Int
+            end
+            function read_source(source::Fixed)
+                return source.number
+            end
+            function read_source(source::Parent)
+                return source.scale
+            end
+            function sum_sources(sources::Vector{Source})
+                declares(no_outside_effect)
+                sum = 0
+                for source in sources
+                    sum = sum + read_source(source)
+                end
+                return sum
+            end
+            function make_sources()
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Parent(4))
+                return sources
+            end
+            function test_sum()
+                return sum_sources(make_sources()) == 7
+            end
+            function test_sources()
+                sources = make_sources()
+                return read_source(sources[1]) + read_source(sources[2]) == 7
+            end
+            """
+        with_effect = "function read_source(source::Parent)\n    return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale\nend"
+        declared = "function test_sources()\n    declares(outside_effect)\n    sources = make_sources()\n" *
+                   "    return read_source(sources[1]) + read_source(sources[2]) == 7\nend"
+        of_test = "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function `getppid`"
+        of_method = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        # The reason of each test that stopped.
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_effect), ask("test", "main"),
+                               ask("explain", "main", "test_sources()"), ask("explain", "main", "test_sum()")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
+        # The edit gives a method an effect. It has no error, and each test stops at the C function.
+        @test contains(julia_answers[3], "\"errors\": []")
+        @test list_reasons(julia_answers[4]) == Dict("test_sources()" => of_test, "test_sum()" => of_method)
+        # The test did not change, and the method with the C function did: the report has the call and the expression where the run ended.
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$of_test\", \"call\": \"read_source(Parent(4))\", " *
+                                         "\"expression\": \"ccall((:getppid, LIBC), Int32, ())\"")
+        @test contains(julia_answers[6], "\"first_difference\": {\"call\": \"read_source(Parent(4))\", \"before\": \"4\", \"now\": \"$of_method\"")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:6] == julia_answers[2:6]
+                # The levels 1 and 0 have no check: the tests, the method that declares and the C function get other code.
+                level_1 = last(send("test", "main", "--safety", "1"))
+                @test contains(level_1, "\"passed\": 2, \"problems\": []")
+                @test contains(level_1, "\"compiled\": [\"ccall((:getppid, LIBC))\", \"sum_sources(Vector{Source})\", \"test_sources()\", \"test_sum()\"]")
+                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 2, \"problems\": [], \"blocked\": [], \"compiled\": []")
+                # A request declares nothing. A run that stopped leaves no declaration active for the next request.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "sum_sources(make_sources())")), "\"outcome\": \"stopped\", \"reason\": \"$of_method\"")
+                @test contains(last(send("evaluate", "first", "read_source(make_sources()[2])")), "\"outcome\": \"passed\", \"value\": \"4\"")
+                send("stop", "first")
+                # A new name compiles nothing, and the next reason has it.
+                send("rename", "main", "sum_sources", "add_sources")
+                answer = last(send("test", "main"))
+                @test list_reasons(answer) == Dict("test_sources()" => of_test, "test_sum()" => replace(of_method, "sum_sources" => "add_sources"))
+                @test contains(answer, "\"compiled\": []")
+                # A test that declares `outside_effect` has no check.
+                send("set", "main"; input = declared)
+                @test list_reasons(last(send("test", "main"))) == Dict("test_sum()" => replace(of_method, "sum_sources" => "add_sources"))
+            end
+        end
+    end
+
+    @testset "a run at level 2 ends when a method that declares what it changes writes more" begin
+        # A call with a value of an open type selects its method when the program runs. So the compiler can not say what `sum_sources` changes:
+        # its declaration counts, and no method has an error.
+        program = """
+            abstract type Source end
+            mutable struct Fixed <: Source
+                number::Int
+            end
+            mutable struct Used <: Source
+                number::Int
+                uses::Int
+            end
+            function read_source(source::Fixed)
+                return source.number
+            end
+            function read_source(source::Used)
+                return source.number
+            end
+            function sum_sources(sources::Vector{Source})
+                declares(reads_only)
+                sum = 0
+                for source in sources
+                    sum = sum + read_source(source)
+                end
+                return sum
+            end
+            function make_sources()
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Used(4, 0))
+                return sources
+            end
+            function test_sum()
+                return sum_sources(make_sources()) == 7
+            end
+            """
+        with_write = "function read_source(source::Used)\n    source.uses = source.uses + 1\n    return source.number\nend"
+        with_search = "function read_source(source::Used)\n    GC.gc()\n    return source.number\nend"
+        with_field = "function sum_sources(sources::Vector{Source})\n    declares(writes, Used.uses)\n    sum = 0\n    for source in sources\n" *
+                     "        sum = sum + read_source(source)\n    end\n    return sum\nend"
+        of_write = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the argument `sources`"
+        of_search = "`sum_sources(Vector{Source})` declares `reads_only`, and its run changed the memory of the run with `GC.gc`"
+        # The reason of each test that stopped.
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_write), ask("test", "main"),
+                               ask("explain", "main", "test_sum()"), ask("set", "main"; input = with_search), ask("test", "main")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 1, \"problems\": []")
+        # The edit lets a method change its argument. It has no error, and the test stops at the end of the method that declares.
+        @test contains(julia_answers[3], "\"errors\": []")
+        @test list_reasons(julia_answers[4]) == Dict("test_sum()" => of_write)
+        # The report has the write that the declaration does not have, and the call and the statement where the run ended.
+        @test contains(julia_answers[5], "\"first_difference\": {\"call\": \"read_source(Used(4, 0))\", \"place\": \"source.uses\", " *
+                                         "\"before\": \"0\", \"now\": \"1\"")
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$of_write\", \"call\": \"sum_sources([Fixed(3), Used(4, 1)])\", " *
+                                         "\"expression\": \"declares(reads_only)\"")
+        @test contains(julia_answers[6], "\"errors\": []")
+        @test list_reasons(julia_answers[7]) == Dict("test_sum()" => of_search)
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:7] == julia_answers[2:7]
+                # The levels 1 and 0 have no check.
+                @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 1, \"problems\": []")
+                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 1, \"problems\": []")
+                # A request declares nothing. A run that stopped leaves no declaration active for the next request.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "sum_sources(make_sources())")), "\"outcome\": \"stopped\", \"reason\": \"$of_search\"")
+                @test contains(last(send("evaluate", "first", "read_source(make_sources()[2])")), "\"outcome\": \"passed\", \"value\": \"4\"")
+                send("stop", "first")
+                # A new name compiles nothing, and the next reason has it.
+                send("rename", "main", "sum_sources", "add_sources")
+                answer = last(send("test", "main"))
+                @test list_reasons(answer) == Dict("test_sum()" => replace(of_search, "sum_sources" => "add_sources"))
+                @test contains(answer, "\"compiled\": []")
+                # A method that declares the field which the run changes has no fault.
+                send("set", "main"; input = with_write)
+                @test list_reasons(last(send("test", "main"))) == Dict("test_sum()" => replace(of_write, "sum_sources" => "add_sources"))
+                send("set", "main"; input = replace(with_field, "sum_sources" => "add_sources"))
+                @test contains(last(send("test", "main")), "\"passed\": 1, \"problems\": []")
+            end
+        end
+    end
+
     @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
         # Each case has a server of its own, because the cases differ in their programs.
         function explain_case(ask, test, programs)
@@ -710,9 +1188,10 @@ end
                            "test_provides()" => "`get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500")
                 level_1 = last(send("test", "main", "--safety", "1"))
                 @test list_problems(level_1) == Dict("test_requires()" => requires, "test_division()" => requires, "test_checked()" => division, "test_provides()" => "failed")
-                # Only the methods with a condition compile again, and the test that holds a copy of `get_checked`. A method without a condition has
-                # one code for the three levels.
-                @test contains(level_1, "\"compiled\": [\"get_checked(Int, Int)\", \"get_share(Int, Int)\", \"test_checked()\"]")
+                # Only the methods with a condition and the tests compile again. Each test declares `no_outside_effect`, and only the level 2 has
+                # the code of this declaration. A method without a condition and without this declaration has one code for the three levels.
+                @test contains(level_1, "\"compiled\": [\"get_checked(Int, Int)\", \"get_share(Int, Int)\", \"test_checked()\", \"test_count()\", " *
+                                        "\"test_division()\", \"test_provides()\", \"test_requires()\"]")
                 level_0 = last(send("test", "--safety", "0", "main"))
                 @test list_problems(level_0) == Dict("test_requires()" => "failed", "test_division()" => division, "test_checked()" => division, "test_provides()" => "failed")
                 @test contains(level_0, "\"compiled\": [\"get_share(Int, Int)\"]")
@@ -729,6 +1208,85 @@ end
             end
         end
         @test chomp(with_server(server -> ask_server(server, "test", "main", "--safety", "1").text)) == "{\"error\": \"only the server in the language takes --safety\"}"
+    end
+
+    # The list of all methods is an input about the whole program, so no thing holds it. A server with other settings is another compiler, which
+    # checks the program again and writes a new set of answers from its things.
+    @testset "a check by another compiler keeps the list of all methods of the program" begin
+        program = """
+            function wrap(value::Int)
+                return value + 1
+            end
+            function test_wrap()
+                return wrap(1) == 2
+            end
+            """
+        "The newest list of all methods in the store of a folder. The number of a question is that of its name, times 64, and its kind."
+        function read_all_methods(folder)
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            try
+                rows = run_query!(database, """SELECT answers.text FROM states JOIN texts AS names ON names.number = states.question / 64
+                    JOIN texts AS answers ON answers.number = states.answer
+                    WHERE names.text = 'module' AND states.question % 64 = ? ORDER BY states.check_number DESC LIMIT 1""", Giulia.CompilerInJulia.ASK_ALL_METHODS)
+                return isempty(rows) ? String[] : split(only(only(rows)), '\n'; keepempty = false)
+            finally
+                Giulia.close_database!(database)
+            end
+        end
+        function with_settings(action, folder, settings)
+            process = start_new_server(folder; seed = 1, settings)
+            try
+                action((arguments...; options...) -> send_command(folder, arguments...; options...))
+            finally
+                kill(process, Base.SIGKILL)
+                wait(process)
+            end
+        end
+        mktempdir() do folder
+            with_settings(folder, "") do send
+                @test first(send("set", "main"; input = program)) == 0
+                @test length(read_all_methods(folder)) == 2
+            end
+            with_settings(folder, "copy limit=0") do send
+                @test first(send("set", "main"; input = "function other(value::Int)\n    return value * 2\nend\n")) == 0
+                @test length(read_all_methods(folder)) == 3
+                @test length(unique(read_all_methods(folder))) == 3
+            end
+        end
+    end
+
+    # The list of the methods of a name is an input that a call of the name reads. A method of a struct belongs to the thing of the struct, and no
+    # thing of a function name holds its list. The new set of answers must have the list, also when no function called the struct before.
+    @testset "a check by another compiler keeps the methods of a struct" begin
+        program = """
+            struct Couple
+                first::Int
+            end
+            function Couple(first::Int, second::Int)
+                return new(first + second)
+            end
+            """
+        caller = """
+            function make_couple()
+                return Couple(1, 2)
+            end
+            """
+        for settings in ("", "copy limit=0")
+            mktempdir() do folder
+                with_new_server(folder; seed = 1) do send
+                    @test contains(last(send("set", "main"; input = program)), "\"errors\": []")
+                end
+                process = start_new_server(folder; seed = 1, settings)
+                try
+                    answer = last(send_command(folder, "set", "main"; input = caller))
+                    @test contains(answer, "\"errors\": []")
+                    @test contains(answer, "{\"slot\": \"make_couple()\", \"change\": \"added\", \"result\": {\"old\": null, \"new\": \"Couple\"}")
+                finally
+                    kill(process, Base.SIGKILL)
+                    wait(process)
+                end
+            end
+        end
     end
 
     @testset "save writes only what changed, and keeps the work of a person" begin

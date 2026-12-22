@@ -88,7 +88,7 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
     if written.kind == NODE_NONE && !has_result(tree.children[3])
         return get_text(program.names, NAME_NOTHING)
     elseif written.kind == NODE_NONE
-        answer = ask(program, ASK_FUNCTION, slot)
+        answer = ask(program, ASK_BODY, slot)
         if program.needed != 0
             return ""
         end
@@ -117,8 +117,9 @@ function has_type(program::Program, type::Int)::Bool
     return has_layout(program, type) || is_abstract_type(program, type)
 end
 
-# The answer about the function in a slot, as a text, or "" when there is none.
-function compute_function(program::Program, slot::Int)
+# The answer about the body of the function in a slot, as a text, or "" when there is none. It has no error of a rule that needs facts, so the
+# result type of a method and the calls of a method come from it, and the facts can read them.
+function compute_body(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
@@ -129,12 +130,117 @@ function compute_function(program::Program, slot::Int)
     return write_checked_function(program, slot, tree)
 end
 
-# The answer about the function of a tree in a slot, after a check of the tree.
-function write_checked_function(program::Program, slot::Int, tree::Node)
+# The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. A
+# method with a condition has such a rule: a condition only reads. A method with a `declares` and a test have the rule of a declaration, which
+# can also add a warning to the answer of the body. The definition of a method with keywords has the errors of its body, which is checked in the
+# slot of the body.
+function compute_function(program::Program, slot::Int)
+    requires(slot >= 1 && slot <= length(program.names.texts))
+    body = ask(program, ASK_BODY, slot)
+    if program.needed != 0 && length(program.circle) > 0
+        # The questions wait for each other, so the answer is that of the check in the circle.
+        return compute_body(program, slot)
+    elseif program.needed != 0 || body == ""
+        return ""
+    end
+    tree_text = ask(program, ASK_TREE, slot)
+    if has_child_of_kind(tree_text, 1, NODE_KEYWORD, NODE_KEYWORD) && !has_keyword_part(program.names, slot)
+        text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot))))
+        if program.needed != 0 && length(program.circle) == 0
+            return ""
+        elseif program.needed == 0 && text != "" && !is_function_valid(read_function_answer(program, text))
+            return text
+        end
+        return body
+    end
+    has_side_part = has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES) || has_child_of_kind(tree_text, 3, NODE_DECLARES, NODE_DECLARES)
+    if !has_side_part && !has_empty_signature(program.names, slot)
+        return body
+    end
+    tree = ask_tree(program, slot)
+    is_test = is_test_method(program, slot, tree)
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif !has_side_part && !is_test
+        return body
+    end
     checker = check_function(program, slot, tree)
+    error_count = length(checker.error_nodes)
+    warning_count = length(checker.warning_nodes)
     if program.needed == 0
         check_conditions_only_read!(checker)
     end
+    if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+        check_declared_facts!(checker, is_test)
+    end
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif program.needed != 0
+        return body
+    elseif length(checker.error_nodes) > error_count
+        answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
+                                checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages)
+        return write_function_answer(program, answer)
+    elseif length(checker.warning_nodes) > warning_count
+        answer = read_function_answer(program, body)
+        answer.warning_nodes = checker.warning_nodes
+        answer.warning_messages = checker.warning_messages
+        return write_function_answer(program, answer)
+    end
+    return body
+end
+
+# Whether the text of a slot ends with `()`: the slot of a method without an argument.
+function has_empty_signature(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    count = ncodeunits(text)
+    return count >= 2 && get_byte(text, count - 1) == 40 && get_byte(text, count) == 41
+end
+
+# Whether a part of the function whose tree a text is has a node of one of two kinds: an argument for the part 1, a statement of the body for the
+# part 3. The text is read in place, so that the answer about a function without keywords and without a condition makes no tree.
+function has_child_of_kind(text::String, part::Int, kind::Int, other::Int)
+    if text == "" || get_byte(text, 1) != NODE_FUNCTION
+        return false
+    end
+    reader = TextReader(text, 1)
+    skip_node_head!(reader)
+    for index in 1:(part - 1)
+        skip_node!(reader)
+    end
+    skip_node_head!(reader)
+    while get_byte(text, reader.place) != NODE_END
+        found = get_byte(text, reader.place)
+        if found == kind || found == other
+            return true
+        end
+        skip_node!(reader)
+    end
+    return false
+end
+
+# Move the reader of the text of a tree from the start of a node to its first child, or to its end.
+function skip_node_head!(reader::TextReader)
+    reader.place = reader.place + 1
+    while get_byte(reader.text, reader.place) != 0
+        reader.place = reader.place + 1
+    end
+    reader.place = reader.place + 1
+end
+
+# Move the reader of the text of a tree after the node at its place.
+function skip_node!(reader::TextReader)::Int
+    skip_node_head!(reader)
+    while get_byte(reader.text, reader.place) != NODE_END
+        skip_node!(reader)
+    end
+    reader.place = reader.place + 1
+    return reader.place
+end
+
+# The answer about the function of a tree in a slot, after a check of the tree.
+function write_checked_function(program::Program, slot::Int, tree::Node)
+    checker = check_function(program, slot, tree)
     if program.needed != 0 && length(program.circle) == 0
         return ""
     end
@@ -209,6 +315,24 @@ function read_function_answer(program::Program, text::String)
     return answer
 end
 
+# The texts of the slots that the function of an answer calls. Only the start of the answer is read, without its code.
+function read_called_texts(text::String)
+    reader = TextReader(text, 1)
+    skip_field!(reader)
+    count = read_number_field!(reader)
+    for index in 1:count
+        skip_field!(reader)
+        skip_field!(reader)
+    end
+    skip_field!(reader)
+    texts = String[]
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(texts, read_field!(reader))
+    end
+    return texts
+end
+
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its
 # passes. A type only grows, so this happens at most a few times.
 const CHECK_LIMIT = 4
@@ -272,6 +396,8 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
     body = tree.children[3]
     if has_keywords(tree) && length(body.children) > 0 && is_condition(body.children[1])
         add_check_error!(checker, body.children[1], "a condition of a method with keywords is not in the language yet")
+    elseif has_keywords(tree) && length(body.children) > 0 && body.children[1].kind == NODE_DECLARES
+        add_check_error!(checker, body.children[1], "a `declares` of a method with keywords is not in the language yet")
     end
     if tree.children[2].kind != NODE_NONE
         checker.result_type = find_type!(checker, tree.children[2].name, tree)
@@ -280,8 +406,7 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
     end
     check_statements!(checker, tree.children[3])
     check_result_conditions!(checker)
-    if length(tree.children[1].children) == 0 && !has_slot_start(program.names, slot, DEFAULT_SLOT_START) &&
-       ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
+    if is_test_method(program, slot, tree)
         if checker.result_type != 0 && checker.result_type != NAME_BOOL
             result_name = get_text(program.names, checker.result_type)
             add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", result_name]))
@@ -466,7 +591,89 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)
         statement.type = find_c_call_type!(checker, statement)
     elseif statement.kind == NODE_REQUIRES
         check_type_of!(checker, statement.children[1], NAME_BOOL, "`requires`")
+    elseif statement.kind == NODE_DECLARES
+        check_declaration!(checker, statement)
     end
+end
+
+# Check a fact that a method declares. The word names a fact that takes a declaration, and the method declares a fact one time. `writes` takes
+# what the method can change, as values without a name. Each other word takes no value. Each other value is an expression that reads the
+# arguments, and it has its own errors.
+function check_declaration!(checker::FunctionChecker, statement::Node)
+    word = get_text(checker.program.names, statement.name)
+    fact = find_declared_fact(word)
+    is_writes = word == WRITES_WORD
+    if fact == 0
+        add_check_error!(checker, statement, combine_texts(["`", word, "` is no fact that a method can declare"]))
+    elseif is_writes && length(statement.children) == 0
+        add_check_error!(checker, statement, "`writes` names what the method can change, as in `declares(writes, counter)`")
+    elseif !is_writes && length(statement.children) > 0
+        add_check_error!(checker, statement, combine_texts(["`", word, "` takes no value"]))
+    elseif has_earlier_declaration(checker, statement, fact)
+        add_check_error!(checker, statement, combine_texts(["the method declares the fact of `", word, "` in a `declares` before this one"]))
+    end
+    for value in statement.children
+        if is_writes && value.kind != NODE_KEYWORD
+            check_written_place!(checker, value)
+        else
+            if is_writes
+                add_check_error!(checker, value, "a value of `writes` has no name")
+            end
+            find_value_type!(checker, get_argument(value))
+        end
+    end
+end
+
+# Check a value of `writes`: an argument that holds a value that can change, or a field of a struct that can change, as `Counter.total`.
+function check_written_place!(checker::FunctionChecker, value::Node)
+    program = checker.program
+    names = program.names
+    form = "`writes` names an argument, or a field of a struct, as in `declares(writes, counter, Shape.size)`"
+    if value.kind == NODE_NAME
+        if find_value_type!(checker, value) == 0
+            return
+        elseif value.target < 1 || value.target > length(checker.tree.children[1].children)
+            add_check_error!(checker, value, form)
+        elseif !can_hold_object(program, checker.variable_types[value.target])
+            add_check_error!(checker, value, combine_texts(["the argument ", get_text(names, value.name), " holds no value that can change"]))
+        end
+        return
+    elseif value.kind != NODE_FIELD || value.children[1].kind != NODE_NAME || find_checked_variable(checker, value.children[1].name) != 0
+        # The value is an expression of another form. Its check gives the errors and the uses of fields of each part of it.
+        find_value_type!(checker, value)
+        add_check_error!(checker, value, form)
+        return
+    end
+    owner = value.children[1]
+    type = find_type!(checker, owner.name, owner)
+    if type != 0 && !has_layout(program, type)
+        add_check_error!(checker, value, form)
+        type = 0
+    end
+    if type == 0
+        # A field with a number that names no field of a struct here keeps its number in the shown text.
+        if is_thing_number(get_text(names, value.name))
+            add_field_use!(checker, value, 0)
+        end
+        return
+    end
+    owner.type = type
+    if find_field_of_type!(checker, value, type) != 0 && !get_layout!(checker, type).is_mutable
+        add_check_error!(checker, value, combine_texts([get_text(names, type), " is no `mutable struct`, so its fields can not change"]))
+    end
+end
+
+# Whether a `declares` of the method before a statement names a fact.
+function has_earlier_declaration(checker::FunctionChecker, statement::Node, fact::Int)
+    names = checker.program.names
+    for other in checker.tree.children[3].children
+        if other.number == statement.number
+            return false
+        elseif other.kind == NODE_DECLARES && find_declared_fact(get_text(names, other.name)) == fact
+            return true
+        end
+    end
+    return false
 end
 
 # Check each `provides` of a method after its body, when the type of the result is known. It sees the arguments and the name of the result.
@@ -1219,9 +1426,13 @@ function can_compare_identity(checker::FunctionChecker, type::Int)::Bool
 end
 
 function find_field_type!(checker::FunctionChecker, node::Node)
+    return find_field_of_type!(checker, node, find_value_type!(checker, node.children[1]))
+end
+
+# The type of the field that a node names in a value of a type, which is 0 when the value has an error.
+function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
     names = checker.program.names
     is_bound = is_thing_number(get_text(names, node.name))
-    type = find_value_type!(checker, node.children[1])
     if type == 0
         if is_bound
             add_field_use!(checker, node, 0)

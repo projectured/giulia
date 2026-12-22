@@ -76,12 +76,12 @@ function collect_uses(names::TextTable, tree::Node)
     return uses
 end
 
-# The uses of the conditions of a method, in the order of the text.
-function collect_condition_uses(names::TextTable, tree::Node)
+# The uses of the conditions and of the declarations of a method, in the order of the text.
+function collect_side_uses(names::TextTable, tree::Node)
     uses = Use[]
     variables = collect_definition_variables(tree)
     for statement in tree.children[3].children
-        if statement.kind == NODE_REQUIRES || statement.kind == NODE_PROVIDES
+        if is_condition(statement) || statement.kind == NODE_DECLARES
             collect_block_uses!(uses, names, statement, variables)
         end
     end

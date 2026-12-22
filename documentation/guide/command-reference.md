@@ -24,6 +24,7 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
 | `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
+| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, and whether it has no effect outside of the program, each with its cause; only the server in the language |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
@@ -40,21 +41,22 @@ of the edits by text. Both servers answer the same commands in the same way, but
 
 ## The safety level
 
-`--safety <level>` says which checks of the conditions run ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
+`--safety <level>` says which checks of the conditions and of the declarations run
+([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
 The option can stand at each place after the command. Without it, the level is 2. Only the server in the language takes it; the server in Julia
 runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
 
-| Level | The conditions that run | Use |
-|---|---|---|
-| 2 | each condition | the default of each run |
-| 1 | each condition with the level 1 | a program for a user |
-| 0 | none | a measure of speed |
+| Level | The conditions that run | The declaration `no_outside_effect` | Use |
+|---|---|---|---|
+| 2 | each condition | the run ends when a method that declares it, or a test, reaches a C function without the pure declaration | the default of each run |
+| 1 | each condition with the level 1 | no check | a program for a user |
+| 0 | none | no check | a measure of speed |
 
 A condition has the level 1 for a `requires` and 2 for a `provides`, unless the text gives another one: `requires(is_sorted(values), 2)`. The checks
 of the language, such as an index outside of an array or a division by zero, run at each level. A test result is kept under the keys of the code that
 ran, so the results of two levels are apart. An instance keeps the level of its start, and `instances` shows it. A build below level 2 runs the tests
-at its level first, and its answer has their results under `tests`. An executable has the texts of the conditions that its code checks, with the names
-of the program of its build:
+at its level first, and its answer has their results under `tests`. An executable has the texts of the conditions and of the declarations that its
+code checks, with the names of the program of its build:
 
 ```
 $ giulia build main 'show_share(Vector{String})' share --safety 1
@@ -193,6 +195,7 @@ of an agent.
 | --- | --- |
 | `test`, and the outcomes of a test | [runtime.md](../package/runtime/runtime.md#the-run-of-a-test) |
 | `explain` | [fault-report.md](../package/runtime/fault-report.md) |
+| `explain --facts` | [server.md](../package/server/server.md#the-facts-of-a-method) |
 | `run` | [runtime.md](../package/runtime/runtime.md#a-program-that-runs) |
 | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
 | `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |

@@ -1221,7 +1221,7 @@ each value. Code keeps Julia's result.
   change a text of the program that only looks like a thing number. **Changed at the merge with `main`, below: option D.**
 - [x] 4. The comparison `instances` cuts Julia's text by the same rule. Decision 114 and
   [instance.md](../../documentation/package/runtime/instance.md) describe the limit. Decision 114 has its number because other branches have the
-  decisions up to 113. **At the merges with `main` it became decision 116, and then 117.**
+  decisions up to 113. **At the merges with `main` it became decision 116, then 117, and then 124.**
 
 **The tests.** InstanceCommandTest: a text of 10,000 bytes stays whole; one of 10,001 bytes gets the cut, with 51 bytes between; a text of `é`
 gets its cut at the start of a character; a value with 2^60 parts stops at `--time 1` with `time_over`, and the instance keeps its variables. Then

@@ -76,7 +76,7 @@ message and of its state, so each `evaluate` and `update` compiles at this level
 
 The comparison `instances` runs each request also in Julia, with the rules of the REPL, and compares the variables and the value. The first
 three differences come from the rules of the language, and the last two from the bounds of an answer
-([decision 117](../../design/architecture-decisions.md#117-the-answer-of-a-request-shows-at-most-10000-bytes-of-the-print-of-its-value)):
+([decision 124](../../design/architecture-decisions.md#124-the-answer-of-a-request-shows-at-most-10000-bytes-of-the-print-of-its-value)):
 
 | Case | The REPL of Julia | An instance |
 | --- | --- | --- |

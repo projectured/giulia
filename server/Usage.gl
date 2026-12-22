@@ -29,6 +29,8 @@ function write_usage()
         "  giulia test <branch>                      give the result of each test\n",
         "  giulia explain <branch> <test>            say why a test does not pass: the first call that gives another\n",
         "                                            result than in the last program where the test passed\n",
+        "  giulia explain <branch> <method> --facts  give the facts of a method: whether it only reads its arguments, and\n",
+        "                                            whether it has no effect outside of the program, each with its cause\n",
         "  giulia run <branch> [<milliseconds>]      run the program until this command ends, and print each state and\n",
         "                                            each edit that it takes; the time is the pause between two steps\n",
         "  giulia start <branch> <name> [--no-backup]\n",
