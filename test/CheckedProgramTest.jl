@@ -114,4 +114,14 @@ end
             @test blocked_by === nothing || !Giulia.is_made_slot(blocked_by)
         end
     end
+
+    @testset "a call that can select the default constructor of a struct with an error is blocked by the struct" begin
+        beside = "function Row()\n return\nend\nfunction use(value)\n return Row(value)\nend\n"
+        for row in ("struct Row\n size::Missing\nend\n", "struct Row <: Missing\n size::Int\nend\n",
+                    "struct Part\n size::Missing\nend\nstruct Row\n part::Part\nend\n")
+            checks = check_program(make_program(row * beside))
+            @test checks["use(Any)"].blocked_by == "Row" && isempty(checks["use(Any)"].errors)
+            @test Giulia.find_obstacles(checks) == Dict("use(Any)" => contains(row, "Part") ? "Part" : "Row")
+        end
+    end
 end

@@ -222,6 +222,8 @@ The random comparisons `servers`, `store` and `exchange` compare this server wit
 - The reads of one branch wait for each other. An edit waits for the reads before it, and then runs beside them.
 - `list main <text>` with 10,000 functions takes 8 to 21 ms, and its goal is 10 ms.
 - The server does not start a new keeper when the keeper ends.
+- A fault in the answer of an edit does not take the edit back, because the request makes the answer after its transaction
+  ([GAR-ALL-OR-NOTHING](../../rule/architecture-invariants.md#gar-all-or-nothing)).
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.
 - The server holds some limits of the measures only in part. Section 8.6 of
   [the plan of the compiler](../../../plan/pending/the-compiler-compiles-itself.md) and the plan of the holder have the numbers.

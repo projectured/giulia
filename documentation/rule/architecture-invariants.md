@@ -122,6 +122,10 @@ The agent chooses this, in one of two ways:
 
 An edit of a branch has no exception, also when it belongs to such a request. An update has none.
 
+**The gap of today:** both servers make the answer of an edit after they stored it. A fault of the compiler in this answer gives the agent an error with the
+exit code 1, and the edit stays in the store. Each later answer about the errors of the program then has the same fault, until an edit takes its cause
+away. A fault in the check of an edit comes before the store, so it changes nothing.
+
 - **Stands on:** [decision 37](../design/architecture-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup),
   [decision 45](../design/architecture-decisions.md#45-each-edit-names-the-program-that-it-was-made-from),
   [decision 77](../design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store).

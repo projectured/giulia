@@ -837,6 +837,9 @@ Julia with many random arguments.
   definition covers each default value and the body, so the definition is not valid when such a slot is not valid. Both servers take such a
   slot whose answer is not valid as blocked by the definition, also when its caller has a type from a written result type. Its errors are those
   of the definition, and it does not count as a blocked function.
+  A default constructor `new Row(Int)` is made from its struct, so the struct is its definition (`find_made_definition`). Its check finds no error that the
+  struct does not have. Without this rule, the walk asked for the answer about the slot of the constructor. No other question asks for it when no valid
+  function calls the constructor, so the answer of the edit stopped with a fault.
 - **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets, the tests "a default value gives a method of default
   values" and "a call with keywords calls the slot of the keywords that it gives" of [CheckerTest.jl](../../test/CheckerTest.jl), and
   `run_default_values` and `run_keywords` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which `LanguageTest` compares with stock
@@ -846,6 +849,8 @@ Julia with many random arguments.
   `printer` and `executables` run them. The test "a slot with keywords or of default values that is not valid is blocked by the definition of
   its method" of [CheckedProgramTest.jl](../../test/CheckedProgramTest.jl) and the test "a test that calls a slot with keywords or of default
   values is blocked by the definition of its method" of [NewServerTest.jl](../../test/NewServerTest.jl) show the walk in both servers.
+  For a default constructor, the test "a call that can select the default constructor of a struct with an error is blocked by the struct" of
+  the same two files shows it.
 
 ## 58. A float has the bits that it has in Julia
 

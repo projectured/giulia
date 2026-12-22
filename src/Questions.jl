@@ -204,8 +204,8 @@ function get_made_slots(checks::Dict{String,Check}, slots)
 end
 
 """
-A check without errors for a slot without a definition. Its called slots are those of its code. A slot with keywords or a method of default values
-whose answer is not valid is blocked by the definition of its method, which has the errors.
+A check without errors for a slot without a definition. Its called slots are those of its code. A slot with keywords, a method of default values or a
+default constructor whose answer is not valid is blocked by the definition that the compiler makes it from, which has the errors.
 """
 function make_made_check(questions::Questions, slot::String)
     called_slots = filter(!=(slot), last(get_llvm_text(questions, slot)))
@@ -215,9 +215,9 @@ end
 "The definition that blocks a slot without a definition, or `nothing`. The answer about the code of the slot read the answer about its function."
 function find_made_obstacle(questions::Questions, slot::String)
     (; program) = questions
-    method = Compiler.find_made_method(program, Compiler.get_number!(program.names, slot))
-    (method == 0 || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
-    return program.names.texts[method]
+    definition = Compiler.find_made_definition(program, Compiler.get_number!(program.names, slot))
+    (definition == 0 || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
+    return program.names.texts[definition]
 end
 
 """

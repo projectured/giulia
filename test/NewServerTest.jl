@@ -839,6 +839,17 @@ end
                 return d(1) == 1
             end
             """
+        row = """
+            struct Row
+                size::Missing
+            end
+            function Row()
+                return
+            end
+            function use(value)
+                return Row(value)
+            end
+            """
         mktempdir() do folder
             with_new_server(folder) do send
                 explain(test) = last(send("explain", "main", test))
@@ -846,6 +857,16 @@ end
                 @test explain("test_keyword()") == "{\"error\": \"test_keyword() can not run, because bad() has an error\"}\n"
                 @test explain("test_written()") == "{\"error\": \"test_written() can not run, because h(Int) has an error\"}\n"
                 @test explain("test_default()") == "{\"error\": \"test_default() can not run, because d(Int, Int) has an error\"}\n"
+                @testset "a call that can select the default constructor of a struct with an error is blocked by the struct" begin
+                    # The compiler makes this constructor from the struct, so no question asks for the answer about its slot. The answer of the edit
+                    # names the struct, and the next edit gets the same answer.
+                    struct_error = "{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Missing\"}"
+                    for text in (row, "function other()\n    return 1\nend\n")
+                        code, answer = send("set", "main"; input = text)
+                        @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 5, ")
+                    end
+                    @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
+                end
             end
         end
     end

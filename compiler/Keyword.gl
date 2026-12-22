@@ -134,14 +134,24 @@ function find_keyword_method(program::Program, slot::Int)
 end
 
 # The definition whose text a slot with keywords or a method of default values is made from, or 0 for each other slot. The check of the
-# definition covers each default value and the body, so the definition is not valid when such a slot is not valid. An agent reads and edits
-# only the definition, so an obstacle and a walk to an error name it in place of the slot.
+# definition covers each default value and the body, so the definition is not valid when such a slot is not valid.
 function find_made_method(program::Program, slot::Int)
     names = program.names
     if !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START)
         return 0
     end
     return find_keyword_method(program, get_positional_slot(names, slot))
+end
+
+# The definition that an agent reads and edits in place of a slot that the compiler makes from it, or 0 for a slot with a definition of its own. For the
+# default constructor `new Row(Int)` it is the struct `Row`, which has each error of the types of its fields. For each other slot it is the method of
+# `find_made_method`. An obstacle and a walk to an error name this definition.
+function find_made_definition(program::Program, slot::Int)
+    names = program.names
+    if has_slot_start(names, slot, NEW_SLOT_START)
+        return find_function_name(program, get_inner_slot(names, slot))
+    end
+    return find_made_method(program, slot)
 end
 
 # --------------------------------------------------------------------------------------------------------------------------- the result type

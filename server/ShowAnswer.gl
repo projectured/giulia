@@ -163,8 +163,8 @@ function list_faults(bound::BoundProgram)
             number = load_stored_question!(program, item)
             question = program.questions[number]
             if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_fault(program, question)
-                # The errors of a slot with keywords or of a method of default values are those of the definition of its method.
-                has_errors = find_made_method(program, slot) == 0 && count_errors(bound, slot, is_function) > 0
+                # The errors of a slot that the compiler makes are those of the definition that it makes the slot from.
+                has_errors = find_made_definition(program, slot) == 0 && count_errors(bound, slot, is_function) > 0
                 push!(faults, Fault(slot, is_function, has_errors))
             end
         end
@@ -210,13 +210,13 @@ function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
     return errors
 end
 
-# The definition whose error stops a function that is not valid. A slot with keywords or a method of default values stands for the definition of
-# its method, which has the errors.
+# The definition whose error stops a function that is not valid. A slot that the compiler makes stands for the definition that it makes the slot from,
+# which has the errors.
 function find_error_slot(bound::BoundProgram, slot::Int)
     while true
-        method = find_made_method(bound.program, slot)
-        if method != 0
-            slot = method
+        definition = find_made_definition(bound.program, slot)
+        if definition != 0
+            slot = definition
         end
         is_function = find_function_name(bound.program, slot) != 0
         if count_errors(bound, slot, is_function) > 0
