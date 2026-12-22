@@ -425,7 +425,7 @@ What the implementation found:
 | a literal | `1.5`, `.5`, `1.`, `1e3`, `1_000.5`, `1.5f0`, also with a sign before it. Hexadecimal floats are not in the language. | |
 | the tree | The node `NODE_FLOAT` holds the number of its written text in the table of names. The printer writes this text back. | the tree holds the file exactly |
 | the bits of a literal | The compiler computes the exact value of the decimal text with whole numbers of any size, and rounds it to the nearest float, ties to even. A literal that is too large is an error, as in Julia. A literal that is too small is zero, as in Julia. | The compiler uses the old language until the end of this plan, so it has no floats and can not call `strtod`. Each correct read gives the same bits. Before the code, 1,050,105 texts with three seeds gave the bits of the parser of Julia, also at the exact middle between two floats. |
-| operations | `+`, `-`, `*`, `/`, `-x`, `<`, `<=`, `>`, `>=`, `==`, `!=`, `===` for two floats of one type. `/` of two whole numbers of one type gives a `Float64`, as in Julia. | The language changes no type by itself, so `1.5 + 1` stays an error. |
+| operations | `+`, `-`, `*`, `/`, `-x`, `<`, `<=`, `>`, `>=`, `==`, `!=`, `===` for two floats of one type. `/` of two whole numbers of one type gives a `Float64`, as in Julia. | The language changes no type by itself, so `1.5 + 1` is an error. The owner decided on 2026-12-22 that Giulia converts as Julia does: step 4 of [an operation is a call of a function](an-operation-is-a-call-of-a-function.md#5-two-kinds-of-numbers) changes this row. |
 | `===` and `objectid` | by the bits | as in Julia |
 | the order | The LLVM text has no flag of fast math, so LLVM never joins two operations and never changes their order. | section 5 |
 | conversions | `Float64(x)` and `Float32(x)` of each number. `Int(x)` and each other whole type of a float: the run ends when the float is not whole or does not fit, with a message that starts as the one of today. | as `InexactError` of Julia |
@@ -659,7 +659,8 @@ do not change.
 So a new default value changes only the small codes that compute it, and a new keyword changes the body and the small codes. A caller reads
 only the result type of the slot that it calls, so it compiles again only when that type changes.
 
-**Limits of this step.** A call with keywords or with fewer positional values, whose method only the run can select, is an error. A method
+**Limits of this step.** A call with keywords or with fewer positional values, whose method only the run can select, is an error. For keywords,
+step 3 of [an operation is a call of a function](an-operation-is-a-call-of-a-function.md#7-a-call-with-keywords) removes this limit. A method
 with keywords or default values is no test, also when it has no positional argument. A method with keywords has no conditions yet.
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
