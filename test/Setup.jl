@@ -3,6 +3,10 @@
 # Julia needs more time to optimize the code of the tests than this code needs to run.
 Base.Experimental.@compiler_options optimize = 0
 
+# Each worktree has a compiled file of the package in the same folder. Julia deletes the oldest ones when there are more than its limit, and the package then
+# compiles again for 30 s and more. One file has 38 MB.
+Base.MAX_NUM_PRECOMPILE_FILES[] = 40
+
 using Giulia
 using Giulia: CodeError, Compiler, CompilerInJulia, FunctionCheck, FunctionDefinition, MergeException, ReadException, Resolutions,
               StoreException, StructDefinition, check_slot!, find_ancestors, find_reached_slots, get_program_number, get_slot_number!,

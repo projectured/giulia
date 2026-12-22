@@ -5,14 +5,14 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
                              "run_throw_in_finally", "run_without_catch", "run_rethrow_after_throw", "run_throw_again", "run_made_error", "run_deep_catch",
-                             "run_catch_argument", "run_catch_scopes"]
+                             "run_catch_argument", "run_catch_scopes", "run_without_dead_code"]
 
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
 const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "zero", "point", "bytes",
                 "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
 const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
-const MADE_EXCEPTIONS = ["string index", "divide", "domain", "argument", "keyword", "error"]
+const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "error"]
 
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
 const LANGUAGE_ARGUMENTS = Dict(
@@ -26,6 +26,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
     "fail_hasmethod" => ["0", "1"],
+    "run_open_argument" => ["", "héllo"],
     (name => ["", "error", "custom", "number"] for name in EXCEPTION_FUNCTIONS)...,
     (name => [FAULTS; FAULTS_WITH_MISSING_FIELD] for name in ["run_fault", "fail_fault", "fail_fault_again"])...,
     "fail_caught" => FAULTS,
@@ -63,6 +64,291 @@ end
     @test get_ends(each_value) == get_ends(run_calls(program, calls))
 end
 
+# Stock Julia warns that a full stack can damage its own state, so these programs run only here. Each way calls another function of the run process
+# in each call, near the end of the stack too.
+const WAYS_TO_FULL_STACK = Dict(
+    "code" => "depth",
+    "array" => "length([depth])",
+    "text" => "ncodeunits(String(copy(way.bytes)))",
+    "push" => "push_number(way.numbers, depth)",
+    "power" => "way.count^rem(depth, 60)",
+    "float" => "round(Int, way.size^rem(depth, 60))",
+    "select" => "measure(way.value)",
+    "question" => "count_true(can_measure(way.value))",
+    "symbol" => "count_true(Symbol(way.name) === :name)",
+    "number" => "count_true(objectid(way.numbers) != UInt64(0))",
+    "same" => "count_true(way.value === way.other)",
+    "exception" => "count_true(is_caught(way))",
+    "search" => "search_at_times(depth)",
+    "library" => "ccall((:strlen, LIBC), Int, (Ptr{UInt8},), way.name)")
+
+const FULL_STACK_PROGRAM = """
+    const LIBC = "libc.so.6"
+    abstract type Shape end
+    struct Box <: Shape
+        size::Int
+    end
+    struct Disk <: Shape
+        name::String
+    end
+    struct Link
+        value::Any
+    end
+    struct Way
+        bytes::Vector{UInt8}
+        numbers::Vector{Int}
+        count::Int
+        size::Float64
+        name::String
+        value::Any
+        other::Any
+    end
+
+    function make_way()
+        return Way([UInt8(65), UInt8(66)], Int[], 1, 1.0, "name", Disk("a disk"), Disk("a disk"))
+    end
+
+    function measure(box::Box)
+        return box.size
+    end
+
+    function measure(disk::Disk)
+        return ncodeunits(disk.name)
+    end
+
+    function can_measure(value::Any)
+        return hasmethod(measure, Tuple{typeof(value)})
+    end
+
+    function is_caught(way::Way)
+        try
+            return way.bytes[3] == UInt8(1)
+        catch exception
+            return exception isa BoundsError
+        end
+    end
+
+    function is_full_stack(exception::Any)
+        return exception isa StackOverflowError
+    end
+
+    function is_same(value::Any, other::Any)
+        return value === other
+    end
+
+    function judge(is_good::Bool)
+        if is_good
+            return "good"
+        end
+        return "wrong"
+    end
+
+    function count_true(is_true::Bool)
+        if is_true
+            return 1
+        end
+        return 0
+    end
+
+    function push_number(numbers::Vector{Int}, number::Int)
+        push!(numbers, number)
+        return 1
+    end
+
+    function search_at_times(depth::Int)
+        rem(depth, 10000) == 0 && GC.gc()
+        return 1
+    end
+
+    function make_chain(count::Int)
+        chain = Link(nothing)
+        for index in 1:count
+            chain = Link(chain)
+        end
+        return chain
+    end
+
+    # `===` and `objectid` of a value go through the values in it, one call for each.
+    function run_deep_same(text::String)
+        chain = make_chain(200000)
+        other = make_chain(200000)
+        try
+            return judge(is_same(chain, other) && false)
+        catch exception
+            return judge(is_full_stack(exception))
+        end
+    end
+
+    function run_deep_number(text::String)
+        chain = make_chain(200000)
+        try
+            return judge(objectid(chain) == UInt64(0))
+        catch exception
+            return judge(is_full_stack(exception))
+        end
+    end
+
+    # The `catch` of the last call gets the exception first. The first `push!` asks the run for a block, and the run has no stack for that at the
+    # last call, so a call before it gets the next exception. The second `push!` has room in the block, so the last call can do it.
+    function find_depth(numbers::Vector{Int}, depth::Int)::Int
+        try
+            return find_depth(numbers, depth + 1)
+        catch exception
+            push!(numbers, depth)
+            return depth
+        end
+    end
+
+    function run_last_catch(text::String)
+        numbers = Int[]
+        first = find_depth(numbers, 1)
+        second = find_depth(numbers, 1)
+        return judge(first > 10000 && second >= first && length(numbers) == 2)
+    end
+
+    # The last calls can have too little stack for their `finally`, as in Julia.
+    function count_calls(counts::Vector{Int})::Int
+        counts[1] = counts[1] + 1
+        try
+            return 1 - count_calls(counts)
+        finally
+            counts[2] = counts[2] + 1
+        end
+    end
+
+    function run_each_finally(text::String)
+        counts = [0, 0]
+        try
+            count_calls(counts)
+        catch exception
+            missed = counts[1] - counts[2]
+            return judge(is_full_stack(exception) && counts[1] > 10000 && missed >= 0 && missed < 10)
+        end
+        return "no fault"
+    end
+
+    function run_finally(text::String)
+        steps = 0
+        try
+            try
+                dig_code(make_way(), 1)
+            finally
+                steps = steps + 1
+            end
+        catch exception
+            return judge(is_full_stack(exception) && steps == 1)
+        end
+        return "no fault"
+    end
+
+    function fail_code(text::String)
+        return judge(dig_code(make_way(), 1) == 0)
+    end
+
+    function fail_code_again(text::String)
+        try
+            dig_code(make_way(), 1)
+        catch
+            rethrow()
+        end
+        return "no fault"
+    end
+
+    # A full stack in a function of another library: the parser of regular expressions calls itself for each parenthesis.
+    function fail_library(text::String)
+        pattern = UInt8[]
+        for index in 1:100000
+            push!(pattern, UInt8(40))
+        end
+        memory = fill_zeros(64)
+        try
+            return judge(ccall((:regcomp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), memory, String(copy(pattern)), Int32(1)) == Int32(0))
+        catch exception
+            return judge(is_full_stack(exception))
+        end
+    end
+
+    function fill_zeros(count::Int)
+        bytes = UInt8[]
+        for index in 1:count
+            push!(bytes, UInt8(0))
+        end
+        return bytes
+    end
+    """ * join("""
+
+    function dig_$name(way::Way, depth::Int)::Int
+        return $step - dig_$name(way, depth + 1)
+    end
+
+    function run_$name(text::String)
+        way = make_way()
+        count = 0
+        for index in 1:3
+            try
+                dig_$name(way, 1)
+            catch exception
+                count = count + count_true(is_full_stack(exception))
+            end
+        end
+        return judge(count == 3 && is_caught(way))
+    end
+    """ for (name, step) in sort!(collect(WAYS_TO_FULL_STACK)))
+
+@testset "a full stack is an exception on each way to it, and the program goes on" begin
+    names = [["run_$name" for name in sort!(collect(keys(WAYS_TO_FULL_STACK)))]; "run_deep_same"; "run_deep_number"; "run_last_catch"; "run_each_finally"; "run_finally"]
+    program = compile_program(FULL_STACK_PROGRAM)
+    # A search reads the whole stack, so a deep stack with a search after each 100 values reaches the time limit. `run_search` starts some searches itself.
+    results = withenv(() -> run_calls(program, [name => "" for name in names]), "GIULIA_SEARCH_EACH" => "1000000")
+    @test [(name, result.outcome, result.text) for (name, result) in zip(names, results) if result.text != "good"] == []
+    # The code of another library can hold what a jump would lose, so its full stack ends the run.
+    for name in ("fail_code", "fail_code_again", "fail_library")
+        result = only(run_calls(program, [name => ""]))
+        @test (name, result.outcome, result.text, result.exception) == (name, Giulia.stack_full, "the stack is full", "StackOverflowError")
+    end
+end
+
+# The code after the `setjmp` of a `try` runs two times: before the body, and after a throw. LLVM must know this. Else the code for the body can use the place
+# of a value that the code after the throw reads, such as the array that the exception of `is_caught` gets.
+const VALUE_AFTER_THROWS = """
+    struct Way
+        bytes::Vector{UInt8}
+        numbers::Vector{Int}
+        count::Int
+    end
+    function is_caught(way::Way)
+        try
+            return way.bytes[3] == UInt8(1)
+        catch exception
+            return exception isa BoundsError
+        end
+    end
+    function dig(way::Way, depth::Int)::Int
+        depth == 5 && error("the end")
+        return depth - dig(way, depth + 1)
+    end
+    function run_throws(text::String)
+        way = Way([UInt8(65), UInt8(66)], Int[], 1)
+        count = 0
+        for index in 1:3
+            try
+                dig(way, 1)
+            catch exception
+                count = count + 1
+            end
+        end
+        if count == 3 && is_caught(way)
+            return "good"
+        end
+        return "wrong"
+    end
+    """
+
+@testset "the values of a function are the same after each throw" begin
+    result = only(run_calls(compile_program(VALUE_AFTER_THROWS), ["run_throws" => ""]))
+    @test (result.outcome, result.text) == (Giulia.passed, "good")
+end
+
 # Stock Julia gives `false` for two methods without a winner. The rule of the language finds no winner for some pairs where Julia finds one, so
 # the run stops with the message of a call.
 @testset "a hasmethod that the run process answers stops for two methods without a winner" begin
@@ -91,6 +377,43 @@ end
     result = only(run_calls(compile_program(program), ["run_question" => ""]))
     @test result.outcome == Giulia.stopped
     @test result.text == "the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) with the types of its values, " *
+                         "and none of them accepts fewer types"
+end
+
+# A value of the type `Ball` fits all three methods. `measure(Any)` loses to both unions, and the two unions have no winner, so the text names them,
+# whatever the order of the methods in the block.
+@testset "a selection that stops names two methods without a winner, and no method that one of them beats" begin
+    program = """
+        struct Box
+            size::Int
+        end
+        struct Ball
+            size::Int
+        end
+        struct Cube
+            size::Int
+        end
+        function measure(shape)
+            return 0
+        end
+        function measure(shape::Union{Box, Ball})
+            return 1
+        end
+        function measure(shape::Union{Ball, Cube})
+            return 2
+        end
+        function run_measure(text::String)
+            shapes = Any[]
+            push!(shapes, Ball(1))
+            if measure(shapes[1]) == 1
+                return "one"
+            end
+            return "other"
+        end
+        """
+    result = only(run_calls(compile_program(program), ["run_measure" => ""]))
+    @test result.outcome == Giulia.stopped
+    @test result.text == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, " *
                          "and none of them accepts fewer types"
 end
 

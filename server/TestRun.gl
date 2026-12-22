@@ -67,11 +67,13 @@ function write_shown_fault!(writer::JsonWriter, bound::BoundProgram, fault::RunF
 end
 
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
-# that a call with values of open types selected. `signal` is that of a crash, and `fault` says why a test stopped. The slots are names in the memory.
+# that a call with values of open types selected. `signal` is that of a crash, and `fault` says why a test stopped. `was_stack_full` says that the test
+# called too deep, also when a `catch` took the exception and the test passed. The slots are names in the memory.
 struct TestResult
     test::Int
     outcome::Int
     signal::Int
+    was_stack_full::Bool
     used::Vector{Int}
     selections::Vector{Int}
     fault::RunFault
@@ -226,7 +228,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    append_type_names!(bytes, make_type_names(program, reached, use.numbers))
+    append_slot_names!(bytes, make_type_names(program, reached, use.numbers))
     for test in tests
         append_word!(bytes, find_value(numbers, test))
     end
@@ -239,16 +241,16 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
     place = 1
     while place <= length(words)
         used = Int[]
-        for offset in 1:words[place + 7]
-            push!(used, find_value(slots, words[place + 8 + offset]))
+        for offset in 1:words[place + 8]
+            push!(used, find_value(slots, words[place + 9 + offset]))
         end
-        size = words[place + 6]
-        selections_start = place + 9 + words[place + 7]
-        start = selections_start + words[place + 8]
+        size = words[place + 7]
+        selections_start = place + 10 + words[place + 8]
+        start = selections_start + words[place + 9]
         selections = read_selections(program, slots, words, selections_start, start)
         text = read_memory(get_text_address(ending.output) + 8 * (start - 1), size)
-        fault = read_run_fault(slots, words[place + 3], words[place + 4], text)
-        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], used, selections, fault))
+        fault = read_run_fault(slots, words[place + 4], words[place + 5], text)
+        push!(results, TestResult(find_value(slots, words[place]), words[place + 1], words[place + 2], words[place + 3] == 1, used, selections, fault))
         place = start + div(size + 7, 8)
     end
     return results
@@ -278,10 +280,11 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------ kept results
 
-# Only the code decides whether a test passes or fails. The other outcomes can come from the machine. A C function can also read what the store does not see,
-# such as a file or a clock, unless the program declares that its result depends only on its arguments.
+# Only the code decides whether a test passes or fails. The other outcomes can come from the machine. A test whose stack was full depends on the size of the
+# frames in its code, and on a function that could not start, which has no mark. A C function can also read what the store does not see, such as a file or a
+# clock, unless the program declares that its result depends only on its arguments.
 function is_kept(program::Program, result::TestResult)
-    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED
+    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.was_stack_full
         return false
     end
     for slot in result.used
@@ -315,7 +318,7 @@ end
 # The kept result of a test, or a result with the outcome -1.
 function find_kept_result(program::Program, test::Int)
     store = program.store.store
-    none = TestResult(test, 0 - 1, 0, Int[], Int[], make_no_fault())
+    none = TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault())
     key = find_question_answer!(program, ASK_CODE, test)
     if key == 0
         return none
@@ -337,7 +340,7 @@ function find_kept_result(program::Program, test::Int)
                     push!(used, name)
                 end
             end
-            return TestResult(test, outcome, 0, used, selections, make_no_fault())
+            return TestResult(test, outcome, 0, false, used, selections, make_no_fault())
         end
     end
     return none
