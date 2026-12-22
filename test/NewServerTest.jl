@@ -812,7 +812,11 @@ end
                 @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", yes, yes))
             end
         end
-        @test chomp(with_server(server -> ask_server(server, "explain", "main", "add", "--facts").text)) == "{\"error\": \"only the server in the language takes --facts\"}"
+        with_server() do server
+            for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")))
+                @test chomp(ask_server(server, command...).text) == "{\"error\": \"only the server in the language takes $option\"}"
+            end
+        end
     end
 
     @testset "a test that calls a slot with keywords or of default values is blocked by the definition of its method" begin

@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 14:00. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 14:45. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 23 open plans in [plan/pending/](../../plan/pending/) have 144 steps: 44 are done and on `main`, and 100 are open. The port of the editor is a
+The 24 open plans in [plan/pending/](../../plan/pending/) have 147 steps: 45 are done and on `main`, and 102 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -24,10 +24,13 @@ Nobody works on these steps, and they wait for no other step:
 | part 2 of the converter, which puts each definition of the editor that Giulia accepts into a store. Part 1, the report, is done: Giulia accepts 16.1 % of the methods of the editor today | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
 | the documents that make the server in the language the one that agents use | [the compiler](../../plan/pending/the-compiler-compiles-itself.md), item 4 of part 7 of step 6 |
 | the change of places of an instance and its copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md), step 3 |
+| the two kinds of tables of a store: those that never change, and those that the system computes again | [a store takes a new version of Giulia](../../plan/pending/a-store-takes-a-new-version-of-giulia.md), step 1 |
 | the answer of a small merge names what is missing, and `giulia merge alice library --known` brings a fix back into a library | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 3 |
 | a test runs again although it has a kept result, with `giulia test main --again` | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md), step 2 |
 | the memory of C: `unsafe_load`, `unsafe_store!` and `unsafe_string` | [a program opens a window](../../plan/pending/a-program-opens-a-window.md), step 3 |
-| the probe of the operations: which operations stock Julia has for each pair of types, and what an operation with open types costs | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 1 |
+| methods of a program for brackets and operations, such as `c[]` and an own `==` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 2 |
+| calls with keywords that select their method when the program runs, and `invoke` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 3 |
+| two kinds of numbers in one operation, such as `1.5 + 1`, and a number that converts at a place with a type | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -103,10 +106,11 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 ## Two stores
 
-![The copy between two stores, the small merge, the common program of a team, and the test results](../design/diagrams/plan-map-two-stores.svg)
+![A new version of a store, the copy between two stores, the small merge, the common program of a team, and the test results](../design/diagrams/plan-map-two-stores.svg)
 
 | Name | Plan |
 | --- | --- |
+| New version | [a store takes a new version of Giulia](../../plan/pending/a-store-takes-a-new-version-of-giulia.md). It serves each store, and the copy needs its rules first. |
 | Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md) |
 | Team | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md) |

@@ -353,7 +353,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The words `merge` and `--only` hide that the source is not merged.** An agent can delete the branch of Alice after a small merge. `delete-branch`
   already says that the edits of this branch are lost.
 - **Other plans change the same files.** [The restrictions](a-function-keeps-a-set-of-restrictions.md) and the facts add parts of a thing, and stage 7
-  changes the store. The form of the store has one number, so each plan that changes it takes the next one.
+  changes the store. After step 1 of [the plan of a new version](a-store-takes-a-new-version-of-giulia.md), the table `origins` can not change any more.
 
 ## 8. Not in this plan
 
@@ -555,7 +555,7 @@ whole history, and a second server that collects before 30 % of the commands. St
 
 | Check | Result |
 |---|---|
-| `SmallMergeTest` | 237 checks pass. It uses 2.3 % of the budget of all test files. |
+| `SmallMergeTest` | 195 checks pass. It uses 1.1 % of the budget of all test files. |
 | `small-merges`, 58 rounds with 60 steps | no difference: 1,209 small merges, 393 full ones, and 2,234 times a `collect` in the second server |
 | `merges` 4 rounds, `proof` 2, and `servers`, `store`, `collect`, `exchange` and `loads` 3 each | no difference |
 | 12 faults, one after the other in the server | `SmallMergeTest` finds each one. At first it missed three. |
@@ -563,5 +563,9 @@ whole history, and a second server that collects before 30 % of the commands. St
 The three missed faults showed that the tests lacked two cases, and that no check looked at the answer of `collect`. One case is a merge with more than 64
 definitions that have an entry. The other one is a definition that came through a branch that went away. The tests have all three now. The comparison alone
 finds only 8 of the 12 faults in 4 rounds, so step 5 must run many more of them.
+
+**The budget of all test files** is nearly full. With the first form of `SmallMergeTest`, which needed 2.8 %, the 42 files needed 100.8 %. So the test of each
+kind of definition runs only with a `collect` before each command that writes, and no longer a second time without one. The comparison `small-merges` runs
+with both, but only for functions.
 
 **Not measured in this step:** the time of a small merge and of the sweep. These are the measures 2 and 5 of section 5, and they need a quiet machine.

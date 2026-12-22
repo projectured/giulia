@@ -80,9 +80,9 @@ end
 find_conflicts(answer) = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"part\"", answer)]
 is_good(answer) = !contains(answer, "\"conflicts\"") && !startswith(answer, "{\"error\"") && contains(answer, "\"errors\": []")
 
-"Two agents edit each definition of `KINDS`, and then one takes those of the other one. Return the text of each branch at the end."
-function merge_each_kind(; collects)
-    with_commands(; collects) do ask, show, _
+"Two agents edit each definition of `KINDS`, and then one takes those of the other one. A `collect` comes before each command that writes."
+function merge_each_kind()
+    with_commands(; collects = true) do ask, show, _
         ask("set", "main"; input = KINDS)
         foreach(branch -> ask("branch", branch, "main"), ("alice", "bob", "carol"))
         # A new function of an edit of a group goes into this group.
@@ -93,7 +93,6 @@ function merge_each_kind(; collects)
         ask("rename", "alice", "area", "surface"), ask("delete", "alice", "old")
         ask("rename", "bob", "area", "width"), ask("set", "bob"; input = make_function("old", "x + 3"))
         ask("set", "alice"; input = make_function("alone", "x")), ask("set", "carol"; input = make_function("alone_too", "x"))
-        texts = String[]
 
         # Only Alice changed the definition. The program gets this edit, and nothing else.
         for (name, edit, _) in EDITS
@@ -101,13 +100,11 @@ function merge_each_kind(; collects)
             set("same $name", name, edit(2))
             @test is_good(ask("merge", "alice", "one $name", "--only", name))
             @test show("one $name") == show("same $name") != show("main")
-            push!(texts, show("one $name"))
         end
         for (name, edit) in (("surface", branch -> ask("rename", branch, "area", "surface")), ("old", branch -> ask("delete", branch, "old")))
             ask("branch", "one $name", "main"), ask("branch", "same $name", "main"), edit("same $name")
             @test is_good(ask("merge", "alice", "one $name", "--only", name))
             @test show("one $name") == show("same $name") != show("main")
-            push!(texts, show("one $name"))
         end
 
         # Only Bob changed the definitions, or nobody did. The source has another program with an edit that does not come.
@@ -128,7 +125,6 @@ function merge_each_kind(; collects)
         for (name, text, slots) in decisions
             @test find_conflicts(ask("merge", "alice", "bob", "--only", name)) == slots
             @test is_good(ask("merge", "alice", "bob", "--only", name, "-"; input = text))
-            push!(texts, show("bob"))
         end
         @test find_conflicts(ask("merge", "alice", "bob", "--only", "old")) == ["old(Int)"]
         @test is_good(ask("merge", "alice", "bob", "old", "--only", "old"))
@@ -138,14 +134,12 @@ function merge_each_kind(; collects)
         @test is_good(ask("merge", "alice", "bob"))
         @test is_good(ask("merge", "alice", "at once", "old", "-"; input = join((text for (_, text, _) in decisions), "\n")))
         @test show("bob") == show("at once") && contains(show("bob"), "function alone(")
-        return push!(texts, show("bob"))
     end
 end
 
 @testset "a merge of single definitions" begin
-    @testset "each kind of definition, with and without a collect" begin
-        texts, collected_texts = fetch.([Threads.@spawn(merge_each_kind(; collects)) for collects in (false, true)])
-        @test length(texts) == 16 && texts == collected_texts
+    @testset "each kind of definition" begin
+        merge_each_kind()
     end
 
     @testset "a later merge starts from what came" begin
@@ -227,6 +221,5 @@ end
             @test contains(ask("merge", "alice", "bob", "--only", "LIMIT"), r"\"changes\": \[\{\"slot\": \"LIMIT[₀-₉]+\", \"change\": \"removed\"\}\]")
             @test ask("merge", "alice", "bob", "--only") == ask("merge", "alice", "bob", "--only", "-") == chomp(Giulia.USAGE)
         end
-        @test chomp(with_server(server -> ask_server(server, "merge", "main", "main", "--only", "wrap").text)) == "{\"error\": \"only the server in the language takes --only\"}"
     end
 end
