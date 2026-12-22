@@ -5,7 +5,8 @@
 > of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Since 2026-12-22, the plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) wait only for step 2 of plan B.
-> Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5). Part 4.1 needs nothing that is open.
+> Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5).
+> Part 4.1, the small forms and the types above the types of the language, is done, with [how it is built](#how-part-41-is-built).
 > Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
 > The first half of part 5.2 is done too: 40 functions for arrays, for functions that take a function, and for the order, compared in stock Julia ([what it found](#what-the-first-half-of-part-52-found)).
 
@@ -1060,8 +1061,8 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 **Step 4: the language**
 
-- [ ] **Part 4.1: the small forms, and the types above the types of the language.** *Done when* each form and each type has a test that compares with stock Julia, and both readers read each form in the same way. *Needs* nothing
-  that is open.
+- [x] **Part 4.1: the small forms, and the types above the types of the language.** *Done when* each form and each type has a test that compares with stock Julia, and both readers read each form in the same way. *Needs* nothing
+  that is open. Done on 2026-12-22 ([how it is built](#how-part-41-is-built)).
 - [ ] **Part 4.2: ranges, parts of a text, and `AbstractVector{T}`.** *Done when* each rule has a test that compares with stock Julia. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
@@ -1080,6 +1081,31 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 **What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
 need part 4.4 too.
+
+### How part 4.1 is built
+
+[SmallFormTest.jl](../../test/SmallFormTest.jl) runs a program of 667 lines, 152 calls, and compares each result with stock Julia, with and without the copies of small functions. The random programs of the comparison
+`language` have the new forms too: 160 of them, with 960 calls, gave no difference. 21,500 random texts in one or in three quotes gave the same tree in both readers, and the same tree again after a print.
+
+**The points that the design left open. All of them are decisions of the assistant:**
+
+- **A character takes a number as a text does:** `'\x41'`, `'\u00e9'` and `'\U1F600'`. The editor has two lines with it. `\e` (11 lines) and `\0` (14 lines) stay out, because the design does not name them. The converter
+  can write `\x1b` for `\e`. A text with the character 0 needs a table of names that can hold this byte.
+- **A line with only spaces counts for the common spaces** of `"""…"""`. The text of the manual of Julia says that it does not, and the parser of Julia 1.14 counts it. A random text found this. Giulia does what the parser does.
+- **The note of a text holds it without its common spaces.** So a text that moves to another place gets the spaces of this place, and its bytes stay the same
+  ([decision 39](../../documentation/design/architecture-decisions.md#39-a-comment-stands-beside-the-tree)).
+- **`Item[a, b]` and `values[index]` are one node of the parser,** because only the program knows whether a name is a type. The checker makes the array from it.
+- **`end` is a node of its own** that reads the array again. An array that is no variable gets a variable without a name, so `make_values()[end]` calls the function one time. `end` in a closure in the index waits
+  for the closures.
+- **An element without a value is the address 0,** and each read of an address from an array checks it ([decision 153](../../documentation/design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)).
+  This costs 2.1 % more bytes of machine code for the compiler. A method that reads a text or an array from an array is not known to throw nothing any more.
+- **A program has the descriptions of the types above its types.** An executable that uses `String` and `UInt8` has five more of them: `AbstractString`, `Unsigned`, `Integer`, `Real` and `Number`.
+- **`pop!` checks the element before it takes it away,** so the array keeps its length after an `UndefRefError`, as in Julia.
+
+**What the tests found in the first text of the change:** the rule of the common spaces, `pop!`, a new array with a struct in its type that a new name of the struct did not reach, and `y[1, 2] = x`, which the reader took.
+
+**A new seed is necessary with the land.** The new check changes the code of most functions of the compiler, so a clone compiles itself one time more with the old seed. `CloneTest` then needs 13.2 % of the budget, against 7.2 %
+before, and a file has at most 13 %. The clone itself becomes stable.
 
 ### What part 5.1 found
 

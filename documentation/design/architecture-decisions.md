@@ -555,7 +555,7 @@ changed function. The process then compares the result of the call and the place
 ## 39. A comment stands beside the tree
 
 **Built in [Note.gl](../../compiler/Note.gl). A proposal.** A tree holds only what the compiler needs. A list beside it holds the
-comments and the spelling of some numbers, such as `1_000`. Each entry has the number of a node.
+comments and the spelling of some numbers and texts, such as `1_000`, `"\x41"` and `"""…"""`. Each entry has the number of a node.
 
 - **Why:** the tree, the numbers of its nodes and the keys of the machine code are the same with and without comments. So a new comment
   compiles nothing, and no part of the compiler has to go over a comment.
@@ -565,8 +565,10 @@ comments and the spelling of some numbers, such as `1_000`. Each entry has the n
   with such a number.
 - **Rejected:** a place for a comment before an `else`. Of the 26,253 comments in lines of their own in the Julia sources of the projectured editor,
   3 stand there. They become the last lines of the block before it.
+- **A text in `"""…"""` is in the list without the spaces that its lines share.** The printer gives the lines the spaces of the new place. So the tree holds only the bytes of the
+  text, and `"a\nb"` and its long form have one key. A text in a place that must stay in one line, such as the head of an `if`, loses the long form.
 - **Limit:** empty lines in a function are lost. In the same sources, 569 of 8,160 functions have one.
-- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl).
+- **Shown by:** [PrinterTest.jl](../../test/PrinterTest.jl), and [SmallFormTest.jl](../../test/SmallFormTest.jl) with 1,500 random texts.
 
 ## 40. The tree alone decides how the code looks
 
@@ -3070,6 +3072,23 @@ end
   [QuestionTest.jl](../../test/QuestionTest.jl), "a run at level 2 ends when an exception leaves a method whose declaration does not name it" in
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
+
+## 153. An element without a value is the address 0, and each read of an address checks it
+
+**Built in [Layout.gl](../../compiler/Layout.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and [Machine.c](../../runtime/Machine.c)** by part 4.1 of
+[the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md#how-part-41-is-built). **The rule that a number is 0 and that another element throws
+an `UndefRefError`: approved by the owner with the design, 2026-12-22. The form in memory and the place of the check: proposals of the assistant.** `Vector{T}(undef, count)` gives an array with elements that
+have no value.
+
+- **Why the address 0:** the memory of a new array is 0 already, no value has this address, and a search for free memory skips it. So the array needs no list beside it.
+- **Why a check at the read:** the type of an array does not say whether an element has no value, so each read of an address from an array has the check, also in a program without `undef`. An
+  element that is a number has none.
+- **Cost:** 2.1 % more bytes of machine code for the sources of the compiler (1,204,049 to 1,228,881 bytes). The run of this code had no difference outside its noise of about 3 %.
+- **What it changes in the facts:** a method that reads an address from an array can throw an `UndefRefError`, so the fact "throws nothing" is unknown for it, as it is for the index.
+- **Rejected:** a type of its own for an array that can have such elements. Julia has one type, so a call with the array selects the same method.
+- **Rejected:** a value of each type for the elements, such as an empty text. Julia throws, and a wrong value hides the fault.
+- **Rejected:** the check at the end of the function that made the array. The array can leave the function before, and Julia permits it.
+- **Shown by:** [SmallFormTest.jl](../../test/SmallFormTest.jl), also with a search for free memory at each new value, [InstanceTest.jl](../../test/InstanceTest.jl) for the print, and the comparison `language`.
 
 ## Open decisions
 

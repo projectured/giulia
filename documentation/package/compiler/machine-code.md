@@ -81,10 +81,10 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 99 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 100 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
-measures ([The measure of a method](#the-measure-of-a-method)), and the last one is the record of the newest declaration of exceptions
+measures ([The measure of a method](#the-measure-of-a-method)), and the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
@@ -94,6 +94,7 @@ measures ([The measure of a method](#the-measure-of-a-method)), and the last one
 | `allocate` | gives memory when the room is too small, or ends the run |
 | `grow`, `copy` | gives an array room for more elements; gives a new array with the same elements |
 | `make_text` | gives a text with the bytes of an array |
+| `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
 | `compare` | says whether two rows of bytes are equal |
 | `find_c_function` | gives the address of a C function, or ends the run |
 | `start_call`, `end_call`, `note_write` | only in the code for a traced run ([fault-report.md](../runtime/fault-report.md)) |
@@ -300,11 +301,28 @@ of Julia 1.14. They do not call the machine:
 | `read_character` | `text[index]`: the check of the index, the end of the run for an index in the middle of a character, and the character at the index |
 | `next_character` | one step of `for character in text`: the character at a byte and its count of bytes |
 | `read_continued` | the bytes that continue a character, as `iterate_continued` of Julia reads them |
-| `is_character_start` | whether a byte starts a character, as `thisind` of Julia says |
+| `find_character_start` | the first byte of the character that holds a byte, as `thisind` of Julia says |
+| `find_last_character` | `text[end]`: the first byte of the last character, or 0 for an empty text, as `lastindex` of Julia says |
 
 `llvm.ctlz.i32` and `llvm.cttz.i32` count the bits, as `leading_ones` and `trailing_zeros` do in Julia. A character in the code of a
 function is an `i32` constant. The type of LLVM of a whole number and of a character comes from its count of bits. A chain of tests that
 gives a text for each type becomes a table of the addresses of the texts in LLVM, and a block has no section for such a table.
+
+## Elements without a value
+
+`Vector{T}(undef, count)` is an array whose bytes are 0. For a number, this is the value 0. A text, a symbol, a type, an array, a struct that can change and a value of an open type are an
+address, and the address 0 means that the element has no value. For a struct that can not change, the first field that is such an address tells it. An array of a union with
+`Nothing` and types that hold only numbers gets the address of `nothing` in each element instead.
+
+A read of an element whose type has such an address checks it: `values[index]`, `pop!` and each pass of a `for` over the array. An element of another type has no check. The check is
+one comparison and one jump that the processor predicts. It costs 2.1 % more bytes of machine code for the compiler itself, and its time showed no difference
+([decision 153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)). A search for free memory, the print, the comparison of two runs and the
+content of an argument know the address 0 too.
+
+## A loop with a step
+
+`for i in first:step:last` counts its passes from 0 to the count of the last pass, which is `(last - first) ÷ step` as a number without a sign. The value of a pass is `first + pass * step`. So no
+addition goes over the largest `Int`, and the loop has the same head as one with the step 1.
 
 ## Symbols
 
