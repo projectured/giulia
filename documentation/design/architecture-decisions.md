@@ -710,7 +710,9 @@ full stack. Full memory ends the process. An exception holds the list of the cal
 these values, and the answer names the way to the first few. The system converts nothing. The agent does this.
 
 - **Why:** a field can hold a value of any type. A check of the types alone would then refuse each update of a struct.
-- **Rejected:** a conversion by the system. No general rule says what the new data must be.
+- **Rejected:** a conversion by the system alone. No general rule says what the new data must be.
+- **Planned after it:** the update converts the old values, and does not refuse them. The system copies each field that stayed, and the agent writes an
+  expression for the rest ([its plan](../../plan/pending/a-live-program-takes-a-changed-struct.md), which the owner approved on 2026-12-22).
 - **Cost:** one full search for each update that changes a struct.
 
 ## 52. A dictionary gives its entries in the order of the program

@@ -88,6 +88,7 @@ These plans have the approval of the owner, and only their probe or no step is d
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
 | The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | step 1 of 12 in work, on a branch |
 | Two stores copy the versions of a program directly: a name of a version that is equal in each store, an identifier of a store in the small number of a thing, and a copy that only adds | [a-store-copies-the-versions-of-another-store.md](../../plan/pending/a-store-copies-the-versions-of-another-store.md) | no step. Steps 2 to 6 wait for step 6 of the plan of the compiler. |
+| A live program keeps its data when its structs change: the system copies each field that stayed, the agent writes an expression for the rest, and a program that a person starts is an instance | [a-live-program-takes-a-changed-struct.md](../../plan/pending/a-live-program-takes-a-changed-struct.md) | no step. Step 1 is a probe and waits for nothing. Steps 2 to 7 wait for steps of the plans of the calls, the memory and the tasks. |
 | A table of the measures, programs that stock Julia runs too, a guard before each land and a guard of each day, and rounds until the system is as good as Julia | [the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) | step 1 of 7 in work, the probe |
 | A budget for the time of all test files, a short comparison before a land, and GitHub runs all test files after each push and the heavy random work each night | [the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) | step 1 of 6 in work, the probe |
 
@@ -102,7 +103,7 @@ and 2026-12-20.
 | Stages | At their end | Plans that are not written yet |
 | --- | --- | --- |
 | 1 to 3 | Agents develop the compiler, the server and the plain parts of the run process through the server. | the plain parts of the run process as a program of Giulia |
-| 4 to 6 | A live program takes an update and keeps its state, and the editor is developed from within. | the conversion of the values of an old struct in an update; the copy of a live program as a tool of an agent |
+| 4 to 6 | A live program takes an update and keeps its state, and the editor is developed from within. | the copy of a live program as a tool of an agent |
 | 7 to 10 | Two stores share their programs, and no copy changes what it copies. | the common program of a team; a part of a program; the results that go with a version |
 
 Git stays the text form of a program, and a second way between two stores.
