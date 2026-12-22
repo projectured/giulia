@@ -370,28 +370,30 @@ struct RequestEnd
 end
 
 # End a request whose code made an edit and ended well. The instance waits while this process stores the edit as `set` does, and then gets the word: keep
-# when the edit took effect, or drop. The tests of the new program run after the word, so the instance waits only for the store. The instance answers the
-# word; without that answer, the instance is gone.
+# when the edit took effect, or drop, also after a fault in this process. The tests of the new program run after the word, so the instance waits only for
+# the store. The instance answers the word; without that answer, the instance is gone.
 function end_edited_request!(store::Store, holder::Holder, connection::Int, branch::String)
     edit = holder.edit
     edited = edit.programs[1]
-    stored = StoredEdit(BoundProgram[], 0, PartChange[], Answer(false, edit.fault))
-    if edit.fault == ""
-        stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number)
-    end
+    stored = make_refused_edit(Answer(false, edit.fault))
     word = INSTANCE_DROP
-    if stored.refusal.is_good
-        word = INSTANCE_KEEP
+    is_there = false
+    try
+        if edit.fault == ""
+            stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number)
+        end
+        if stored.refusal.is_good
+            word = INSTANCE_KEEP
+        end
+    finally
+        message = UInt8[]
+        append_word!(message, word)
+        is_there = send_instance_request(connection, message) && length(read_instance_answer(connection)) > 0
     end
-    message = UInt8[]
-    append_word!(message, word)
-    is_there = send_instance_request(connection, message) && length(read_instance_answer(connection)) > 0
     if !stored.refusal.is_good
         return RequestEnd(false, is_there, stored.refusal)
     end
-    bound = stored.programs[1]
-    changed = list_edited_things(bound, stored.changes, list_numbers(edited, edited.given_things))
-    return RequestEnd(true, is_there, answer_changes(bound, stored.number, changed, true))
+    return RequestEnd(true, is_there, end_change_answer(stored.answer, stored.programs[1], true))
 end
 
 # The definitions that the branch of an instance has in another version than the program of the instance, as `compare` gives them. An instance keeps its

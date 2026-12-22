@@ -273,13 +273,19 @@ function start_writing!(store::Store)
     run_commands!(store.database, "COMMIT; BEGIN IMMEDIATE")
 end
 
-# End the transaction that writes. The new versions of libraries go into it first.
+# End the transaction that writes. The new versions of libraries go into it first. When a branch has another program, each program that runs gets the news: it
+# waits for a change of the file `NEWS_FILE`. The file opens before the end of the transaction, so a fault there changes nothing.
 function end_writing!(store::Store)
     write_new_libraries!(store)
+    news = -1
+    if store.has_news
+        news = check_call(open_file(NEWS_FILE, OPEN_WRITE | OPEN_CREATE), "open the news")
+    end
     run_commands!(store.database, "COMMIT; BEGIN")
     if store.has_news
         store.has_news = false
-        write_news()
+        write_at(news, 0, [UInt8(1)])
+        close_file(news)
     end
 end
 
@@ -287,13 +293,6 @@ end
 function cancel_writing!(store::Store)
     run_commands!(store.database, "ROLLBACK; BEGIN")
     store.has_news = false
-end
-
-# Tell each program that runs that a branch has another program. Each one waits for a change of this file.
-function write_news()
-    news = check_call(open_file(NEWS_FILE, OPEN_WRITE | OPEN_CREATE), "open the news")
-    write_at(news, 0, [UInt8(1)])
-    close_file(news)
 end
 
 # The number of the row that the last command added.

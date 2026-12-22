@@ -113,6 +113,10 @@ A thing in a command is a name, such as `wrap`, `'wrap(Int)'` or `State.speed`. 
 their small numbers, such as `wrap₄₁₂`, and the agent sends the command again with one of them
 ([program.md](../package/compiler/program.md#things-names-and-places)).
 
+An own method of a function of the language has a name such as `'length(Stack)'` or `'==(Color, Color)'`, and the name in its definition is right too:
+`'Base.length(Stack)'`. The function itself belongs to the language, so `length` alone means its own methods in the program. `giulia show main length`
+prints the only one, or lists all of them when there are more.
+
 ## The queries
 
 `uses`, `list`, `compare` and `show` change nothing. An agent asks them in place of a search in files. The text of a line is the one that `show` prints:
