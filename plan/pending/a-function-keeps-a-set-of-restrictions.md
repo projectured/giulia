@@ -1,8 +1,8 @@
 # A function keeps a set of restrictions
 
-> **Status (2026-12-22):** written after a discussion with the owner on the same day, who decided its main points (section 2) and asked for this plan.
-> No step is started. The work waits for the word of the owner, and step 1 also waits for step 4 of
-> [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md), because both change the same files.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. No step is
+> started. Step 1 waits for step 4 of [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md), because both change the same
+> files, and for the correction of the branch `facts-cost` (section 13).
 
 ## 1. The goal
 
