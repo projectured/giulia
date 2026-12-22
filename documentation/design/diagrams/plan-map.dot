@@ -9,7 +9,6 @@ digraph plan_map {
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
-  S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(in work)"];
   F [label="Facts of a method\n3 of 12 steps\n(in work)"];
   G [label="Measures\n4 of 7 steps on a branch\n(in work)"];
   Y [label="Short tests\n1 of 6 steps on a branch\n(in work)"];
@@ -22,6 +21,7 @@ digraph plan_map {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(waits for the owner)"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 5 of 8, holder 3 of 5,\nno Julia 3 of 6 steps\n(waits for the owner)"];
 
   // waits for the steps that its arrows come from
@@ -31,6 +31,7 @@ digraph plan_map {
   E [label="E · tasks and files\n1 of 7 steps"];
   M [label="Macros\n1 of 6 steps"];
   X [label="Executables\n4 of 5 steps\nneeds plans B to E"];
+  R [label="Restrictions of a function\n0 of 4 steps"];
   S6 [label="Stage 6 · the editor\nfrom within"];
 
   // a stage of the roadmap without a plan
@@ -64,6 +65,8 @@ digraph plan_map {
   S1 -> S7 [style=dashed];
   S7 -> S8;
   E -> F [label="step 11"];
+  F -> R [label="step 4"];
+  B -> R [label="step 3", constraint=false];
   F -> G [style=invis];
   G -> Y [style=invis];
 }
