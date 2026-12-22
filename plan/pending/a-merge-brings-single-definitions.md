@@ -211,8 +211,9 @@ giulia merge main library --known                  # the fixes of the program go
 so it must have the entries with a list too:
 
 ```
-name(version) = SHA-256(the form of the name, SHA-256(sum), the names of its origins for all definitions in the order of their bytes,
-                        for each origin with a list: its name, and the long numbers of the definitions in the order of their bytes)
+origins(version) = SHA-256(one line for each origin, in the order of the bytes: its name for all definitions,
+                           or its name and the long numbers of the definitions in the order of their bytes)
+name(version)    = SHA-256(the form of the name, SHA-256(sum), origins(version))
 ```
 
 A version without such an entry has the name that the plan of stage 7 gives it. The entries go with a copy, and an entry names its program by this
