@@ -5,7 +5,7 @@
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
 state of 2026-12-22, 11:43. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 20 open plans in [plan/pending/](../../plan/pending/) have 126 steps: 35 are done and on `main`, and 91 are open. The port of the editor is a
+The 21 open plans in [plan/pending/](../../plan/pending/) have 132 steps: 36 are done and on `main`, and 96 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -17,11 +17,12 @@ picture does not show which other plan.
 
 ## What can start now
 
-Nobody works on these two steps, and they wait for no other step:
+Nobody works on these three steps, and they wait for no other step:
 
 | Step | Plan |
 | --- | --- |
 | the probe of the small merge: the origin of each definition, and what a definition needs from its program | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 1 |
+| the probe of the common program: git after a crash, tests with two outcomes, and the time that ten members wait | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md), step 1 |
 | the converter, which puts the Julia program of the editor into a store | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
@@ -96,12 +97,13 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 ## Two stores
 
-![The copy between two stores, the small merge, and stages 8 and 10 of the roadmap](../design/diagrams/plan-map-two-stores.svg)
+![The copy between two stores, the small merge, the common program of a team, and stage 10 of the roadmap](../design/diagrams/plan-map-two-stores.svg)
 
 | Name | Plan |
 | --- | --- |
 | Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md) |
+| Team | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md) |
 
 ## Facts, measures and tests
 
@@ -129,7 +131,7 @@ those of `main`.
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done, and part 4 is in work. The owner answered its two questions. |
 | `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. Both corrections are on `main`. |
 | `short-tests` | Short tests 2 | On `main`: the budget and the limit of a file work. The runs on a quiet machine are open. The owner approved the land before them; they run in the night of 2026-12-22. |
-| `github-probe` | Short tests 3 | The workflow that runs all test files on GitHub is in work. |
+| `github-probe` | Short tests 4 | On `main`: GitHub runs all test files after each push. The first five green runs in a row are open. Step 5, the two counts of each comparison, is next. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The design of the comparison in a large program waits for the owner. |
 | `addresses` | Window 2 | Started: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. |
 | `live-copy` | Live copy 1 | The probe is in work: a copy that lives for hours, its files and connections, and a window in a copy. |
