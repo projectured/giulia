@@ -80,7 +80,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 33 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 35 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
@@ -104,6 +104,8 @@ declarations that are active in the run ([The declaration that is active](#the-d
 | `compute_open_object_id` | for `objectid` of a value of an open type |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
+| `take_exception` | gives a `catch` the exception ([Exceptions](#exceptions)) |
+| `copy_c_text` | for `unsafe_string`: gives a text with the bytes at an address of C, or ends the run for the null address |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -165,6 +167,7 @@ The word `active_declaration` of the machine holds the slot of the method whose 
 | --- | --- |
 | a method that declares `no_outside_effect`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
 | a C function without the pure declaration | `write_declaration_check` reads the word before the code asks for the address of the function. When the word is not 0, the run ends with the fault `FAULT_DECLARES`: the word, and the address of the name of the C function. |
+| `unsafe_store!` | `@check_effect` reads this word and the word `active_writes_declaration` ([The memory of C](#the-memory-of-c)) |
 | a `try` | keeps the word at its start, and writes it back at the start of its `catch` and of its `finally` ([Exceptions](#exceptions)) |
 | each other code, and all code at the levels 1 and 0 | nothing |
 
@@ -232,6 +235,27 @@ of Julia 1.14. They do not call the machine:
 `llvm.ctlz.i32` and `llvm.cttz.i32` count the bits, as `leading_ones` and `trailing_zeros` do in Julia. A character in the code of a
 function is an `i32` constant. The type of LLVM of a whole number and of a character comes from its count of bits. A chain of tests that
 gives a text for each type becomes a table of the addresses of the texts in LLVM, and a block has no section for such a table.
+
+## The memory of C
+
+`unsafe_load` is one `load` and `unsafe_store!` one `store` of LLVM, with the type of the address and with the alignment of one byte. A place moves the address with
+`getelementptr` first. A plain struct is a struct of LLVM, so its fields have the places that C gives them on x86-64. A value without data needs no instruction.
+
+Each of `unsafe_load`, `unsafe_store!` and `unsafe_string` has a slot with its own name, such as `unsafe_load`, which counts as the slot of a C function without the pure
+declaration ([decision 134](../../design/architecture-decisions.md#134-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
+The code of a function that uses one of them marks its slot at the start of the function, before the first loop. So a loop of reads holds no
+mark, and LLVM makes vector instructions from it:
+
+```text
+define i64 @f$0(ptr %table, ptr %numbers, i64 %count) {
+  call void @f$3(ptr %table)                 the mark of the slot `unsafe_load`, as an inline function
+  …
+  %5 = getelementptr i32, ptr %4, i64 %3     unsafe_load(numbers, index)
+  %6 = load i32, ptr %5, align 1
+```
+
+At the safety level 2, the helper `@check_effect` reads the two words of [the active declaration](#the-declaration-that-is-active) before each write. When one
+of them is not 0, it calls the code of the slot `unsafe_store!`, which ends the run with the reason. A run calls the code of a slot of the memory only there.
 
 ## Symbols
 
@@ -322,6 +346,7 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the code of statements and calls, and the code for a traced run |
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |
+| [CMemory.gl](../../../compiler/CMemory.gl) | the check and the code of `unsafe_load`, `unsafe_store!` and `unsafe_string`, and their slots |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |

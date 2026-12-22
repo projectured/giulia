@@ -97,7 +97,7 @@ place of an open type is an address also, and a number there gets a box
 | an exception | `try` … `catch exception` … `finally` … `end`, with `catch` or `finally` or both. The name after `catch` is optional, and its type is `Any`. A `try` is a statement and gives no value. |
 | a throw | `throw(value)` with a value of each type, `rethrow()` in a `catch`, `error(text)` |
 | a call | each call can be a statement, such as `push!(values, 1)` |
-| a side statement of a method | `requires(part <= whole)`, then `provides(share -> share <= 100)`, then `declares(no_outside_effect)`, at the start of the body. Each one is a part of the method beside its content ([program.md](program.md#things-names-and-places)). No variable and no function can have one of the three names. A `declares` names a fact of the method: `no_outside_effect` says that the method has no effect outside of the program, and `outside_effect` says that it has one. A test declares `no_outside_effect` without a statement. At the safety level 2, the run ends when a method or a test with this declaration reaches a C function without the pure declaration, with the reason ``… declares `no_outside_effect`, and its run called the C function `getppid` `` ([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). `reads_only` says that the method changes no object of its arguments, and `writes` names all that it can change, as in `declares(writes, counter, Shape.size)`: an argument, which is its object with each part, and a field of a `mutable struct`, which is this field in each object that the method reaches. The values of a `declares` follow its word: first each value without a name, then each value with a name. At the safety level 2, the run ends when a method with one of these two words changed an argument that its declaration keeps, with the reason ``… declares `reads_only`, and its run changed the argument `shapes` ``, or ``… declares `writes`, and its run changed the argument `shapes` at a place that the declaration does not name``. It also ends at `GC.gc`, `fix_address!`, `free_address!`, and `objectid` of a value that can change, with ``… changed the memory of the run with `GC.gc` ``. A declaration counts where the compiler can not say what the method changes ([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)). |
+| a side statement of a method | `requires(part <= whole)`, then `provides(share -> share <= 100)`, then `declares(no_outside_effect)`, at the start of the body. Each one is a part of the method beside its content ([program.md](program.md#things-names-and-places)). No variable and no function can have one of the three names. A `declares` names a fact of the method: `no_outside_effect` says that the method has no effect outside of the program, and `outside_effect` says that it has one. A test declares `no_outside_effect` without a statement. At the safety level 2, the run ends when a method or a test with this declaration reaches a C function without the pure declaration or `unsafe_store!`, with the reason ``… declares `no_outside_effect`, and its run called the C function `getppid` `` ([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). `reads_only` says that the method changes no object of its arguments, and `writes` names all that it can change, as in `declares(writes, counter, Shape.size)`: an argument, which is its object with each part, and a field of a `mutable struct`, which is this field in each object that the method reaches. The values of a `declares` follow its word: first each value without a name, then each value with a name. At the safety level 2, the run ends when a method with one of these two words changed an argument that its declaration keeps, with the reason ``… declares `reads_only`, and its run changed the argument `shapes` ``, or ``… declares `writes`, and its run changed the argument `shapes` at a place that the declaration does not name``. It also ends at `GC.gc`, `fix_address!`, `free_address!`, `unsafe_store!`, and `objectid` of a value that can change, with ``… changed the memory of the run with `GC.gc` ``. A declaration counts where the compiler can not say what the method changes ([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)). |
 
 ## The expressions
 
@@ -118,6 +118,7 @@ place of an open type is an address also, and a number there gets a box
 | an error | `error(text)` throws an `ErrorException` with the text |
 | a call of C | `ccall((:name, LIBRARY), Result, (Type,), value)`, where `LIBRARY` is a constant with the name of the library |
 | an address of C | `C_NULL`, a `Ptr{Cvoid}`; `address + n` and `address - n`, which is `n` bytes away for each type; `Ptr{T}(address)`, the same address with another type; `==` and `!=`, also of addresses of two types; `Int(address)` and `UInt64(address)` |
+| the memory of C | `unsafe_load(address)`, which gives the value there, and `unsafe_load(address, place)`; `unsafe_store!(address, value)` and `unsafe_store!(address, value, place)`, which write it; `unsafe_string(address)`, a text with the bytes up to the first byte 0, and `unsafe_string(address, count)` |
 | the memory | `GC.gc()`, `objectid(value)`, `fix_address!(value)`, `free_address!(value)` ([memory.md](../runtime/memory.md)) |
 
 A call of C takes and gives only numbers, `Bool` and addresses. An argument with the type `Ptr{T}` takes an address of each type and an array of
@@ -127,6 +128,26 @@ address, so a program gives C an array with this struct as its element, such as 
 An address comes only from C. It is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. So a test
 that depends on an address reached a C function, and the server keeps no result of it
 ([decision 128](../../design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
+
+The place of `unsafe_load` and `unsafe_store!` counts the values from 1, as an index does. So `unsafe_load(rows, 2)` reads the struct behind the first one:
+
+```julia
+struct Row
+    count::Cint                      # at the byte 0
+    next::Ptr{Row}                   # at the byte 8, as in C
+end
+
+row = unsafe_load(rows, 2)           # a value of the program: C can free its memory now
+unsafe_store!(rows, Row(row.count + Cint(1), row.next), 2)
+```
+
+- **No check.** A read of a wrong address ends the run with the outcome `crashed`, as a fault in a C function does. Only `unsafe_string` of the null address is
+  an exception, the `ArgumentError` of Julia. The address can be at each byte.
+- **The result is a value of the program.** A text and a struct are copies, and they keep no memory of C alive.
+- **A test that reached one of the three functions runs each time,** as one that reached a C function without the pure declaration
+  ([decision 134](../../design/architecture-decisions.md#134-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
+- **The facts.** A read changes nothing and is no effect outside. `unsafe_store!` changes the memory of C, where a value of the program can be too. So a method
+  with it has an effect outside, and it changes the memory of the run. A test with it needs `declares(outside_effect)`.
 
 `fix_address!` and `free_address!` are not functions of stock Julia. The file that gives a program to stock Julia defines them there, and
 they only keep the value alive ([decision 93](../../design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
@@ -312,6 +333,10 @@ definition, and a function that makes such a call is blocked by the definition o
 | `` `Ptr{T}` is the address of a value of C: …`` | `Ptr{T}` with another `T`, such as `Ptr{String}`, `Ptr{Bool}` or a struct that is not plain. For a struct, the message starts with its name. |
 | ``Ptr{UInt8} needs another address, x gives Int; …`` | `Ptr{T}(x)` with a number, an array or a text |
 | `` `+` moves an address by a whole number of bytes, as in `address + 4`, …`` | an address with another value than a whole number after it, `n + address`, and `address - address` |
+| ``unsafe_load needs an address with the type of a value, n gives Ptr{Nothing}; …`` | `unsafe_load` or `unsafe_store!` of a `Ptr{Cvoid}` |
+| ``unsafe_string needs an address of bytes, p gives Ptr{Int32}; …`` | `unsafe_string` of an address that is no `Ptr{UInt8}` and no `Ptr{Int8}` |
+| ``this address needs Int32, x gives Int`` | `unsafe_store!` with a value of another type than that of the address |
+| `` `unsafe_store!` changes the memory of C, and the method declares `reads_only` `` | an `unsafe_store!` in a method that declares what it changes |
 | `` `===` finds a Ptr{Int32} and a Ptr{Nothing} always different; write `==` …`` | `===` or `!==` of addresses of two types, such as `address === C_NULL` |
 
 The messages are constants at the start of [Parser.gl](../../../compiler/Parser.gl) and in [Reader.gl](../../../compiler/Reader.gl). The
@@ -328,7 +353,7 @@ Each of them has a plan:
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | tuples, dictionaries, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
-| a read and a write of the memory of C, `Ref` | [a-program-opens-a-window.md](../../../plan/pending/a-program-opens-a-window.md) |
+| `Ref` | [a-program-opens-a-window.md](../../../plan/pending/a-program-opens-a-window.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | weak references, a full stack as an exception, the text of an exception (`showerror`), `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
@@ -362,6 +387,9 @@ Each of them has a plan:
   read the table itself.
 - An address has no `<`, a program can not write `n + address` or `address - address`, and `Ptr{T}(n)` of a number and `pointer(values)` do not exist.
   Julia has all of them.
+- `unsafe_store!` gives no value and needs a value of the exact type. Julia gives the address back and converts the value. `unsafe_load` of a `Ptr{Cvoid}`
+  is refused, where Julia gives `nothing`. `unsafe_string` with a count that no run has room for ends the run as a full memory does, where Julia throws an
+  `OutOfMemoryError`.
 - `hasmethod` stops the run for two methods without a winner, where Julia gives `false`. The rule of the language finds no winner for some pairs
   where Julia finds one, so it does not give `false`. With written types, the compiler refuses such a question.
 - `hasmethod` of a struct with the default constructor is refused. Julia gives `true` for each type that the default constructor converts.

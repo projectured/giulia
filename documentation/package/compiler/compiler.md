@@ -43,7 +43,7 @@ of `compiler/` too. A file of `compiler/` belongs to the compiler program and to
         │  Question.gl     which questions the edit reaches
         │  Layout.gl       the answers about structs
         │  Checker.gl      the answers about types, methods and errors
-        │  LlvmText.gl, LlvmOperation.gl, CFunction.gl, Description.gl
+        │  LlvmText.gl, LlvmOperation.gl, CFunction.gl, CMemory.gl, Description.gl
         │  CodeText.gl     the whole text of a function for LLVM, with its copies
         ▼
  the text for LLVM, and its hash, which is the key of the machine code
@@ -78,7 +78,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Keyword.gl](../../../compiler/Keyword.gl) | the keywords of a call and of a method: the slots with keywords, their result types and their selection, the trees of the body and of the small codes, the answer about the definition, and the definition behind each of these slots |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types: `select`, the block `methods`, and the entries `open` and `boxed`; the block `has` of a `hasmethod` that the run process answers |
 | [Checker.gl](../../../compiler/Checker.gl) | the answer about the types of a function |
-| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [CFunction.gl](../../../compiler/CFunction.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of C functions |
+| [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [CFunction.gl](../../../compiler/CFunction.gl), [CMemory.gl](../../../compiler/CMemory.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of C functions; of the reads and the writes of the memory of C, with their check |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type: its kind, its size, the place of each pointer in it, the abstract types above it, how `===` compares two of its values, and the kind, the name and the fields that the print and `objectid` read |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function, with its copies |
 | [Request.gl](../../../compiler/Request.gl) | a request of an instance as a function: its reader, its check, its blocks in memory, and the slot of the type of its value |

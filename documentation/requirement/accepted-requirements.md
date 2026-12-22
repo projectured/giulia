@@ -209,8 +209,8 @@ its code needs 0.6 to 0.7 times the time of Julia; see
 
 A program can call external C and C++ libraries, as Julia can. The owner named this as important on
 2026-12-16. A program can call C functions with numbers, addresses, arrays and texts, and with the types `Ptr{T}` and the names of the types of C, such as
-`Cint`. A read and a write of the memory of C are open, by steps 3 and 4 of [a program opens a window](../../plan/pending/a-program-opens-a-window.md). C code
-that calls a function of Giulia, and structs that C takes by value, are open too.
+`Cint`. It reads and writes the memory of C with `unsafe_load`, `unsafe_store!` and `unsafe_string`. `Ref` is open, by step 4 of
+[a program opens a window](../../plan/pending/a-program-opens-a-window.md). C code that calls a function of Giulia, and structs that C takes by value, are open too.
 
 ### GR-EXECUTABLE
 
