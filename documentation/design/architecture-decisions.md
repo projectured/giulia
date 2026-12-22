@@ -819,7 +819,8 @@ field. If not, the use stays open.
 
 ## 56. The library is our own code, and only its hard parts are copies
 
-**Planned** in [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md). **The owner.** A function of the library comes in when a program needs it, for the
+**Built** for texts, characters and numbers in the folder [library/](../../library/) ([library.md](../package/library/library.md)); the other groups are **planned** in
+[the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md). **The owner.** A function of the library comes in when a program needs it, for the
 kinds of values that the program gives it. Hard and stable parts are copies from Julia with their notice: the print of floats, functions such as `sin`, and dates. Each function has a test against stock
 Julia with many random arguments.
 
@@ -827,10 +828,15 @@ Julia with many random arguments.
   changes a function meets all these layers.
 - **Rejected:** a copy of the whole library. 206 of these methods also call the C code inside Julia, which Giulia does not have. **Rejected:** our own code for everything. The print of a float is easy to get wrong.
 - **A kind of value that is missing** is an error, and never a wrong result.
-- **Where it is, a proposal:** in a branch `library` of the store. A program starts from it, and gets a fix with `merge`.
+- **Where it is, a proposal:** in a branch `library` of the store, and in git in the folder `library/`. A program starts from it, and gets a fix with `merge`.
+- **Its definitions are things as all others. The owner, 2026-12-22.** A use holds the number of its thing, so a function of the library and an own function can have the same name, and
+  the library needs no rule for names.
+- **The classes, the cases and the widths of characters are tables of our own. The owner, 2026-12-22.** A script writes them from the functions of Julia. **Rejected:** the C library utf8proc. Each
+  machine and each executable would need it, and another version of it gives other results than Julia.
 - **Shown by:** [count-library.jl](../../probe/count-library.jl) and [count-library-calls.jl](../../probe/count-library-calls.jl) for the need. [library-in-own-code.jl](../../probe/library-in-own-code.jl)
   for the way: ten functions in 511 lines of our own code give the results of Julia for 220,000 random arguments, and need at most 1.22 times its time. Julia reaches 81 to 758 methods from
-  each of these calls. [library-against-julia.jl](../../probe/library-against-julia.jl) compares them.
+  each of these calls. [library-against-julia.jl](../../probe/library-against-julia.jl) compares them. The library itself has the comparison `library` of
+  [run-comparisons.jl](../../test/run-comparisons.jl): its random calls of 54 methods gave no result that differs from Julia.
 
 ## 57. A small code fills in the keywords that a caller does not give
 
@@ -2846,7 +2852,7 @@ gives to others goes through the system, so an end before each system call shows
 
 ## 146. The tests before a land have a budget, and GitHub does the heavy work
 
-**Built** in steps 2 to 5 of [the plan of the short tests](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
+**Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
 of the night in its step 6. **The owner**, on 2026-12-20 and 2026-12-22: GitHub runs all test files after each push and the heavy random work each
 night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **Proposals of the assistant**, approved with the plan: the rest.
 
@@ -2864,7 +2870,7 @@ night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **
   fault of a night.
 - **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. GitHub can not count instructions,
   so only the machine of the agents checks the budget.
-- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 and 15 of the plan for the measures.
+- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 to 16 of the plan for the measures.
 
 ## Open decisions
 
