@@ -440,6 +440,71 @@ that reaches the edited one. A trial with six methods gave these counts:
 A summary of a method that reaches the edit has no new computation when each summary that it reads stayed, as for a method that had an effect
 before. The first text again gives no new computation: each answer of the first program is known. The times are those of the compiler in Julia.
 
+### The cost of an edit, and its correction
+
+**The fault.** The measures of steps 1 to 3 counted one check of the compiler, and no edit of a large program in a server. The exact measures of
+[the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) found the cost on 2026-12-22, after the land of step 3:
+with 10,000 functions, some edits cost up to 52 times as many instructions as before. The owner, 2026-12-22: "yes, fix the cost first, then finish
+part 4". The correction is on a branch of its own from `main`, so that it can land without step 4.
+
+Instructions, with 10,000 functions. The first column has the records of the measures, and the second one the second merge in their plan. The
+last one is an exact run on 2026-12-22 of the branch with `main` at c075e9b and with the branch of the measures, so it contains part 1 of the
+exceptions too:
+
+| Measure | Before the facts | `main` at 87a3c8f | With the correction |
+|---|---|---|---|
+| an edit that no test reaches | 32.2 million | 1,666 million | 35.2 million |
+| from the edit to its results, all others reach `wrap` | 89.3 million | 1,744 million | 63.8 million |
+| from a failed test to its report, all others reach `wrap` | 44.9 million | 226 million | 44.8 million |
+| from a failed test to its report, no other reaches `wrap` | 48.2 million | 226 million | 48.1 million |
+| from an edit of an older program to its results, 1 edit by others | 761 million | 2,102 million | 436 million |
+| `set --whole` after a change of one function | 1,214 million | 2,897 million | 1,220 million |
+| `load` into an empty store | 28,102 million | 40,242 million | 34,666 million |
+| the compiler as a file compiles its source | 5,221 million | 6,285 million | 6,981 million |
+| a store after an edit of 10,000 functions and 20 edits, in bytes | 47,570,837 | 55,477,525 | 56,129,119 |
+
+The compiler as a file needs 6,771 million with `main` at c075e9b, so the exceptions gave 486 million of the last column, and the correction 210
+million: its source has more functions.
+
+**The causes and the corrections.** All of them are proposals of the assistant.
+
+| Cause | Correction |
+|---|---|
+| Since step 2, each test asks the summary of each method that it reaches. So each edit that changes a call computes the cycles, which read one answer for each method. `ask` and `set_answer!` looked through all reads for each read: the square of the count of the methods. | A question has a mark, a number that a computation or a walk gives to it. `add_read!` and `set_answer!` ask the mark and look through no list. |
+| The comparison of a record started again at its first read after each missing answer. | An open question keeps the place in the record (`OpenQuestion`), and the comparison continues there. |
+| An edit of a method takes the method away and puts it back, so each edit made and sorted the list of all methods again. | A method that went and came back in one edit does not count. |
+| `ASK_CYCLES` had a record with one read for each method, which each such edit wrote into the store and read again. | The methods are in 256 groups. `ASK_CYCLES` reads the calls of each group ([decision 118](../../documentation/design/architecture-decisions.md#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls)). |
+| Each method reads the cycles, so the marks of an edit reached each method of the program. An edit of an older program read all of these questions from the store. | An update answers one layer of questions after the other, and the marks of a layer start at the changed answers ([decision 6](../../documentation/design/architecture-decisions.md#6-after-an-edit-mark-first-and-then-go-up)). |
+| The code of each method reads the setting `safety level` since step 2. The first answer to a setting in a process loaded all its readers from the store. | The first answer to a setting is no change, so it loads no reader. |
+| After each edit, the holder looked at each question of the program to give new texts their numbers. This cost is older than the facts. | The holder looks only at the questions that got an answer since the last time (`unnumbered`). |
+| Each computed answer copied and named the marks of 2,200 functions of the compiler, byte by byte. The facts add four answers for each method. | A copy of an array gives the room for the marks, and the name of the last set of functions of each kind of question stays. |
+| A build read the tree of each function three times to find its conditions and its declarations. | It reads the tree one time. |
+
+**What stays:**
+
+- **The first `load` or `set` of a program** computes the facts of each method that a test reaches: four more answers for each method with their
+  records. This is the design of [section 15](#15-step-1-the-design-in-the-work), and it makes the store larger too.
+- **The build of the compiler and its files** grew with its source, which has more functions and more checks than before step 1.
+- **An edit that changes a call takes 8.4 MB of new values,** against 0.33 MB before the facts, because it computes the cycles again. An edit that
+  keeps the calls takes as much as before. The count of the instructions of a request does not show this. A search for free memory starts after
+  256 MB of new values, and the count of the bytes goes on in each copy of a holder. So a search comes after about 32 such edits, and before the
+  facts after about 800.
+- **A read pays for a search in some states of the holder.** `list main position` takes 141 MB. In 200 states, one after each edit, it cost 1,937
+  million instructions in 95 and about 400 million more in the other 105. The version before the facts has the same two costs, but its holder
+  needs 340 edits to come to the first state that pays. So the share of these states did not change, and the time between them did. A holder that
+  searches after its answer to an edit would take this cost from the reads. This is an idea, and not in this plan.
+
+**Checked:** all 41 test files pass with 28,706 checks and 97.6 % of the budget. Each of the six comparisons ran 8 rounds without a difference, and
+4 more after the merge with part 1 of the closures: `questions` with 5,815,770 answers in the 8 rounds, `servers`, `store`, `conditions`,
+`executables` and `builds`. A copy of the server with one more check found no question that keeps an old number, and found the fault that was put
+into it. The second clone of the compiler gives the same seed. New tests in `QuestionTest.jl` count how many times a computation looks at a read,
+and which groups and cycles an edit computes.
+
+**The memory of two test files.** `QuestionTest` and `ExplanationTest` went over the limit of 3,500 MB after the merge, by at most 50 MB, and on
+`main` they were 12 and 100 MB below it. The memory of the questions had room for two times the first check, and the first check of the compiler
+grows with its source. So the questions start again after fewer edits now ([julia-package.md](../../documentation/package/julia/julia-package.md)),
+and `QuestionTest` makes one program with the whole compiler and not two. The two files need 2,574 and 3,052 MB.
+
 ## 15. Step 1: the design in the work
 
 The design below is **a proposal** of the assistant, inside the decisions of section 14. Step 1 has six parts, each with a commit of its own.
@@ -524,10 +589,11 @@ and [119](../../documentation/design/architecture-decisions.md#119-a-computation
     then has no answer from a circle. Two tests in `QuestionTest.jl` fail without the fixes.
 - **Not tested:** the circle of summaries when the data of the cycles is wrong. No program makes it while the calls of `ASK_CALLS` hold each call
   of the local facts, and the probe shows that they do for the compiler.
-- **A limit:** `ASK_CYCLES` reads one answer for each method, and the question system looks through the reads of a computation for each new read.
-  So one computation of the cycles costs the square of the number of methods in small steps: 650,000 for the compiler. A program of 100,000 methods
-  needs the methods in groups, each with the cycles inside it, and a question for the cycles between the groups. The answers `ASK_CYCLE` and all
-  above them stay as they are then.
+- **A limit:** `ASK_CYCLES` read one answer for each method, and the question system looked through the reads of a computation for each new read.
+  So one computation of the cycles cost the square of the number of methods in small steps: 650,000 for the compiler. A server with 10,000
+  functions paid for this at each edit, and [the correction of the cost](#the-cost-of-an-edit-and-its-correction) put the methods into groups. A
+  program of 100,000 methods needs the cycles inside each group too, and a question for the cycles between the groups. The answers `ASK_CYCLE`
+  and all above them stay as they are then.
 - **Checked:** the 39 test files pass (70,666 checks). 8 rounds of each of 19 random comparisons give no difference, except `servers` and `store`
   at the seed 1003, which is the known difference of `main`. The probe on the last code of the part, with 1,144 functions: no summary and no
   cycle differs from its own solution.

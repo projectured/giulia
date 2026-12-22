@@ -1,7 +1,7 @@
 # An instance in the run process: requests that keep their variables, the print of each kind of value compared with `repr` of stock Julia,
 # and a request that takes effect completely or not at all, also when the instance is killed during it.
 
-load_helpers("LanguageRun", "StoreUse")
+load_helpers("InstanceUse", "LanguageRun", "StoreUse")
 
 using Sockets
 
@@ -539,10 +539,10 @@ function stop_at_points(compiled, runtime, points, code)
     return (answer isa InstanceAnswer ? answer.outcome : answer, state isa InstanceAnswer ? state.text : state)
 end
 
-"What `repr` of stock Julia gives for the value of a request that uses no variable."
+"What the answer shows of `repr` of stock Julia for the value of a request that uses no variable."
 function repr_in_julia(program_module, code)
     value = Core.eval(program_module, Meta.parse("begin\n$code\nend"))
-    return repr(value; context = IOContext(stdout, :limit => true, :module => program_module))
+    return cut_answer_text(repr(value; context = IOContext(stdout, :limit => true, :module => program_module)))
 end
 
 @testset "instances" begin
@@ -563,6 +563,16 @@ end
         forget!(instance, "total")
         @test evaluate!(instance, "total") == [(1, "there is no variable or constant total")]
         @test evaluate!(instance, "table.rows").text == "[1, 2, 3, 4]"
+        stop_instance(instance)
+    end
+
+    @testset "a request with a `try` keeps what its variables got before the throw, and its `catch` can give one the exception" begin
+        instance = start_instance(compiled; has_backup = true)
+        evaluate!(instance, "total = 1")
+        evaluate!(instance, "try\n    total = 2\n    error(\"no\")\ncatch exception\nend")
+        @test evaluate!(instance, "total").text == "2"
+        evaluate!(instance, "try\n    error(\"no\")\ncatch total\nend")
+        @test evaluate!(instance, "total").text == "ErrorException(\"no\")"
         stop_instance(instance)
     end
 
@@ -741,9 +751,11 @@ end
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
         end
-        for first in 0:65536:0x10ffff
-            code = "make_code_points($first, $(first + 65535))"
-            @test (code, evaluate!(instance, code).text) == (code, repr_in_julia(program_module, code))
+        # A code point has at most 12 bytes in the print, as `\xed\xa0\x80` of a surrogate, so the answer shows each text of 832 code points whole.
+        for first in 0:832:0x10ffff
+            code = "make_code_points($first, $(min(first + 831, 0x10ffff)))"
+            expected = repr_in_julia(program_module, code)
+            @test (code, evaluate!(instance, code).text, contains(expected, " bytes ⋯ ")) == (code, expected, false)
         end
         for seed in 1:200
             code = "make_bytes($seed, $(rem(seed, 40) + 1))"

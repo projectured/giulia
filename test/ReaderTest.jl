@@ -139,8 +139,6 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test !isempty(find_read_errors("function f($name::Int)\n return 1\nend"))
             @test !isempty(find_read_errors(in_function("$name = 1\nreturn 1")))
         end
-        @test is_rejected(in_function("g = 3\nreturn g(g)"), 3, "g is a variable here")
-        @test is_rejected(in_function("return a(1)"), 2, "a is a variable here")
         for name in ("push!", "length", "error", "div", "codeunit")
             @test is_rejected("function $name(x::Int)\n return 1\nend", 1, "$name is a function of the language")
         end
@@ -156,7 +154,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("if b\nreturn\nend\nreturn 1"), 3, "`return` needs a value")
         @test is_rejected(in_function("for i = 1:3\nend\nreturn 1"), 2, "write a loop as")
         @test is_rejected(in_function("for i in 1:3, j in 1:2\nend\nreturn 1"), 2, "write a loop as")
-        for statement in ("global x", "local x", "try\nfinally\nend", "let\nend", "begin\nend", "@show a", "const x = 1")
+        for statement in ("global x", "local x", "let\nend", "begin\nend", "@show a", "const x = 1")
             @test any(error -> error.line == 2, find_read_errors(in_function("$statement\nreturn 1")))
         end
     end
@@ -175,13 +173,13 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
                 "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
                 "(a, a)" => "", "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
-                "f(a; b = 1, b = 2)" => "the keyword b two times", "length(a; b = 1)" => "`length` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "", "x -> x" => "",
+                "f(a; b = 1, b = 2)" => "the keyword b two times", "length(a; b = 1)" => "`length` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
                 ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
-                "Base.f(a)" => "", "f{Int}(a)" => "", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
+                "f{Int}(a)" => "", "true(1)" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
                 "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits", "fix_address!(a)" => "this call gives no value",
-                "GC.gc()" => "this call gives no value", "GC.enable(true)" => "", "Base.gc()" => "",
+                "GC.gc()" => "this call gives no value",
                 "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value",
                 "hasmethod(f)" => "write `hasmethod(f, Tuple{T...})`", "hasmethod(f, Int)" => "write `hasmethod(f, Tuple{T...})`",
                 "hasmethod(a, Tuple{Int})" => "a function as a value", "hasmethod(f, Tuple{typeof(1)})" => "write `hasmethod(f, Tuple{T...})`",
@@ -207,6 +205,58 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors(in_function("GC.gc()\nGC.gc(false)\nreturn 1")))
     end
 
+    @testset "a closure and a local function" begin
+        for body in ("return x -> x + a", "return (x, y::Int) -> x", "return () -> a", "return ::Int -> 1", "return function (x)\n return x\nend", "return x -> begin\n y = x\n return y\nend",
+                     "f(a) do x, y\n return x\nend\nreturn 1", "f(a) do\n f(1)\nend\nreturn 1", "f(() -> push!(b, a))\nreturn 1", "f(() -> (b.x = a))\nreturn 1", "f(x -> x > 0 && push!(b, x))\nreturn 1",
+                     "return x -> if x\n return 1\nelse\n return 2\nend", "return x -> y -> x + y + a", "return f(a; size = x -> x)",
+                     "g(x) = x\nreturn g(a)", "g(x)::Int = x\nreturn g(a)", "function g(x::Int)::Int\n return x\nend\nreturn 1", "function g(x)\n x > 0 || return 0\n return g(x - 1)\nend\nreturn g(a)",
+                     # A closure with a name of its own, one that a variable of the function hides, and one that changes a variable of the function.
+                     "f(a -> a)\nreturn a", "f() do\n a = 1\n return a\nend\nreturn a", "f() do\n x = 1\n return x\nend\nx = 2\nreturn x",
+                     # A call of a value, and the type of a value.
+                     "g = 3\nreturn g(g)", "return a(1)", "return b.compute(1)(2)", "b.compute(1)\nreturn 1", "return b[1](a)", "return (x -> x)(a)", "return f(a)::Int + 1", "return a::Int", "return !f(a)::Bool",
+                     "return (a + 1)::Int", "b && b.show(a)\nreturn 1", "return Base.f(a)")
+            @test isempty(find_read_errors(in_function(body)))
+        end
+        # The block of a closure has the rules of the body of a method.
+        @test is_rejected(in_function("return function (x)\n x + 1\nend"), 3, "nothing uses this value")
+        @test is_rejected(in_function("f(a) do x\n x > 0 && return 1\nend\nreturn 1"), 2, "a path through the closure ends without `return`")
+        @test is_rejected(in_function("function g(x)::Int\n f(x)\nend\nreturn 1"), 2, "a path through g ends without `return`")
+        @test is_rejected(in_function("for i in 1:a\n f(() -> break)\nend\nreturn 1"), 3, "no loop is around")
+        @test is_rejected(in_function("try\n f(a)\ncatch\n f(() -> rethrow())\nend\nreturn 1"), 5, "`rethrow()` is only in a `catch` block")
+        @test is_rejected(in_function("f(() -> requires(a > 0))\nreturn 1"), 2, "`requires` can not be a name here")
+        @test is_rejected(in_function("f() do\n requires(a > 0)\n return 1\nend\nreturn 1"), 3, "a `requires` stands only at the start of the body of a method")
+        @test is_rejected(in_function("f() do\n declares(pure)\n return 1\nend\nreturn 1"), 3, "a `declares` stands only at the start of the body of a method")
+        @test is_rejected(in_function("return begin\n f(a)\nend"), 2, "this is not in the language")
+        @test is_rejected(in_function("begin\n f(a)\nend\nreturn 1"), 2, "this is not in the language")
+        # The variables that a closure assigns first are its own, and it sees only those of the function that have a value where it stands.
+        @test is_rejected(in_function("f(() -> x)\nx = 1\nreturn x"), 2, "a path reads x before it has a value")
+        @test is_rejected(in_function("f() do\n y = x\n x = 1\n return y\nend\nreturn 1"), 3, "a path reads x before it has a value")
+        @test is_rejected(in_function("if b\n x = 1\nend\nf() do\n return x\nend\nreturn 1"), 6, "a path reads x before it has a value")
+        @test isempty(find_read_errors(in_function("x = 1\nf() do\n y = x\n x = y + 1\n return y\nend\nreturn x")))
+        # An argument is `name` or `name::Type`.
+        for (closure, message) in ("(x = 1) -> x" => "no default value", "(x; y) -> x" => "is no keyword", "(x; y = 1) -> x" => "is no keyword", "(x...) -> x" => "write each argument as", "((x, y), z) -> z" => "write each argument as",
+                                   "x.y -> 1" => "write each argument as", "(x, x) -> x" => "two arguments with the name x", "Int64x::Dict{Int} -> 1" => "a type is", "function (x, y = 1)\n return x\nend" => "no default value",
+                                   "function (x::Int) where T\n return x\nend" => "write a function inside another one as")
+            @test is_rejected(in_function("return $closure"), 2, message)
+        end
+        @test is_rejected(in_function("return f(function g(x)\n return x\nend)"), 2, "a function with a name is a statement")
+        # The name of a local function has one method, and no other value.
+        @test is_rejected(in_function("x = g(a)\ng(y) = y\nreturn x"), 2, "a path reads g before it has a value")
+        @test is_rejected(in_function("g(x) = x\ng(x, y) = y\nreturn g(a)"), 3, "a local function has one method, and g has one before this one")
+        @test is_rejected(in_function("g(x) = x\ng = 3\nreturn g(a)"), 3, "g is a local function here, so it gets no other value")
+        @test is_rejected(in_function("g(x) = x\nf(() -> (g = 3))\nreturn g(a)"), 3, "g is a local function here, so it gets no other value")
+        @test is_rejected(in_function("g(x) = x\nfor g in 1:3\n f(g)\nend\nreturn g(a)"), 3, "g is a local function here, so it gets no other value")
+        @test is_rejected(in_function("a(x) = x\nreturn a(1)"), 2, "a has a value before this place, so a local function needs another name")
+        @test is_rejected(in_function("f(a; b = 1)::Int = 2\nreturn 1"), 2, "an argument of a closure has no default value and is no keyword")
+        @test is_rejected(in_function("return b.f(a; size = 1)"), 2, "a call of a value takes no keyword")
+        @test isempty(find_read_errors(in_function("return f(a)::Dict")))         # the checker knows which types the program has
+        @test is_rejected(in_function("return f(a)::Vector"), 2, "a type is")
+        # A condition is moved between two versions of a method, and a closure could hide its arguments.
+        @test is_rejected(in_function("requires(f(x -> x > a))\nreturn 1"), 2, "a condition and a `declares` hold no closure")
+        @test is_rejected(in_function("provides((r::Int) -> r > a)\nreturn 1"), 2, "a condition and a `declares` hold no closure")
+        @test isempty(find_read_errors(in_function("provides((r) -> r > a)\nreturn 1")))
+    end
+
     @testset "each path returns, and each statement can run" begin
         @test isempty(find_read_errors("function f()\nend"))
         @test is_rejected("function f()::Int\nend", 1, "ends without `return`")
@@ -227,7 +277,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("x = x\nreturn x"), 2, "before it has a value")
         @test is_rejected(in_function("if b\nx = 1\nelse\nreturn x\nend\nreturn x"), 5, "before it has a value")
         @test isempty(find_read_errors(in_function("if b\nx = 1\nelse\nreturn 0\nend\nreturn x")))
-        # Julia has a new variable in each pass of a loop.
+        # Julia has a new variable in each pass of a loop, when only the loop assigns it.
         @test is_rejected(in_function("while b\nx = 1\nend\nreturn x"), 5, "before it has a value")
         @test is_rejected(in_function("for i in 1:3\nx = 1\nend\nreturn x"), 5, "before it has a value")
         @test is_rejected(in_function("for i in 1:3\nif i > 1\na = x\nend\nx = 1\nend\nreturn 1"), 4, "before it has a value")
@@ -257,6 +307,26 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("struct Contract\n    requires::Int\n    provides::Bool\nend\nfunction f(c::Contract)\n    return c.requires\nend"))
         # Only the join of the parts of a method reads the mark of an argument.
         @test is_rejected(in_function("x = var\"#1\"\nreturn a"), 2, "a name can not be in quotes")
+    end
+
+    @testset "`try`, `catch`, `finally`, `throw` and `rethrow`" begin
+        @test isempty(find_read_errors(in_function("try\nx = a\ncatch exception\nreturn 1\nfinally\na = 2\nend\nreturn a")))
+        @test isempty(find_read_errors(in_function("try\na = 1\nfinally\nfor i in 1:3\nbreak\nend\nend\nreturn a")))
+        @test isempty(find_read_errors(in_function("try\nreturn a\ncatch\nthrow(a)\nend")))
+        @test is_rejected(in_function("x = try\na\ncatch\nend\nreturn x"), 2, "a `try` is a statement and gives no value")
+        @test is_rejected(in_function("try\na = 1\ncatch\na = 2\nelse\na = 3\nend\nreturn a"), 2, "an `else` of a `try` is not in the language")
+        @test is_rejected(in_function("try\na = 1\nend\nreturn a"), 4, "a `try` needs a `catch` or a `finally`")
+        # A jump out of a `finally` would hide the exception that the `finally` throws again.
+        @test is_rejected(in_function("try\na = 1\nfinally\nreturn a\nend"), 5, "a `finally` block runs to its end")
+        @test is_rejected(in_function("for i in 1:a\ntry\na = i\nfinally\nbreak\nend\nend\nreturn a"), 6, "a `finally` block runs to its end")
+        @test is_rejected(in_function("for i in 1:a\ntry\na = i\nfinally\ncontinue\nend\nend\nreturn a"), 6, "a `finally` block runs to its end")
+        @test is_rejected(in_function("if b\nrethrow()\nend\nreturn a"), 3, "`rethrow()` is only in a `catch` block")
+        @test is_rejected(in_function("try\na = 1\ncatch\nrethrow(a)\nend\nreturn a"), 5, "`rethrow` takes no value")
+        # A variable that gets its first value in a `try` or a `catch` has no value after it, as in Julia.
+        @test is_rejected(in_function("try\nx = 1\ncatch\nx = 2\nend\nreturn x"), 7, "a path reads x before it has a value")
+        @test is_rejected(in_function("try\nthrow(a)\ncatch\nthrow(a)\nend\nreturn a"), 7, "this can never run")
+        @test is_rejected("struct ErrorException\n    msg::String\nend", 1, "ErrorException is a type of the language")
+        @test is_rejected("abstract type Exception end", 1, "Exception is a type of the language")
     end
 
     @testset "a `declares` stands after the conditions of a method" begin

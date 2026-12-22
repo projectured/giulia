@@ -57,6 +57,8 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | the name of a struct | a struct of the program |
 | `Nothing` | the type of the value `nothing` |
 | `DataType` | the type of a type, such as the value of `typeof(value)` |
+| `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
+| `ErrorException` | the exception of `error(text)`, with the field `msg::String` |
 | the name of an abstract type | each value of a struct below it |
 | `Any` | each value |
 | `Union{A,B}` | each value of one of the types |
@@ -90,6 +92,8 @@ place of an open type is an address also, and a number there gets a box
 | a loop | `for name in first:last`, `for name in values`, `for character in text`, `while condition` |
 | the end of a pass or of a loop | `continue`, `break` |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value |
+| an exception | `try` … `catch exception` … `finally` … `end`, with `catch` or `finally` or both. The name after `catch` is optional, and its type is `Any`. A `try` is a statement and gives no value. |
+| a throw | `throw(value)` with a value of each type, `rethrow()` in a `catch`, `error(text)` |
 | a call | each call can be a statement, such as `push!(values, 1)` |
 | a side statement of a method | `requires(part <= whole)`, then `provides(share -> share <= 100)`, then `declares(no_outside_effect)`, at the start of the body. Each one is a part of the method beside its content ([program.md](program.md#things-names-and-places)). No variable and no function can have one of the three names. A `declares` names a fact of the method: `no_outside_effect` says that the method has no effect outside of the program, and `outside_effect` says that it has one. A test declares `no_outside_effect` without a statement. At the safety level 2, the run ends when a method or a test with this declaration reaches a C function without the pure declaration, with the reason ``… declares `no_outside_effect`, and its run called the C function `getppid` `` ([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). `reads_only` says that the method changes no object of its arguments, and `writes` names all that it can change, as in `declares(writes, counter, Shape.size)`: an argument, which is its object with each part, and a field of a `mutable struct`, which is this field in each object that the method reaches. The values of a `declares` follow its word: first each value without a name, then each value with a name. At the safety level 2, the run ends when a method with one of these two words changed an argument that its declaration keeps, with the reason ``… declares `reads_only`, and its run changed the argument `shapes` ``, or ``… declares `writes`, and its run changed the argument `shapes` at a place that the declaration does not name``. It also ends at `GC.gc`, `fix_address!`, `free_address!`, and `objectid` of a value that can change, with ``… changed the memory of the run with `GC.gc` ``. A declaration counts where the compiler can not say what the method changes ([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)). `ends` says that each call of the method ends, and it takes a measure, as in `declares(ends, measure = depth)`: an expression of the arguments that gives an `Int`, and that follows the rule of a condition. The measures count for a cycle of calls. When the methods that declare a measure cut each cycle of calls among the methods of a cycle, each method of the cycle ends by the measures, unless a step of its own says another thing: a `while`, a `for` whose body can change its array, a C function without the pure declaration, or a call of a method that is not known to end. At the safety level 2, the run ends when the measure of a call is not smaller than the measure of the nearest call of the same method that did not end yet, with the reason ``… declares `ends`, and its measure is not smaller than the measure of the call of `count_nodes(Int)` that it runs in``, and when the measure is below 0, with ``… declares `ends`, and its measure is less than 0``. The compiler does not show that a measure gets smaller. A method in no cycle of calls needs no measure, and a `declares(ends, …)` there gets a warning. A method whose cycle of calls has a cycle without a measure gets the warning ``the measure does not show that the method ends: first(Int) is in a cycle of calls without a measure``. |
 
@@ -109,7 +113,7 @@ place of an open type is an address also, and a number there gets a box
 | a field | `value.field` |
 | an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `copy` |
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
-| an error | `error(text)` ends the run |
+| an error | `error(text)` throws an `ErrorException` with the text |
 | a call of C | `ccall((:name, LIBRARY), Result, (Type,), value)`, where `LIBRARY` is a constant with the name of the library |
 | the memory | `GC.gc()`, `objectid(value)`, `fix_address!(value)`, `free_address!(value)` ([memory.md](../runtime/memory.md)) |
 
@@ -118,9 +122,44 @@ A call of C takes and gives only numbers, `Bool` and `Ptr{UInt8}`. A text or an 
 `fix_address!` and `free_address!` are not functions of stock Julia. The file that gives a program to stock Julia defines them there, and
 they only keep the value alive ([decision 93](../../design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
 
+## Closures: the text has them, and the checker refuses them
+
+The reader, the printer, the edits and the merge know the forms of this table. The checker refuses each one with a message, so no program
+runs them today. Step 3 of
+[a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#18-the-design-of-step-3)
+gives them their code.
+
+| Construct | Form |
+| --- | --- |
+| a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end`, with an optional `::Type` after the arguments |
+| a closure as the first value of a call | `each(items) do item` … `end` |
+| a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
+| a call of a value | `action(x)` where `action` is a variable, `cell.compute(x)`, `make(1)(2)` |
+| the type of a value | `value::Type` |
+
+- **The value.** The value after `->` is the value of the closure. A block gives a value only with `return`, as a method does.
+- **What stands after `->`.** An assignment, an `if`, a loop, a `try` and a call of a function without a value, such as `push!(values, x)`,
+  are statements. A closure with such a statement gives no value.
+- **The variables.** A name that has a value around the closure is that variable. Each other name that the closure assigns is a variable of the
+  closure. A closure reads only variables that have a value on each path to it.
+- **A local function** has one method, and its name gets no other value. A use of it stands after its definition.
+- **An argument** is `name`, `name::Type` or `::Type`. It is no keyword, and it has no default value.
+- **One closure has one printed form.** It is `x -> value` when the block is one short statement without a comment. A longer block is `do` when
+  the closure is the first value of a call and has no written result type, and else it is `function (x)` … `end`. A local function is
+  `name(x) = value` or `function name(x)` … `end` by the same rule.
+
 ## The cases where the result of Julia needs care
 
-- An index outside an array, a division by zero, a number that does not fit and a `pop!` of an empty array end the run in both systems.
+- A throw that no `catch` takes ends the run in both systems. The reason is the text of an `ErrorException`, and the print of another value,
+  such as `NotFound("the key")`.
+- An index outside an array, a division by zero, a number that does not fit and a `pop!` of an empty array end the run in both systems. Today
+  they end the run also inside a `try`, while Julia throws an exception that a `catch` can take. Part 2 of step 3 of
+  [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) gives each of them its exception.
+- Each block of a `try` is a scope, as a loop is, so a variable that gets its first value inside a `try`, a `catch` or a `finally` has no value
+  after the `try`. A `catch exception` with the name of a variable of the function gives the exception to this variable, as in Julia.
+- A throw that leaves a method skips the check of its `provides` and of what it declares to change, because the method gives no result.
+- A `return`, `break` or `continue` that leaves the block of a `finally` is an error, because it hides the exception that the `finally`
+  throws again. Julia permits it.
 - `/` of two whole numbers gives a `Float64`. So does `x ^ -2` of a whole number `x`, where the exponent is a written negative number, as
   `literal_pow` of Julia does. A negative exponent in a variable ends the run, but for the base 1 or -1.
 - `sqrt` of a negative number ends the run in both systems.
@@ -140,8 +179,9 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 - An operation that makes a `NaN` can give it other bits than Julia does. LLVM gives `0.0 / 0.0` a positive `NaN` and the processor a
   negative one. So `===` of two `NaN`s can differ from Julia, and a comparison with Julia takes two `NaN`s as equal
   ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)).
-- Julia makes a new variable in each pass of a loop when the first assignment is in the loop. The compiler rejects a read of such a variable
-  after the loop.
+- A loop has its own variables, as in Julia. A name that the function or a loop around assigns outside its own loops is the variable of
+  that scope, also when a loop assigns it first. Any other name that a loop assigns is a new variable in each pass, and the variable of a
+  `for` is always a new one. The compiler rejects a read of a variable of a loop after the loop.
 - `String(bytes)` empties the array in Julia. So the language accepts only `String(copy(bytes))`.
 - A name has only ASCII letters, digits, `_` and `!`
   ([decision 30](../../design/architecture-decisions.md#30-names-have-only-ascii-letters-and-the-reader-is-our-own)).
@@ -196,6 +236,13 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``write a struct as `struct Name` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end` or …`` | another form of abstract type |
 | ``an `if` is a statement and gives no value`` | an `if` in the place of a value |
+| ``a `try` is a statement and gives no value`` | a `try` in the place of a value |
+| ``a `try` needs a `catch` or a `finally` `` | a `try` with neither, which Julia does not read either |
+| ``an `else` of a `try` is not in the language`` | `try` … `catch` … `else` … `end` |
+| ``a `finally` block runs to its end, so that it does not hide an exception`` | a `return`, `break` or `continue` that leaves the block of a `finally` |
+| ``` `rethrow()` is only in a `catch` block``` | `rethrow()` outside of a `catch` |
+| ``` `rethrow` takes no value; write `throw(exception)` for a new exception``` | `rethrow(value)` |
+| ``ErrorException is a type of the language`` | a definition with the name `Exception` or `ErrorException` |
 | ``the operators are `+`, `-`, …`` | another operator |
 | ``write a constant as `const NAME = value`, …`` | a constant with a computed value |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
@@ -208,6 +255,18 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``` `length` takes no keyword``` | a keyword in a call of a function of the language |
 | ``the call gives the keyword b two times`` | the same keyword two times in one call |
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
+| ``a function inside another one is not in the language yet`` | a closure or a local function |
+| ``the call of a value is not in the language yet`` | a call of a variable, a field or another value |
+| ``the type of a value, as `value::Type`, is not in the language yet`` | `value::Type` |
+| ``write a function inside another one as `argument -> value`, …`` | another form of closure or local function, such as one with `where` |
+| ``a function with a name is a statement; …`` | a local function in the place of a value |
+| ``a path through the closure ends without `return` `` | a block of a closure that gives a value on another path |
+| ``an argument of a closure has no default value and is no keyword`` | `(x = 1) -> x`, `(x; y) -> x` |
+| ``a call of a value takes no keyword`` | `cell.compute(x; size = 1)` |
+| ``a local function has one method, and g has one before this one`` | a second method of a local function |
+| ``g is a local function here, so it gets no other value`` | an assignment to the name of a local function |
+| ``a has a value before this place, so a local function needs another name`` | a local function with the name of a variable that has a value |
+| ``a condition and a `declares` hold no closure; …`` | a closure in a `requires`, a `provides` or a `declares` |
 | ``… needs a value of an exact type, … gives …; test it with `isa` first`` | a use of a value of an open type without a test |
 | ``a type is `Int`, `UInt8`, …`` | another type |
 | ``C takes and gives only numbers, `Bool` and `Ptr{UInt8}`; …`` | another type in a `ccall` |
@@ -217,7 +276,7 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state, no closures, no type parameters of the program, no `try`, no tasks and no `Dict`.
+The language has no macros, no global state, no closures that run, no type parameters of the program, no tasks and no `Dict`.
 Each of them has a plan:
 
 | Not in the language | Plan |
@@ -225,9 +284,9 @@ Each of them has a plan:
 | closures, type parameters, a function as a value | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| tuples, dictionaries, exceptions, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| tuples, dictionaries, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
-| weak references | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
+| weak references, the exceptions of the faults of the language, a full stack as an exception, `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
 [delivery-roadmap.md](../../requirement/delivery-roadmap.md) gives the state of each plan.
 

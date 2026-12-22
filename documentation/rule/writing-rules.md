@@ -58,7 +58,7 @@ A document of a part describes one part. A design document describes what more t
 | a new process, or a new way in which two processes talk | [communication-anatomy.md](../design/communication-anatomy.md) |
 | a new or changed command | [command-reference.md](../guide/command-reference.md) |
 | a new or changed requirement, or a new state of one | [accepted-requirements.md](../requirement/accepted-requirements.md) |
-| a step of a plan that is done | [delivery-roadmap.md](../requirement/delivery-roadmap.md), and the plan |
+| a step of a plan that is done | [delivery-roadmap.md](../requirement/delivery-roadmap.md), [plan-map.md](../requirement/plan-map.md#how-to-change-the-map) with the picture of the step, and the plan |
 | a new rule that each change must keep | [architecture-invariants.md](architecture-invariants.md) |
 | a new word | [concepts.md](../design/concepts.md#the-words) |
 | a new limit, or a limit that went away | the section "Limits of today" of the document of the part |

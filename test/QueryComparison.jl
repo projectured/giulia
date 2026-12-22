@@ -37,8 +37,8 @@ function find_written_uses(text)
                 # A declaration is no call. The name of its fact and the name of a value are no uses. A value without a name is a use.
                 foreach(value -> find_code_uses(Meta.isexpr(value, :kw) ? value.args[2] : value), code.args[3:end])
             elseif code.head === :call
-                # A condition is no call.
-                code.args[1] in (:requires, :provides) || add(code.args[1])
+                # A condition is no call. A call of a variable is the call of its value, and no use of a thing with this name.
+                code.args[1] in (:requires, :provides) || find_code_uses(code.args[1])
                 foreach(find_code_uses, code.args[2:end])
             elseif code.head === :->
                 # The name of the result of a `provides` is a name only in its condition.

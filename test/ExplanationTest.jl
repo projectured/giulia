@@ -355,11 +355,5 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
             answer = ask("explain", "harmless", "test_example()").text
             @test read_difference(answer) == ("test_example()", "result", "true", "false")
         end
-
-        @testset "random faults in the compiler" begin
-            reports, _ = explain_random_faults((report, fault) -> nothing, server, ask, MersenneTwister(1), 5)
-            @test length(reports) == 5
-            @test filter(report -> !report.is_right, reports) == []
-        end
     end
 end

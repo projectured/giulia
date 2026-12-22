@@ -10,6 +10,16 @@ function get_element_type(names::TextTable, type::Int)
     return get_number!(names, get_text_part(text, 8, ncodeunits(text) - 1))
 end
 
+# The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Exception end`, and
+# `struct ErrorException <: Exception msg::String end`, which `error(text)` throws.
+function make_defined_type_tree(names::TextTable, name::Int)
+    if name == NAME_EXCEPTION
+        return make_node(NODE_ABSTRACT_TYPE, name, Node[])
+    end
+    field = make_node(NODE_TYPED_NAME, get_number!(names, "msg"), [make_node(NODE_NAME, NAME_STRING, Node[])])
+    return make_node(NODE_STRUCT, name, [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[]), field])
+end
+
 # Whether a type has no definition in a program, and no type in it: a type of the language, also `Nothing`, `DataType` and `Any`.
 function is_plain_type(type::Int)
     return type >= FIRST_TYPE && type <= LAST_PLAIN_TYPE

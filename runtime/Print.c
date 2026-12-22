@@ -4,6 +4,10 @@
 // The rules are those of `show` in `base/show.jl`, `base/arrayshow.jl` and `base/strings/io.jl` of Julia: the type before an array whose
 // elements do not show it, the first ten and the last ten elements of a longer array than 20, `Bool` as `1` and `0` where the type is
 // known, the escapes of a text, and the mark of a value that holds itself.
+//
+// The answer of a request shows at most 10,000 bytes of a print with the names that the agent sees, and the server cuts it. The print of the
+// instance writes the names with the long numbers of things, so it keeps the start and the end of a long print, and how often it wrote the name
+// of each type. This print counts in the time of the request.
 
 #include "Runtime.h"
 #include "Printable.h"
@@ -19,21 +23,46 @@ typedef struct {
     const char *value;                  // the address of an array or a struct that can change, or the bytes of one that can not
 } Shown;
 
+// A long number of a thing has 11 bytes, and a name at least 1 byte. So the first and the last `PRINT_PART` bytes of a print hold the first 5,001
+// and the last 4,950 bytes of the print with names, which the server cuts. The print reads the clock after each `STEPS_BETWEEN_CLOCKS` values.
+enum { THING_NUMBER_SIZE = 11, PRINT_PART = (5000 + 2) * THING_NUMBER_SIZE, STEPS_BETWEEN_CLOCKS = 4096 };
+
 // A type is the number of its slot, whose entry in `table` is its description. A `typeinfo` of 0 is `Any`.
 typedef struct {
     char **table;
-    char *text;
-    size_t size, room;
+    bool is_answer;                     // the print is for an answer: it keeps its first and its last bytes, counts the names, and stops at `time_end`
+    char *text;                         // the bytes of the print, or its first `PRINT_PART` bytes in an answer
+    size_t size, room;                  // the bytes of the whole print, and the room of `text`
+    char *end;                          // in an answer, the last `PRINT_PART` bytes of the print in a circle: the byte `n` of the print is at `n % PRINT_PART`
+    int64_t *name_counts;               // in an answer, how often the print wrote the name of the type of each slot
     Shown *shown;
     int64_t shown_count, shown_room;
+    int64_t steps;                      // the values that the print showed
+    int64_t time_end;                   // the processor time at which the request has used its time
+    bool is_over;                       // the request used its time, and the print stops
 } Printer;
 
 static void put_bytes(Printer *printer, const char *bytes, size_t size) {
-    if (printer->size + size > printer->room) {
-        printer->room = 2 * (printer->size + size) + 64;
-        printer->text = reallocate(printer->text, printer->room);
+    if (printer->is_over) return;
+    size_t kept = size;
+    if (printer->is_answer) kept = printer->size >= PRINT_PART ? 0 : size < PRINT_PART - printer->size ? size : PRINT_PART - printer->size;
+    if (kept > 0) {
+        if (printer->size + kept > printer->room) {
+            printer->room = 2 * (printer->size + kept) + 64;
+            printer->text = reallocate(printer->text, printer->room);
+        }
+        memcpy(printer->text + printer->size, bytes, kept);
     }
-    memcpy(printer->text + printer->size, bytes, size);
+    if (printer->is_answer) {
+        size_t index = size > PRINT_PART ? size - PRINT_PART : 0;
+        size_t place = (printer->size + index) % PRINT_PART;
+        while (index < size) {
+            size_t count = size - index < PRINT_PART - place ? size - index : PRINT_PART - place;
+            memcpy(printer->end + place, bytes + index, count);
+            index += count;
+            place = 0;
+        }
+    }
     printer->size += size;
 }
 
@@ -59,6 +88,7 @@ static void put_name(Printer *printer, int64_t type) {
     Text *const *names = ((const Machine *)printer->table[0])->names;
     const Text *name = names ? names[type] : NULL;
     if (!name) fail("the print meets a type that has no name in the program");
+    if (printer->name_counts) printer->name_counts[type]++;
     put_bytes(printer, name->bytes, name->count);
 }
 
@@ -421,6 +451,11 @@ char *make_symbol_text(const Text *symbol, size_t *size) {
 // ----------------------------------------------------------------------------------------------------------------------- the print
 
 static void show(Printer *printer, int64_t type, const char *value, int64_t typeinfo) {
+    if (printer->is_over) return;
+    if (printer->is_answer && ++printer->steps % STEPS_BETWEEN_CLOCKS == 0 && read_processor_time() >= printer->time_end) {
+        printer->is_over = true;
+        return;
+    }
     switch ((enum ValueKind)get_kind(printer, type)) {
     case VALUE_INT: {
         int64_t number;
@@ -514,10 +549,53 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     }
 }
 
+// Prints a value as a whole.
 void print_value(char **table, int64_t type, const char *value, char **text, size_t *size) {
     Printer printer = {.table = table};
     show(&printer, type, value, 0);
     free(printer.shown);
     *text = printer.text;
     *size = printer.size;
+}
+
+// Prints the value whose address is in a place of an open type.
+void print_open_value(char **table, const char *place, char **text, size_t *size) {
+    Printer printer = {.table = table};
+    const char *value;
+    int64_t type = read_open_value(&printer, place, &value);
+    show(&printer, type, value, 0);
+    free(printer.shown);
+    *text = printer.text;
+    *size = printer.size;
+}
+
+// Prints a value for the answer of a request. Returns false when the request used its time before the print ended. `time_end` is the processor
+// time at which it has used its time.
+bool print_answer_value(char **table, int64_t slot_count, int64_t type, const char *value, int64_t time_end, AnswerPrint *print) {
+    Printer printer = {.table = table, .is_answer = true, .time_end = time_end};
+    printer.end = allocate(PRINT_PART, 1);
+    printer.name_counts = allocate(slot_count + 1, sizeof(int64_t));
+    show(&printer, type, value, 0);
+    free(printer.shown);
+    size_t start_size = printer.size < PRINT_PART ? printer.size : PRINT_PART;
+    size_t end_size = printer.size - start_size < PRINT_PART ? printer.size - start_size : PRINT_PART;
+    *print = (AnswerPrint){.start = printer.text, .start_size = start_size, .end = allocate(end_size, 1), .end_size = end_size,
+                           .size = printer.size, .name_counts = printer.name_counts};
+    size_t first = (printer.size - end_size) % PRINT_PART;
+    size_t head = end_size < PRINT_PART - first ? end_size : PRINT_PART - first;
+    memcpy(print->end, printer.end + first, head);
+    memcpy(print->end + head, printer.end, end_size - head);
+    free(printer.end);
+    if (printer.is_over) {
+        free_answer_print(print);
+        return false;
+    }
+    return true;
+}
+
+void free_answer_print(AnswerPrint *print) {
+    free(print->start);
+    free(print->end);
+    free(print->name_counts);
+    *print = (AnswerPrint){0};
 }

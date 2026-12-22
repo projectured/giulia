@@ -80,6 +80,12 @@ has the same answer there.
 the edit upwards and stops at equal answers. It checks a marked question before it uses the old answer.
 
 - **Why:** the time follows the edit, and not the size of the program.
+- **One layer after the other: a proposal.** The questions have three layers: those before the cycles of calls
+  ([decision 118](#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls)), the cycles, and
+  those that can read the cycles. No question reads one of a later layer. The system marks and answers a layer before it marks the next one, and
+  the marks of a layer start at the questions with a changed answer. Each method reads the cycles, so marks without layers reach each method of
+  the program. An edit of an older program of 10,000 functions then read all of these questions from the store. **Rejected:** no marks in the
+  last layer. A question there can be computed before an answer that it reads, and then again.
 - **Rejected:** a check from the tests down, which needs 45 to 128 ms with 10,000 functions. The way up
   without marks, which gave a wrong answer in 12,625 of 200,000 random edits.
 - **Shown by:** [check-from-edit.jl](../../probe/check-from-edit.jl).
@@ -482,7 +488,8 @@ empty array, a broken condition, too much memory, and a missing C function end t
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
 - **Rejected:** a crash by a signal, as in the prototype. It can not be told from a fault of the compiler.
 - **More:** the report of a fault (decision 8) gives the calls that waited when the run ended.
-- **Planned:** each of these reasons becomes an exception, but for full memory (decision 50). Without a `catch`, the run ends as now.
+- **Planned:** each of these reasons becomes an exception, but for full memory (decision 50). Without a `catch`, the run ends as now. `error`
+  is a throw of an `ErrorException` already.
 - **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl), which compares each such case with stock Julia.
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
@@ -694,15 +701,33 @@ with its type and its first value. Only `with` sets it, for the call inside. A n
 
 ## 50. A fault is an exception
 
-**Planned** in the same plan. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
+**Built in part** by part 1 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
+`finally`, `throw`, `rethrow()`, and `error` as a throw. The exceptions of the other faults, a full stack and the list of the calls are planned
+there. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
 full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
 
 - **Why:** an editor must go on when one part of it has a fault.
 - **Why no lines:** decision 8. An expression says the place, and a comment above it changes nothing.
-- **The way is a proposal:** `try` saves a few registers, and `throw` goes back to them. Each function keeps the address of the call before it, so the list needs no search.
+- **The way is a proposal:** `try` saves the frame pointer, the place and the stack pointer in its frame, and `throw` goes back to them, as
+  `llvm.eh.sjlj.setjmp` and `llvm.eh.sjlj.longjmp` do ([machine-code.md](../package/compiler/machine-code.md#exceptions)). How the list of the calls
+  finds the frames is open until part 4 of step 3.
+- **Rejected, a proposal:** a frame pointer in each function, so that the list can follow the frames. It costs programs without a `try` up to 14 %
+  more instructions: Fibonacci 501,497 and 573,139 for one round, BinaryTree 8.07 and 9.04 million.
+- **The types of the exceptions: the owner, 2026-12-20.** The compiler knows `Exception` and `ErrorException`, as it knows `Symbol`, so each
+  program has them and no program can define them.
+- **The reason without a `catch` is a proposal:** the type of the exception gives it: the text of an `ErrorException`, as for `error(text)`,
+  and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first throw.
+- **The declarations of a method are a proposal:** a `catch` and a `finally` make the declarations active that were active at the start of
+  their `try` (decisions 122 and 123). A method that a throw leaves gets no check of what it declares to change, as it gets none of its
+  `provides`, because it gives no result. So a method that changes a kept argument and then throws breaks its `reads_only`, and the run does
+  not see it.
+- **The facts of a method with a `catch` are a proposal:** a throw changes nothing. The steps of a method do not follow a thrown value. The
+  exception that a `catch` gets is a new object or an object of an argument, and it can hold each one of them, because a call can throw only what it
+  reaches. For the rule of a declaration, it is a new value, as the result of a call about which nothing is known (decision 123).
 - **Rejected:** each function tells its caller if it failed, which costs each call one more test. **Rejected:** tables as in C++, with which a throw is slow.
 - **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia: 5 ns for a `try`, and 3.5 µs for a throw that is 10 calls deep. [exception-costs.c](../../probe/exception-costs.c)
-  for the form of the plan: 1.2 ns and 0.03 µs.
+  for the form of the plan: 1.2 ns and 0.03 µs. [exception-measures.jl](../../probe/exception-measures.jl) for Giulia: 2.6 ns for a `try`,
+  and 21.7 ns for a throw that is 10 calls deep.
 
 ## 51. An update looks at the real values
 
@@ -710,7 +735,9 @@ full stack. Full memory ends the process. An exception holds the list of the cal
 these values, and the answer names the way to the first few. The system converts nothing. The agent does this.
 
 - **Why:** a field can hold a value of any type. A check of the types alone would then refuse each update of a struct.
-- **Rejected:** a conversion by the system. No general rule says what the new data must be.
+- **Rejected:** a conversion by the system alone. No general rule says what the new data must be.
+- **Planned after it:** the update converts the old values, and does not refuse them. The system copies each field that stayed, and the agent writes an
+  expression for the rest ([its plan](../../plan/pending/a-live-program-takes-a-changed-struct.md), which the owner approved on 2026-12-22).
 - **Cost:** one full search for each update that changes a struct.
 
 ## 52. A dictionary gives its entries in the order of the program
@@ -1107,7 +1134,7 @@ then a line for each function of the compiler.
   the text for LLVM with the numbers of the slots, so two stores give one program the same lines and the same bytes.
 - **Rejected:** a line with the name of the slot and the answer `ASK_CODE`. Both have the long numbers of things, which each store draws in another way.
 - **Rejected:** the files `parts` and `block-source` beside the other two. The plan asks for three files, and the text of `source` holds both.
-- **Shown by:** "a clone starts from a seed, and its compiler compiles itself to the same bytes" in [SeedTest.jl](../../test/SeedTest.jl).
+- **Shown by:** "the seed in git starts a clone of this commit" in [CloneTest.jl](../../test/CloneTest.jl), where `write-seed` writes the three files of the store.
 
 ## 82. A clone compiles its server until the compiler gives its own code
 
@@ -1966,9 +1993,9 @@ plan.
   value as stock Julia prints it" of [LanguageTest.jl](../../test/LanguageTest.jl), in `test` and `explain` of both servers before and after a
   rename and in a run of a program in [NewServerTest.jl](../../test/NewServerTest.jl), in a run of a program of the server in Julia in
   [ProgramRunTest.jl](../../test/ProgramRunTest.jl), and in an executable in [BuildTest.jl](../../test/BuildTest.jl); a name outside the table
-  in "a wrong request is an error, and not a result" of [TestRunTest.jl](../../test/TestRunTest.jl); [SeedTest.jl](../../test/SeedTest.jl),
-  which compares the code of one program in two stores; and [CloneTest.jl](../../test/CloneTest.jl), which starts a clone from the seed in git,
-  which has the names.
+  in "a wrong request is an error, and not a result" of [TestRunTest.jl](../../test/TestRunTest.jl); [CloneTest.jl](../../test/CloneTest.jl),
+  which starts a clone from the seed in git, which has the names; and the code of one program in two stores in "two stores build one program
+  with a `provides` about a struct to the same bytes, and the reason has the name of the struct" of [BuildTest.jl](../../test/BuildTest.jl).
 
 ## 115. The report compares a value of an open type by its type and its value, and a call that selects its method is a call of the report
 
@@ -2098,12 +2125,15 @@ one question over the calls of all methods with an input that lists the methods,
 methods and from the facts of the cycles that it calls: the owner, 2026-12-20. The questions and their answers: a proposal.** This replaces the
 rule of step 4 of the conditions, that a summary reads the local facts of each method that its method reaches and never another summary.
 
-- `ASK_ALL_METHODS` is an input: the slots of the methods of the program. `update_program!` gives it one new text for all methods that came or went.
-  It is about the whole program, so no thing holds it. A server that checks a stored program again with another compiler gives it from the
-  things of the program ([OpenProgram.gl](../../server/OpenProgram.gl)), so a check of a compiler without the list gets it too.
+- `ASK_METHOD_GROUPS` and `ASK_GROUP_METHODS` are inputs: the methods of the program are in 256 groups, by the hash of the text of their slots.
+  The first one gives the groups that have a method, and the second one the slots of the methods of a group. `update_program!` gives each group
+  with a method that came or went one new text. The groups are about the whole program, so no thing holds them. A server that checks a stored
+  program again with another compiler gives them from the things of the program ([OpenProgram.gl](../../server/OpenProgram.gl)), so a check of a
+  compiler without the groups gets them too.
 - `ASK_CALLS` gives the methods that a function calls, from the answer about its body.
+- `ASK_GROUP_CALLS` gives the calls of each method of a group.
 - `ASK_CYCLES` gives each set of methods that reach each other through calls, and each method that calls itself. It reads the calls of each
-  method, and of each slot without a definition that a method reaches, such as a method of default values.
+  group, and of each slot without a definition that a method reaches, such as a method of default values.
 - `ASK_CYCLE` gives the cycle of one method, or nothing.
 - `ASK_CYCLE_FACTS` solves the local facts of the methods of one cycle together, with the summary of each method that they call outside of the
   cycle, until no summary changes.
@@ -2142,16 +2172,22 @@ end
 - **Rejected:** one solution of all methods of the program, which each summary reads: an edit of one body then solves the whole program again.
   **Rejected:** cycles that the questions find while they compute. An answer from such a circle has no record, so each edit that can reach it
   computes it again.
-- **Cost:** one more question for each function, for its calls. `ASK_CYCLES` reads one answer for each method, and the questions look through the
-  reads of a computation at each new read, so one computation of the cycles takes the square of the count of the methods in small steps: 650,000
-  for the compiler. A program of 100,000 methods needs the methods in groups, each with the cycles inside it, and a question for the cycles
-  between the groups. `ASK_CYCLE` and each answer above it stay as they are then. A summary that reads other summaries is exact only as far as
-  the calls of `ASK_CALLS` hold each call of the local facts.
+- **The groups: a proposal.** Without them, `ASK_CYCLES` reads one answer for each method. Its record and each comparison of it then have the size of
+  the program: with 10,000 functions, an edit that changes a call paid 45 million instructions for the write and the read of this record. With the
+  groups, `ASK_CYCLES` reads at most 256 answers, and an edit reads the calls of one group. **Rejected:** a question of a group that reads the
+  bodies of its methods. It needs no question for the calls of a method, but each edit of a body then reads all bodies of the group.
+- **Cost:** two more questions for each function: its calls and its cycle. An edit that changes a call computes all cycles from the texts of the
+  groups. With 10,000 functions, an edit that no test reaches and that changes a call costs 34.5 million instructions, and a profile shows about
+  20 million of them in the cycles. It takes 8.4 MB of new values, against 0.33 MB for an edit that keeps the calls, so a search for free memory
+  comes after fewer edits. The search for the cycles reads the calls of the whole program, so its cost grows with the program: a program of
+  100,000 methods needs the cycles inside each group, and a question for the cycles between the groups. `ASK_CYCLE` and each answer above it stay
+  as they are then. A summary that reads other summaries is exact only as far as the calls of `ASK_CALLS` hold each call of the local facts.
 - **Shown by:** "the cycles of calls are data, and a summary reads the summaries of the methods that its method calls" in
   [QuestionTest.jl](../../test/QuestionTest.jl), with a method that calls itself, a cycle through a method of default values, and three edits that
   make a cycle, change a method outside of it and end it. [fact-costs.jl](../../probe/fact-costs.jl) compares the summary of each method of the
-  compiler and each cycle with a solution of its own from the local facts: no difference. "a check by another compiler keeps the list of all
-  methods of the program" in [NewServerTest.jl](../../test/NewServerTest.jl) has the list after such a check and an edit.
+  compiler and each cycle with a solution of its own from the local facts: no difference. "a check by another compiler keeps the
+  methods of the groups of the program" in [NewServerTest.jl](../../test/NewServerTest.jl) has the methods after such a check and an edit. "an edit
+  changes only the groups of the methods that came or went" and "a group has the calls of each of its methods" show the groups.
 
 ## 119. A computation names each answer that it needs, when the names do not come from the answers
 
@@ -2454,6 +2490,32 @@ end
   selects its method: 8 rounds end 542 runs at such a declaration, with the outcome of stock Julia and of an empty store. The comparison
   `questions` compares the fields of each summary and the fact of methods that declare the two words: 8 rounds give no difference in 5,409,253
   answers. The costs are from [declaration-costs.jl](../../probe/declaration-costs.jl).
+
+## 124. The answer of a request shows at most 10,000 bytes of the print of its value
+
+**Built** in step 7 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
+[instance.md](../package/runtime/instance.md)). **The owner, on proposals of the assistant**, on 2026-12-20: the bound, and then the cut in the
+server, so that the names of decision 114 stay as they are. The print of a value stays the print of `repr` in Julia. The answer of `evaluate` shows the whole print when it has at most 10,000 bytes. A longer print shows its first 5,000 bytes, ` ⋯ n bytes ⋯ `
+and its last 4,950 bytes, with whole UTF-8 characters.
+
+- **The time:** the print counts in the processor time of the request. A print that does not end in time stops the request with `time_over`, and
+  the request takes no effect.
+- **The names:** the instance prints the names with the long numbers of things, as
+  [decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table) says, and the server cuts the print after it
+  shows the names of now. A long number has 11 bytes and a name at least 1 byte, so the instance keeps the first and the last 55,022 bytes of
+  the print. It sends them with the bytes of the whole print, and with each name of a type that the print wrote and how often it wrote it. The
+  server finds the size of the whole print with names from these counts, so it looks up each name once.
+- **Why:** the answer is the screen of the agent. The REPL of Julia shows the start and the end of a long text on its screen, in the same form.
+  Code that reads a value gets the whole value, as in Julia. A value whose print never ends, such as a value that holds one part in 2^60 places,
+  stops as Ctrl-C stops the print in the REPL.
+- **Rejected:** a limit in the print itself, as `:limit` of Julia does for an array. The print would then differ from the print of `repr`. Also
+  rejected: no limit. An answer of 155 MB then takes minutes, and an agent can not read it. Also rejected: the names that the agent sees in the
+  instance, with each request, and with `update` or each request for the types below an open type. A kept result would then keep the names of
+  its run, and each new kind of value that prints a name would need its own way into the instance.
+- **Cost:** the instance reads the clock after each 4,096 values that it prints, keeps up to 110,044 bytes of a print and a count for each slot,
+  and sends them to the server. The middle of a long print is not in the answer, and an agent reads it with code.
+- **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
+  shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
 ## Open decisions
 

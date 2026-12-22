@@ -57,7 +57,9 @@ store/giulia build main 'count_words(Vector{String})' count-words
 ## Features
 
 Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans hold the steps, the measures and the reasons.
-[The roadmap](documentation/requirement/delivery-roadmap.md) says how far each plan is.
+[The state of the plans](documentation/requirement/delivery-roadmap.md) says how far each plan is,
+[the map of the plans](documentation/requirement/plan-map.md) shows in pictures which step needs which other one, and
+[the roadmap](plan/pending/the-roadmap.md) has the stages that come next.
 
 | Mark | State |
 | --- | --- |
@@ -78,7 +80,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ✅ | The queries `show`, `uses`, `list` and `compare`, and edits by text with the results of the tests in the answer | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 2 and 3 |
 | ✅ | `giulia run` and instances: a program stays open, an agent evaluates code in it, and it takes the edits of its branch. A changed struct with old values in memory still needs a new start | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 4 and 5 |
 | ✅ | Code of an agent reads and changes the program, with the same functions as the commands | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 6 |
-| 🔶 | The proof and the measures of the tools | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 7, on a branch |
+| 🔶 | The proof and the measures of the tools. The comparison with agents is open | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 7 |
 | ✅ | `giulia explain` names the first call that gives another result than in the last program where the test passed | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 5 |
 | ✅ | The store keeps the version of each C library that a program uses | [the libraries](plan/done/the-store-keeps-the-version-of-each-library.md) |
 
@@ -101,9 +103,11 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ⬜ | A field that is found by its name when the program runs, `getfield`, `hasfield`, `fieldnames` and an own `getproperty`. `rename` lists each use that can mean the field | [fields by name](plan/pending/a-field-is-found-by-its-name.md) |
 | ⬜ | Texts, lists from a rule, regular expressions, and the print of each value as in Julia | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 4 |
 | ⬜ | A library of our own code, small enough for an agent to read, with a test against stock Julia for each function | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 5 |
-| ⬜ | Exceptions, with the report of a fault | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3 |
+| ✅ | `try`, `catch`, `finally`, `throw` and `rethrow()`, and `error` as a throw of an `ErrorException` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 1 |
+| ⬜ | An exception for each fault of the language and for a full stack, the list of the calls, and the report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 2 to 6 |
 | ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
+| 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. Open: the forms of Julia for such a library, which are `Ptr{T}`, `C_NULL`, `Cint`, `unsafe_load`, `unsafe_string` and `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
 
 ### Conditions and facts of a method
 
@@ -112,7 +116,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ✅ | `requires` and `provides`. A broken condition ends the run, and names the condition and the side that broke it. A condition only reads | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), steps 1 to 4 |
 | ✅ | Three levels of checks, which the text of a condition or the option `--safety` sets | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), step 5 |
 | ✅ | The proof of the conditions in 10,000 random edits, their measures, and the conditions of the compiler in its own source | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), step 6 |
-| 🔶 | The summary of each method holds facts that the compiler computes or an agent declares: it terminates, what it writes, its faults, the same result each time, no effect outside the program, no allocation, bounds, no shared state, a fresh result, and the invariants of a struct. The facts about the writes and about an effect outside of the program are done | [the facts](plan/pending/the-summary-of-a-method-holds-its-facts.md), steps 1 to 3 |
+| 🔶 | The summary of each method holds facts that the compiler computes or an agent declares: it terminates, what it writes, its faults, the same result each time, no effect outside the program, no allocation, bounds, no shared state, a fresh result, and the invariants of a struct. Three facts are done: what a method writes, that it has no effect outside of the program, and that it ends | [the facts](plan/pending/the-summary-of-a-method-holds-its-facts.md), steps 1 to 4 of 12 |
+| ⬜ | Named sets of restrictions, such as `Algorithm`. A function, or one method of it, keeps a set, and each edit that leaves the set is an error. A function that comes in as an argument must keep it too | [the restrictions](plan/pending/a-function-keeps-a-set-of-restrictions.md) |
 | ➖ | Conditions that make the code faster, conditions that limit the reach of an edit, and proved conditions | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), stages 2 to 4 |
 
 ### A program that runs
@@ -145,7 +150,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | 🔶 | One table of the measures, and one command that runs them: the time, the memory, the size and the use of the processor, for the compiler, the server and ten programs that stock Julia runs too | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 1 to 4. Step 1 is in work |
 | ⬜ | A guard before each land and a guard of each day keep each gain, with a record of the measures in git and a history of each run | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 5 and 6 |
 | ⬜ | Rounds that remove one cost each, until each program needs at most the time and the memory of stock Julia | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), step 7 |
-| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 10 % of it for one file. So an agent waits for at most 90 s of test work before a land | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. Step 1 is in work |
+| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 13 % of it for one file. So an agent waits for at most 90 s of test work before a land | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. The budget works, and its runs on a quiet machine are open |
 | ⬜ | GitHub runs all test files on a clean machine after each push, with the official Julia and only what this README names | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 3 and 4 |
 | ⬜ | Each night, GitHub runs each random comparison with many rounds and new seeds, and the runs with planted faults. A difference opens an issue | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 5 and 6 |
 
@@ -153,19 +158,19 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 
 | | Feature | Plan |
 | --- | --- | --- |
-| ➖ | The plain parts of the run process are a program of Giulia, which an agent changes with `giulia set` | [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 3 |
-| ➖ | A live program takes an update of a struct, with a conversion of the old values | [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 4 |
-| ➖ | The copy of a live program: an agent tries an edit on a copy, and goes back after a wrong result | [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 5 |
-| ⬜ | The projectured editor runs in Giulia, and an agent develops it from within while it runs | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md); [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 6 |
+| ➖ | The plain parts of the run process are a program of Giulia, which an agent changes with `giulia set` | [the roadmap](plan/pending/the-roadmap.md), stage 3 |
+| ⬜ | A live program, also one that a person started, takes an update of a struct and keeps its data. The system copies what stayed, and the agent writes an expression for the rest | [a live program takes a changed struct](plan/pending/a-live-program-takes-a-changed-struct.md) |
+| ⬜ | The copy of a live program: an agent tries an edit on a copy, and after a wrong result the program and its copy change places | [the copy](plan/pending/an-agent-works-on-a-copy-of-a-live-program.md) |
+| ⬜ | The projectured editor runs in Giulia, and an agent develops it from within while it runs | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md); [the roadmap](plan/pending/the-roadmap.md), stage 6 |
 
 ### Two persons with two stores
 
 | | Feature | Plan |
 | --- | --- | --- |
 | ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
-| ➖ | A team has a common program: a branch that its store moves on the request of a member, after the tests pass in this store | [two stores](plan/pending/two-stores-share-their-programs.md), stage 2 |
-| ➖ | A take brings one function or one library from another program, without the rest of that program | [two stores](plan/pending/two-stores-share-their-programs.md), stage 3 |
-| ➖ | Machine code and the results of tests go with a version, between stores that trust each other | [two stores](plan/pending/two-stores-share-their-programs.md), stage 4 |
+| ➖ | A team has a common program: a branch that its store moves on the request of a member, after the tests pass in this store | [the roadmap](plan/pending/the-roadmap.md), stage 8 |
+| ⬜ | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
+| ➖ | Machine code and the results of tests go with a version, between stores that trust each other | [the roadmap](plan/pending/the-roadmap.md), stage 10 |
 
 No plan covers these yet:
 

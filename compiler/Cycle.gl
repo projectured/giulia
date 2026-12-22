@@ -32,6 +32,27 @@ function compute_calls(program::Program, slot::Int)
     return join_texts(lines, "\n")
 end
 
+# The calls of each method of a group: one block for each method, with the slot of the method in its first line, and the methods that it calls in
+# the next ones. An empty line is between two blocks, which are in the order of the slots.
+function compute_group_calls(program::Program, group::Int)
+    slots = read_lines(program, ask(program, ASK_GROUP_METHODS, group))
+    texts = ask_each(program, ASK_CALLS, slots)
+    if program.needed != 0
+        return ""
+    end
+    lines = String[]
+    for index in 1:length(slots)
+        if index > 1
+            push!(lines, "")
+        end
+        push!(lines, get_text(program.names, slots[index]))
+        if texts[index] != ""
+            push!(lines, texts[index])
+        end
+    end
+    return join_texts(lines, "\n")
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------ the cycles
 
 # The calls of a program. A slot has a place in `slots`, and its calls are the places in `targets` from `starts[place]` to before
@@ -65,14 +86,33 @@ function compute_cycles(program::Program)
 end
 
 # The calls of each method of the program, and of each slot without a definition that a method reaches through calls, such as a method of default
-# values. The slots that the calls add are read in the next round, so a computation without the answers starts again one time for each round.
+# values. The groups give the calls of the methods. The other slots are in no group: they are read in rounds, because each round can name new
+# ones, so a computation without the answers starts again one time for each round.
 function read_call_graph(program::Program)
-    graph = CallGraph(read_lines(program, ask(program, ASK_ALL_METHODS, NAME_MODULE)), Int[], Int[])
-    places = Int[]                           # for each name, the place of its slot in the graph, or 0
-    for index in 1:length(graph.slots)
-        set_slot_place!(places, graph.slots[index], index)
+    graph = CallGraph(Int[], Int[], Int[])
+    texts = ask_each(program, ASK_GROUP_CALLS, read_lines(program, ask(program, ASK_METHOD_GROUPS, NAME_MODULE)))
+    if program.needed != 0
+        return graph
     end
-    first = 1
+    lines = Int[]                            # the names in the lines of all blocks, with a 0 before each block
+    for text in texts
+        push!(lines, 0)
+        append_line_names!(lines, program.names, text)
+    end
+    places = Int[]                           # for each name, the place of its slot in the graph, or 0
+    for index in 2:length(lines)
+        if lines[index - 1] == 0
+            add_slot!(graph, places, lines[index])
+        end
+    end
+    first = length(graph.slots) + 1
+    for index in 2:length(lines)
+        if lines[index - 1] == 0
+            push!(graph.starts, length(graph.targets) + 1)
+        elseif lines[index] != 0
+            add_target!(graph, places, lines[index])
+        end
+    end
     while first <= length(graph.slots)
         asked = Int[]
         for index in first:length(graph.slots)
@@ -86,16 +126,40 @@ function read_call_graph(program::Program)
         for text in texts
             push!(graph.starts, length(graph.targets) + 1)
             for called in read_lines(program, text)
-                if get_slot_place(places, called) == 0
-                    push!(graph.slots, called)
-                    set_slot_place!(places, called, length(graph.slots))
-                end
-                push!(graph.targets, get_slot_place(places, called))
+                add_target!(graph, places, called)
             end
         end
     end
     push!(graph.starts, length(graph.targets) + 1)
     return graph
+end
+
+# Add the numbers of the names in the lines of a text to a list, and 0 for an empty line.
+function append_line_names!(lines::Vector{Int}, names::TextTable, text::String)
+    first = 1
+    for index in 1:(ncodeunits(text) + 1)
+        if index > ncodeunits(text) || get_byte(text, index) == 10
+            if index > first
+                push!(lines, get_number!(names, get_text_part(text, first, index - 1)))
+            else
+                push!(lines, 0)
+            end
+            first = index + 1
+        end
+    end
+end
+
+function add_slot!(graph::CallGraph, places::Vector{Int}, slot::Int)
+    push!(graph.slots, slot)
+    set_slot_place!(places, slot, length(graph.slots))
+end
+
+# Add a call to the newest slot that has a start. A called slot that the graph does not have yet comes to its end.
+function add_target!(graph::CallGraph, places::Vector{Int}, called::Int)
+    if get_slot_place(places, called) == 0
+        add_slot!(graph, places, called)
+    end
+    push!(graph.targets, get_slot_place(places, called))
 end
 
 function set_slot_place!(places::Vector{Int}, name::Int, place::Int)

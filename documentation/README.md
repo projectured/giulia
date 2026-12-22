@@ -12,7 +12,7 @@ the question that it answers.
 | know what Giulia is, in ten minutes | [concepts.md](design/concepts.md) |
 | write a program with Giulia | [setup-guide.md](guide/setup-guide.md), then [command-reference.md](guide/command-reference.md) and [language.md](package/compiler/language.md) |
 | change Giulia | [orientation.md](guide/orientation.md) |
-| know what is built and what comes next | [delivery-roadmap.md](requirement/delivery-roadmap.md) |
+| know what is built and what comes next | [delivery-roadmap.md](requirement/delivery-roadmap.md), and [plan-map.md](requirement/plan-map.md) for the pictures |
 
 ## The folders
 
@@ -40,6 +40,7 @@ The structure is that of the documentation of
 | [product-vision.md](requirement/product-vision.md) | why | Which problem does Giulia solve, and for whom? |
 | [accepted-requirements.md](requirement/accepted-requirements.md) | what | What must the system do, who asked for it, and what is true today? |
 | [delivery-roadmap.md](requirement/delivery-roadmap.md) | what | What is built, what is in work, and what comes next? |
+| [plan-map.md](requirement/plan-map.md) | what | Which step of a plan needs which other step, and what can start now? |
 
 ### design/
 

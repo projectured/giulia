@@ -5,7 +5,13 @@ mutable struct FunctionChecker
     program::Program
     slot::Int
     tree::Node
-    variables::Vector{Int}                   # the names; 0 after the loop of a variable, and for a number that a loop counts with
+    variables::Vector{Int}                   # the names; 0 after the scope of a variable, and for a number that a loop counts with
+    variable_depths::Vector{Int}             # the scope of each variable: 0 for the function, 1 for a scope in it, and so on
+    open_scopes::Vector{Int}                 # the numbers of the scopes around the statement that the check reads, from the outermost: the
+                                             # node of a loop, and the node of a block of a `try`
+    scopes::Vector{Int}                      # the number of each scope in the function; empty until a new variable in one of them needs the names
+    scope_names::Vector{Vector{Int}}         # the names that the function and then each scope of `scopes` assign outside the scopes in them
+    argument_types::Vector{Int}              # the type of each argument in the signature; the arguments are the first variables
     variable_types::Vector{Int}              # the whole type of each variable: the type of all its values; 0 when an error hides it
     now_types::Vector{Int}                   # the type of each variable now, or 0 when it is its whole type
     known_types::Vector{Int}                 # the whole types that the last pass of the check found, which the variables start with
@@ -334,8 +340,8 @@ end
 const CHECK_LIMIT = 4
 
 function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool, known_types::Vector{Int})
-    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], known_types, Int[], Int[], Layout[], Int[], Int[], String[], 0, 0, 0, Int[], Int[],
-                           is_request, 0, 0, 0, Int[], String[])
+    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Layout[], Int[], Int[],
+                           String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, Int[], String[])
 end
 
 function check_function(program::Program, slot::Int, tree::Node)
@@ -386,7 +392,7 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
             end
             check_fits!(checker, typed.children[2], type, combine_texts([user, get_text(program.names, typed.name)]))
         end
-        add_variable!(checker, typed.name, type)
+        add_argument!(checker, typed.name, type)
     end
     check_default_methods!(checker, tree)
     body = tree.children[3]
@@ -404,8 +410,8 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
     check_result_conditions!(checker)
     if is_test_method(program, slot, tree)
         if checker.result_type != 0 && checker.result_type != NAME_BOOL
-            type = get_text(program.names, checker.result_type)
-            add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", type]))
+            result_name = get_text(program.names, checker.result_type)
+            add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", result_name]))
         end
     end
     return checker
@@ -446,10 +452,21 @@ function add_variable!(checker::FunctionChecker, name::Int, type::Int)
         whole = checker.known_types[index]
     end
     push!(checker.variables, name)
+    push!(checker.variable_depths, length(checker.open_scopes))
     push!(checker.variable_types, whole)
     push!(checker.now_types, 0)
     push!(checker.whole_reads, 0)
     return index
+end
+
+# Add the variable of the next argument. At the start of the method, it has the type of the signature, also when it gets values of other types later.
+function add_argument!(checker::FunctionChecker, name::Int, type::Int)
+    requires(length(checker.argument_types) == length(checker.variables))
+    variable = add_variable!(checker, name, type)
+    push!(checker.argument_types, type)
+    if checker.variable_types[variable] != type
+        checker.now_types[variable] = type
+    end
 end
 
 # The type of a variable now. A read of the whole type is kept, so that the check runs again when the type grows later.
@@ -578,12 +595,22 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)
         add_request_value!(checker, statement, NAME_NOTHING)
     elseif statement.kind == NODE_WHILE
         check_while!(checker, statement)
+    elseif statement.kind == NODE_TRY
+        check_try!(checker, statement)
     elseif statement.kind == NODE_FOR
         check_for!(checker, statement)
     elseif statement.kind == NODE_CALL
         statement.type = find_call_type!(checker, statement)
     elseif statement.kind == NODE_C_CALL
         statement.type = find_c_call_type!(checker, statement)
+    elseif statement.kind == NODE_VALUE_CALL
+        find_value_type!(checker, statement)
+    elseif statement.kind == NODE_CLOSURE
+        find_value_type!(checker, statement)
+        # The other uses of the name are no errors of their own.
+        if find_checked_variable(checker, statement.name) == 0
+            add_assigned_variable!(checker, statement.name, 0)
+        end
     elseif statement.kind == NODE_REQUIRES
         check_type_of!(checker, statement.children[1], NAME_BOOL, "`requires`")
     elseif statement.kind == NODE_DECLARES
@@ -698,15 +725,18 @@ function check_result_conditions!(checker::FunctionChecker)
         if statement.kind == NODE_PROVIDES
             # A `provides` runs at each end of the function, so each argument has its whole type.
             variables = checker.variables
+            variable_depths = checker.variable_depths
             variable_types = checker.variable_types
             now_types = checker.now_types
             whole_reads = checker.whole_reads
             checker.variables = Int[]
+            checker.variable_depths = Int[]
             checker.variable_types = Int[]
             checker.now_types = Int[]
             checker.whole_reads = Int[]
             for index in 1:argument_count
                 push!(checker.variables, variables[index])
+                push!(checker.variable_depths, 0)
                 push!(checker.variable_types, variable_types[index])
                 push!(checker.now_types, 0)
                 push!(checker.whole_reads, whole_reads[index])
@@ -719,6 +749,7 @@ function check_result_conditions!(checker::FunctionChecker)
                     type = 0
                 end
                 push!(checker.variables, statement.name)
+                push!(checker.variable_depths, 0)
                 push!(checker.variable_types, type)
                 push!(checker.now_types, 0)
                 push!(checker.whole_reads, 0)
@@ -728,6 +759,7 @@ function check_result_conditions!(checker::FunctionChecker)
                 whole_reads[index] = checker.whole_reads[index]
             end
             checker.variables = variables
+            checker.variable_depths = variable_depths
             checker.variable_types = variable_types
             checker.now_types = now_types
             checker.whole_reads = whole_reads
@@ -762,13 +794,118 @@ function move_errors_before!(checker::FunctionChecker, first::Int, node::Int)
     checker.error_messages = messages
 end
 
-# A variable that gets its first value in a loop is a variable of this loop. Julia makes a new one in each pass, and the reader
-# accepts no read that could see the old one.
-function check_loop_body!(checker::FunctionChecker, block::Node, variable_count::Int)
-    check_statements!(checker, block)
-    for index in (variable_count + 1):length(checker.variables)
-        checker.variables[index] = 0
+# A loop is a scope, and so is each block of a `try`. A variable that only the scope assigns is a variable of the scope, and so is the variable of
+# a `for`: Julia makes a new one in each pass, and the reader accepts no read that could see the old one. `type` is the type of the variable of a `for`.
+function check_loop_body!(checker::FunctionChecker, loop::Node, type::Int)
+    variable_count = length(checker.variables)
+    push!(checker.open_scopes, loop.number)
+    if loop.kind == NODE_FOR
+        loop.target = add_variable!(checker, loop.name, type)
+        # The variable after the one of the loop counts the passes.
+        add_variable!(checker, 0, NAME_INT)
     end
+    check_statements!(checker, loop.children[2])
+    leave_scope!(checker, variable_count)
+end
+
+# Check a block of a `try`.
+function check_scope!(checker::FunctionChecker, block::Node)
+    variable_count = length(checker.variables)
+    push!(checker.open_scopes, block.number)
+    check_statements!(checker, block)
+    leave_scope!(checker, variable_count)
+end
+
+# Take the innermost scope from the open ones. `variable_count` is how many variables there were at its start. A new variable of a scope around
+# it stays.
+function leave_scope!(checker::FunctionChecker, variable_count::Int)
+    depth = length(checker.open_scopes)
+    for index in (variable_count + 1):length(checker.variables)
+        if checker.variable_depths[index] >= depth
+            checker.variables[index] = 0
+        end
+    end
+    pop!(checker.open_scopes)
+end
+
+# Add a variable for a name that an assignment or a `catch` gives its first value, to the scope that Julia finds for it.
+function add_assigned_variable!(checker::FunctionChecker, name::Int, type::Int)
+    variable = add_variable!(checker, name, type)
+    checker.variable_depths[variable] = find_variable_depth!(checker, name)
+    return variable
+end
+
+# The scope of a new variable, as Julia finds it: the outermost open scope that assigns its name outside the scopes in it, or else the innermost one.
+function find_variable_depth!(checker::FunctionChecker, name::Int)
+    depth = length(checker.open_scopes)
+    if depth == 0
+        return 0
+    elseif length(checker.scope_names) == 0
+        push!(checker.scope_names, Int[])
+        add_scope_names!(checker, checker.tree.children[3], 1)
+    end
+    if has_number(checker.scope_names[1], name)
+        return 0
+    end
+    for index in 1:(depth - 1)
+        place = find_scope_place(checker, checker.open_scopes[index])
+        if place != 0 && has_number(checker.scope_names[place], name)
+            return index
+        end
+    end
+    return depth
+end
+
+# Add the names that a part of the code assigns to the names of the scope at `place` in `scope_names`. An `if` is no scope, so its branches
+# count. A loop is a scope, but its values or its test belong to the scope around it. The name of a `catch` belongs to its block.
+function add_scope_names!(checker::FunctionChecker, node::Node, place::Int)
+    if node.kind == NODE_FOR || node.kind == NODE_WHILE
+        add_scope_names!(checker, node.children[1], place)
+        add_scope!(checker, node, node.children[2], 0)
+        return
+    elseif node.kind == NODE_TRY
+        for index in 1:length(node.children)
+            name = 0
+            if index == 2
+                name = node.name
+            end
+            add_scope!(checker, node.children[index], node.children[index], name)
+        end
+        return
+    end
+    if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME
+        add_scope_name!(checker, node.children[1].name, place)
+    end
+    for child in node.children
+        add_scope_names!(checker, child, place)
+    end
+end
+
+# Add the scope of a node with the names that its block assigns, and with one more name, or 0 for none.
+function add_scope!(checker::FunctionChecker, scope::Node, block::Node, name::Int)
+    push!(checker.scopes, scope.number)
+    push!(checker.scope_names, Int[])
+    place = length(checker.scope_names)
+    if name != 0
+        add_scope_name!(checker, name, place)
+    end
+    add_scope_names!(checker, block, place)
+end
+
+function add_scope_name!(checker::FunctionChecker, name::Int, place::Int)
+    if !has_number(checker.scope_names[place], name)
+        push!(checker.scope_names[place], name)
+    end
+end
+
+# The place in `scope_names` of the names of the scope with a number, or 0.
+function find_scope_place(checker::FunctionChecker, scope::Int)
+    for index in 1:length(checker.scopes)
+        if checker.scopes[index] == scope
+            return index + 1
+        end
+    end
+    return 0
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- the type of now
@@ -798,13 +935,53 @@ function check_if!(checker::FunctionChecker, node::Node)
     end
 end
 
+# A `try`, its `catch` and its `finally` are scopes, as a loop is. The `catch` and the `finally` can start at each place of the blocks before them,
+# so each variable that these blocks assign has its whole type there and after the `try`. The variable of the `catch` gets the exception, whose type
+# is `Any`; when the function has a variable with its name, as in Julia, this variable gets it.
+function check_try!(checker::FunctionChecker, node::Node)
+    before = copy(checker.now_types)
+    check_scope!(checker, node.children[1])
+    restore_types!(checker, before)
+    forget_assigned_types!(checker, node.children[1])
+    catch_block = node.children[2]
+    if catch_block.kind == NODE_BLOCK
+        variable_count = length(checker.variables)
+        push!(checker.open_scopes, catch_block.number)
+        if node.name != 0
+            variable = find_checked_variable(checker, node.name)
+            if variable == 0
+                variable = add_assigned_variable!(checker, node.name, NAME_ANY)
+            elseif checker.variable_types[variable] == 0
+                checker.variable_types[variable] = NAME_ANY
+            else
+                checker.variable_types[variable] = join_types(checker.program, checker.variable_types[variable], NAME_ANY)
+            end
+            node.target = variable
+            checker.now_types[variable] = NAME_ANY
+        end
+        check_statements!(checker, catch_block)
+        leave_scope!(checker, variable_count)
+    end
+    restore_types!(checker, before)
+    forget_assigned_types!(checker, catch_block)
+    if node.target != 0
+        checker.now_types[node.target] = 0
+    end
+    check_scope!(checker, node.children[3])
+    restore_types!(checker, before)
+    forget_assigned_types!(checker, node)
+    if node.target != 0
+        checker.now_types[node.target] = 0
+    end
+end
+
 # At the start of a loop and after it, each variable that the loop assigns has its whole type.
 function check_while!(checker::FunctionChecker, node::Node)
     forget_assigned_types!(checker, node.children[2])
     check_type_of!(checker, node.children[1], NAME_BOOL, "`while`")
     before = copy(checker.now_types)
     set_test_types!(checker, node.children[1], true)
-    check_loop_body!(checker, node.children[2], length(checker.variables))
+    check_loop_body!(checker, node, 0)
     restore_types!(checker, before)
 end
 
@@ -892,22 +1069,26 @@ end
 function leaves_statement(node::Node)::Bool
     if node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
         return true
-    elseif node.kind == NODE_CALL && node.name == NAME_ERROR
+    elseif node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW)
         return true
     elseif node.kind == NODE_IF
         return leaves_block(node.children[2]) && leaves_block(node.children[3])
+    elseif node.kind == NODE_TRY
+        catch_block = node.children[2]
+        finally_block = node.children[3]
+        return leaves_block(node.children[1]) && (catch_block.kind != NODE_BLOCK || leaves_block(catch_block)) ||
+               finally_block.kind == NODE_BLOCK && leaves_block(finally_block)
     elseif node.kind == NODE_WHILE
         return is_endless(node) && !has_break(node.children[2])
     end
     return false
 end
 
-# The variable after the one of the loop counts the passes.
+# The values of a `for` belong to the scope around the loop.
 function check_for!(checker::FunctionChecker, node::Node)
     values = node.children[1]
     forget_assigned_types!(checker, node.children[2])
     before = copy(checker.now_types)
-    variable_count = length(checker.variables)
     type = NAME_INT
     if values.kind == NODE_CALL && values.name == NAME_COLON
         check_type_of!(checker, values.children[1], NAME_INT, "`for`")
@@ -915,9 +1096,7 @@ function check_for!(checker::FunctionChecker, node::Node)
     else
         type = find_element_type!(checker, values, "`for`", true)
     end
-    node.target = add_variable!(checker, node.name, type)
-    add_variable!(checker, 0, NAME_INT)
-    check_loop_body!(checker, node.children[2], variable_count)
+    check_loop_body!(checker, node, type)
     restore_types!(checker, before)
 end
 
@@ -958,7 +1137,7 @@ function check_assignment!(checker::FunctionChecker, node::Node)
     type = find_value_type!(checker, node.children[2])
     variable = find_checked_variable(checker, target.name)
     if variable == 0
-        variable = add_variable!(checker, target.name, 0)
+        variable = add_assigned_variable!(checker, target.name, 0)
     end
     node.target = variable
     whole = checker.variable_types[variable]
@@ -1123,6 +1302,12 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         end
     elseif node.kind == NODE_C_CALL
         type = find_c_call_type!(checker, node)
+    elseif node.kind == NODE_CLOSURE
+        add_check_error!(checker, node, "a function inside another one is not in the language yet")
+    elseif node.kind == NODE_VALUE_CALL
+        add_check_error!(checker, node, "the call of a value is not in the language yet")
+    elseif node.kind == NODE_TYPED_VALUE
+        add_check_error!(checker, node, "the type of a value, as `value::Type`, is not in the language yet")
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         type = find_operation_type!(checker, node)
     else
@@ -1580,8 +1765,14 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     end
     if node.name == NAME_HASMETHOD
         return find_question_type!(checker, node)
+    elseif node.name == NAME_RETHROW
+        return NAME_NOTHING
     end
     first = node.children[1]
+    if node.name == NAME_THROW
+        find_value_type!(checker, first)
+        return NAME_NOTHING
+    end
     if node.name == NAME_OBJECTID
         find_value_type!(checker, first)
         return NAME_UINT64

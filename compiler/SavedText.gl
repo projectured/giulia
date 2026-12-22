@@ -131,7 +131,7 @@ end
 
 # The same form as that of `print_definitions`. `things` are those with a text. With `is_for_file`, each one has its number.
 function print_group(bound::BoundProgram, group::Int, things::Vector{Int}, is_for_file::Bool)
-    printer = Printer(bound.program.names, Note[], UInt8[], 0, 0, false)
+    printer = make_printer(bound.program.names, Note[])
     comment = get_group_comment(bound, group)
     if comment != ""
         print_comment_lines!(printer, comment)

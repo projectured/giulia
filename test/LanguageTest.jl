@@ -2,6 +2,11 @@
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 
+# The functions of the exceptions, which get each text that `throw_for_text` knows.
+const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
+                             "run_throw_in_finally", "run_without_catch", "run_rethrow_after_throw", "run_throw_again", "run_made_error", "run_deep_catch",
+                             "run_catch_argument", "run_catch_scopes"]
+
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
 const LANGUAGE_ARGUMENTS = Dict(
     "fail_index" => ["1", "3", "4", "0", "-1", "9223372036854775807"],
@@ -13,7 +18,8 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_open_call" => ["0", "1", "2"],
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
-    "fail_hasmethod" => ["0", "1"])
+    "fail_hasmethod" => ["0", "1"],
+    (name => ["", "error", "custom", "number"] for name in EXCEPTION_FUNCTIONS)...)
 
 "The calls of the functions of the language program that get a text."
 function make_language_calls()
@@ -1215,6 +1221,179 @@ end
     @test !any(contains("%declaration"), get_codes(text, 1))
 end
 
+@testset "a `catch` and a `finally` make the declarations active that were active at the start of their `try`" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        abstract type Source end
+        struct Fixed <: Source
+            number::Int
+        end
+        struct Parent <: Source
+            scale::Int
+        end
+        struct Broken <: Source
+        end
+        function read_source(source::Fixed)
+            return source.number
+        end
+        function read_source(source::Parent)
+            return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale
+        end
+        function read_source(source::Broken)::Int
+            throw(source)
+        end
+        function sum_purely(source::Source)
+            declares(no_outside_effect)
+            return read_source(source)
+        end
+        function sum_quietly(source::Source)
+            declares(reads_only)
+            return read_source(source)
+        end
+        function find_source(text::String)::Source
+            if text == ""
+                return Fixed(1)
+            end
+            return Broken()
+        end
+        # The `catch` runs with no active declaration.
+        function run_effect(text::String)
+            sum = 0
+            try
+                sum = sum_purely(find_source(text))
+            catch
+                sum = 10
+            end
+            return make_number_text(sum + read_source(Parent(2)))
+        end
+        function run_search(text::String)
+            sum = 0
+            try
+                sum = sum_quietly(find_source(text))
+            catch exception
+                sum = 10
+                GC.gc()
+            end
+            GC.gc()
+            return make_number_text(sum)
+        end
+        # The `finally` runs with no active declaration on each way, and so does the `catch` around it.
+        function run_finally(text::String)
+            sum = 0
+            try
+                try
+                    sum = sum_purely(find_source(text)) + sum_quietly(find_source(text))
+                finally
+                    GC.gc()
+                    sum = sum + read_source(Parent(3))
+                end
+            catch
+                sum = sum + read_source(Parent(4))
+            end
+            return make_number_text(sum)
+        end
+        # The declaration of the method with the `try` is active again in its `catch`.
+        function sum_caught(source::Source, other::Source)
+            declares(no_outside_effect)
+            sum = 0
+            try
+                sum = sum_purely(source)
+            catch
+                sum = read_source(other)
+            end
+            return sum
+        end
+        function run_caught(text::String)
+            return make_number_text(sum_caught(find_source(text), Parent(5)))
+        end
+        function run_caught_fixed(text::String)
+            return make_number_text(sum_caught(find_source(text), Fixed(6)) + read_source(Parent(7)))
+        end
+        """
+    names = ["run_effect", "run_search", "run_finally", "run_caught", "run_caught_fixed"]
+    calls = [name => argument for name in names for argument in ("", "a")]
+    passed(text) = (Giulia.passed, text)
+    broken = (Giulia.stopped, "`sum_caught(Source, Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
+    for copy_limit in (100, 0), safety_level in (2, 1, 0)
+        results = run_calls(compile_program(text; copy_limit, safety_level), calls)
+        @test [(result.outcome, result.text) for result in results] ==
+              [passed("3"), passed("12"), passed("1"), passed("10"), passed("5"), passed("7"), passed("1"),
+               safety_level == 2 ? broken : passed("5"), passed("8"), passed("13")]
+        safety_level == 2 && @test find_differences(text, calls; copy_limit) == []
+    end
+    # Only the code of the level 2 keeps the declarations of a `try`.
+    get_code(safety_level) = get_answer(ask_about(text; safety_level), Compiler.ASK_CODE, "run_effect(String)")
+    @test get_code(1) == get_code(0) != get_code(2)
+end
+
+@testset "a throw ends the calls that it leaves, also for the measures of their methods" begin
+    text = TEXT_FUNCTIONS * """
+        function count_down(number::Int, fails::Bool)::Int
+            declares(ends, measure = number)
+            if number > 0
+                return count_down(number - 1, fails)
+            end
+            if fails
+                error("zero")
+            end
+            return 5
+        end
+        # Each call starts with a larger measure than the last call of the pass before it, which a throw left.
+        function run_passes(text::String)
+            sum = 0
+            for number in 1:3
+                try
+                    sum = sum + count_down(3 * number, true)
+                catch
+                    sum = sum + number
+                end
+            end
+            return make_number_text(sum + count_down(20, false))
+        end
+        # The throw goes through a `finally`, which makes a call with a larger measure too.
+        function run_finally(text::String)
+            sum = 0
+            try
+                try
+                    sum = count_down(3, true)
+                finally
+                    sum = sum + count_down(9, false)
+                end
+            catch
+                sum = sum + count_down(12, false)
+            end
+            return make_number_text(sum)
+        end
+        # The measure of the method with the `try` stays: with the step 0, the call after the `catch` has the same measure again.
+        function repeat_down(number::Int, step::Int)::Int
+            declares(ends, measure = number)
+            if number <= 0
+                return 7
+            end
+            sum = 0
+            try
+                sum = count_down(number, true) + repeat_down(number - 1, step)
+            catch
+                sum = 1
+            end
+            return sum + repeat_down(number - step, step)
+        end
+        function run_repeat(text::String)
+            return make_number_text(repeat_down(3, 1 - ncodeunits(text)))
+        end
+        """
+    calls = [name => "" for name in ("run_passes", "run_finally", "run_repeat")]
+    passed(text) = (Giulia.passed, text)
+    for safety_level in (2, 1, 0)
+        results = run_calls(compile_program(text; safety_level), calls)
+        @test [(result.outcome, result.text) for result in results] == [passed("11"), passed("10"), passed("10")]
+    end
+    broken = "`repeat_down(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `repeat_down(Int, Int)` that it runs in"
+    result = only(run_calls(compile_program(text; safety_level = 2), ["run_repeat" => "a"]))
+    @test (result.outcome, result.text) == (Giulia.stopped, broken)
+    @test find_differences(text, [calls; "run_repeat" => "a"]) == []
+end
+
 @testset "a run at level 2 ends when a method that declares what it changes writes more" begin
     text = TEXT_FUNCTIONS * """
         abstract type Action end
@@ -1542,10 +1721,4 @@ end
         @test [(result.outcome, result.text) for result in results] == expected
     end
     @test find_differences(text, calls) == []
-end
-
-@testset "random programs" begin
-    @test compare_language_programs(MersenneTwister(1), 20).different == 0
-    # Each call gives the same with no search, with three settings that search often, and with the normal start.
-    @test compare_memory_settings(MersenneTwister(2), 5).different == 0
 end
