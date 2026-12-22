@@ -220,7 +220,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   1. *The probe,* before any other code. **Done on 2026-12-22, [section 14](#14-the-results-of-the-probe).** The assistant writes a set for 50 methods of the compiler, at random with a fixed seed, from their names, arguments and
      comments, without their bodies. The probe then compares each set with the facts, for each word: right, broken by the method, or true but not shown by the
      compiler. This measures the assumption that an agent knows which set is enough.
-  2. *The text and the store:* the three forms, the part `keeps`, its merge, and the computed table `contents`.
+  2. *The text and the store:* the three forms, the part `keeps`, its merge, and the computed table `contents`. **Done on 2026-12-22, [section 15](#15-the-text-and-the-store-as-built).**
   3. *The rule:* the mark of a promise in the summary, the fact `exact_types`, the rule with its errors, and `explain --facts`.
   4. *The proof,* the measures and the seed.
 
@@ -327,3 +327,16 @@ adds `ends` to a method where the end matters.
 
 - **Rejected:** a measure counts for this one word, although only level 2 checks it. More methods can then keep `ends`, but the set rests on a promise, against P3.
 - **Rejected:** the word comes only when stage 4 of the conditions can prove a measure. The methods whose end the compiler shows today then have no word for it.
+
+## 15. The text and the store, as built
+
+- **A `keeps` is the last part of the start of a body,** after each condition and each `declares`, and a method has at most one. A comment above it belongs to it.
+- **A set has a layout, as a struct has.** The layout holds only its errors, so an error of a set stands at the set, and each set and each method that names it waits for it
+  (`blocked_by`). The errors are an unknown name, a name of another kind, and a set that holds itself.
+- **A word of the language wins over a name of the program** in a `keeps` and in a set, so no set can have the name of a word. The words are no uses of a thing, and the names of
+  sets are, so `rename` changes them and `uses` finds them.
+- **A set is no value.** An expression that reads one gets an error that names the `keeps`.
+- **A method with keywords has no `keeps` yet,** as it has no condition and no `declares`.
+- **The store** has one more column in `contents`, in its key too, and the version 107. The merge has the part `PART_KEEPS`: two branches that change the `keeps` of one method in
+  two ways are a conflict in this part, and an edit of the body on one side comes together with an edit of the `keeps` on the other side.
+- **Stock Julia** runs a program without its `keeps` and its sets, as it does without its `declares`.

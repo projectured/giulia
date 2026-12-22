@@ -1,5 +1,5 @@
-# The fields of a struct, and its type in LLVM. A function that uses a struct reads its layout. An abstract type has a layout without fields, so
-# that the errors of its definition reach the store as those of a struct.
+# The fields of a struct, and its type in LLVM. A function that uses a struct reads its layout. An abstract type and a set of restrictions have a
+# layout without fields, so that the errors of their definitions reach the store as those of a struct.
 #
 # A value of a struct that can not change is its fields. A value of a struct that can change is the address of its fields, and so a
 # text and an array are addresses too.
@@ -13,7 +13,7 @@ mutable struct Layout
     field_types::Vector{Int}
     fields_type::String                      # the type of LLVM for the fields
     has_data::Bool                           # whether a value has any byte
-    is_abstract::Bool                        # the layout of an abstract type
+    is_abstract::Bool                        # the layout of an abstract type or of a set of restrictions, of which no value is
 end
 
 function make_layout(is_mutable::Bool)
@@ -32,10 +32,15 @@ function get_layout_type(layout::Layout)
     return layout.fields_type
 end
 
-# The layout of the struct or the abstract type with a name, as a text, or "" when there is none.
+# The layout of the struct, the abstract type or the set of restrictions with a name, as a text, or "" when there is none.
 function compute_layout(program::Program, name::Int)
     tree = ask_tree(program, name)
-    if !is_type_definition(tree)
+    if is_restriction_set(tree)
+        layout = make_layout(false)
+        layout.is_abstract = true
+        check_restriction_set!(program, layout, tree.children[1], name)
+        return write_layout(program, layout)
+    elseif !is_type_definition(tree)
         return ""
     end
     layout = make_layout(tree.kind == NODE_MUTABLE_STRUCT)

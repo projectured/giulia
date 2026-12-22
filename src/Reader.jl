@@ -26,9 +26,8 @@ read_definitions(text::String) = @lock COMPILER_LOCK begin
 end
 
 "The text of a definition with its side parts, as `compiler/Condition.gl` joins its parts."
-join_definition(content::String, requires::String, provides::String, declares::String) =
-    isempty(requires) && isempty(provides) && isempty(declares) ? content :
-    @lock COMPILER_LOCK Compiler.join_side_texts(get_reader_names(), content, [requires, provides, declares])
+join_definition(content::String, side_parts::String...) =
+    all(isempty, side_parts) ? content : @lock COMPILER_LOCK Compiler.join_side_texts(get_reader_names(), content, collect(side_parts))
 
 # The names of the last texts. A program has many contents, and each one is a text, so they share one table. A table holds the memory of
 # each text that it read, so a new one comes after some texts.

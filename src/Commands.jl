@@ -424,7 +424,7 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
 end
 
 describe_conflict(conflict::MergeConflict) =
-    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares")[conflict.part], from = conflict.source, into = conflict.target)
+    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares", "keeps")[conflict.part], from = conflict.source, into = conflict.target)
 
 "Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
 function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)

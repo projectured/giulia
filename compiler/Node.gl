@@ -17,7 +17,7 @@ const NODE_CALL = 13                         # the arguments; `name` is a functi
 const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
-const NODE_CONSTANT = 17                     # its value, which is a number, a `Bool`, a character, a symbol or a text
+const NODE_CONSTANT = 17                     # its value, which is a number, a `Bool`, a character, a symbol, a text or a set of restrictions
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one
 const NODE_EMPTY_ARRAY = 20                  # the type of its elements
@@ -46,6 +46,9 @@ const NODE_CLOSURE = 41                      # a function inside another one: it
                                              # is the name of a local function, which is a statement, or 0 for a value such as `x -> x + 1`
 const NODE_VALUE_CALL = 42                   # the call of a value, as `cell.compute(x)`, or as `f(x)` where `f` is a variable: the value, and what it gets
 const NODE_TYPED_VALUE = 43                  # `value::Type`: the value, and the type
+const NODE_KEEPS = 48                        # the restrictions that a method keeps, after its declarations: each child is a name, which is a word
+                                             # of the language or a constant with a set
+const NODE_RESTRICTIONS = 49                 # a set of restrictions, as the value of a constant; the children are those of a `NODE_KEEPS`
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

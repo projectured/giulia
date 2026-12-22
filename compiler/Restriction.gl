@@ -1,0 +1,76 @@
+# The restrictions that a method keeps. A restriction is a fact of a method that must be a yes, and its word is the one that `declares` uses for this
+# yes. A set is a constant, as `const Algorithm = restrictions(no_outside_effect, exact_types)`, and it can hold other sets. A method names words and
+# sets in its `keeps`.
+
+# The fact that a restriction names with its word, or 0 for a text that is no restriction of the language.
+function find_restricted_fact(word::String)
+    fact = find_declared_fact(word)
+    if fact != 0 && get_declared_value(word) != FACT_YES
+        return 0
+    end
+    return fact
+end
+
+function is_restriction_word(word::String)
+    return find_restricted_fact(word) != 0
+end
+
+# Whether a definition is a constant with a set of restrictions.
+function is_restriction_set(tree::Node)
+    if tree.kind != NODE_CONSTANT
+        return false
+    end
+    value = tree.children[1]
+    return value.kind == NODE_RESTRICTIONS
+end
+
+# Check a set of restrictions: each name is a word of the language or another set, and the set is not in itself. A set in it with an error is the
+# obstacle of the set.
+function check_restriction_set!(program::Program, layout::Layout, node::Node, name::Int)
+    for restriction in node.children
+        if is_restriction_word(get_text(program.names, restriction.name))
+            continue
+        elseif !is_restriction_set(ask_tree(program, restriction.name))
+            add_layout_error!(layout, restriction, describe_missing_set(program, restriction.name))
+        elseif has_number(list_inner_sets(program, restriction.name), name)
+            add_layout_error!(layout, restriction, combine_texts([get_text(program.names, name), " holds itself"]))
+        elseif layout.obstacle == 0 && !is_layout_valid(ask_layout(program, restriction.name))
+            layout.obstacle = restriction.name
+        end
+    end
+end
+
+# A set and each set that it holds, also through another one. Each one is in the list one time, so a circle of sets has an end here.
+function list_inner_sets(program::Program, name::Int)
+    sets = [name]
+    index = 1
+    while index <= length(sets)
+        tree = ask_tree(program, sets[index])
+        for restriction in tree.children[1].children
+            other = restriction.name
+            if !is_restriction_word(get_text(program.names, other)) && !has_number(sets, other) && is_restriction_set(ask_tree(program, other))
+                push!(sets, other)
+            end
+        end
+        index = index + 1
+    end
+    return sets
+end
+
+function describe_missing_set(program::Program, name::Int)
+    return describe_missing_thing(program, name, "there is no restriction and no set ", "set of restrictions")
+end
+
+# Check the names in the `keeps` of a method. A set with an error is the obstacle of the method.
+function check_kept_sets!(checker::FunctionChecker, statement::Node)
+    program = checker.program
+    for restriction in statement.children
+        if is_restriction_word(get_text(program.names, restriction.name))
+            continue
+        elseif !is_restriction_set(ask_tree(program, restriction.name))
+            add_check_error!(checker, restriction, describe_missing_set(program, restriction.name))
+        elseif checker.obstacle == 0 && !is_layout_valid(ask_layout(program, restriction.name))
+            checker.obstacle = restriction.name
+        end
+    end
+end

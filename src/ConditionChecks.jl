@@ -70,11 +70,13 @@ so is a measure that is less than 0. The measure of a `while` has such a check a
 The declarations `throws_nothing` and `throws` have the check of level 2 too. An exception that leaves the body or a `provides` of the method, and whose type
 the declaration does not name, is a `DeclarationError` with the reason of the language. A full stack goes by.
 
-Each other `declares` has no check, so it goes away. A `catch` of the program throws a `DeclarationError` again, so the run ends with the first one. Stock
+Each other `declares` has no check, so it goes away. A `keeps` and a constant with a set of restrictions go away too, because only the compiler of the
+language checks them. A `catch` of the program throws a `DeclarationError` again, so the run ends with the first one. Stock
 Julia runs a program of the language with these checks, and `CompilerInJulia` runs the source of the compiler with them.
 """
 function add_condition_checks(expression)
     expression isa Expr || return expression
+    is_restriction_set(expression) && return nothing
     Meta.isexpr(expression, :function) && length(expression.args) == 2 && return add_method_checks(expression)
     is_c_call(expression) && return add_c_call_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_memory_call(expression) && return add_memory_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
@@ -161,7 +163,11 @@ function check_thrown_type(exception, types::Tuple, start::String, program_modul
 end
 
 is_condition_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides)
-is_side_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides, :declares)
+is_side_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides, :declares, :keeps)
+
+"Whether an expression is a constant with a set of restrictions, as `const Algorithm = restrictions(ends)`."
+is_restriction_set(expression) = Meta.isexpr(expression, :const) && Meta.isexpr(expression.args[1], :(=)) &&
+                                 Meta.isexpr(expression.args[1].args[2], :call) && expression.args[1].args[2].args[1] === :restrictions
 
 """
 The start of the reason of a run that breaks the declaration `same_result` or `no_outside_effect` of a method, as the language writes it, or "" when

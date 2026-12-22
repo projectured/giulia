@@ -107,6 +107,9 @@ function list_changes(bound::BoundProgram)
         if thing.declares != stored.declares
             push!(changes, PartChange(index, PART_DECLARES))
         end
+        if thing.keeps != stored.keeps
+            push!(changes, PartChange(index, PART_KEEPS))
+        end
     end
     return changes
 end
@@ -156,6 +159,8 @@ function write_changes!(bound::BoundProgram, changes::Vector{PartChange}, progra
             version = store_text!(link.store, thing.provides)
         elseif change.part == PART_DECLARES && thing.declares != ""
             version = store_text!(link.store, thing.declares)
+        elseif change.part == PART_KEEPS && thing.keeps != ""
+            version = store_text!(link.store, thing.keeps)
         end
         is_definition_part = change.part == PART_CONTENT || is_side_part(change.part)
         if is_definition_part && thing.content != "" && !has_number(written, change.index)
@@ -209,6 +214,10 @@ function write_content!(bound::BoundProgram, thing::Thing, number::Int)
     if thing.declares != ""
         declares_version = store_text!(link.store, thing.declares)
     end
+    keeps_version = 0
+    if thing.keeps != ""
+        keeps_version = store_text!(link.store, thing.keeps)
+    end
     uses = store_things!(bound, thing.uses)
     members = Int[]
     owner = 0
@@ -242,18 +251,19 @@ function write_content!(bound::BoundProgram, thing::Thing, number::Int)
         has_open_field = 1
         add_to_list!(link.store, LIST_OPEN_FIELDS, number)
     end
-    statement = prepare_query!(link.store, QUERY_ADD_CONTENT, "INSERT OR IGNORE INTO contents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    statement = prepare_query!(link.store, QUERY_ADD_CONTENT, "INSERT OR IGNORE INTO contents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     bind_number!(statement, 1, store_text!(link.store, thing.content))
     bind_number!(statement, 2, requires_version)
     bind_number!(statement, 3, provides_version)
     bind_number!(statement, 4, declares_version)
-    bind_number!(statement, 5, thing.kind)
-    bind_number!(statement, 6, slot)
-    bind_number!(statement, 7, owner)
-    bind_numbers!(statement, 8, uses)
-    bind_numbers!(statement, 9, members)
-    bind_numbers!(statement, 10, open_names)
-    bind_number!(statement, 11, has_open_field)
+    bind_number!(statement, 5, keeps_version)
+    bind_number!(statement, 6, thing.kind)
+    bind_number!(statement, 7, slot)
+    bind_number!(statement, 8, owner)
+    bind_numbers!(statement, 9, uses)
+    bind_numbers!(statement, 10, members)
+    bind_numbers!(statement, 11, open_names)
+    bind_number!(statement, 12, has_open_field)
     run_statement!(statement)
 end
 
@@ -468,6 +478,7 @@ function keep_written_parts!(bound::BoundProgram, number::Int)
         stored.requires = thing.requires
         stored.provides = thing.provides
         stored.declares = thing.declares
+        stored.keeps = thing.keeps
         stored.kind = thing.kind
         stored.owner = thing.owner
         stored.slot = thing.slot

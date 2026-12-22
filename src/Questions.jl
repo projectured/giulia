@@ -120,16 +120,16 @@ get_answer_text(questions::Questions, slot::String) = questions.program.answers.
 
 find_name(questions::Questions, name::Int) = name == 0 ? nothing : questions.program.names.texts[name]
 
-"The answer about the definition in a slot, as a check. An abstract type has the check of a struct, and a constant that of a struct without errors."
+"The answer about the definition in a slot, as a check. An abstract type has the check of a struct, and a constant too: only one with a set of restrictions can have errors."
 function make_check(questions::Questions, slot::String)
     (; program) = questions
     definition = questions.known.definitions[slot]
-    definition isa ConstantDefinition && return StructCheck([], nothing)
+    definition isa ConstantDefinition && isempty(get_answer_text(questions, slot)) && return StructCheck([], nothing)
     number = Compiler.get_number!(program.names, slot)
     answer = read_answer(questions, slot)
     errors = map(CodeError, Compiler.find_lines(program, number, answer.error_nodes), answer.error_messages)
     obstacle = find_name(questions, answer.obstacle)
-    definition isa Union{StructDefinition,AbstractTypeDefinition} && return StructCheck(errors, obstacle)
+    definition isa Union{StructDefinition,AbstractTypeDefinition,ConstantDefinition} && return StructCheck(errors, obstacle)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
     return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings)

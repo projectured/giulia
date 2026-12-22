@@ -578,6 +578,12 @@ end
     end
 end
 
+@testset "stock Julia runs a program without its restrictions" begin
+    text = "const Algorithm = restrictions(no_outside_effect, ends)\n\nconst LIMIT = 8\n\nfunction run_half(text::String)\n    requires(LIMIT > 0)\n" *
+           "    keeps(Algorithm, reads_only)\n    if div(LIMIT, ncodeunits(text)) == 4\n        return \"half\"\n    end\n    return text\nend\n"
+    @test find_differences(text, ["run_half" => "ab", "run_half" => ""]) == []
+end
+
 @testset "stock Julia runs a method without its `declares`" begin
     text = "function get_half(whole::Int)\n    requires(whole >= 0)\n    declares(terminates, decreases = whole)\n    return div(whole, 2)\nend\n" *
            "function get_third(whole::Int)\n    declares(terminates)\n    return div(whole, 3)\nend"

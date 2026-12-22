@@ -447,7 +447,7 @@ end
 # The parts of a thing in the first program, with the places and the names of the second one.
 function make_before_thing(old_bound::BoundProgram, bound::BoundProgram, old_index::Int)
     old = load_thing!(old_bound, old_index)
-    before = StoredThing(0, true, true, true, 0, old.short_number, 0, old.key, old.content, old.requires, old.provides, old.declares, old.kind, 0, 0)
+    before = StoredThing(0, true, true, true, 0, old.short_number, 0, old.key, old.content, old.requires, old.provides, old.declares, old.keeps, old.kind, 0, 0)
     before.name = move_name(old_bound, bound, old.name)
     before.slot = move_name(old_bound, bound, old.slot)
     before.group = move_thing(old_bound, bound, old.group)

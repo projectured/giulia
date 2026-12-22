@@ -229,7 +229,8 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
     elseif thing.kind == NODE_FUNCTION
         find_answer!(program, get_question!(program, ASK_FUNCTION, thing.slot))
         find_answer!(program, get_question!(program, ASK_CODE, thing.slot))
-    elseif thing.slot != 0
+    end
+    if thing.slot != 0 && thing.kind != NODE_FUNCTION
         find_answer!(program, get_question!(program, ASK_LAYOUT, thing.slot))
     end
 end

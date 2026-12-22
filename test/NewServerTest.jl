@@ -1276,13 +1276,40 @@ end
         end
     end
 
+    @testset "the store keeps the `keeps` of a method and the errors of a set, and the answers are those of the server in Julia" begin
+        method = "function get_share(part::Int, whole::Int)\n    requires(0 <= part)\n    # the smaller language\n    keeps(Algorithm, ends)\n    return part * whole\nend"
+        edited = replace(method, "Algorithm, ends" => "Algorithm")
+        ask_all(ask) = chomp.([ask("set", "main"; input = method), ask("set", "main"; input = "const Algorithm = restrictions(no_outside_effect)"),
+                               ask("show", "main", "get_share"), ask("set", "main"; input = edited), ask("show", "main", "get_share"), ask("set", "main"; input = edited),
+                               ask("set", "main"; input = "const Algorithm = restrictions(Missing)"), ask("show", "main", "Algorithm"),
+                               ask("set", "main"; input = "const Algorithm = 1"), ask("show", "main", "Algorithm"), ask("show", "main", "get_share")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "there is no restriction and no set Algorithm")
+        @test contains(julia_answers[3], "    # the smaller language\\n    keeps(Algorithm, ends)\\n    return part * whole\\n")
+        @test contains(julia_answers[4], "\"change\": \"changed\"") && contains(julia_answers[5], "    keeps(Algorithm)\\n") && contains(julia_answers[6], "\"changes\": []")
+        @test all(answer -> contains(answer, "there is no restriction and no set Missing"), julia_answers[7:8])
+        @test contains(julia_answers[11], "Algorithm is no set of restrictions")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+            end
+            # Another server reads the part from the store, and the error again.
+            with_new_server(folder) do send
+                @test chomp(last(send("show", "main", "Algorithm"))) == julia_answers[10]
+                @test chomp(last(send("show", "main", "get_share"))) == julia_answers[11]
+            end
+        end
+    end
+
     @testset "the store keeps a side statement of a method with keywords and of a method with an argument without a name" begin
         # The language has no side statement of a method with keywords yet, so both servers answer with the error, and the store keeps the text.
         keyword = "function get_scaled(number::Int; scale::Int = 1)\n    requires(scale > 0)\n    return number * scale\nend"
         declared = replace(keyword, "requires(scale > 0)" => "declares(no_outside_effect)")
+        kept = replace(keyword, "requires(scale > 0)" => "keeps(no_outside_effect)")
         unnamed = "function get_fixed(::Int, size::Int)\n    requires(size > 0)\n    return size\nend"
         ask_all(ask) = chomp.([ask("set", "main"; input = keyword), ask("show", "main", "get_scaled"), ask("set", "main"; input = declared),
-                               ask("show", "main", "get_scaled"), ask("set", "main"; input = unnamed), ask("show", "main", "get_fixed")])
+                               ask("show", "main", "get_scaled"), ask("set", "main"; input = unnamed), ask("show", "main", "get_fixed"),
+                               ask("set", "main"; input = kept), ask("show", "main", "get_scaled")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
         @test contains(julia_answers[1], "\"message\": \"a condition of a method with keywords is not in the language yet\"")
         @test contains(julia_answers[2], "    requires(scale > 0)\\n    return number * scale\\n")
@@ -1290,6 +1317,8 @@ end
         @test contains(julia_answers[4], "    declares(no_outside_effect)\\n    return number * scale\\n")
         @test contains(julia_answers[5], "{\"slot\": \"get_fixed(Int, Int)\", \"change\": \"added\"")
         @test contains(julia_answers[6], "    requires(size > 0)\\n    return size\\n")
+        @test contains(julia_answers[7], "\"message\": \"a `keeps` of a method with keywords is not in the language yet\"")
+        @test contains(julia_answers[8], "    keeps(no_outside_effect)\\n    return number * scale\\n")
         mktempdir() do folder
             with_new_server(folder) do send
                 @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers

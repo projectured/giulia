@@ -1,7 +1,7 @@
 # The random comparison of the merge: three branches of one program get random edits, requests from older programs, and merges. After each step, a second
 # description of the rules says which versions each part can have. It compares texts and does not know how the compiler merges.
 
-using Giulia: PART_CONTENT, PART_DECLARES, PART_NAME, PART_PLACE, PART_PROVIDES, PART_REQUIRES, PART_SHORT_NUMBER, get_version, merge_edit, merge_programs
+using Giulia: PART_CONTENT, PART_DECLARES, PART_KEEPS, PART_NAME, PART_PLACE, PART_PROVIDES, PART_REQUIRES, PART_SHORT_NUMBER, get_version, merge_edit, merge_programs
 
 load_helpers("NamedProgram", "BinderComparison")
 
@@ -9,7 +9,7 @@ get_part(program, thing, part) = part == PART_CONTENT ? get(program.contents, th
 describe_versions(versions) = join(("\n$name: $(version isa Giulia.Content ? version.text : repr(version))" for (name, version) in versions))
 get_hash(version) = version isa Giulia.Content ? version.hash : version
 is_method(content) = content !== nothing && content.definition isa FunctionDefinition
-is_side_part(part) = part == PART_REQUIRES || part == PART_PROVIDES || part == PART_DECLARES
+is_side_part(part) = part in (PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
 
 hide_names(text::AbstractString) = replace(text, r"var\"[~#]\w+\"|[A-Za-z_]\w*" => "_", r"\s" => "")
 hide_names(content) = hide_names(content.text)
@@ -57,7 +57,7 @@ Stop when a part of a merged program has a version that the rules do not allow. 
 """
 function check_merged_parts(bases, source, target, merged; is_decided = false)
     things = union((keys(table) for program in (source, target, merged) for table in (program.contents, program.names))...)
-    for thing in things, part in (PART_NAME, PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES)
+    for thing in things, part in (PART_NAME, PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
         old = [get_part(base, thing, part) for base in bases]
         from, into, new = (get_part(program, thing, part) for program in (source, target, merged))
         # A thing that the merge deleted has no conditions.

@@ -9,7 +9,9 @@ const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`
 const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `function` and `const`"
 const STRUCT_FORM = "write a struct as `struct Name` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end` or `abstract type Name <: Supertype end`"
-const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol or a text"
+const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol, a text or `restrictions(…)`"
+const KEEPS_FORM = "write the restrictions of a method as `keeps(Algorithm, ends)`, with words of the language and names of sets"
+const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets"
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, or with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`"
 const SYMBOL_FORM = "a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)`"
 const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in values`, or with `while`"
@@ -311,7 +313,27 @@ function parse_statement!(parser::Parser)::Node
     elseif is_declaration_start(parser)
         return parse_declaration!(parser)
     end
-    return make_local_function(make_guard(parse_expression!(parser, true)))
+    return make_local_function(make_guard(make_kept_restrictions(parser, parse_expression!(parser, true))))
+end
+
+# A statement `keeps(Algorithm, ends)` says which restrictions a method keeps.
+function make_kept_restrictions(parser::Parser, node::Node)
+    if node.kind != NODE_CALL || node.name != NAME_KEEPS
+        return node
+    end
+    return make_restrictions(parser, node, NODE_KEEPS, KEEPS_FORM)
+end
+
+# A node with the names in the parentheses of a call. A call without a name, or with another value, does not have the form `form`.
+function make_restrictions(parser::Parser, call::Node, kind::Int, form::String)
+    is_good = length(call.children) > 0
+    for child in call.children
+        is_good = is_good && child.kind == NODE_NAME
+    end
+    if is_good
+        return Node(kind, 0, call.children, call.first, call.last, call.line, 0, 0, 0)
+    end
+    return Node(NODE_OTHER, get_number!(parser.names, form), Node[], call.first, call.last, call.line, 0, 0, 0)
 end
 
 # A statement such as `x isa Label || return 0` is a guard. An operation that has a value on its right side stays.
@@ -1761,7 +1783,13 @@ function parse_constant!(parser::Parser)::Node
     node = parse_expression!(parser, true)
     if node.kind == NODE_ASSIGNMENT
         value = node.children[2]
-        if node.children[1].kind == NODE_NAME && (value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || value.kind == NODE_CHARACTER ||
+        if value.kind == NODE_CALL && value.name == NAME_RESTRICTIONS
+            value = make_restrictions(parser, value, NODE_RESTRICTIONS, RESTRICTIONS_FORM)
+            if value.kind == NODE_OTHER
+                return finish_other(parser, start, RESTRICTIONS_FORM)
+            end
+        end
+        if node.children[1].kind == NODE_NAME && (value.kind == NODE_RESTRICTIONS || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || value.kind == NODE_CHARACTER ||
                                                   value.kind == NODE_SYMBOL || value.kind == NODE_BOOL || value.kind == NODE_TEXT)
             return finish_node(parser, start, NODE_CONSTANT, node.children[1].name, [value])
         end

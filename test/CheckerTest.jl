@@ -133,6 +133,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("f(Int)" => [(2, "a condition of a method with keywords is not in the language yet")])
         @test find_check_errors("function f(a::Int; b::Int = 1)\n declares(no_outside_effect)\n return b\nend") ==
               Dict("f(Int)" => [(2, "a `declares` of a method with keywords is not in the language yet")])
+        @test find_check_errors("function f(a::Int; b::Int = 1)\n keeps(ends)\n return b\nend") ==
+              Dict("f(Int)" => [(2, "a `keeps` of a method with keywords is not in the language yet")])
         @test find_check_errors("function test_size(; size::Int = 1)\n return size\nend") == Dict()
         # A method with keywords that calls itself needs a written result type, and the error names the definition.
         down = "function down(n::Int; total::Int = 0)\n if n == 0\n return total\n end\n return down(n - 1; total = total + n)\nend"
@@ -540,6 +542,25 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # An error in a condition is an error of its method, and a caller is blocked.
         @test find_check_errors("function f(a::Int)\n requires(a)\n return a\nend\nfunction g()\n return f(1)\nend") ==
               Dict("f(Int)" => [(2, "`requires` needs Bool, a gives Int")], "g()" => "f(Int)")
+    end
+
+    @testset "a set of restrictions holds words of the language and other sets, and it has no value" begin
+        sets = "const Algorithm = restrictions(no_outside_effect, ends)\nconst Query = restrictions(Algorithm, reads_only)\n"
+        method(names) = "function f(a::Int)\n keeps($names)\n return a\nend\n"
+        @test find_check_errors(sets * method("Query, same_result")) == Dict()
+        @test find_check_errors("const Limit = 3\n" * method("Limit, Missing, f, Int")) ==
+              Dict("f(Int)" => [(2, "there is no restriction and no set $name") for name in ("Limit", "Missing", "f", "Int")])
+        # A word with a no, and the word of a fact that is no restriction, are no restrictions.
+        @test find_check_errors(method("outside_effect, writes")) ==
+              Dict("f(Int)" => [(2, "there is no restriction and no set $name") for name in ("outside_effect", "writes")])
+        @test find_check_errors(sets * "function g()\n return Query\nend") ==
+              Dict("g()" => [(2, "Query is a set of restrictions, which has no value; name it in a `keeps`")])
+        # An error of a set stands at the set. Each set that holds it and each method that keeps it waits for it.
+        wrong = "const Algorithm = restrictions(Missing)\nconst Query = restrictions(Algorithm)\n" * method("Query")
+        @test find_check_errors(wrong) == Dict("Algorithm" => [(1, "there is no restriction and no set Missing")], "Query" => "Algorithm", "f(Int)" => "Query")
+        circle = "const One = restrictions(Two)\nconst Two = restrictions(ends, One)\nconst Three = restrictions(One)\nconst Self = restrictions(Self)"
+        @test find_check_errors(circle) ==
+              Dict("One" => [(1, "One holds itself")], "Two" => [(1, "Two holds itself")], "Self" => [(1, "Self holds itself")], "Three" => "One")
     end
 
     @testset "a method declares that it has no effect outside of the program, and a test declares it without a statement" begin
