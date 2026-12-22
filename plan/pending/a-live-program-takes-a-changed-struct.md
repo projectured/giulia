@@ -2,7 +2,8 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). Step 1, the probe, ran: the measures 1 to 4
 > hold, and no one of the 50 changes gives wrong data with no error. [Section 9](#9-the-probe-of-step-1) has the numbers. The probe found a fault of
-> proposal 13, and decision F of the owner corrects it. [The proposals 22 and 23](#proposals-for-the-owner) wait for the owner. It is the plan of the conversion pass of stage 4 of
+> proposal 13, and decision F of the owner corrects it. The owner approved [the proposals 16 to 23](#proposals-for-the-owner) of the
+> probe on the same day. It is the plan of the conversion pass of stage 4 of
 > [the roadmap](the-roadmap.md), and of the program that a person starts as an instance. Steps 2 to 7 need steps of plans B, C and E, which section 4
 > names.
 
@@ -61,7 +62,7 @@ struct, and the system copies by itself.
 
 All other choices are proposals of the assistant. The owner approved the proposals 1 to 14 with the plan on 2026-12-22. The proposals 16 to 21 come from
 the probe ([section 9](#proposals-for-the-owner)). The owner agreed with them on the same day: "I agree with most of the proposals", and named only 15,
-which decision F replaces.
+which decision F replaces. The proposals 22 and 23 follow from decision F, and the owner approved both: "yes, I agree with both".
 
 | | Proposal | Rejected |
 |---|---|---|
@@ -265,7 +266,9 @@ giulia run main editor 'start_editor()' --close 'close_window!(editor)' --open '
 - **Ctrl-C** goes from the parent to the first task as an `InterruptException`. A closed terminal acts as Ctrl-C, and the exit code is 129. With `nohup`,
   the program runs on (proposal 21).
 - **A copy needs a closed window** (decision F). When the agent asks for a copy, the system runs `--close`, makes the copy, and runs `--open` in the
-  process that continues. The window goes away for a moment, also when the request is good.
+  process that continues. The window goes away for a moment, also when the request is good. Each update makes a copy (proposal 22).
+- **The system checks the close.** When a thread stays that is not its own, it makes no copy. It runs `--open`, and the answer has the names of the threads
+  (proposal 23).
 - **A request without `--copy`** has no copy when the instance has a code for `--close`, and the window stays. When the request fails, its changes stay
   too, and the answer says so, as with `--no-backup` today. A crash then ends the program. An instance without `--close` has a copy for each request, as
   today.
@@ -530,8 +533,7 @@ To put all entries in order again needs 2.1 to 3.2 ns for each entry with a text
 
 ### Proposals for the owner
 
-The owner agreed with the proposals 16 to 21 on 2026-12-22, and the sections 2 to 5 have them. The proposals 22 and 23 follow from decision F, and wait for
-the owner.
+The owner approved the proposals 16 to 23 on 2026-12-22, and the sections 2 to 5 have them.
 
 | | Proposal | Rejected |
 |---|---|---|
