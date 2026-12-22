@@ -822,6 +822,39 @@ end
     end
 end
 
+@testset "the code of a function says that C gets or gives a float" begin
+    text = """
+        const LIBC = "libc.so.6"
+        struct Point
+            x::Float64
+            y::Float64
+        end
+        struct Shape
+            number::Int
+            corner::Point
+        end
+        struct Row
+            number::Int
+            next::Ptr{Row}
+        end
+        function use_value(value::TYPE)
+            return ccall((:use, LIBC), RESULT, (TYPE,), value)
+        end
+        function use_later(value::TYPE)
+            return use_value(value)
+        end
+        """
+    function has_line(type; result = "Int", slot = "use_value", settings...)
+        program = ask_about(replace(text, "TYPE" => type, "RESULT" => result); settings...)
+        return contains(get_answer(program, Compiler.ASK_CODE, "$slot($type)"), "\n  $(Compiler.C_FLOAT_LINE)\n")
+    end
+    @test filter(has_line, ["Int", "UInt8", "Float32", "Float64", "Ptr{UInt8}", "Ptr{Nothing}", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}", "Ptr{Row}"]) ==
+          ["Float32", "Float64", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}"]
+    @test has_line("Int"; result = "Float64") && has_line("Int"; result = "Ptr{Shape}") && !has_line("Int"; result = "Ptr{Row}")
+    # A function with a copy of the small one has the line too. A function that only calls it has none.
+    @test has_line("Float64"; slot = "use_later") && !has_line("Float64"; slot = "use_later", copy_limit = 0)
+end
+
 @testset "a search on request" begin
     program = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"

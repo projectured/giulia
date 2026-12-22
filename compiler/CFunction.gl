@@ -161,8 +161,8 @@ end
 # processor, so the last digit of a float can differ on two processors. `find_run_maker!` of the server reads the line.
 const C_FLOAT_LINE = "; C gets or gives a float"
 
-# Whether C can read or write a float through a value of a type: a float, or an address, an array or a struct that reaches one. `visited` has the
-# structs that the search already saw.
+# Whether C can read or write a float through a value of a type: a float, or an address, an array or a struct that reaches one. These are all types
+# that C can have (`is_memory_type`). `visited` has the structs that the search already saw.
 function reaches_float(program::Program, type::Int, visited::Vector{Int})::Bool
     names = program.names
     if is_address_type(names, type)
