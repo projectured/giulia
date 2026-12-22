@@ -90,7 +90,7 @@ function collect_answers(questions)
     end
     get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
-    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS)))
+    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS, Compiler.ASK_SAME_RESULT)))
     foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)
@@ -116,8 +116,19 @@ function read_facts(questions)
     read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
     return (; cycles = get_answer(program, Compiler.ASK_CYCLES, "module"), reads_only = read_values(Compiler.ASK_READS_ONLY),
             no_outside_effect = read_values(Compiler.ASK_NO_OUTSIDE_EFFECT), ends = read_values(Compiler.ASK_ENDS),
+            same_result = read_values(Compiler.ASK_SAME_RESULT),
             fields = [Compiler.read_fact_fields(get_answer(program, Compiler.ASK_READS_ONLY, slot)) for slot in slots],
             by_loop = [ends_by_loop(program, slot) for slot in slots])
+end
+
+"""
+Whether the two values of a function are against the order of the two facts: a function that gives the same result each time has no effect outside of
+the program.
+"""
+function is_unordered((no_outside_effect, same_result))
+    is_yes(value) = value in (Compiler.FACT_YES, Compiler.FACT_DECLARED_YES)
+    is_no(value) = value in (Compiler.FACT_NO, Compiler.FACT_DECLARED_NO)
+    return is_yes(same_result) && !is_yes(no_outside_effect) || is_no(no_outside_effect) && !is_no(same_result)
 end
 
 "Whether a function ends by the declaration, with a loop as the cause."
@@ -158,8 +169,8 @@ const OPEN_PROGRAM = """
 A function of the ring `r1` to `r5` with a random body: it calls up to two functions of the ring, and it can change its arguments, an array and
 the fields of a struct, and have an effect outside of the program. An edit of such a function makes, changes and breaks cycles of calls of
 functions without an error, so a fact of a cycle is also a yes or a no. The function can make a call that selects its method when the program
-runs. It can declare that it has an effect outside of the program, or that it has none, and it can declare what it changes: nothing, or some of
-its arguments and of the fields. So a declaration counts in some functions, is not needed in others, and is an error against what the compiler
+runs. It can ask for the number of its array, which is another one in each run. It can declare that it has an effect outside of the program, that
+it has none, or that it gives the same result each time, and it can declare what it changes: nothing, or some of its arguments and of the fields. So a declaration counts in some functions, is not needed in others, and is an error against what the compiler
 finds. The function can have a loop: a `for` over its array, with a body that changes the array or not, or a `while` with a measure or without
 one. So a function in no cycle of calls ends, ends by the measure of its loop, or is not known to end. The function can declare that it ends, with
 a measure, so the measures cut a cycle of calls or not, and the declaration counts, is not needed, or does not show that the function ends. And it
@@ -171,9 +182,10 @@ function make_ring_definition(random)
     write = rand(random) < 0.3 ? " push!(values, count)\n" : ""
     field = rand(random, ("total", "calls"))
     field_write = rand(random) < 0.3 ? " tally.$field = count\n" : ""
-    effect = rand(random) < 0.2 ? " get_parent()\n" : ""
     chance = rand(random)
-    declaration = chance < 0.25 ? " declares(no_outside_effect)\n" : chance < 0.4 ? " declares(outside_effect)\n" : ""
+    effect = chance < 0.2 ? " get_parent()\n" : chance < 0.35 ? " objectid(values)\n" : ""
+    chance = rand(random)
+    declaration = chance < 0.17 ? " declares(same_result)\n" : chance < 0.25 ? " declares(no_outside_effect)\n" : chance < 0.4 ? " declares(outside_effect)\n" : ""
     chance = rand(random)
     places = shuffle(random, ["values", "tally", "Tally.total", "Tally.calls"])[1:rand(random, 1:3)]
     # Most declarations have what the function itself changes, so only some of them are an error against it.
@@ -245,12 +257,15 @@ to do: the edits that changed the cycles of calls, and as sums over the edits th
 argument, those with an effect outside of the program, those about which nothing is known, and those whose declaration gives the fact "no effect
 outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
 declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For the fact "ends", return the functions that end, those that
-are not known to end, those that end by a measure, and those of them that end by the measure of a loop.
+are not known to end, those that end by a measure, and those of them that end by the measure of a loop. For the fact "the same result each time",
+return the functions that can give another result, those whose declaration gives a yes, and those whose value does not follow from the fact "no effect
+outside of the program", which is 0.
 """
 function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
+    other_results, declared_same, unordered = 0, 0, 0
     programs = make_programs(random)
     try
         for _ in 1:edit_count
@@ -297,6 +312,9 @@ function compare_questions(random, edit_count)
             unknown += count(==(Compiler.FACT_UNKNOWN), facts.reads_only)
             declared_yes += count(==(Compiler.FACT_DECLARED_YES), facts.no_outside_effect)
             declared_no += count(==(Compiler.FACT_DECLARED_NO), facts.no_outside_effect)
+            other_results += count(==(Compiler.FACT_NO), facts.same_result)
+            unordered += count(is_unordered, zip(facts.no_outside_effect, facts.same_result))
+            declared_same += count(==(Compiler.FACT_DECLARED_YES), facts.same_result)
             field_changes += count(!isempty, facts.fields)
             declared_reads += count(==(Compiler.FACT_DECLARED_YES), facts.reads_only)
             declared_writes += count(==(Compiler.FACT_DECLARED_NO), facts.reads_only)
@@ -310,7 +328,7 @@ function compare_questions(random, edit_count)
         foreach(index -> switch_compiler!(questions, index), findall(IS_CHANGED))
     end
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
-            declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends)
+            declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered)
 end
 
 set_copy_limit!((; program), limit) =

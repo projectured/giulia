@@ -1,4 +1,4 @@
-# The proof of the conditions and of the declarations `no_outside_effect`, `reads_only`, `writes` and `ends`: random programs with conditions
+# The proof of the conditions and of the declarations `no_outside_effect`, `same_result`, `reads_only`, `writes` and `ends`: random programs with conditions
 # and declarations get random edits in the server in the language, and each test gives the outcome that the plans of the conditions and of the
 # facts say, at the three safety levels.
 
@@ -130,7 +130,7 @@ must hold:
 Return what happened.
 """
 function compare_conditions(random, edit_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared,
+    counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :result_declared,
                                         :writes_declared, :measure_declared, :loop_declared, :no_end, :pairs, :levels_differ))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
@@ -217,7 +217,7 @@ function check_branch!(counts, send, twin_folder, branch, check)
     counts[:outcomes] += length(outcomes[2])
     # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A declaration of what a method
     # changes has a count of its own, and so have a measure of a method and a measure of a loop.
-    count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_writes(outcome) ? :writes_declared :
+    count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_result(outcome) ? :result_declared : is_broken_writes(outcome) ? :writes_declared :
                                  is_broken_measure(outcome) ? :measure_declared : is_broken_loop(outcome) ? :loop_declared : :declared
     count_outcome(outcome) = is_broken_condition(outcome) ? :stopped : is_broken_declaration(outcome) ? count_declaration(outcome) :
                              outcome == "no end" ? :no_end : Symbol(outcome)
@@ -356,7 +356,8 @@ end
 """
 The text of a method or of a test with other declarations, or with one call more at the start of its body. The call `read_first(1)` reaches a C
 function, and the compiler can not say so; `read_first(2)` does not reach it; and the compiler finds the effect of `read_parent()`. A call of
-`use_tally` changes a field of its tally or the memory of the run, or only reads, and the compiler can not say which. A call of `step_down`
+`use_tally` changes a field of its tally, asks for the number of its tally, which changes the memory of the run and is another result each time, or only
+reads, and the compiler can not say which. A call of `step_down`
 ends or not, and the measure of `step_down` is right for it or not. A call of `step_loop` ends, and the measure of its loop is right for it or
 not. A method can get one of these two calls in a `requires` too.
 """
@@ -366,7 +367,7 @@ function change_declaration(random, text; can_require = false)
     step_call = "$(rand(random, ("step_down", "step_loop")))($(rand(random, STEP_NUMBERS)), $(rand(random, STEP_SIZES)))"
     if choice < 0.42
         filter!(statement -> get_side_order(statement) < 3, side_statements)
-        word = rand(random, ("no_outside_effect", "no_outside_effect", "outside_effect", ""))
+        word = rand(random, ("no_outside_effect", "same_result", "outside_effect", ""))
         isempty(word) || push!(side_statements, "    declares($word)")
         rand(random) < 0.3 && push!(side_statements, "    declares(reads_only)")
     elseif choice < 0.67

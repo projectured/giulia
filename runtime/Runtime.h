@@ -148,10 +148,10 @@ typedef struct {
     void (*arrive_at_check)(char **table);
     // `objectid` of a value of an open type uses this one.
     int64_t (*compute_open_object_id)(char **table, char *value);
-    // The declaration `no_outside_effect` that is active in the run, or 0: the slot of the method that declares, and the number of the fact
-    // times `CONDITION_PLACE_UNIT`. At the safety level 2, the code of a method that declares `no_outside_effect` and of a test writes the word
+    // The declaration `no_outside_effect` or `same_result` that is active in the run, or 0: the slot of the method that declares, and the number of
+    // the fact times `CONDITION_PLACE_UNIT`. At the safety level 2, the code of a method that declares one of them and of a test writes the word
     // at its start and writes the old value back at its end, and the code of a C function without the pure declaration ends the run when the
-    // word is not 0.
+    // word is not 0. `objectid` of a value that can change ends the run when the fact is `FACT_SAME_RESULT`.
     int64_t active_declaration;
     // The same for the declaration of what a method changes, `reads_only` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
     // of a value that can change end the run when the word is not 0.
@@ -207,6 +207,8 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
 // `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
 enum { DECLARATION_ARGUMENT_UNIT = 256 };
+// The number of the fact that a method gives the same result each time, as in `compiler/Summary.gl`.
+enum { FACT_SAME_RESULT = 4 };
 
 // Why the last run ended, as data: the kind of the fault, two numbers, and a text. The text is that of `error`, the value of a broken `provides`,
 // or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.

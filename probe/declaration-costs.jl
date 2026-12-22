@@ -1,4 +1,4 @@
-# Measure 3 of the steps 2 to 4 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact at
+# Measure 3 of the steps 2 to 5 of the plan plan/pending/the-summary-of-a-method-holds-its-facts.md: a call of a method that declares a fact at
 # the safety level 2, against the same call at level 0. The limit is 2 times.
 #
 # At level 2, the code of a method that declares `no_outside_effect` keeps the word `active_declaration` of the machine, writes its own slot
@@ -12,6 +12,8 @@
 #   selects      the method declares `no_outside_effect` and calls a function with a value of an open type, so the call selects its method
 #                when the program runs. This is the call for which a declaration counts, because the compiler can not say what it reaches.
 #   leaf         the method declares `no_outside_effect`, computes a number and calls nothing.
+#   same nested  the method of `selects` runs inside of a method that declares `same_result`, so each pass has two methods that declare.
+#   number       the program asks for the number of a struct that can change, and declares nothing. The machine reads the word at each level.
 #   reads small  the method declares `reads_only`, and its arguments are a value of an open type and a struct with two numbers.
 #   reads first  the method declares `reads_only`, gets an array of 1,000 numbers, and reads one of them.
 #   reads sum    the method declares `reads_only`, gets an array of 1,000 numbers, and adds them all.
@@ -96,6 +98,26 @@ const SELECTS = """
             total = total + read_declared(sources[1 + rem(index, 2)])
         end
         return rem(total, 200)
+    end
+    """
+
+const SAME_NESTED = replace(SELECTS, "function run_loop" => """
+    function read_same(source::Source)
+        declares(same_result)
+        return read_declared(source)
+    end
+    function run_loop""", "total + read_declared(" => "total + read_same(")
+
+const NUMBER = """
+    mutable struct Tally
+        total::Int
+    end
+    function run_loop(arguments::Vector{String})::Int
+        tally = Tally(length(arguments))
+        for index in 1:(200000000 + length(arguments))
+            tally.total = tally.total + Int(objectid(tally) & UInt64(1))
+        end
+        return rem(tally.total, 200)
     end
     """
 
@@ -322,7 +344,8 @@ function run_measure()
     mkpath(WORK)
     try
         giulia = Giulia.build_server(joinpath(WORK, "build"))
-        for (name, program) in (("selects", SELECTS), ("leaf", LEAF), ("reads-small", READS_SMALL), ("reads-first", READS_FIRST), ("reads-sum", READS_SUM),
+        for (name, program) in (("selects", SELECTS), ("leaf", LEAF), ("same-nested", SAME_NESTED), ("number", NUMBER),
+                                ("reads-small", READS_SMALL), ("reads-first", READS_FIRST), ("reads-sum", READS_SUM),
                                 ("ends-self", ENDS_SELF), ("ends-pair", ENDS_PAIR), ("ends-far", ENDS_FAR), ("loop-search", LOOP_SEARCH), ("loop-sum", LOOP_SUM))
             isempty(ARGS) || name in ARGS || continue
             level_2, level_0, without = compare_levels(giulia, name, program)

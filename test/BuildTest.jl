@@ -316,6 +316,23 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 end
                 return sum
             end
+            mutable struct Counted <: Source
+                number::Int
+            end
+            function read_source(source::Counted)
+                return Int(objectid(source) & UInt64(0)) + source.number
+            end
+            function count_source(source::Source)
+                declares(same_result)
+                return read_source(source)
+            end
+            function show_count(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Counted(4))
+                push!(sources, Parent(5))
+                return count_source(sources[length(arguments) + 1])
+            end
             function show_sum(arguments::Vector{String})::Int
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -335,6 +352,14 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     @test run_file(`$path`) == (3, "", "")
                     # Only the level 2 has the check. The other levels run the C function.
                     @test run_file(`$path x`) == (level == "2" ? (1, "", "sum-2: $broken\nsum-2: made from program 2 of main\n") : (7, "", ""))
+                end
+                # `same_result` is broken by a C function and by the number of a value that can change.
+                path = joinpath(folder, "count-2")
+                @test first(send("build", "main", "show_count(Vector{String})", path)) == 0
+                @test run_file(`$path`) == (3, "", "")
+                for (arguments, name) in ((`x`, "objectid"), (`x x`, "getppid"))
+                    @test run_file(`$path $arguments`) ==
+                          (1, "", "count-2: `count_source(Source)` declares `same_result`, and its run called the function `$name`\ncount-2: made from program 2 of main\n")
                 end
                 # The file has the names of the program of its build.
                 send("rename", "main", "--from", "2", "sum_sources", "add_sources")

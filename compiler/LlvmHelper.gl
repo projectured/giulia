@@ -36,8 +36,9 @@
 #   26     arrive_at_check(table)                        after a check that took the number below 0
 # `objectid` of a value of an open type uses the next one:
 #   27     compute_open_object_id(table, value)          gives the number that the code for the type of the value gives
-# The code of a method whose declaration `no_outside_effect` the run checks, and that of a C function, use the next one:
-#   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0
+# The code of a method whose declaration `no_outside_effect` or `same_result` the run checks, and that of a C function, use the next one:
+#   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0;
+#                                                        the machine reads it in `objectid` of a value that can change
 # The code of a method whose declaration `reads_only` or `writes` the run checks uses the next two:
 #   29     active_writes_declaration                     the same for this declaration; the machine reads it in `GC.gc`, `fix_address!`,
 #                                                        `free_address!` and `objectid` of a value that can change

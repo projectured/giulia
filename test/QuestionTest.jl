@@ -445,17 +445,17 @@ end
     all = (counter | values) | (counter | values) << 31
     # A throw changes nothing, so a method that throws an object of its argument only reads.
     summary = read_summary("refuse(Counter)")
-    @test (summary.is_known, summary.changed, summary.values) == (true, 0, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.values) == (true, 0, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     summary = read_summary("sum_caught$both")
-    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     # The result is the exception, which can be or hold each object of an argument. The method still changes nothing.
     summary = read_summary("keep_caught$both")
-    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, all, all, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, all, all, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     # A write into the exception can change each object of an argument.
     summary = read_summary("change_caught!$both")
-    @test (summary.is_known, summary.changed, summary.fields, summary.values) == (true, all, ["Counter.total"], [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.fields, summary.values) == (true, all, ["Counter.total"], [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     summary = read_summary("change_after!$both")
-    @test (summary.changed, summary.array_changed, summary.values) == (values, values, [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.changed, summary.array_changed, summary.values) == (values, values, [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     # For the rule of a declaration, the exception is a new value: the compiler can not say more, and the run of level 2 checks it.
     head = "function change_caught!(counter::Counter, values::Vector{Int})\n"
     program = ask_about(replace(source, head => "$head    declares(reads_only)\n"))
@@ -519,6 +519,67 @@ end
     # The first texts again compute nothing: the answers of the first program are known.
     @test edit("other(Shape)", texts["other(Shape)"]) == (; local_facts = String[], summaries = String[], values = [declared_no, yes, yes, no])
     @test edit("leaf(Shape)", texts["leaf(Shape)"]) == (; local_facts = String[], summaries = String[], values = [unknown, yes, yes, unknown])
+end
+
+@testset "a method gives the same result each time unless it reaches a C function or the number of a value that can change" begin
+    texts = Dict("change!(Vector{Int})" => "function change!(values::Vector{Int})\n GC.gc()\n push!(values, 1)\nend",
+                 "even(Vector{Int}, Int)" => "function even(values::Vector{Int}, count::Int)::Bool\n return count == 0 || odd(values, count - 1)\nend",
+                 "leaf(Shape)" => "function leaf(shape::Shape)\n return describe(shape)\nend",
+                 "number(Vector{Int})" => "function number(values::Vector{Int})\n return objectid(values)\nend",
+                 "number(Int)" => "function number(value::Int)\n return objectid(value)\nend",
+                 "odd(Vector{Int}, Int)" => "function odd(values::Vector{Int}, count::Int)::Bool\n return count != 0 && even(values, count - 1)\nend",
+                 "parent()" => "function parent()\n return ccall((:getppid, LIBC), Int32, ())\nend",
+                 "user(Box)" => "function user(box::Box)\n return leaf(box)\nend")
+    slots = sort!(collect(keys(texts)))
+    @test slots == ["change!(Vector{Int})", "even(Vector{Int}, Int)", "leaf(Shape)", "number(Int)", "number(Vector{Int})", "odd(Vector{Int}, Int)", "parent()", "user(Box)"]
+    program = ask_about("""
+        const LIBC = "libc.so.6"
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Circle <: Shape
+            size::Int
+        end
+        function describe(shape::Box)
+            return shape.size
+        end
+        function describe(shape::Circle)
+            return 0
+        end
+        """ * join((texts[slot] for slot in slots), '\n'))
+    yes, no, unknown, declared_yes = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES
+    read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
+    # A method that changes its argument gives the same change each time. The number of an `Int` comes from its value.
+    @test read_values(Compiler.ASK_SAME_RESULT) == [yes, yes, unknown, yes, no, yes, no, unknown]
+    # Each no of the fact "no effect outside of the program" is a no here too, and the number of an array is no effect outside.
+    @test read_values(Compiler.ASK_NO_OUTSIDE_EFFECT) == [yes, yes, unknown, yes, yes, yes, no, unknown]
+    function find_cause(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_SAME_RESULT])
+        return (cause.kind, program.names.texts[cause.name])
+    end
+    @test find_cause("number(Vector{Int})") == (Compiler.STEP_EFFECT, "objectid")
+    @test find_cause("parent()") == (Compiler.STEP_EFFECT, "ccall((:getppid, LIBC))")
+    @test find_cause("user(Box)") == (Compiler.STEP_CALL, "leaf(Shape)")
+    "Give a method another text, and return the values of the two facts."
+    function edit(slot, text)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        return read_values(Compiler.ASK_SAME_RESULT), read_values(Compiler.ASK_NO_OUTSIDE_EFFECT)
+    end
+    declare(slot, word) = replace(texts[slot], "\n return" => "\n declares($word)\n return")
+    # `same_result` gives both facts a yes for a caller, and `no_outside_effect` only its own.
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "same_result")) == ([yes, yes, declared_yes, yes, no, yes, no, yes], [yes, yes, declared_yes, yes, yes, yes, no, yes])
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "no_outside_effect")) == ([yes, yes, unknown, yes, no, yes, no, unknown], [yes, yes, declared_yes, yes, yes, yes, no, yes])
+    # `outside_effect` says a no about both facts.
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "outside_effect")) ==
+          ([yes, yes, Compiler.FACT_DECLARED_NO, yes, no, yes, no, no], [yes, yes, Compiler.FACT_DECLARED_NO, yes, yes, yes, no, no])
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "no_outside_effect"))[1][3] == unknown
+    # A method of a cycle of calls gives a no to each method of the cycle.
+    @test edit("even(Vector{Int}, Int)", "function even(values::Vector{Int}, count::Int)::Bool\n return objectid(values) == UInt64(count) || odd(values, count - 1)\nend") ==
+          ([yes, no, unknown, yes, no, no, no, unknown], [yes, yes, declared_yes, yes, yes, yes, no, yes])
+    @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_CALL, "even(Vector{Int}, Int)")
 end
 
 @testset "a declaration of what a method changes counts where the compiler can not say" begin
@@ -1023,6 +1084,8 @@ end
     @test counts.declared_yes >= 8 && counts.declared_no >= 5
     # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
     @test counts.field_changes >= 10 && counts.declared_reads >= 5 && counts.declared_writes >= 5
+    # The fact "the same result each time" has a no without an effect outside of the program, and a yes that comes from `same_result`.
+    @test counts.other_results >= counts.effects + 10 && counts.declared_same >= 2 && counts.unordered == 0
     # The fact "ends" has a yes, an unknown, and a yes that comes from the measures of a cycle of calls or from the measure of a loop.
     @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 20 && counts.loop_ends >= 10
 end

@@ -338,36 +338,46 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
     end
 end
 
-# Whether the run checks the declaration `no_outside_effect` of the method of a tree in a slot: at the safety level 2, for a method that declares
-# it, and for a test that does not declare `outside_effect`. The answer comes from the text of the method and from the role of its name. It does
-# not come from the facts of the method, because the facts read the calls of this code.
-function has_active_declaration(program::Program, slot::Int, tree::Node)
+# The fact whose declaration the run checks for the method of a tree in a slot, or 0. This is only at the safety level 2: `FACT_SAME_RESULT` for a
+# method that declares `same_result`, and `FACT_NO_OUTSIDE_EFFECT` for a method that declares only `no_outside_effect` and for a test that does not
+# declare `outside_effect`. The answer comes from the text of the method and from the role of its name. It does not come from the facts of the
+# method, because the facts read the calls of this code.
+function find_active_declaration(program::Program, slot::Int, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
-    declared = find_declared_value(program.names, tree.children[3], FACT_NO_OUTSIDE_EFFECT)
-    if declared == FACT_NO
-        return false
-    elseif declared == 0 && !is_test_method(program, slot, tree)
-        return false
+    if get_safety_level(program) != 2
+        return 0
+    elseif find_declared_value(program.names, tree.children[3], FACT_SAME_RESULT) == FACT_YES
+        return FACT_SAME_RESULT
     end
-    return get_safety_level(program) == 2
+    declared = find_declared_value(program.names, tree.children[3], FACT_NO_OUTSIDE_EFFECT)
+    if declared == FACT_YES || declared == 0 && is_test_method(program, slot, tree)
+        return FACT_NO_OUTSIDE_EFFECT
+    end
+    return 0
 end
 
-# Tell the run that the declaration `no_outside_effect` of the method is active: the word of the machine gets the slot of the method with the number
-# of the fact. Each end of the function writes back the value that the word had, so the declaration of a method that called this one is active
-# again. The code of a C function without the pure declaration reads the word.
+# Tell the run that the declaration `no_outside_effect` or `same_result` of the method is active: the word of the machine gets the slot of the method
+# with the number of the fact. Each end of the function writes back the value that the word had, so the declaration of a method that called this one is
+# active again. The code of a C function without the pure declaration reads the word, and so does `objectid` of a value that can change, which only
+# `same_result` forbids. So the word keeps a `same_result` of a method that called this one, because it is the stronger declaration.
 function write_declaration_start!(writer::LlvmWriter)
-    if !has_active_declaration(writer.checker.program, writer.checker.slot, writer.checker.tree)
+    fact = find_active_declaration(writer.checker.program, writer.checker.slot, writer.checker.tree)
+    if fact == 0
         return
     end
     machine = add_value!(writer, ["load ptr, ptr %table"])
     writer.declaration_address = add_value!(writer, ["getelementptr i64, ptr ", machine, ", i64 ", make_number_text(ACTIVE_DECLARATION_PLACE - 1)])
     writer.outer_declaration = add_value!(writer, ["load i64, ptr ", writer.declaration_address])
-    own = add_value!(writer, ["add i64 \$0, ", make_number_text(FACT_NO_OUTSIDE_EFFECT * CONDITION_PLACE_UNIT)])
+    own = add_value!(writer, ["add i64 \$0, ", make_number_text(fact * CONDITION_PLACE_UNIT)])
+    if fact == FACT_NO_OUTSIDE_EFFECT
+        is_stronger = add_value!(writer, ["icmp sge i64 ", writer.outer_declaration, ", ", make_number_text(FACT_SAME_RESULT * CONDITION_PLACE_UNIT)])
+        own = add_value!(writer, ["select i1 ", is_stronger, ", i64 ", writer.outer_declaration, ", i64 ", own])
+    end
     add_line!(writer, ["store i64 ", own, ", ptr ", writer.declaration_address])
 end
 
 # Whether the run checks the measure of the method of a tree: at the safety level 2, for a method that declares `ends`. The answer comes from
-# the text of the method, as that of `has_active_declaration`.
+# the text of the method, as that of `find_active_declaration`.
 function has_active_measure(program::Program, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
     return get_safety_level(program) == 2 && find_declared_value(program.names, tree.children[3], FACT_ENDS) != 0
@@ -498,7 +508,7 @@ function write_loop_measure!(writer::LlvmWriter, loop::Node, place::Int)
 end
 
 # Whether the run checks what the method of a tree declares to change: at the safety level 2, for a method that declares `reads_only` or `writes`.
-# The answer comes from the text of the method, as that of `has_active_declaration`.
+# The answer comes from the text of the method, as that of `find_active_declaration`.
 function has_active_writes_declaration(program::Program, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
     return get_safety_level(program) == 2 && find_declared_value(program.names, tree.children[3], FACT_READS_ONLY) != 0

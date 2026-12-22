@@ -2792,3 +2792,48 @@ end
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
 | How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
 | How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |
+
+## 140. A method declares that it gives the same result each time, and the run ends at the first step that can give another one
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl), and
+the check of a run in [LlvmText.gl](../../compiler/LlvmText.gl) and [Machine.c](../../runtime/Machine.c)** by step 5 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, that an agent can declare it, and
+that level 2 ends the run at the first use of another result, and not with a second call: the owner, 2026-12-19 and 2026-12-22. The word, and that it says
+something about two facts: a proposal.** The fact is a yes when the result of the method, and what it changes in its arguments, depend only on the values
+of the arguments.
+
+```julia
+function get_key(shape::Shape)                       # unknown by the compiler: the call selects its method when the program runs
+    declares(same_result)                            # yes by the declaration
+    return compute_key(shape)
+end
+
+function compute_key(box::Box)                       # no: the number of a value that can change comes from the run
+    return objectid(box)
+end
+```
+
+- **Two steps make the fact a no:** a C function without the pure declaration of [decision 9](#9-a-library-is-a-definition), and `objectid` of a value that
+  can change, which gives the next number of the run at the first ask ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)).
+  `GC.gc`, `fix_address!` and `free_address!` give no value, so they make no other result.
+- **This fact is stronger than "no effect outside of the program"** of
+  [decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement): a yes here is a yes there,
+  and a no there is a no here. So `same_result` says a yes about both facts, and `outside_effect` says a no about both. The two words in one method are an
+  error. The comparison `questions` checks this order for each function.
+- **A declaration counts only where the compiler can not say,** as in decision 122: a computed no against `same_result` is an error at the step that is the
+  cause, and a computed yes gives a warning.
+- **The run checks the declaration at the safety level 2** with the word `active_declaration` of the machine, which has the number of the fact. A C function
+  without the pure declaration ends the run while a declaration of one of the two facts is active, and `objectid` of a value that can change ends it while
+  `same_result` is active. A method that declares only `no_outside_effect` keeps the word of an active `same_result`, so one word is enough for both facts.
+  The reason is "`get_key(Shape)` declares `same_result`, and its run called the function `objectid`".
+- **Rejected: a second call.** The run calls the method again with copies of the arguments, and compares both results. This misses a function that gives the
+  same value two times in one run, such as `getppid`. It doubles the time for each declared method in a chain of calls, and it needs a copy and a comparison
+  of each value with all that it holds. **What the check gives up:** the run also ends when the result does not depend on the value of the step. The compiler
+  gives such a method a no in the same way.
+- **A test declares nothing about this fact without a statement.** Each run of a test starts with the same memory, so `objectid` gives it the same numbers.
+- **The store does not use the fact for a kept result:** the record of the run decides that
+  ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
+- **Shown by:** "a method declares that it gives the same result each time" in [CheckerTest.jl](../../test/CheckerTest.jl), "a method gives the same result
+  each time unless it reaches a C function or the number of a value that can change" in [QuestionTest.jl](../../test/QuestionTest.jl), "a run at level 2 ends
+  when a method that declares `same_result` reaches a C function or the number of a value that can change" in [LanguageTest.jl](../../test/LanguageTest.jl),
+  with stock Julia, and the tests of decision 122 in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl).

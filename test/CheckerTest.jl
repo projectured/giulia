@@ -362,6 +362,42 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               (; errors = [(2, "there is no variable or constant missing_name")], warnings = [])
     end
 
+    @testset "a method declares that it gives the same result each time" begin
+        libc = "const LIBC = \"libc.so.6\"\n"
+        find_messages, none, shapes = find_check_messages, NO_MESSAGES, SHAPES
+        errors(messages...) = (; errors = [messages...], warnings = [])
+        declare(line, lines = "") = "function f(values::Vector{Int})\n declares(same_result)\n $line\nend\n$lines"
+        @test find_check_errors("function f(a::Int)\n declares(same_result, limit = a)\n return a\nend") ==
+              Dict("f(Int)" => [(2, "`same_result` takes no value")])
+        @test find_check_errors("function f(a::Int)\n declares(same_result)\n declares(same_result)\n return a\nend") ==
+              Dict("f(Int)" => [(3, "the method declares the fact of `same_result` in a `declares` before this one")])
+        # Such a method has no effect outside of the program, so the two words can not stand together, in each order.
+        for words in (("same_result", "outside_effect"), ("outside_effect", "same_result"))
+            @test find_check_errors("function f(a::Int)\n declares($(words[1]))\n declares($(words[2]))\n return a\nend") ==
+                  Dict("f(Int)" => [(3, "a method that declares `same_result` has no effect outside of the program, so it can not declare `outside_effect`")])
+        end
+        # Two steps give another result: a C function without the pure declaration, and the number of a value that can change. A call can reach one.
+        ending = " can give another result each time, and the method declares `same_result`"
+        @test find_messages(libc * declare("return ccall((:getppid, LIBC), Int32, ())"), "f(Vector{Int})") == errors((3, "`ccall((:getppid, LIBC))`" * ending))
+        @test find_messages(declare("return objectid(values)"), "f(Vector{Int})") == errors((3, "`objectid` of a value that can change" * ending))
+        @test find_messages(declare("return g(values)", "function g(values::Vector{Int})\n return objectid(values)\nend"), "f(Vector{Int})") ==
+              errors((3, "g(Vector{Int})" * ending))
+        # The number of a value that can not change comes from its content, and the other functions of the memory of the run give no value.
+        not_needed = (; errors = [], warnings = [(2, "the compiler finds that the method gives the same result each time, so this `declares` is not needed")])
+        for line in ("return objectid(length(values))", "GC.gc()", "fix_address!(values)\n free_address!(values)", "push!(values, 1)", "return values === values")
+            @test find_messages(declare(line), "f(Vector{Int})") == not_needed
+        end
+        @test find_messages(libc * "const LIBC_getppid_is_pure = true\n" * declare("return ccall((:getppid, LIBC), Int32, ())"), "f(Vector{Int})") == not_needed
+        # The declaration counts where the compiler can not say, and it says that the method has no effect outside of the program too.
+        shape(words...) = shapes * "function f(shape::Shape)\n" * join(" declares($word)\n" for word in words) * " return describe(shape)\nend\n"
+        @test find_messages(shape("same_result"), "f(Shape)") == find_messages(shape("same_result", "no_outside_effect"), "f(Shape)") == none
+        for word in ("no_outside_effect", "same_result")
+            caller = "function g(box::Box)\n declares($word)\n return f(box)\nend"
+            @test length(find_messages(shape("same_result") * caller, "g(Box)").warnings) == 1
+            @test length(find_messages(shape("no_outside_effect") * caller, "g(Box)").warnings) == (word == "same_result" ? 0 : 1)
+        end
+    end
+
     @testset "a method declares what it changes" begin
         counter = "mutable struct Counter\n total::Int\n count::Int\nend\n"
         # Two methods of which a call selects one when the program runs. So nothing is known about a method that calls them with a shape.

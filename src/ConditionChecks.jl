@@ -22,8 +22,9 @@ function Base.show(io::IO, exception::ConditionError)
 end
 
 """
-The declaration `no_outside_effect` that is active in a run of stock Julia: the start of the reason of a run that breaks it, or "" when none is
-active. The value holds for the calls in the method that declares, and the value of before holds again when the method ends.
+The declaration `no_outside_effect` or `same_result` that is active in a run of stock Julia: the start of the reason of a run that breaks it, or ""
+when none is active. The value holds for the calls in the method that declares, and the value of before holds again when the method ends. A
+`same_result` stays while a method that declares only `no_outside_effect` runs, because it is the stronger declaration.
 """
 const ACTIVE_DECLARATION = Base.ScopedValues.ScopedValue("")
 
@@ -47,7 +48,7 @@ level, the second argument, as the language does at level 2.
 
 The declaration `no_outside_effect` has the check of level 2 too: it is active while a method that declares it runs, and while a test runs that
 does not declare `outside_effect`. A `ccall` of a function without the pure declaration is then an `ErrorException` with the reason of the
-language.
+language. The declaration `same_result` has this check too, and `objectid` of a value that can change is then such an exception.
 
 The declarations `reads_only` and `writes` have the check of level 2 too. The content of each argument that the declaration keeps gets a number
 before the first `requires` and after the last `provides`, and two different numbers are an `ErrorException` with the reason of the language.
@@ -115,14 +116,15 @@ is_condition_call(statement) = Meta.isexpr(statement, :call) && statement.args[1
 is_side_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides, :declares)
 
 """
-The start of the reason of a run that breaks the declaration `no_outside_effect` of a method, as the language writes it, or "" when the run
-does not check the declaration: the method declares `outside_effect`, or it declares nothing about the fact and is no test. A test has no
-argument, and its name starts with `test_`.
+The start of the reason of a run that breaks the declaration `same_result` or `no_outside_effect` of a method, as the language writes it, or "" when
+the run does not check such a declaration: the method declares `outside_effect`, or it declares nothing about the two facts and is no test. A test has
+no argument, and its name starts with `test_`.
 """
 function describe_active_declaration(head, side_statements)
     words = [statement.args[2] for statement in side_statements if Meta.isexpr(statement, :call) && statement.args[1] === :declares]
     :outside_effect in words && return ""
     method = describe_method(head)
+    :same_result in words && return "`$method` declares `same_result`, and its run called the function"
     :no_outside_effect in words && return "`$method` declares `no_outside_effect`, and its run called the C function"
     call = Meta.isexpr(head, :(::)) ? head.args[1] : head
     is_test = Meta.isexpr(call, :call) && length(call.args) == 1 && startswith(string(call.args[1]), "test_")
@@ -136,7 +138,7 @@ of the reason, or "" for a method without a declaration that the run checks.
 """
 function add_declaration_scope(scope::Symbol, start::String, body::Expr)
     isempty(start) && return body
-    value = :($(GlobalRef(@__MODULE__, scope)) => $start)
+    value = :($(GlobalRef(@__MODULE__, scope)) => $(scope === :ACTIVE_DECLARATION ? :($(GlobalRef(@__MODULE__, :choose_declaration))($start)) : start))
     return Expr(:block, Expr(:macrocall, GlobalRef(Base.ScopedValues, Symbol("@with")), nothing, value, body))
 end
 
@@ -384,7 +386,7 @@ end
 
 """
 A call of a function that changes the memory of the run behind its check: the call breaks the declaration `reads_only` or `writes` that is
-active. `objectid` changes this memory only for a value that can change.
+active. `objectid` changes this memory only for a value that can change, and it then breaks an active `same_result` too.
 """
 function add_memory_check(call::Expr)
     name = find_memory_function(call.args[1])
@@ -397,10 +399,14 @@ function add_memory_check(call::Expr)
     return Expr(:let, Expr(:block, assignments...), Expr(:block, check, Expr(:call, call.args[1], values...)))
 end
 
-"End the run when a declaration `reads_only` or `writes` is active, with the reason of the language. `function_name` is the function that the run calls."
+"""
+End the run when a declaration `reads_only` or `writes` is active, and for `objectid` when a declaration `same_result` is active, with the reason of
+the language. `function_name` is the function that the run calls.
+"""
 function check_memory_change(function_name::String)
     start = ACTIVE_WRITES_DECLARATION[]
     isempty(start) || error("$start `$function_name`")
+    function_name == "objectid" && is_same_result(ACTIVE_DECLARATION[]) && error("$(ACTIVE_DECLARATION[]) `$function_name`")
     return nothing
 end
 
@@ -422,7 +428,13 @@ function add_c_call_check(call::Expr)
     return Expr(:block, :($is_pure || $(GlobalRef(@__MODULE__, :check_active_declaration))($(string(name)))), call)
 end
 
-"End the run when a declaration `no_outside_effect` is active, with the reason of the language. `function_name` is the C function that the run calls."
+"The declaration that is active in a method, from the start of its own reason: a `same_result` that is active before stays, but for one of its own."
+choose_declaration(start::String) = is_same_result(ACTIVE_DECLARATION[]) && !is_same_result(start) ? ACTIVE_DECLARATION[] : start
+
+"Whether the start of a reason is that of a method that declares `same_result`."
+is_same_result(start::String) = contains(start, "` declares `same_result`, ")
+
+"End the run when a declaration `no_outside_effect` or `same_result` is active, with the reason of the language. `function_name` is the C function that the run calls."
 function check_active_declaration(function_name::String)
     start = ACTIVE_DECLARATION[]
     isempty(start) || error("$start `$function_name`")

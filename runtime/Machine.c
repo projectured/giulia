@@ -567,6 +567,13 @@ static void check_memory_change(char **table, const char *function_name) {
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
 }
 
+// A method that declares `same_result` gives no value of this run. So `objectid` of a value that can change ends the run while such a declaration is
+// active.
+static void check_same_result(char **table, const char *function_name) {
+    int64_t declaration = get_machine(table)->active_declaration;
+    if (declaration / CONDITION_PLACE_UNIT == FACT_SAME_RESULT) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
 static void fix_address(char **table, char *value) {
     check_memory_change(table, "fix_address!");
     for (int64_t index = 0; index < fixed_count; index++) {
@@ -617,6 +624,7 @@ static void free_address(char **table, char *value) {
 // compares the values too.
 static int64_t compute_object_number(char **table, char *value) {
     check_memory_change(table, "objectid");
+    check_same_result(table, "objectid");
     uint32_t *flags = get_flags(value);
     if (!(*flags & ~C_ADDRESS_BIT)) {
         Machine *run = get_machine(table);

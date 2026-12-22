@@ -667,6 +667,16 @@ end
                 declares(no_outside_effect)
                 return describe(shape)
             end
+            function label_shape(shape::Shape)
+                declares(same_result)
+                return describe(shape)
+            end
+            function use_label(box::Box)
+                return label_shape(box) + get_number(Int[])
+            end
+            function get_number(values::Vector{Int})
+                return Int(objectid(values) & UInt64(1))
+            end
             function print_shape(shape::Shape)
                 declares(outside_effect)
                 return describe(shape)
@@ -762,8 +772,14 @@ end
         declared_changes(names, fields, steps...) =
             string("\"value\": \"no\", \"from\": \"the declaration\", \"changes\": ", write_list(names),
                    isempty(fields) ? "" : string(", \"fields\": ", write_list(fields)), ", ", write_cause(steps))
-        write_facts(method, reads_only, no_outside_effect, ends = yes) =
-            string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}, \"ends\": {", ends, "}}}")
+        # The step that makes the fact "no effect outside of the program" a no makes the fact "the same result each time" a no too, and so does
+        # `outside_effect`. `no_outside_effect` says nothing about the second fact, which is then unknown with the same cause.
+        find_same_result(effect) =
+            startswith(effect, "\"value\": \"yes\", \"from\"") ? replace(effect, "\"value\": \"yes\", \"from\": \"the declaration\"" => "\"value\": \"unknown\"") :
+            replace(effect, "has an effect outside of the program" => "can give another result each time")
+        write_facts(method, reads_only, no_outside_effect, ends = yes, same_result = find_same_result(no_outside_effect)) =
+            string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}, \"ends\": {", ends,
+                   "}, \"same_result\": {", same_result, "}}}")
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
             with_new_server(folder) do send
@@ -838,6 +854,19 @@ end
                       write_answer(write_facts("use_shapes(Box)", through_show,
                                                has_effect(("use_shapes(Box)", 2, "calls print_shape(Shape)"), ("print_shape(Shape)", 0, "declares `outside_effect`")),
                                                through_show))
+                # `same_result` gives two facts their value. The number of an array is another result, and no effect outside of the program.
+                selects_label = selects("label_shape(Shape)")
+                @test explain("label_shape") ==
+                      write_answer(write_facts("label_shape(Shape)", unknown(selects_label...), declared("yes", selects_label...), unknown(selects_label...),
+                                               declared("yes", selects_label...)))
+                number_step(does) = ("get_number(Vector{Int})", 2, "`objectid`$does")
+                asks_number, gives_number = number_step(" changes the memory of the run"), number_step(" of a value that can change can give another result each time")
+                @test explain("get_number") == write_answer(write_facts("get_number(Vector{Int})", changes("the memory of the run", asks_number), yes, yes,
+                                                                        string("\"value\": \"no\", ", write_cause([gives_number]))))
+                @test explain("use_label") ==
+                      write_answer(write_facts("use_label(Box)", unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...), yes,
+                                               unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...),
+                                               has_effect(("use_label(Box)", 2, "calls get_number(Vector{Int})"), gives_number)))
                 # A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each
                 # object of an argument. `reads_only` declares that it changes nothing. The cause says why the compiler can not find it.
                 selects_shape = selects("count_shape!(Shape, Counter)")
@@ -1140,6 +1169,10 @@ end
                 end
                 return sum
             end
+            function read_same(source::Source)
+                declares(same_result)
+                return read_source(source)
+            end
             function make_sources()
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -1184,6 +1217,8 @@ end
                 # A request declares nothing. A run that stopped leaves no declaration active for the next request.
                 send("start", "main", "first")
                 @test contains(last(send("evaluate", "first", "sum_sources(make_sources())")), "\"outcome\": \"stopped\", \"reason\": \"$of_method\"")
+                of_result = "`read_same(Source)` declares `same_result`, and its run called the function `getppid`"
+                @test contains(last(send("evaluate", "first", "read_same(Parent(4))")), "\"outcome\": \"stopped\", \"reason\": \"$of_result\"")
                 @test contains(last(send("evaluate", "first", "read_source(make_sources()[2])")), "\"outcome\": \"passed\", \"value\": \"4\"")
                 send("stop", "first")
                 # A new name compiles nothing, and the next reason has it.

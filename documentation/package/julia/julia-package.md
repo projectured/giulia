@@ -86,7 +86,7 @@ answer says that only the server in the language has them
 | File | What it does |
 | --- | --- |
 | [Giulia.jl](../../../src/Giulia.jl) | the module, and the order of its files |
-| [ConditionChecks.jl](../../../src/ConditionChecks.jl) | the checks of the conditions of a method and of its declarations `no_outside_effect`, `reads_only`, `writes` and `ends`, for a text of the language that Julia runs: the source of the compiler, and a program in stock Julia |
+| [ConditionChecks.jl](../../../src/ConditionChecks.jl) | the checks of the conditions of a method and of its declarations `no_outside_effect`, `same_result`, `reads_only`, `writes` and `ends`, for a text of the language that Julia runs: the source of the compiler, and a program in stock Julia |
 | [CompilerInJulia.jl](../../../src/CompilerInJulia.jl) | the source of the compiler as Julia functions, with the checks of their conditions, which run only to compile the compiler |
 | [CompilerCode.jl](../../../src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code. The result runs on each x86-64 processor. |
 | [Compiler.jl](../../../src/Compiler.jl) | a Julia function for each function of the compiler, which calls the machine code |

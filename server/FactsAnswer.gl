@@ -86,6 +86,8 @@ function get_fact_name(fact::Int)
         return "reads_only"
     elseif fact == FACT_ENDS
         return "ends"
+    elseif fact == FACT_SAME_RESULT
+        return "same_result"
     end
     return "no_outside_effect"
 end
@@ -152,7 +154,7 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
         open_object!(writer)
         write_text_field!(writer, "method", get_text(names, current))
         if current != slot && is_declared_value(found)
-            write_text_field!(writer, "step", describe_declared_value(fact, found))
+            write_text_field!(writer, "step", describe_declared_value(program, current, fact, found))
         elseif (found == followed || current == slot) && summary.causes[fact] != 0
             cause = find_cause_step(program, current, summary.causes[fact])
             line = find_cause_line(bound, cause)
@@ -177,11 +179,13 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
     close_list!(writer)
 end
 
-# What a method declares about a fact, for a person.
-function describe_declared_value(fact::Int, value::Int)
+# What the method in a slot declares about a fact, for a person. The word `same_result` says a yes about two facts, and `outside_effect` a no.
+function describe_declared_value(program::Program, slot::Int, fact::Int, value::Int)
     requires(is_declared_value(value))
     word = NO_OUTSIDE_EFFECT_WORD
-    if fact == FACT_ENDS
+    if fact == FACT_SAME_RESULT && value == FACT_DECLARED_YES || fact == FACT_NO_OUTSIDE_EFFECT && has_only_same_result(program, slot)
+        word = SAME_RESULT_WORD
+    elseif fact == FACT_ENDS
         word = ENDS_WORD
     elseif fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
         word = WRITES_WORD
@@ -191,6 +195,12 @@ function describe_declared_value(fact::Int, value::Int)
         word = OUTSIDE_EFFECT_WORD
     end
     return combine_texts(["declares `", word, "`"])
+end
+
+# Whether a method declares `same_result`, and says nothing more about its effects outside of the program.
+function has_only_same_result(program::Program, slot::Int)
+    body = ask_tree(program, slot).children[3]
+    return find_declared_value(program.names, body, FACT_SAME_RESULT) != 0 && find_declared_value(program.names, body, FACT_NO_OUTSIDE_EFFECT) == 0
 end
 
 # The line of a step in the text of its definition that an agent reads, or 0 when the compiler makes the code of the method.
@@ -225,8 +235,8 @@ function describe_cause_step(program::Program, cause::CauseStep, fact::Int, is_c
         return "the body of a `for` can change the array of the loop"
     elseif cause.kind == STEP_EFFECT && fact == FACT_ENDS
         return combine_texts(["`", get_text(names, cause.name), "` can wait for the outside"])
-    elseif cause.kind == STEP_EFFECT && (cause.name == NAME_CCALL || is_c_slot(names, cause.name))
-        return combine_texts(["`", get_text(names, cause.name), "` has an effect outside of the program"])
+    elseif cause.kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
+        return describe_no_step(names, cause.name, fact)
     elseif cause.kind == STEP_EFFECT
         return combine_texts(["`", get_text(names, cause.name), "` changes ", RUN_MEMORY])
     elseif cause.kind == STEP_STORE && cause.name != 0

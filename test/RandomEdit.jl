@@ -110,10 +110,14 @@ is_broken_condition(message) = startswith(message, "the caller broke `") || occu
 
 """
 Whether the message of an error in stock Julia is the reason of a run that broke a declaration: it reached a C function while a declaration
-`no_outside_effect` was active, it changed what a declaration `reads_only` or `writes` keeps, or the measure of a declaration `ends` was
+`no_outside_effect` was active, it reached another result while a `same_result` was active, it changed what a declaration `reads_only` or `writes` keeps, or the measure of a declaration `ends` was
 below 0 or did not get smaller.
 """
-is_broken_declaration(message) = occursin(", and its run called the C function `", message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message)
+is_broken_declaration(message) =
+    occursin(", and its run called the C function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message)
+
+"Whether the message of an error in stock Julia is the reason of a run that reached another result while a declaration `same_result` was active."
+is_broken_result(message) = occursin("` declares `same_result`, and its run called the function `", message)
 
 "Whether the message of an error in stock Julia is the reason of a run that changed what a declaration `reads_only` or `writes` keeps."
 is_broken_writes(message) = occursin("`, and its run changed the ", message)

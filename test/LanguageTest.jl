@@ -1255,6 +1255,94 @@ end
     @test !any(contains("%declaration"), get_codes(text, 1))
 end
 
+@testset "a run at level 2 ends when a method that declares `same_result` reaches a C function or the number of a value that can change" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        abstract type Source end
+        struct Fixed <: Source
+            number::Int
+        end
+        struct Parent <: Source
+            number::Int
+        end
+        mutable struct Counted <: Source
+            number::Int
+        end
+        mutable struct Opened <: Source
+            number::Int
+        end
+        function read_source(source::Fixed)
+            return read_open(source) + source.number
+        end
+        function read_source(source::Parent)
+            return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.number
+        end
+        function read_source(source::Counted)
+            return Int(objectid(source) & UInt64(0)) + source.number
+        end
+        function read_source(source::Opened)
+            return read_open(source) + source.number
+        end
+        # The number of a value of an open type comes from the run process.
+        function read_open(source::Source)
+            return Int(objectid(source) & UInt64(0))
+        end
+        function read_same(source::Source)
+            declares(same_result)
+            return read_source(source)
+        end
+        function read_inside(source::Source)
+            declares(no_outside_effect)
+            return read_source(source)
+        end
+        # The declaration of the caller is the stronger one, so it stays active in `read_inside`.
+        function read_nested(source::Source)
+            declares(same_result)
+            return read_inside(source)
+        end
+        function make_source(kind::String)::Source
+            if kind == "parent"
+                return Parent(2)
+            elseif kind == "counted"
+                return Counted(3)
+            elseif kind == "opened"
+                return Opened(4)
+            end
+            return Fixed(1)
+        end
+        function run_same(kind::String)
+            return make_number_text(read_same(make_source(kind)))
+        end
+        function run_inside(kind::String)
+            return make_number_text(read_inside(make_source(kind)))
+        end
+        function run_nested(kind::String)
+            return make_number_text(read_nested(make_source(kind)))
+        end
+        # The declaration is not active any more after its method ends.
+        function run_after(kind::String)
+            return make_number_text(read_same(Fixed(1)) + read_source(make_source(kind)))
+        end
+        """
+    kinds = ["fixed", "parent", "counted", "opened"]
+    calls = [name => kind for name in ("run_same", "run_inside", "run_nested", "run_after") for kind in kinds]
+    passed(numbers...) = [(Giulia.passed, string(number)) for number in numbers]
+    broken(method, functions...) = [(Giulia.stopped, "`$method(Source)` declares `same_result`, and its run called the function `$name`") for name in functions]
+    of_effect = (Giulia.stopped, "`read_inside(Source)` declares `no_outside_effect`, and its run called the C function `getppid`")
+    # A copy of a small function brings the code of its declaration. Stock Julia has the same check.
+    for copy_limit in (100, 0)
+        results = run_calls(compile_program(text; copy_limit), calls)
+        @test [(result.outcome, result.text) for result in results] ==
+              [passed(1); broken("read_same", "getppid", "objectid", "objectid"); passed(1); of_effect; passed(3, 4);
+               passed(1); broken("read_nested", "getppid", "objectid", "objectid"); passed(2, 3, 4, 5)]
+        @test find_differences(text, calls; copy_limit) == []
+    end
+    for safety_level in (1, 0)
+        results = run_calls(compile_program(text; safety_level), calls)
+        @test [(result.outcome, result.text) for result in results] == [passed(1, 2, 3, 4); passed(1, 2, 3, 4); passed(1, 2, 3, 4); passed(2, 3, 4, 5)]
+    end
+end
+
 @testset "a `catch` and a `finally` make the declarations active that were active at the start of their `try`" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"
