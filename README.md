@@ -147,8 +147,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | The compiler is written in the language and compiles itself. Its machine code gives the same bytes as its source in Julia | [the compiler](plan/pending/the-compiler-compiles-itself.md), steps 1 to 4 |
 | ✅ | A server written in the language. A clone starts it from the seed without Julia, and each request has a process of its own | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 6; [no Julia](plan/pending/the-system-needs-no-julia.md), steps 1 to 3 |
 | 🔶 | This server becomes the one that agents use | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 6 |
-| ✅ | A holder keeps the newest program of a branch in memory, and each request of the branch is a copy of it | [the holder](plan/pending/a-holder-keeps-the-program-of-a-branch.md), steps 1 to 3 |
-| ⬜ | The reads in the holder itself, and the proof with faults | [the holder](plan/pending/a-holder-keeps-the-program-of-a-branch.md), steps 4 and 5 |
+| ✅ | A holder keeps the newest program of a branch in memory. It answers the reads itself, and each edit is a copy of it | [the holder](plan/pending/a-holder-keeps-the-program-of-a-branch.md), steps 1 to 4 |
+| ⬜ | The proof of the holders with faults | [the holder](plan/pending/a-holder-keeps-the-program-of-a-branch.md), step 5 |
 | ⬜ | The tests of the compiler and of the server are programs of Giulia, and the Julia package goes away | [no Julia](plan/pending/the-system-needs-no-julia.md), steps 4 to 6 |
 | ⬜ | An agent changes the compiler with `giulia set`, and the server takes the new compiler between two requests | [the compiler](plan/pending/the-compiler-compiles-itself.md), steps 7 and 8 |
 | ✅ | `giulia build` writes one file that runs a function of a program on Linux without Giulia, LLVM and SQLite, with only the code of a run | [the executable](plan/pending/a-program-becomes-an-executable.md), steps 1 to 4 |

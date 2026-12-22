@@ -146,7 +146,7 @@ giulia stop work
 | Process | What it keeps | What a request does | State |
 | --- | --- | --- | --- |
 | a program that runs, `giulia run` | the state of a program, which its own steps change | no request goes to it. It takes each new program of its branch between two steps ([decision 23](architecture-decisions.md#23-the-command-giulia-run-is-the-process-that-runs-the-program)). | built |
-| a holder | the things of the newest program of a branch | each request of the branch is a copy of the holder. The request that writes a new program becomes the holder ([server.md](../package/server/server.md#a-holder)). | built in the server in the language; the reads in the holder itself are step 4 of [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
+| a holder | the things of the newest program of a branch | the holder answers a read itself, and each edit is a copy of the holder. The request that writes a new program becomes the holder ([server.md](../package/server/server.md#a-holder)). | built in the server in the language |
 | an instance | the variables of an agent | the code runs in the instance, and a copy of it waits as the backup | built in the server in the language |
 
 ## Code that changes the program
