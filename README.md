@@ -105,13 +105,14 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ⬜ | Closures | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 3 |
 | ⬜ | Type parameters: one general code for each method, and exact codes where an agent asks for them, with the command `codes` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), steps 4 and 5 |
 | ⬜ | A field that is found by its name when the program runs, `getfield`, `hasfield`, `fieldnames` and an own `getproperty`. `rename` lists each use that can mean the field | [fields by name](plan/pending/a-field-is-found-by-its-name.md) |
+| ⬜ | Brackets and operations of a struct, such as `c[]` and an own `==`; operations with values of open types; two kinds of numbers in one operation, as in Julia; a call with keywords that selects its method when the program runs; `invoke`; and questions about types, such as `nameof` and `subtypes` | [the operations](plan/pending/an-operation-is-a-call-of-a-function.md) |
 | ⬜ | Texts, lists from a rule, regular expressions, and the print of each value as in Julia | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 4 |
 | ⬜ | A library of our own code, small enough for an agent to read, with a test against stock Julia for each function | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 5 |
 | ✅ | `try`, `catch`, `finally`, `throw` and `rethrow()`, and `error` as a throw of an `ErrorException` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 1 |
 | ⬜ | An exception for each fault of the language and for a full stack, the list of the calls, and the report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 2 to 6 |
 | ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
-| 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. Open: the forms of Julia for such a library, which are `Ptr{T}`, `C_NULL`, `Cint`, `unsafe_load`, `unsafe_string` and `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
+| 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. It uses the forms of Julia for an address, which are `Ptr{T}` and `C_NULL`, and the names of the types of C, such as `Cint`. Open: `unsafe_load`, `unsafe_store!`, `unsafe_string` and `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
 
 ### Conditions and facts of a method
 

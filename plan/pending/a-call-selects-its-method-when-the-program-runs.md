@@ -428,7 +428,9 @@ If a limit does not hold, the report names the cause. The owner then decides how
   arguments.
 - **A type parameter that is no type,** such as the names of a `NamedTuple`. It comes with plan A.
 - **A struct that is called as a function.** 12 methods of the editor do this, and their source can get another form.
-- **`which`, `methods` and `invoke`.** They read the program or leave the rule of section 6. The port gives these places another form.
+- **`which` and `methods`.** They read the program. The port gives the places with `which` another form. In place of `methods`,
+  [an operation is a call of a function](an-operation-is-a-call-of-a-function.md#9-questions-about-types) has a function that gives the types for which a function has a method.
+- **`invoke`.** The owner decided on 2026-12-22 that Giulia gets it. [The same plan](an-operation-is-a-call-of-a-function.md#8-invoke) has it.
 - **Two threads that use one table of selections.** [Plan E](a-program-has-tasks-files-and-processes.md).
 
 ## 15. Risks
@@ -472,6 +474,9 @@ The tests of the cells have 459 checks:
 | 5 | symbols, tuples and keyword arguments of [plan A](the-language-gets-the-values-of-julia.md) | the small values that the cells use |
 | 6 | scoped values and sets of step 4 of plan C. A `WeakRef` keeps its value until the search exists. | the scope of a fault, and the list of the readers |
 | 7 | a small converter in the repository of projectured | the cells and their tests as a Giulia program |
+
+The report of the converter found on 2026-12-22 that this table misses two parts: the brackets of a cell, `c[]`, and a method with a default value for a keyword and an argument of an
+open type. They are steps 2 and 3 of [an operation is a call of a function](an-operation-is-a-call-of-a-function.md#11-the-steps).
 
 After that, the JSON editor needs steps 2 to 4 of [plan D](a-field-is-found-by-its-name.md), more of the library, the print, the search for free memory, and a window through C libraries.
 
@@ -524,7 +529,8 @@ Step 2 gives the same to five other things. So the record of a test, the code fi
 
 **What the checker refuses,** with a message that says what to write in its place:
 
-- an operation on a value of an open type. `isa` gives the type.
+- an operation on a value of an open type. `isa` gives the type. The owner decided on 2026-12-22 that such an operation selects its method when the program runs.
+  [An operation is a call of a function](an-operation-is-a-call-of-a-function.md) has the design.
 - `[x]` with such a value, because Julia takes the type of the array from the value. `Item[]` and `push!` do the same.
 - `new` outside of a struct, and a method with the types of the default constructor outside of its struct.
 - an argument of a default constructor that Julia would convert.

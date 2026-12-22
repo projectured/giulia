@@ -4,7 +4,7 @@
 const MAXIMUM_PAUSE = 3600000                # milliseconds between two calls of `advance`
 const NEWS_FILE = "news"
 const RUN_LOCKS = "runs"                     # a file for each branch with a program that runs, which the request of the run holds a shared lock of
-const STATE_REFUSAL = "a state holds only numbers, Bool values and structs of them that can not change, so it can not hold "
+const STATE_REFUSAL = "a state holds only numbers, Bool values, addresses of C and structs of them that can not change, so it can not hold "
 
 # A program that runs, as its request knows it. `numbers` and `keys` are the code that its process can call: the number of each slot, and the key of its
 # block in the code file `code_file`. `state_key` has the numbers and the types of the fields of each struct in the state, so an equal key means an equal
@@ -182,7 +182,7 @@ function find_run_obstacle(program::Program, obstacles::Obstacles, slot::Int)
     return ""
 end
 
-# The memory of a call is free after the call, so a state holds only numbers and `Bool` values. Return why a type can not be a state, or "".
+# The memory of a call is free after the call, so a state holds only numbers, `Bool` values and addresses of C. Return why a type can not be a state, or "".
 function check_state_type(program::Program, type::String)::String
     if get_state_kind(type) != 0
         return ""
@@ -202,8 +202,13 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the state
 
-# The types in a state are the bytes 1 to 13 of `runtime/ProgramRun.c`, or 0 for a struct.
+# The types in a state are the bytes 1 to 14 of `runtime/ProgramRun.c`, or 0 for a struct. The last one is the address of C.
+const STATE_ADDRESS = 14
+
 function get_state_kind(type::String)
+    if starts_with(type, "Ptr{")
+        return STATE_ADDRESS
+    end
     kinds = ["Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol"]
     for kind in 1:length(kinds)
         if kinds[kind] == type
@@ -223,7 +228,7 @@ end
 function compute_state_layout(program::Program, type::String)::StateLayout
     kind = get_state_kind(type)
     if kind != 0
-        size = [8, 1, 1, 4, 4, 8, 1, 2, 2, 8, 4, 4][kind]
+        size = [8, 1, 1, 4, 4, 8, 1, 2, 2, 8, 4, 4, 8, 8][kind]
         return StateLayout(size, size, Int[])
     end
     size = 0
@@ -246,7 +251,14 @@ end
 function write_state_text!(bytes::Vector{UInt8}, places::Vector{Int}, bound::BoundProgram, type::String, place::Int)
     program = bound.program
     kind = get_state_kind(type)
-    if kind != 0
+    if kind == STATE_ADDRESS
+        # The text of `show` in Julia, such as `"Ptr{Int32}(0x00007f12a4c81010)"`. The run process writes the number.
+        push!(places, place)
+        append_text!(bytes, combine_texts(["\"", show_names(bound, get_julia_type_name(program, get_number!(program.names, type))), "("]))
+        push!(bytes, UInt8(kind))
+        append_text!(bytes, ")\"")
+        return
+    elseif kind != 0
         push!(places, place)
         push!(bytes, UInt8(kind))
         return

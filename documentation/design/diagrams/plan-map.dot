@@ -13,16 +13,17 @@ digraph plan_map {
   G [label="Measures\n4 of 7 steps on a branch\n(in work)"];
   Y [label="Short tests\n3 of 6 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(in work)"];
-  W [label="Window, C libraries\n1 of 4 steps\n(in work)"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 5 of 8, holder 4 of 5,\nno Julia 3 of 6 steps\n(in work)"];
   S8 [label="Stage 8 · the common\nprogram of a team\n0 of 6 steps\n(in work)"];
-  S10 [label="Stage 10 · the test results\ngo with a version\n0 of 5 steps\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P [label="The port of the editor\n0 of 6 steps\n(part 2 of step 1 can start now)"];
   S5 [label="Stage 5 · the copy\nof a live program\n2 of 6 steps\n(step 3 can start now)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n1 of 6 steps\n(step 2 can start now)"];
+  S10 [label="Stage 10 · the test results\ngo with a version\n1 of 5 steps\n(step 2 can start now)"];
+  W [label="Window, C libraries\n2 of 4 steps\n(step 3 can start now)"];
+  J [label="Operations\n0 of 7 steps\n(step 1 can start now)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -45,6 +46,8 @@ digraph plan_map {
   B -> E;
   C -> E;
   A -> P;
+  B -> J [label="steps 3, 4"];
+  J -> P;
   D -> P;
   E -> P;
   B -> W [label="step 4"];
