@@ -80,13 +80,20 @@ function find_usable_definitions(program, checks)
     end
 end
 
-"A generator for a new text of a program. It knows the types of some definitions, and it calls only the given functions, also those with a name `as_<type>`."
-function make_program_generator(random, definitions, functions)
+# The chance that a function of a random program is an own method of an operator or of a function of the language.
+const OPERATION_CHANCE = 0.25
+
+"""
+A generator for a new text of a program. It knows the types of some definitions, and it calls only the given functions, also those with a name
+`as_<type>`. `planned` has the own methods of comparisons that the new text can not call.
+"""
+function make_program_generator(random, definitions, functions; has_operations = false, planned = [])
     structs = [definition for (_, definition) in sort!(collect(definitions); by = first) if definition isa StructDefinition]
     return ProgramGenerator(random, [definition.name => [field.name => field.type for field in definition.fields] for definition in structs], functions, 0;
                             supertypes = Dict(definition.name => definition.supertype for definition in structs if definition.supertype != "Any"),
                             helpers = Set(only(callee.argument_types) for callee in functions
-                                          if length(callee.argument_types) == 1 && callee.name == name_helper(only(callee.argument_types))))
+                                          if length(callee.argument_types) == 1 && callee.name == name_helper(only(callee.argument_types))),
+                            has_operations, planned)
 end
 
 "A text that changes one function: a new body, sometimes with another result type or other arguments, or a new test."
@@ -106,12 +113,22 @@ function make_function_edit(random, program, checks)
     # Most functions call only those that do not call them, so most tests end.
     can_make_circle = rand(random) < 0.1
     callees = sort!([callee for callee in keys(result_types) if can_make_circle || !(slot in find_reached_slots(checks, [callee]))])
+    # The generator takes one of the callees, so a function that can call itself mostly does.
+    can_make_circle && append!(callees, fill(slot, length(callees)))
     get_types(slot) = [argument.type for argument in program.definitions[slot].arguments]
     functions = [RandomFunction(program.definitions[callee].name, get_types(callee), result_types[callee]) for callee in callees]
-    generator = make_program_generator(random, valid.definitions, functions)
-    argument_types = choice < 0.4 ? [choose_type(generator) for _ in 1:rand(random, 0:4)] : get_types(slot)
-    result_type = choice < 0.5 ? choose_type(generator) : result_types[slot]
-    return make_function(generator, program.definitions[slot].name, argument_types, result_type)
+    # A comparison that is no callee can call this function, so its operator is not in the new text.
+    planned = [(definition.name, get_types(other)) for (other, definition) in program.definitions if definition isa FunctionDefinition && is_comparison_name(definition.name) && !(other in callees)]
+    generator = make_program_generator(random, valid.definitions, functions; has_operations = true, planned)
+    if rand(random) < OPERATION_CHANCE && !isempty(generator.structs)
+        # A new own operation, which the functions with a fallback of the language call then, or a new text of one.
+        (; name, argument_types, result_type) = make_operation(generator)
+        return make_function(generator, name, argument_types, result_type)
+    end
+    name = program.definitions[slot].name
+    argument_types = choice < 0.4 && !takes_own_methods(name) ? [choose_type(generator) for _ in 1:rand(random, 0:4)] : get_types(slot)
+    result_type = choice < 0.5 && !is_comparison_name(name) ? choose_type(generator) : result_types[slot]
+    return make_function(generator, name, argument_types, result_type; can_call_itself = can_make_circle)
 end
 
 "A text that gives a struct other fields. Mostly, it also changes the functions that use the struct."
@@ -198,7 +215,7 @@ function compare_three_systems(random, edit_count; known_store = nothing)
     get_checked(branch) = get_branch_state!(server, branch).checked
     get_definitions(branch) = make_named_program(get_checked(branch)).definitions
     branches = ["main", "agent-a", "agent-b"]
-    ask("set", "main"; input = make_tested_program(random))
+    ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE))
     foreach(branch -> ask("branch", branch, "main"), branches[2:end])
     old_texts, old_outcomes = String[], Dict(branch => Dict() for branch in branches)
     while counts[:edits] < edit_count
@@ -279,7 +296,7 @@ function compare_three_systems(random, edit_count; known_store = nothing)
         is_equal &= all(outcomes) do (test, (outcome, used_slots))
             julia_outcome = julia_outcomes[exact_slots[test]]
             # Where a test that never ends stops is not the same in each system. Julia runs only the functions of the program, and no slot that the
-            # compiler makes, such as `select f(T)`.
+            # compiler makes, such as `select f(T)` or `language !=(S1, S1)`.
             ran = intersect!(Set(sort_selection_names(exact_slots[slot]) for slot in used_slots), definitions)
             return outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), Set(sort_selection_names.(last(julia_outcome))))
         end
@@ -314,7 +331,7 @@ from a text, so it has names and no numbers of things.
 function compute_new_report(program, known_store)
     known_store === nothing && return with_store(store -> compute_new_report(program, store))
     checked = make_checked_program(program)
-    obstacles = filter(((slot, _),) -> is_test(program, slot), find_obstacles(checked.checks))
+    obstacles = filter(((slot, _),) -> haskey(program.definitions, slot) && is_test(program, slot), find_obstacles(checked.checks))
     tests = filter(slot -> is_test(program, slot) && !haskey(obstacles, slot), collect(keys(program.definitions)))
     results = compile_and_run_tests(get_runtime_path(), known_store, checked, tests; time_limit = 0.2)
     return (; outcomes = Dict(result.test => (describe_outcome(result), result.used_slots) for result in results), obstacles)
@@ -383,13 +400,13 @@ end
 
 "A random program with a state. `advance` puts the results of random functions into the next state."
 function make_random_steps(random)
-    text = make_random_program(random; function_count = 12)
+    text = make_random_program(random; function_count = 12, operation_chance = OPERATION_CHANCE)
     program = make_program(text)
     # A state holds values of exact types only, so `advance` calls the functions whose types are exact.
     is_state_type(type) = type in ("Int", "Bool") ||
                           get(program.definitions, type, nothing) isa StructDefinition && all(field -> is_state_type(field.type), program.definitions[type].fields)
-    result_types = sort!([(slot, type) for (slot, type) in find_result_types(program)
-                          if is_state_type(type) && all(argument -> is_state_type(argument.type), program.definitions[slot].arguments)]; by = first)
+    result_types = sort!([(slot, type) for (slot, type) in find_result_types(program) if haskey(program.definitions, slot) &&
+                          is_state_type(type) && all(argument -> is_state_type(argument.type), program.definitions[slot].arguments)]; by = first)
     chosen = isempty(result_types) ? Tuple{String,String}[] : [rand(random, result_types) for _ in 1:4]
     fields = ["count" => "Int"; ["y$index" => type for (index, (_, type)) in enumerate(chosen)]]
     make_value(type) = type == "Int" ? string(rand(random, 0:9)) : type == "Bool" ? string(rand(random, Bool)) :
@@ -398,7 +415,7 @@ function make_random_steps(random)
         places = ["state.$name" for (name, other) in fields if other == type]
         return isempty(places) ? make_value(type) : rand(random, places)
     end
-    calls = ["$(program.definitions[slot].name)($(join((make_argument(argument.type) for argument in program.definitions[slot].arguments), ", ")))" for (slot, _) in chosen]
+    calls = [write_call(program.definitions[slot].name, [make_argument(argument.type) for argument in program.definitions[slot].arguments]) for (slot, _) in chosen]
     return """
         $text
         struct State
@@ -475,7 +492,7 @@ function compare_with_twin(random, command_count)
             compare_results("in the answer to $(join(arguments, ' '))", remove_work(answer.text), remove_work(expected.text)) || (counts.different[] += 1)
             return answer
         end
-        ask("set", "main"; input = make_tested_program(random))
+        ask("set", "main"; input = make_tested_program(random; operation_chance = OPERATION_CHANCE))
         branches = ["main"]
         for index in 1:command_count
             branch, choice = rand(random, branches), rand(random)
@@ -540,7 +557,7 @@ Compare the answers with those of a server that gets the commands of one agent a
 differ, and how many faults the code file has.
 """
 function compare_agents(random, agent_count, edit_count)
-    text = make_tested_program(random)
+    text = make_tested_program(random; operation_chance = OPERATION_CHANCE)
     definitions = make_program(text).definitions
     agents = [make_agent_commands(random, "agent-$index", definitions, edit_count) for index in 1:agent_count]
     other_edits = filter(((arguments, _),) -> arguments[1] in ("branch", "set"), make_agent_commands(random, "other", definitions, 4))

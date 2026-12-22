@@ -3,11 +3,11 @@
 # The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
 # run. A new file takes the place of its time.
 const TEST_FILES = ["CloneTest", "LanguageTest", "NewServerTest", "WorkersTest", "CloneErrorTest", "InstanceCommandTest", "BinderTest",
-                    "SelfCompileTest", "InstanceTest", "QuestionTest", "ProofTest", "LanguageServerTest", "FaultsTest", "ProgramRunTest", "CodeTest",
+                    "SelfCompileTest", "ClosureTest", "InstanceTest", "QuestionTest", "ProofTest", "KeptAnswerTest", "LanguageServerTest", "FaultsTest", "ProgramRunTest", "CodeTest",
                     "MergeTest", "BuildTest", "SmallFormTest", "ManyAgentsTest", "CollectTest", "ExplanationTest",
                     "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
-                    "SaveTest", "LibraryTest", "LibraryFunctionTest", "WindowTest", "MeasureTableTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
+                    "SaveTest", "OperationServerTest", "LibraryTest", "LibraryFunctionTest", "WindowTest", "MeasureTableTest", "LandTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 
 # These tests say which functions an edit compiles. They hold when no function is copied into another.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",
@@ -47,6 +47,17 @@ function check_names(names)
     for name in names
         name in TEST_FILES || isfile(name) || (println(stderr, "there is no test file $name. The test files are $(join(TEST_FILES, ", "))"); exit(2))
     end
+end
+
+"""
+The files of a part, such as `2/3` for the second of three parts. Of three parts, each one takes each third file, so all of them get some of the long files,
+which come first. Stop the command when the text is no part, or when the part has no file.
+"""
+function select_part(files, text)
+    found = match(r"^(\d+)/(\d+)$", text)
+    number, count = found === nothing ? (0, 1) : parse.(Int, (found[1], found[2]))
+    1 <= number <= min(count, length(files)) || (println(stderr, "there is no part $text of $(length(files)) files. A part is a text such as 2/3"); exit(2))
+    return files[number:count:end]
 end
 
 """

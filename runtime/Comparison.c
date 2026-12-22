@@ -64,7 +64,7 @@ static void compute_size(SideInput *input, Type *type) {
         if (alignment > type->alignment) type->alignment = alignment;
     }
     type->size = (offset + type->alignment - 1) & -type->alignment;
-    if (type->kind != TYPE_STRUCT) {
+    if (type->kind != TYPE_STRUCT && type->kind != TYPE_FUNCTION) {
         type->size = SIZES[type->kind];
         type->alignment = type->size ? type->size : 1;
     }
@@ -202,7 +202,7 @@ static bool compare_value(int64_t type_number, int64_t other_number, const char 
         switch (type->kind) {
         case TYPE_NOTHING: is_same = true; break;
         case TYPE_TEXT: is_same = compare_texts(*(Text **)value, *(Text **)other); break;
-        case TYPE_STRUCT: return compare_fields(type, other_type, value, other);
+        case TYPE_STRUCT: case TYPE_FUNCTION: return compare_fields(type, other_type, value, other);
         case TYPE_ARRAY: is_same = match_objects(type_number, *(char **)value, *(char **)other); break;
         case TYPE_MUTABLE_STRUCT: is_same = type->field_count == 0 || match_objects(type_number, *(char **)value, *(char **)other); break;
         // Two values of an open type are the same when they have one type and the same value of this type.
@@ -388,9 +388,13 @@ static void add_fields(Description *description, const SideInput *input, const T
         return;
     }
     int64_t end = description->count + room;
+    bool is_first = true;
     add_format(description, "(");
     for (int64_t index = 0; index < type->shown_count; index++) {
-        if (index > 0) add_format(description, ", ");
+        // The closure of a call is an argument without a name, and the name of the call shows it.
+        if (type->fields[index].name->count == 0) continue;
+        if (!is_first) add_format(description, ", ");
+        is_first = false;
         add_value(description, input, type->fields[index].type, value + type->fields[index].offset,
                   (end - description->count) / (type->shown_count - index));
     }
@@ -464,6 +468,7 @@ static void add_value(Description *description, const SideInput *input, int64_t 
         add_name(description, type->name);
         add_fields(description, input, type, type->kind == TYPE_STRUCT ? value : *(char **)value, room - type->name->count);
         break;
+    case TYPE_FUNCTION: add_name(description, type->name); break;
     case TYPE_OPEN: {
         const char *open_value;
         int64_t open_type = read_open_value(input, value, &open_value);
@@ -499,7 +504,7 @@ typedef struct {
 
 static bool is_holder(const SideInput *input, int64_t type) {
     enum TypeKind kind = input->types[type].kind;
-    return kind == TYPE_ARRAY || kind == TYPE_STRUCT || kind == TYPE_MUTABLE_STRUCT || kind == TYPE_OPEN;
+    return kind == TYPE_ARRAY || kind == TYPE_STRUCT || kind == TYPE_MUTABLE_STRUCT || kind == TYPE_OPEN || kind == TYPE_FUNCTION;
 }
 
 // Add a value to the search, when it can hold an object. The search goes through a value of an open type with the type of the value.
@@ -512,12 +517,18 @@ static void add_visit(Visit *visits, int64_t *count, const SideInput *input, int
     visits[(*count)++] = (Visit){type, value, parent, step};
 }
 
+// Adds a name to the way to a value, with a dot between two names. The closure of a call and the value in a box have no name.
+static void add_way_name(Description *description, const Text *name) {
+    if (name->count == 0) return;
+    if (description->count > 0 && description->bytes[description->count - 1] != '(') add_format(description, ".");
+    add_name(description, name);
+}
+
 static void add_steps(Description *description, const Visit *visits, int64_t visit) {
     if (visits[visit].parent >= 0) add_steps(description, visits, visits[visit].parent);
     const Step *step = &visits[visit].step;
-    if (!step->name) add_format(description, "[%" PRId64 "]", step->index);
-    else if (visits[visit].parent >= 0) add_format(description, ".");
-    if (step->name) add_name(description, step->name);
+    if (step->name) add_way_name(description, step->name);
+    else add_format(description, "[%" PRId64 "]", step->index);
 }
 
 // Writes the shortest way from the arguments or the result of a call to an object, when the search finds one in time.
@@ -539,7 +550,7 @@ static bool add_path(Description *description, const Side *side, const Call *cal
     for (; visit < count; visit++) {
         const Type *type = &input->types[visits[visit].type];
         const char *value = visits[visit].value;
-        if (type->kind != TYPE_STRUCT) {
+        if (type->kind != TYPE_STRUCT && type->kind != TYPE_FUNCTION) {
             value = *(char **)value;
             if ((is_found = value == object)) break;
             bool is_inner = is_inside(&side->inner_machine.machine, value);
@@ -610,9 +621,8 @@ void describe_difference(const Side *side, Description *place, Description *old_
     }
     for (int64_t index = 0; index < difference.step_count; index++) {
         const Step *step = &difference.steps[index];
-        add_format(place, step->name ? "." : "[");
-        if (step->name) add_name(place, step->name);
-        else add_format(place, "%" PRId64 "]", step->index);
+        if (step->name) add_way_name(place, step->name);
+        else add_format(place, "[%" PRId64 "]", step->index);
     }
     if (is_length) {
         add_format(place, ")");

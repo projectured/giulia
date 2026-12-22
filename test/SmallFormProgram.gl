@@ -632,6 +632,59 @@ function run_caught_negative(text::String)
     return "wrong"
 end
 
+# the forms together with the operations of a struct and with closures
+
+struct SmallGrid
+    items::Vector{Int}
+end
+
+function Base.getindex(grid::SmallGrid, row::Int, column::Int)
+    return grid.items[2 * (row - 1) + column]
+end
+
+function Base.setindex!(grid::SmallGrid, value::Int, row::Int, column::Int)
+    grid.items[2 * (row - 1) + column] = value
+    return
+end
+
+function run_index_of_struct(text::String)
+    texts = UInt8[]
+    values = [2, 1]
+    grid = SmallGrid([10, 20, 30, 40])
+    add_number(texts, grid[values[end], values[end - 1]])
+    grid[values[end] + 1, 2] = values[end] + 5
+    add_number(texts, grid[2, values[1]])
+    add_number(texts, grid.items[end])
+    return String(copy(texts))
+end
+
+function run_closures(text::String)
+    texts = UInt8[]
+    values = [2, 1, ncodeunits(text)]
+    take_last = (items::Vector{Int}) -> items[end]
+    add_number(texts, take_last(values))
+    readers = Function[]
+    for index in 5:-2:1
+        push!(readers, () -> index + values[end])
+    end
+    for reader in readers
+        add_number(texts, reader()::Int)
+    end
+    changes = Function[(x::Int) -> x + 1, (x::Int) -> x * 3]
+    add_number(texts, changes[end](4)::Int)
+    places = Vector{Function}(undef, 2)
+    places[1] = take_last
+    add_number(texts, places[1](values)::Int)
+    try
+        add_number(texts, places[2](values)::Int)
+    catch exception
+        if exception isa UndefRefError
+            add_text(texts, "undefined")
+        end
+    end
+    return String(copy(texts))
+end
+
 # written texts and characters
 
 function run_long_text(text::String)

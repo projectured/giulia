@@ -1107,6 +1107,11 @@ need part 4.4 too.
 
 **What the tests found in the first text of the change:** the rule of the common spaces, `pop!`, a new array with a struct in its type that a new name of the struct did not reach, and `y[1, 2] = x`, which the reader took.
 
+**The merge with the closures and the operations of a struct, 2026-12-22.** An index of a struct calls its method of `Base.getindex`, so the number of the variable that `end` needs is now the name of the index node, because
+the node already has the called method as its target. `end` in an index of a struct is an error with a text of its own. The reader takes an index with more than one part, and the checker says that an array has one. The
+small forms work in closures: `Function[f, g]`, `Vector{Function}(undef, 2)`, `end` in a closure, and a closure that keeps the number of a loop with a step.
+`SmallFormTest` compares them with Julia.
+
 **The exact measures.** Of the 91 rows, 22 break a rule, and 12 are more than 3 % worse than their records: `Bodies` 6.6 %, the first build of the compiler 6.4 %, the machine code and the size of the compiler 5.0 % to
 5.4 %, the compiler on its own source 4.7 % and 5.1 %, the functions of the first build 3.7 % (42 more functions), a build without an edit and after an edit 3.4 % and 3.0 %, and `evaluate` 3.0 % and 3.3 %.
 **The bounds that the owner approved on 2026-12-22:** up to 7 % for `Bodies` and for the size, the builds and the speed of the compiler, up to 4 % for `evaluate`, and up to 3 % for each other row. A row
@@ -1234,12 +1239,12 @@ mutable structs. Below 16 floats and for whole numbers, no order makes a differe
 | the operations: `isless`, and the question `A <: B` in `vcat` | `order.gl`, `maximum` and `minimum`, `vcat` |
 | the dictionaries of plan C | `unique` and `unique!`, which use a `Set` |
 
-**What no plan has:**
+**What no plan had.** [A plan of its own](a-struct-is-a-function-and-a-list-drops-its-first-item.md) has both since 2026-12-22:
 
-- **A function that waits for one more value,** such as `==(x)`, `!=(x)`, `isequal(x)`, `<(x)` and `!test`. The editor has about 190 of them, most often in `findfirst(==(x), items)`. They are functions of the language, and rule P1 of
-  [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided) does not let a program add such a method. So the language must have them. `in(items)` is in the library.
+- **A function that waits for one more value,** such as `==(x)`, `!=(x)`, `isequal(x)`, `<(x)` and `!test`. The editor has 124 comparisons and 25 times `!test`, most often in `findfirst(==(x), items)`. They are functions of the language, and rule P1 of
+  [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided) does not let a program add such a method. The plan has two additions to this rule. `in(items)` is in the library.
 - **A way to drop the first items of a list without a move of the others.** `popfirst!` and `deleteat!(items, 1)` move each item, because the language has only `pop!`. With 10,000 items, they need 2.9 us, where Julia needs 3 ns. The cells call
-  `popfirst!`. Only a function of the run process can change this.
+  `popfirst!`. The library can not change this alone.
 
 **Kinds of values that are missing,** each one an error: `vcat` of two lists where no type of items is a part of the other one, such as `Int` and `Float64`; `map` and `reverse` of a tuple or of a text; `reduce` of an empty list
 without `init`; `append!` of more than two lists; the keyword `alg` of a sort. `collect` of a set or of a dictionary needs a method in the group for dictionaries, because

@@ -43,6 +43,7 @@ mutable struct LocalFacts
     call_starts::Vector{Int}                 # for each step, the place of its first argument in `call_values`
     nodes::Vector{Int}                       # the node of each step in the tree of the code; an answer does not hold it, and has 0
     places::Vector{Int}                      # for a call, the place of the summary of its method in the list that the solution reads
+    box_value::Int                           # the value that is all boxes of the shared variables of the method, or 0; an answer does not hold it
     fields::Vector{String}                   # for an assignment to a field, the struct and the field, as `Counter.total`; for a `STEP_THROW`, the type of
                                              # the exception; "" for each other step
     declared::Vector{Int}                    # for each fact, what the method declares: `FACT_YES`, `FACT_NO`, or 0 for no declaration
@@ -95,7 +96,8 @@ mutable struct Summary
     is_known::Bool                           # false when a method that it reaches has an error, or when a cycle of questions has no answer
     changed::Int                             # the objects of the arguments that the method can change
     array_changed::Int                       # those of them that a write of an array can change; an assignment to a field changes the other ones
-    fields::Vector{String}                   # the fields that the method can change in an object of an argument, as `Counter.total`, in order
+    fields::Vector{String}                   # the fields that the method can change in an object of an argument, as `Counter.total`, in order; for a closure,
+                                             # `Shared{Int}.value` says that it can change a box, which counts in no other field of the summary
     given::Int                               # the objects of the arguments that the result can be
     held::Int                                # the objects of the arguments that a new result can hold
     changes_run::Bool                        # the method can change the memory of the run
@@ -125,7 +127,7 @@ mutable struct FactSolution
 end
 
 function make_local_facts(argument_count::Int, value_count::Int)
-    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], String[], fill_facts(0), 0, String[], String[], Int[], 0)
+    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, String[], fill_facts(0), 0, String[], String[], Int[], 0)
 end
 
 # One number for each fact.
@@ -270,9 +272,60 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         facts.is_known = false
         return facts
     end
-    add_block_steps!(facts, checker, tree.children[3])
+    add_method_steps!(facts, checker)
     add_side_steps!(facts, checker, tree)
     return facts
+end
+
+# The steps of the body of a method. A step has the same place in each list of these steps.
+function add_method_steps!(facts::LocalFacts, checker::FunctionChecker)
+    add_box_steps!(facts, checker)
+    add_block_steps!(facts, checker, checker.tree.children[3])
+end
+
+# A shared variable lies in a box, which is an object that can change. So its value is a part of the box: a read of the variable loads it from there, and an
+# assignment changes the box. The method makes the boxes of its own variables, and those of its arguments hold the arguments at the start. In the code of
+# a closure, the variable of a given box stands for the box.
+function add_box_steps!(facts::LocalFacts, checker::FunctionChecker)
+    for index in 1:length(checker.box_scopes)
+        if checker.box_scopes[index] >= 0
+            if facts.box_value == 0
+                facts.box_value = make_value!(facts)
+                add_step!(facts, STEP_NEW, facts.box_value, 0, checker.tree)
+            end
+            if index <= facts.argument_count && can_hold_object(checker.program, checker.argument_types[index])
+                add_step!(facts, STEP_HOLD, 0, index, checker.tree)
+            end
+        end
+    end
+end
+
+# The value that is the box of a variable, or 0 for a variable that no closure shares. A condition reads the arguments themselves, so it has no boxes, and
+# the name of the result in a `provides` is no variable of the method.
+function get_box_value(facts::LocalFacts, checker::FunctionChecker, variable::Int)
+    if variable > length(checker.box_scopes) || !is_shared(checker, variable)
+        return 0
+    elseif checker.box_scopes[variable] == GIVEN_BOX
+        return variable
+    end
+    return facts.box_value
+end
+
+# Give a variable the objects of a source: `kind` says whether they are the source itself, what the source holds, or an exception.
+function add_variable_step!(facts::LocalFacts, checker::FunctionChecker, kind::Int, variable::Int, source::Int, node::Node)
+    box = get_box_value(facts, checker, variable)
+    if box == 0
+        add_step!(facts, kind, variable, source, node)
+        return
+    end
+    value = source
+    if kind != STEP_COPY
+        value = make_value!(facts)
+        add_step!(facts, kind, value, source, node)
+    end
+    add_step!(facts, STEP_STORE, box, value, node)
+    facts.fields[length(facts.fields)] = combine_texts([get_text(checker.program.names, make_shared_type(checker.program.names, checker.variable_types[variable])),
+        ".value"])
 end
 
 # A step for each call of a method in a condition and in a measure, of the method or of a loop, after the steps of its body. Such a call changes
@@ -452,7 +505,7 @@ function can_hold_object(program::Program, type::Int)::Bool
         return true
     elseif type == 0 || type == NAME_NOTHING || is_plain_or_address(program.names, type)
         return false
-    elseif is_vector_type(program.names, type) || is_open_type(program, type)
+    elseif is_vector_type(program.names, type) || is_shared_type(program.names, type) || is_open_type(program, type)
         return true
     end
     layout = ask_layout(program, type)
@@ -501,7 +554,10 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
             end
         end
     elseif kind != NODE_BREAK && kind != NODE_CONTINUE && !is_condition(statement) && kind != NODE_DECLARES
-        add_value_steps!(facts, checker, statement)
+        value = add_value_steps!(facts, checker, statement)
+        if kind == NODE_CLOSURE && statement.target != 0 && value != 0
+            add_variable_step!(facts, checker, STEP_COPY, statement.target, value, statement)
+        end
     end
 end
 
@@ -509,7 +565,7 @@ end
 # block throws these exceptions again. A `finally` takes no exception.
 function add_try_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     if node.target != 0
-        add_step!(facts, STEP_CATCH, node.target, 0, node)
+        add_variable_step!(facts, checker, STEP_CATCH, node.target, 0, node)
     end
     if node.children[2].kind == NODE_BLOCK
         add_step!(facts, STEP_TRY, 0, 0, node)
@@ -609,16 +665,25 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
     target = node.children[1]
     value = add_value_steps!(facts, checker, node.children[2])
     if target.kind == NODE_NAME
-        if value != 0 && node.target != 0
+        if node.target != 0 && is_shared(checker, node.target) && !is_shared_type(checker.program.names, node.children[2].type)
+            add_variable_step!(facts, checker, STEP_COPY, node.target, value, node)
+        elseif value != 0 && node.target != 0
             add_step!(facts, STEP_COPY, node.target, value, node)
         end
         return
     end
     object = add_value_steps!(facts, checker, target.children[1])
-    if target.target != 0 && target.kind == NODE_INDEX && object != 0
-        add_step!(facts, STEP_COPY, target.target, object, target)
-    end
-    if target.kind == NODE_INDEX
+    if calls_method(target)
+        arguments = [object, value]
+        for index in 2:length(target.children)
+            push!(arguments, add_value_steps!(facts, checker, target.children[index]))
+        end
+        add_method_call_step!(facts, checker, target, arguments)
+        return
+    elseif target.kind == NODE_INDEX
+        if target.name != 0 && object != 0
+            add_step!(facts, STEP_COPY, target.name, object, target)
+        end
         add_value_steps!(facts, checker, target.children[2])
         add_index_throws!(facts, checker, target)
     end
@@ -663,10 +728,10 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
             loop = length(facts.kinds)
         end
         if array != 0 && can_hold_object(checker.program, checker.variable_types[node.target])
-            add_step!(facts, STEP_LOAD, node.target, array, node)
+            add_variable_step!(facts, checker, STEP_LOAD, node.target, array, node)
         end
         if values.type != NAME_STRING
-            add_undefined_throws!(facts, checker, checker.variable_types[node.target], values)
+            add_undefined_throws!(facts, checker, get_element_type(checker.program.names, values.type), values)
         end
     end
     add_block_steps!(facts, checker, node.children[2])
@@ -680,16 +745,30 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     program = checker.program
     kind = node.kind
     if kind == NODE_NAME
-        if node.target != 0 && can_hold_object(program, node.type)
-            return node.target
+        if node.target == 0 || !can_hold_object(program, node.type)
+            return 0
         end
-        return 0
+        box = get_box_value(facts, checker, node.target)
+        if box == 0
+            return node.target
+        elseif is_shared_type(program.names, node.type)
+            return box
+        end
+        value = make_value!(facts)
+        add_step!(facts, STEP_LOAD, value, box, node)
+        return value
+    elseif calls_method(node)
+        arguments = Int[]
+        for child in node.children
+            push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
+        end
+        return add_method_call_step!(facts, checker, node, arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_INDEX
-            if node.target != 0 && object != 0
+            if node.name != 0 && object != 0
                 # The array gets a variable, which each `end` of the index reads.
-                add_step!(facts, STEP_COPY, node.target, object, node)
+                add_step!(facts, STEP_COPY, node.name, object, node)
             end
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
@@ -745,8 +824,58 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return 0
     elseif kind == NODE_CALL
         return add_call_steps!(facts, checker, node)
+    elseif kind == NODE_CLOSURE
+        return add_closure_steps!(facts, checker, node)
+    elseif kind == NODE_VALUE_CALL
+        return add_value_call_steps!(facts, checker, node)
+    elseif kind == NODE_TYPED_VALUE
+        value = add_value_steps!(facts, checker, node.children[1])
+        if !is_subtype(program, node.children[1].type, node.children[2].name)
+            add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+        end
+        if !can_hold_object(program, node.type)
+            return 0
+        end
+        return value
     end
     return 0
+end
+
+# A closure is a new value that holds the values of the variables that it uses. Its code does nothing here.
+function add_closure_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    if !can_hold_object(checker.program, node.type)
+        return 0
+    end
+    value = make_value!(facts)
+    add_step!(facts, STEP_NEW, value, 0, node)
+    for used in node.children[4].children
+        add_held_value!(facts, checker, used, node)
+    end
+    return value
+end
+
+# The slot of the call of a value whose code the run finds, in the steps of a method. No text can have this name, so nothing is known about it.
+const OPEN_CALL_SLOT = "the call of a value"
+
+# The call of a closure gets the closure as its first value.
+function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    if node.name != 0
+        return add_value_steps!(facts, checker, node.children[2])
+    end
+    arguments = Int[]
+    for child in node.children
+        push!(arguments, add_value_steps!(facts, checker, child))
+    end
+    slot = get_number!(checker.program.names, OPEN_CALL_SLOT)
+    if node.target != 0
+        slot = checker.called_slots[node.target]
+    end
+    value = 0
+    if can_hold_object(checker.program, node.type)
+        value = make_value!(facts)
+    end
+    add_call_step!(facts, value, slot, arguments, node.number)
+    return value
 end
 
 # A new value holds the objects of a value.
@@ -797,15 +926,17 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         end
         return value
     end
-    arguments = Int[]
+    # No method answers the call, because the code has an error.
     for child in node.children
-        push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
+        add_value_steps!(facts, checker, get_argument(child))
     end
-    if node.target == 0
-        return 0
-    end
+    return 0
+end
+
+# Add the step of a call of a method, and return its value, or 0 when it can hold no object.
+function add_method_call_step!(facts::LocalFacts, checker::FunctionChecker, node::Node, arguments::Vector{Int})::Int
     value = 0
-    if can_hold_object(program, node.type)
+    if can_hold_object(checker.program, node.type)
         value = make_value!(facts)
     end
     add_call_step!(facts, value, checker.called_slots[node.target], arguments, node.number)
@@ -910,7 +1041,7 @@ function compute_summary(program::Program, slot::Int)
     end
     solution = make_fact_solution(facts)
     solve_local_facts!(solution, facts, summaries)
-    summary = make_summary(program, facts, solution)
+    summary = make_summary(program, facts, solution, is_closure_slot(program.names, slot))
     if program.needed != 0 && length(program.circle) == 0
         return ""
     end
@@ -999,7 +1130,7 @@ end
 
 # The summary that a solution gives. An unknown has the call of the method about which nothing is known as its cause, or none when the method
 # itself has an error.
-function make_summary(program::Program, facts::LocalFacts, solution::FactSolution)
+function make_summary(program::Program, facts::LocalFacts, solution::FactSolution, is_closure::Bool)
     summary = make_unknown_summary()
     if solution.is_known
         arguments = solution.arguments
@@ -1007,9 +1138,9 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
         if has_object(solution.result, MADE_OBJECT)
             held = compute_reach(solution, solution.contents[MADE_OBJECT]) & arguments
         end
-        summary = Summary(true, solution.changed & arguments, solution.array_changed & arguments, copy(solution.fields), solution.result & arguments,
+        summary = Summary(true, solution.changed & arguments, solution.array_changed & arguments, list_changed_fields(solution, is_closure), solution.result & arguments,
                           held, solution.changes_run, String[], String[], fill_facts(FACT_YES), fill_facts(0))
-        if summary.changed != 0 || summary.changes_run
+        if summary.changed != 0 || summary.changes_run || has_box_field(summary.fields)
             summary.values[FACT_READS_ONLY] = FACT_NO
             summary.causes[FACT_READS_ONLY] = solution.causes[FACT_READS_ONLY]
         end
@@ -1043,6 +1174,32 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
         end
     end
     return summary
+end
+
+# The changed fields of a summary. The arguments of a method hold no box that it can change: only a closure changes a box that existed before its call, and
+# nothing is known about the call of a closure in an argument. So the boxes stay in the summary of a closure only.
+function list_changed_fields(solution::FactSolution, is_closure::Bool)
+    fields = String[]
+    for field in solution.fields
+        if is_closure || !is_box_field(field)
+            push!(fields, field)
+        end
+    end
+    return fields
+end
+
+# Whether a changed field is the value of a box, as in `Shared{Int}.value`.
+function is_box_field(field::String)
+    return starts_with(field, SHARED_TYPE_START)
+end
+
+function has_box_field(fields::Vector{String})
+    for field in fields
+        if is_box_field(field)
+            return true
+        end
+    end
+    return false
 end
 
 # The value of a fact that comes from a declaration: `FACT_DECLARED_YES` for a yes, and `FACT_DECLARED_NO` for a no.
@@ -1149,7 +1306,7 @@ function is_within_declaration(summary::Summary, objects::Int, fields::Vector{St
     if (summary.array_changed | objects) != objects
         return false
     end
-    return (summary.changed | objects) == objects || is_each_text_in(summary.fields, fields)
+    return (summary.changed | objects) == objects || is_each_field_in(summary.fields, fields)
 end
 
 # The objects of the arguments and of their parts.
@@ -1304,7 +1461,15 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
             name = node.name
         end
     end
-    return CauseStep(kind, definition, facts.nodes[step], name)
+    number = facts.nodes[step]
+    if definition != 0 && is_closure_slot(program.names, slot)
+        # The text of a closure is a part of the text of its method, so the line comes from the node of this text.
+        number = find_method_node(program, slot, number)
+        if number == 0
+            definition = 0
+        end
+    end
+    return CauseStep(kind, definition, number, name)
 end
 
 # ----------------------------------------------------------------------------------------------------------------------------- the solution
@@ -1474,7 +1639,10 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         return add_value_bits!(solution, target, compute_contents(solution, solution.values[source]))
     elseif kind == STEP_STORE
         objects = solution.values[target]
-        is_changed = add_changed!(solution, objects)
+        is_changed = false
+        if !is_box_field(facts.fields[step])
+            is_changed = add_changed!(solution, objects)
+        end
         if facts.fields[step] == ""
             is_changed = add_array_changed!(solution, objects) || is_changed
         elseif (objects & solution.arguments) != 0
@@ -1565,8 +1733,15 @@ function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     reached = compute_called_objects(solution, facts, step, 0 - 1) | MADE_BIT
     is_changed = add_changed!(solution, changed) || is_changed
     is_changed = add_array_changed!(solution, compute_called_objects(solution, facts, step, summary.array_changed)) || is_changed
-    if (changed & solution.arguments) != 0
-        for field in summary.fields
+    for field in summary.fields
+        if is_box_field(field)
+            # The call changes a box that its closure, the first value of the call, holds.
+            boxes = compute_called_objects(solution, facts, step, get_object_bit(1 + ARGUMENT_LIMIT))
+            is_changed = add_contents!(solution, boxes, reached) || is_changed
+            if (boxes & solution.arguments) != 0
+                is_changed = add_changed_field!(solution, field) || is_changed
+            end
+        elseif (changed & solution.arguments) != 0
             is_changed = add_changed_field!(solution, field) || is_changed
         end
     end
@@ -1652,10 +1827,10 @@ function is_text_in(texts::Vector{String}, text::String)
     return false
 end
 
-# Whether each text of a list is in another list.
-function is_each_text_in(texts::Vector{String}, others::Vector{String})
-    for text in texts
-        if !is_text_in(others, text)
+# Whether each changed field is in a list of fields. A box is no part of an object that a program declares.
+function is_each_field_in(fields::Vector{String}, others::Vector{String})
+    for field in fields
+        if !is_box_field(field) && !is_text_in(others, field)
             return false
         end
     end
@@ -1819,6 +1994,9 @@ function check_called_summary!(checker::FunctionChecker, statement::Node, user::
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the call ",
                 get_text(program.names, get_inner_slot(program.names, facts.slots[step])),
                 " selects its method when the program runs; test each value of an open type with `isa` first"]))
+        elseif checker.obstacle == 0 && method == OPEN_CALL_SLOT
+            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say what ", method,
+                " changes; write the condition without the call"]))
         elseif checker.obstacle == 0
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say what ", method,
                 " changes; the method can declare `", READS_ONLY_WORD, "`"]))
@@ -1904,9 +2082,33 @@ function check_declared_exceptions!(checker::FunctionChecker)
     end
 end
 
-# The measure of each loop follows the rule of a condition. It can call a method of the cycle of calls of its method: the run computes it in a
-# call of the method, so the measures of the methods count for this call too.
+# The measure of each loop of a method and of its closures follows the rule of a condition. A closure is in the text of its method, so the check of the method
+# gives the errors of the loops in its closures. The check of the code of a closure knows its variables and its calls.
 function check_loop_measures!(checker::FunctionChecker)
+    program = checker.program
+    check_own_measures!(checker)
+    for closure in checker.closures
+        if program.needed != 0
+            return
+        end
+        tree = ask_tree(program, closure.slot)
+        if program.needed == 0 && length(list_measured_loops(tree)) > 0
+            inner = check_function(program, closure.slot, tree)
+            if program.needed == 0
+                check_own_measures!(inner)
+            end
+            for index in 1:length(inner.error_nodes)
+                # The check adds nodes to a closure, so the search needs the tree of the text.
+                node = find_node(ask_tree(program, checker.slot), find_method_node(program, closure.slot, inner.error_nodes[index]))
+                insert_check_error!(checker, node, inner.error_messages[index])
+            end
+        end
+    end
+end
+
+# The rule for the loops with a measure in the code of a checker. The measure can call a method of the cycle of calls of its method: the run computes it in a
+# call of the method, so the measures of the methods count for this call too.
+function check_own_measures!(checker::FunctionChecker)
     for loop in list_measured_loops(checker.tree)
         statement = loop.children[2].children[1]
         if checker.program.needed == 0 && !has_error_inside(checker, statement)
@@ -2045,7 +2247,7 @@ function check_declared_writes!(checker::FunctionChecker)
     value = read_summary(text).values[FACT_READS_ONLY]
     facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
     facts.declared[FACT_READS_ONLY] = declared
-    add_block_steps!(facts, checker, body)
+    add_method_steps!(facts, checker)
     if declared == FACT_NO
         add_declared_writes!(facts, checker, body)
     end
@@ -2103,7 +2305,7 @@ function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solut
         summary = summaries[facts.places[step]]
         method = get_text(names, facts.slots[step])
         outside = compute_called_objects(solution, facts, step, summary.array_changed) & kept
-        if !is_each_text_in(summary.fields, facts.declared_fields)
+        if !is_each_field_in(summary.fields, facts.declared_fields)
             outside = outside | (compute_called_objects(solution, facts, step, summary.changed) & kept)
         end
         if outside != 0
@@ -2124,7 +2326,7 @@ function add_cause_error!(checker::FunctionChecker, fact::Int, step::Int, ending
     names = checker.program.names
     tree = checker.tree
     facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
-    add_block_steps!(facts, checker, tree.children[3])
+    add_method_steps!(facts, checker)
     node = tree
     cause = combine_texts(["the method", describe_no(fact, false)])
     if step >= 1 && step <= length(facts.kinds)
@@ -2208,6 +2410,13 @@ end
 function describe_broken_declaration(program::Program, definition::String, method::String, place::Int, function_name::String)
     requires(is_declaration_place(place))
     tree = read_source(program, definition)
+    slot = get_number!(program.names, method)
+    if is_closure_slot(program.names, slot)
+        # The text of a closure is a part of the text of its method, so the reason names the method.
+        closure = find_function_name(program, slot)
+        tree = scan_closures(program.names, tree).uses[get_closure_number(program.names, closure)].closure
+        method = get_text(program.names, get_positional_slot(program.names, get_closure_method(program.names, closure)))
+    end
     fact = rem(place, DECLARATION_ARGUMENT_UNIT)
     reason = ""
     if fact == FACT_ENDS

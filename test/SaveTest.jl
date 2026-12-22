@@ -63,6 +63,21 @@ hide_long_numbers(text) = replace(text, r" [a-z][a-z0-9]{9}\b" => " …")
         end
     end
 
+    # A function of the language is no thing of the program, so it has no number. Its methods come first in the file `numbers`, each with its name.
+    @testset "the methods of a function of the language" begin
+        with_folder() do folder, ask, save, server
+            ask("set", "main"; input = "struct Color\n    red::Int\nend\nfunction Base.length(color::Color)\n    return 1\nend\nfunction Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend\n" *
+                "function Base.:(==)(a::Color, red::Int)\n    return a.red == red\nend")
+            save()
+            files = read_folder(folder)
+            @test hide_long_numbers(files["numbers"]) == "==(1, 1) …\n==(1, Int) …\nlength(1) …\n1 …\n2 … main.gl\n3 …\n"
+            @test contains(files["main.gl"], "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend\n")
+            # A new name of the struct changes no line.
+            ask("rename", "main", "Color", "Paint"), save()
+            @test read_folder(folder)["numbers"] == files["numbers"]
+        end
+    end
+
     @testset "the line of a function" begin
         with_folder() do folder, ask, save, server
             show_file(name = "main.gl") = (save(); replace(read(joinpath(folder, name), String), r"[₀-₉]+" => ""))

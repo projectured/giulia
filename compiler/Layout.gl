@@ -127,7 +127,7 @@ function find_named_struct(names::TextTable, type::Int)
             name = get_address_target(names, name)
         end
     end
-    if is_plain_type(name)
+    if is_plain_type(name) || is_function_type(names, name)
         return 0
     end
     return name
@@ -309,18 +309,28 @@ end
 
 # Whether a program has a struct with a name.
 function has_layout(program::Program, name::Int)
+    if is_function_type(program.names, name)
+        return false
+    end
     text = ask(program, ASK_LAYOUT, name)
     return text != "" && !read_layout(program, text).is_abstract
 end
 
-# The layout of a struct that exists.
+# The layout of a struct that exists, or of the type of a function.
 function ask_layout(program::Program, name::Int)
     requires(name >= 1 && name <= length(program.names.texts))
+    if is_function_type(program.names, name)
+        return ask_function_layout(program, name)
+    end
     return read_layout(program, ask(program, ASK_LAYOUT, name))
 end
 
 function read_layout(program::Program, text::String)
-    reader = TextReader(text, 1)
+    return read_layout_part!(TextReader(text, 1), program)
+end
+
+# Read a layout from the place of a reader on.
+function read_layout_part!(reader::TextReader, program::Program)
     layout = make_layout(false)
     read_errors!(reader, layout.error_nodes, layout.error_messages)
     layout.obstacle = read_name_field!(reader, program)
