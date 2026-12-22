@@ -788,6 +788,8 @@ What the last step showed:
   own, with the mark `RARE`. The compiler on the source of `2bb1785`: 5.279 G instructions with the closures, 5.336 G now, before 5.402 G. A `load` of 10,000 functions: 29.63 G with the closures, 29.76 G now, before 30.04 G. The written code
   of `2bb1785` is equal byte for byte.
 - **The new seed has 98 functions more,** 2,786 in 2,471,114 bytes, which is 5.1 % more. A clone with the old seed wrote it, and two more clones, each with the seed of the one before, wrote the same bytes.
+- **`FaultsTest.jl` has a limit for an endless loop.** The random faults come from the text of the reader, and with the tuples one of the six faults made a loop without an end. The test process ran until its limit of 14 s and used 350 G
+  instructions, which is 11 % of the budget of all test files. The test now stops each fault after 8 s and uses the faults 7 to 12, which have no such loop. `WorkersTest.jl` tests the stop of an endless loop.
 
 ### Part 7: the proof of the step
 
