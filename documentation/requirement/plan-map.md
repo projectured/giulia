@@ -117,7 +117,6 @@ those of `main`.
 | `closures` | B3 | The design is on `main`. Part 1 of 5 is in work: the text of closures, of local functions and of functions as values. |
 | `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. Part 2, in which each fault of Julia throws its exception, is in work. |
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done. Two questions wait for the owner. |
-| `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits of a large program much slower. It is written, and its measures run. |
 | `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The branch lands after the correction of `facts-cost` and a new run of the measures, as the owner decided. |
 | `short-tests` | Short tests 2 | Step 1 and seven parts of step 2 are done. The last runs of its measures are in work. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks and the check of each one are done. The run of the agents waits for the owner. |

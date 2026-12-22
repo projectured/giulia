@@ -2172,13 +2172,14 @@ end
   computes it again.
 - **The groups: a proposal.** Without them, `ASK_CYCLES` reads one answer for each method. Its record and each comparison of it then have the size of
   the program: with 10,000 functions, an edit that changes a call paid 45 million instructions for the write and the read of this record. With the
-  groups, `ASK_CYCLES` reads at most 256 answers, and an edit reads the calls of one group. **Rejected:** a question of a group that reads the bodies of its methods. It needs no
-  question for the calls of a method, but each edit of a body then reads all bodies of the group.
+  groups, `ASK_CYCLES` reads at most 256 answers, and an edit reads the calls of one group. **Rejected:** a question of a group that reads the
+  bodies of its methods. It needs no question for the calls of a method, but each edit of a body then reads all bodies of the group.
 - **Cost:** two more questions for each function: its calls and its cycle. An edit that changes a call computes all cycles from the texts of the
   groups. With 10,000 functions, an edit that no test reaches and that changes a call costs 34.5 million instructions, and a profile shows about
-  20 million of them in the cycles. The search for the cycles reads the calls of the whole program, so its cost grows with the program: a program of 100,000 methods
-  needs the cycles inside each group, and a question for the cycles between the groups. `ASK_CYCLE` and each answer above it stay as they are
-  then. A summary that reads other summaries is exact only as far as the calls of `ASK_CALLS` hold each call of the local facts.
+  20 million of them in the cycles. It takes 8.4 MB of new values, against 0.33 MB for an edit that keeps the calls, so a search for free memory
+  comes after fewer edits. The search for the cycles reads the calls of the whole program, so its cost grows with the program: a program of
+  100,000 methods needs the cycles inside each group, and a question for the cycles between the groups. `ASK_CYCLE` and each answer above it stay
+  as they are then. A summary that reads other summaries is exact only as far as the calls of `ASK_CALLS` hold each call of the local facts.
 - **Shown by:** "the cycles of calls are data, and a summary reads the summaries of the methods that its method calls" in
   [QuestionTest.jl](../../test/QuestionTest.jl), with a method that calls itself, a cycle through a method of default values, and three edits that
   make a cycle, change a method outside of it and end it. [fact-costs.jl](../../probe/fact-costs.jl) compares the summary of each method of the
