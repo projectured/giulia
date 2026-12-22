@@ -287,6 +287,12 @@ The code of a `finally` stands at each way out: at the end of the `try` and of t
 leaves them, and in a handler of its own, which keeps the exception, runs the code, and throws the exception again. `rethrow()` throws the
 exception that its `catch` took, which the code keeps in the frame.
 
+**The calls that waited belong to a throw,** and not to the value that it throws. The machine has the list of the last throw at `thrown_calls`, up to the function with the
+handler. The block of a `catch` or of a `finally` can throw and catch something else. So the code copies the list into the frame of the function before the block starts: for each
+`finally`, and for a `catch` with `rethrow()` or `catch_backtrace()` in its text. The list has a fixed size of 168 bytes, because nobody reads more than 20 calls of it. The entry `rethrow`
+throws the exception with the kept list, and `make_backtrace` makes the value of `catch_backtrace()` from it. Both add the calls that wait for the function. The function itself is in the
+list already, with the call in its `try`.
+
 `error(text)` makes an `ErrorException` with the text, and calls `throw`, as `throw(value)` does with its value in a box. Without a handler,
 `throw` ends the run, and the type of the exception and its fields give the reason: the text of an `ErrorException`, the reason of the fault for
 an exception of a fault, and the print of another value. The search for free memory keeps the exception of the machine alive.

@@ -71,16 +71,12 @@ static void handle_full_stack(int number, siginfo_t *information, void *context)
         return;
     }
     is_stack_full = true;
-    const char *instruction = (const char *)registers[REG_RIP];
-    const Handler *handler = is_program_code(call.program, instruction) || is_full_stack_access(instruction) ? take_full_stack_handler(call.program) : NULL;
+    const Handler *handler = throw_full_stack(call.program, (const char *)registers[REG_RIP], (const char *const *)registers[REG_RSP]);
     if (handler) {
         registers[REG_RIP] = (greg_t)handler->registers[1];
         registers[REG_RSP] = (greg_t)handler->registers[2];
         return;
     }
-    note_full_stack();
-    if (is_program_code(call.program, instruction)) note_calls_at(instruction, (const char *const *)registers[REG_RSP]);
-    else if (is_full_stack_access(instruction)) note_calls_at_entry();
     end_run(STACK_FULL);
 }
 

@@ -287,12 +287,10 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     take_instance_number!(reader)
     text = take_instance_text!(reader)
     printed = AnswerPrint(text, ncodeunits(text), "", String[], Int[])
-    calls = make_waiting_calls(0)
     if outcome == OUTCOME_PASSED
         printed = take_answer_print!(reader, text)
-    else
-        calls = take_waiting_calls!(reader, program)
     end
+    calls = take_waiting_calls!(reader, program)
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
     end
@@ -320,6 +318,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     elseif request.value_type != 0
         write_text_field!(writer, "value", show_answer_print(bound, printed))
         write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
+        write_waiting_calls!(writer, bound, calls)
     end
     write_texts_field!(writer, "changed", changed)
     if is_edited && !ending.is_kept && !state.has_backup
@@ -1203,7 +1202,7 @@ function take_instance_text!(reader::InstanceReader)
     return text
 end
 
-# The calls that waited when the code of a request ended.
+# The calls that waited when the code of a request ended, or those in its value of `catch_backtrace()`.
 function take_waiting_calls!(reader::InstanceReader, program::Program)
     calls = make_waiting_calls(take_instance_number!(reader))
     for index in 1:count_kept_calls(calls.count)

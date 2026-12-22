@@ -12,7 +12,8 @@
 > 1,000 random programs. Measures 1, 9 and 10 hold, and measure 4 takes 22 % more in place of 5 %, as part 5 of section 16 says.
 >
 > **Step 3, the exceptions, starts on 2026-12-20,** as the owner said. [Section 17](#17-the-design-of-step-3) has its design, its parts and the four questions that the owner answered.
-> Part 1, `try`, `catch`, `finally`, `throw` and `rethrow()`, is done on 2026-12-20. Measures 5 and 6 hold.
+> Part 1, `try`, `catch`, `finally`, `throw` and `rethrow()`, is done on 2026-12-20. Parts 2 to 4, the exceptions of the faults, the full stack and the list of the calls that waited, are
+> done on 2026-12-22. Measures 5 and 6 hold.
 >
 > **The design of step 4, the scoped values and the dictionaries, is written and approved by the owner on 2026-12-22,** in [section 18](#18-the-design-of-step-4), with the weak references as its part 1.
 
@@ -318,7 +319,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   2026-12-18. They are part 1 of step 4. [Section 16](#16-the-design-of-step-2) has its parts and the numbers of the proof.
   *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
   *Needs* the description of each type, which this step makes itself (section 16).
-- [ ] **Step 3: exceptions.** Section 7, with the report of a fault. **Started on 2026-12-20; part 1 of 6 is done.** [Section 17](#17-the-design-of-step-3) has its parts.
+- [ ] **Step 3: exceptions.** Section 7, with the report of a fault. **Started on 2026-12-20; parts 1 to 4 of 6 are done.** Parts 5 and 6 come after the JSON editor. [Section 17](#17-the-design-of-step-3) has its parts.
   *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
   a report that names the changed function or one that calls it, 100 of 100 times.
   *Needs* step 2 of the plan of the calls.
@@ -964,7 +965,7 @@ call that it leaves. An exception that only one of the two runs has is a differe
       2.1 %. After them, `TextWork` has 0.9 % more, and the compiler less than 0.5 %. The two instructions for each call of the machine stay: they are the price of the rule that such a
       function never stops in the middle.
     - **A limit until part 5:** a full stack ends a traced run also when a `try` waits. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
-- [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
+- [x] **Part 4: the list of the calls that waited, on 2026-12-22.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
   *Done when* the list names the function and the expression of each call, in both servers.
   - **What the probe found on 2026-12-22,** with [frame-table.jl](../../probe/frame-table.jl): 1,328 functions of the compiler, 193 of the language test and 20 of the
     measures.
@@ -1033,6 +1034,23 @@ call that it leaves. An exception that only one of the two runs has is a differe
       expression or belongs to a helper.
     - **A fault of `explain`, also on main:** the expression of a call in a function with keywords ended the request with `the index 0 is outside`, because its slot has no definition. The branch
       `keyword-calls` found it too. Both branches have the same function `find_code_thing` for it.
+  - [x] **Step 3: `catch_backtrace()`, and the lists that a `finally` and a `rethrow()` keep, on 2026-12-22.**
+    [machine-code.md](../../documentation/package/compiler/machine-code.md#exceptions) and [language.md](../../documentation/package/compiler/language.md#the-exceptions-of-the-faults)
+    describe the result. What the work decided and found, all by the assistant:
+    - **A list has a fixed size, and not the size of its calls.** The design above has complete lists that lie on each other in the memory of the machine. But no reader sees more than the first 15
+      calls and the last 5. So a list is a count and these 20 calls, 168 bytes, and the last 5 go around in their part. A `finally`, and a `catch` with `rethrow()` or `catch_backtrace()`, keep a
+      copy in the frame of their function. So a `try` costs nothing for the list, no memory can become full, and no way out of a block must clean up. The reader sees the same.
+    - **A list ends with the function that has the handler.** `rethrow()`, the end of a `finally` and `catch_backtrace()` add the calls that wait for this function, and not the function again.
+    - **The entry `take_exception` did not change,** because the seed is code of the compiler before it. The machine has three new entries: the list of the last throw, `rethrow` and
+      `make_backtrace`. The code copies the list without a call, so it needs no stack, also near the end of the stack.
+    - **The type of the value is `Base.Backtrace`,** a struct that can change, with one hidden field: an array of the numbers of the calls. No program can name the type, the compiler refuses to read
+      the field, and the print is `Base.Backtrace()`. Each call of `catch_backtrace()` gives a new object, as in Julia.
+    - **The answer of `evaluate` has the field `calls` for such a value.** The design does not have this point. Without it, nobody can see what the value holds before `showerror` exists, and no test
+      can check it.
+    - **An executable has no tables yet.** The design gives them to a program with `catch_backtrace()`. But no function of the language reads the value now, so the tables would only make the file
+      larger. **Open for the step of the library that brings `showerror`.** Until then, the value in an executable has no calls.
+    - **Measure 5 did not measure 10 calls before.** Its function added 1 to its own result, and LLVM made a loop of it. The function now subtracts its result, so 10 frames wait. With the list, a
+      throw that a `catch` 10 calls up takes needs 51 and 109 ns in two runs, and the limit is 1 µs. A `try` needs 2.3 ns, and its limit is 5 ns.
 - [ ] **Part 5: the report of a fault compares exceptions.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). *Done when* a random fault that throws in one of two runs gives a report that names the changed function or
   one that calls it, 100 of 100 times.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). Random programs with `try`, `catch`, `finally` and `throw` in the comparisons with stock Julia, and measures 4, 5, 6 and 10.

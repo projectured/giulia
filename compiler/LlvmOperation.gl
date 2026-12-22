@@ -485,6 +485,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_typeof!(writer, node)
     elseif node.name == NAME_HASMETHOD
         return write_question!(writer, node)
+    elseif node.name == NAME_CATCH_BACKTRACE
+        return write_backtrace!(writer, node)
     elseif node.name == NAME_SQRT
         return write_sqrt!(writer, node)
     elseif node.name == NAME_ROUND

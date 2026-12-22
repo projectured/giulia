@@ -99,36 +99,27 @@ _Noreturn static void jump_to_handler(Machine *machine) {
     __builtin_unreachable();
 }
 
-// Makes a full stack the fault that ended the run.
-void note_full_stack(void) {
-    clear_fault();
-    fault.kind = FAULT_STACK;
-    set_fault(sprintf(fault_text, "the stack is full"));
-}
+// The calls that waited at the last throw: from the call that threw to the function with the handler, or to the start of the run without a handler.
+static WaitingCalls thrown_calls;
 
 // Each function of the machine that the code calls keeps the stack pointer of its start here, where the return address lies.
 __attribute__((used)) static const char *const *entry_stack;
 
-// Give the fault that ended the run the calls that waited: at an instruction of the code that did not run, or at the last entry of the machine.
-void note_calls_at(const char *instruction, const char *const *stack) { list_waiting_calls(instruction, false, stack, &fault.calls); }
+// The end of the calls that a throw leaves: the stack pointer of the function with the handler, or NULL for the start of the run.
+static const char *get_throw_end(const Handler *handler) { return handler ? handler->registers[2] : NULL; }
 
-void note_calls_at_entry(void) { list_waiting_calls(*entry_stack, true, entry_stack + 1, &fault.calls); }
+// Lists the calls of a throw. The code that throws called the machine last.
+static void list_thrown_calls(const Handler *handler) {
+    thrown_calls.count = 0;
+    add_waiting_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
+}
 
-// Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends. The fault then keeps the numbers that
-// its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
-// the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
+// Ends the run with a fault, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
+// place of the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
 // the number of the fact, and its text is the name of the function that the run called, or "" when the run changed an argument.
-_Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
-    Machine *machine = get_machine(table);
-    if (machine->handler && is_exception(kind)) {
-        thrown.kind = kind;
-        thrown.first = first;
-        thrown.second = second;
-        machine->exception = NULL;
-        jump_to_handler(machine);
-    }
+_Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second) {
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
-    if (is_exception(kind)) note_calls_at_entry();
+    if (is_exception(kind)) fault.calls = thrown_calls;
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR: {
         const Text *text = (const Text *)first;
@@ -180,7 +171,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         print_result(table, second);
         fault.second = 0;
         break;
-    case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(machine))); break;
+    case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(get_machine(table)))); break;
     case FAULT_C_FUNCTION: set_fault(strlen(fault_text)); break;
     case FAULT_METHOD:
         if (first) snprintf(fault_text, sizeof fault_text, "%.*s", (int)((const Text *)first)->count, ((const Text *)first)->bytes);
@@ -204,8 +195,22 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         break;
     }
     }
-    machine->leave();
+    get_machine(table)->leave();
     fail("cannot leave a run");
+}
+
+// Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends.
+_Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
+    Machine *machine = get_machine(table);
+    if (is_exception(kind)) list_thrown_calls(machine->handler);
+    if (machine->handler && is_exception(kind)) {
+        thrown.kind = kind;
+        thrown.first = first;
+        thrown.second = second;
+        machine->exception = NULL;
+        jump_to_handler(machine);
+    }
+    end_run(table, kind, first, second);
 }
 
 _Noreturn void stop_unknown_function(char **table) { stop(table, FAULT_UNKNOWN_FUNCTION, 0, 0); }
@@ -213,7 +218,7 @@ _Noreturn void stop_unknown_function(char **table) { stop(table, FAULT_UNKNOWN_F
 static bool has_text(const Text *text, const char *other) { return text->count == (int64_t)strlen(other) && memcmp(text->bytes, other, text->count) == 0; }
 
 // Whether a value has the type with this name. A program can not define a type with the name of an exception of the language, so the name says it.
-static bool has_type_name(char **table, const char *value, const char *type_name) {
+bool has_type_name(char **table, const char *value, const char *type_name) {
     const Text *name = get_machine(table)->names[*(const int32_t *)(value - HEADER_SIZE)];
     return name && has_text(name, type_name);
 }
@@ -225,11 +230,30 @@ static bool has_type_name(char **table, const char *value, const char *type_name
 static const char FULL_STACK_TYPE[] = "StackOverflowError";
 static struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } full_stack_exception;
 
-// Gives the last handler for a full stack and takes it from the list, or gives NULL without a `try` that waits. The caller, which handles a signal,
-// continues the run at the handler.
-const Handler *take_full_stack_handler(const Program *program) {
-    const Handler *handler = machine.handler;
-    if (!handler) return NULL;
+// Whether the instruction is the one of `read_limit_page` that reads the page.
+__attribute__((visibility("hidden"))) extern const char full_stack_access[];
+
+static bool is_full_stack_access(const char *instruction) { return instruction == full_stack_access; }
+
+// Throws the exception of a full stack at an instruction. `stack` is the stack pointer there. It gives the last handler and takes it from the list, and the
+// caller, which handles a signal, continues the run at the handler. It gives NULL when the run ends: without a `try` that waits, and in the middle of the
+// work of a C function, whose calls nobody knows.
+const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack) {
+    bool is_code = is_program_code(program, instruction);
+    const Handler *handler = is_code || is_full_stack_access(instruction) ? machine.handler : NULL;
+    if (is_full_stack_access(instruction)) {
+        list_thrown_calls(handler);
+    } else {
+        thrown_calls.count = 0;
+        if (is_code) add_waiting_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
+    }
+    if (!handler) {
+        clear_fault();
+        fault.kind = FAULT_STACK;
+        fault.calls = thrown_calls;
+        set_fault(sprintf(fault_text, "the stack is full"));
+        return NULL;
+    }
     int64_t slot = program->slot_count;
     while (slot > 0 && !(program->names[slot] && has_text(program->names[slot], FULL_STACK_TYPE))) slot--;
     if (slot == 0) fail("the program has no type for the exception of a full stack");
@@ -251,7 +275,6 @@ void set_stack_limit(const char *page, const char *limit) {
 }
 
 _Noreturn __attribute__((visibility("hidden"))) void read_limit_page(void);
-__attribute__((visibility("hidden"))) extern const char full_stack_access[];
 __asm__(".pushsection .text\n"
         ".type read_limit_page, @function\n"
         "read_limit_page:\n"
@@ -260,9 +283,6 @@ __asm__(".pushsection .text\n"
         "\tmovb (%rax), %al\n"
         "\tud2\n"
         ".popsection\n");
-
-// Whether the instruction is the one that reads the page.
-bool is_full_stack_access(const char *instruction) { return instruction == full_stack_access; }
 
 #define MAKE_ENTRY(function, start) \
     static __typeof__(function) function __attribute__((used)); \
@@ -294,53 +314,66 @@ static void write_exponent_message(char *message, int64_t n) {
 _Noreturn static void stop_at_exception(char **table, char *exception) {
     const int64_t *fields = (const int64_t *)exception;
     if (has_type_name(table, exception, "ErrorException")) {
-        stop(table, FAULT_ERROR, fields[0], 0);
+        end_run(table, FAULT_ERROR, fields[0], 0);
     } else if (has_type_name(table, exception, "BoundsError")) {
         const Text *type = get_machine(table)->names[*(const int32_t *)((const char *)fields[0] - HEADER_SIZE)];
-        stop(table, type && strncmp(type->bytes, "Vector{", 7) == 0 ? FAULT_INDEX : FAULT_TEXT_BOUNDS, fields[1], fields[0]);
+        end_run(table, type && strncmp(type->bytes, "Vector{", 7) == 0 ? FAULT_INDEX : FAULT_TEXT_BOUNDS, fields[1], fields[0]);
     } else if (has_type_name(table, exception, "StringIndexError")) {
-        stop(table, FAULT_TEXT_INDEX, fields[1], fields[0]);
+        end_run(table, FAULT_TEXT_INDEX, fields[1], fields[0]);
     } else if (has_type_name(table, exception, "DivideError")) {
-        stop(table, FAULT_DIVISION, 0, 0);
+        end_run(table, FAULT_DIVISION, 0, 0);
     } else if (has_type_name(table, exception, FULL_STACK_TYPE)) {
-        stop(table, FAULT_STACK, 0, 0);
+        end_run(table, FAULT_STACK, 0, 0);
     } else if (has_type_name(table, exception, "InexactError")) {
         const char *number = (const char *)fields[1];
-        if (has_type_name(table, number, "Float64")) stop(table, FAULT_FLOAT, *(const int64_t *)number, 0);
-        if (has_type_name(table, number, "Float32")) stop(table, FAULT_FLOAT, read_bits(*(const float *)number), 1);
-        stop(table, FAULT_NUMBER, *(const int64_t *)number, 0);
+        if (has_type_name(table, number, "Float64")) end_run(table, FAULT_FLOAT, *(const int64_t *)number, 0);
+        if (has_type_name(table, number, "Float32")) end_run(table, FAULT_FLOAT, read_bits(*(const float *)number), 1);
+        end_run(table, FAULT_NUMBER, *(const int64_t *)number, 0);
     } else if (has_type_name(table, exception, "DomainError")) {
         const char *value = (const char *)fields[0];
         const Text *message = (const Text *)fields[1];
-        if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float64")) stop(table, FAULT_SQRT, *(const int64_t *)value, 0);
-        if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float32")) stop(table, FAULT_SQRT, read_bits(*(const float *)value), 1);
+        if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float64")) end_run(table, FAULT_SQRT, *(const int64_t *)value, 0);
+        if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float32")) end_run(table, FAULT_SQRT, read_bits(*(const float *)value), 1);
         if (has_type_name(table, value, "Int64")) {
             char exponent_message[EXPONENT_MESSAGE_ROOM];
             write_exponent_message(exponent_message, *(const int64_t *)value);
-            if (has_text(message, exponent_message)) stop(table, FAULT_EXPONENT, *(const int64_t *)value, 0);
+            if (has_text(message, exponent_message)) end_run(table, FAULT_EXPONENT, *(const int64_t *)value, 0);
         }
     } else if (has_type_name(table, exception, "ArgumentError")) {
-        if (has_text((const Text *)fields[0], EMPTY_ARRAY_MESSAGE)) stop(table, FAULT_EMPTY_ARRAY, 0, 0);
-        if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) stop(table, FAULT_SYMBOL, 0, 0);
+        if (has_text((const Text *)fields[0], EMPTY_ARRAY_MESSAGE)) end_run(table, FAULT_EMPTY_ARRAY, 0, 0);
+        if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) end_run(table, FAULT_SYMBOL, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
-        stop(table, FAULT_METHOD, fields[0], 0);
+        end_run(table, FAULT_METHOD, fields[0], 0);
     } else if (has_type_name(table, exception, "ConditionError")) {
-        if (has_text((const Text *)fields[0], "requires")) stop(table, FAULT_REQUIRES, fields[2], 0);
-        stop(table, FAULT_PROVIDES, fields[2], fields[1]);
+        if (has_text((const Text *)fields[0], "requires")) end_run(table, FAULT_REQUIRES, fields[2], 0);
+        end_run(table, FAULT_PROVIDES, fields[2], fields[1]);
     } else if (has_type_name(table, exception, "Base.CodePointError{UInt32}")) {
-        stop(table, FAULT_CODE_POINT, *(const uint32_t *)exception, 0);
+        end_run(table, FAULT_CODE_POINT, *(const uint32_t *)exception, 0);
     } else if (has_type_name(table, exception, "Base.InvalidCharError{Char}")) {
-        stop(table, FAULT_CHARACTER, *(const uint32_t *)exception, 0);
+        end_run(table, FAULT_CHARACTER, *(const uint32_t *)exception, 0);
     }
-    stop(table, FAULT_THROWN, (int64_t)exception, 0);
+    end_run(table, FAULT_THROWN, (int64_t)exception, 0);
 }
 
 // Continues the run at the handler of the last `try` that waits, or ends the run without one.
-_Noreturn static void throw_exception(char **table, char *exception) {
+_Noreturn static void continue_throw(char **table, char *exception) {
     Machine *machine = get_machine(table);
     machine->exception = exception;
     if (machine->handler) jump_to_handler(machine);
     stop_at_exception(table, exception);
+}
+
+_Noreturn static void throw_exception(char **table, char *exception) {
+    list_thrown_calls(get_machine(table)->handler);
+    continue_throw(table, exception);
+}
+
+// Throws an exception that a `catch` or a `finally` took. `calls` is the list that it kept, which ends with the call in its function. So the calls that wait
+// for this function follow, and the function itself is not in the list a second time.
+_Noreturn static void rethrow(char **table, char *exception, const WaitingCalls *calls) {
+    thrown_calls = *calls;
+    add_waiting_calls(&thrown_calls, *entry_stack - 1, false, entry_stack + 1, get_throw_end(get_machine(table)->handler));
+    continue_throw(table, exception);
 }
 
 // The exponents of a float that Julia computes by the squaring.
@@ -625,6 +658,17 @@ static char *take_exception(char **table, const int64_t *types) {
     Machine *machine = get_machine(table);
     if (!machine->exception) machine->exception = make_exception(table, types);
     return machine->exception;
+}
+
+// Makes the value of `catch_backtrace()` from the list that its `catch` kept: a struct with an array of the numbers of `get_call_numbers`.
+static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
+    WaitingCalls all = *calls;
+    add_waiting_calls(&all, *entry_stack - 1, false, entry_stack + 1, NULL);
+    int64_t numbers[WAITING_CALL_NUMBERS], count = get_call_numbers(&all, numbers);
+    Array *array = (Array *)make_object(table, array_type, sizeof *array);
+    *array = (Array){make_elements(table, array_type, count, sizeof *numbers), count, count};
+    memcpy(array->elements, numbers, count * sizeof *numbers);
+    return make_word(table, type, (int64_t)array);
 }
 
 // The values whose address C keeps, from `fix_address!` until `free_address!`. A value that the program fixes two times needs two frees.
@@ -1256,6 +1300,8 @@ MAKE_ENTRY(arrive_at_check, "");
 MAKE_ENTRY(compute_open_object_id, "");
 MAKE_ENTRY(compute_content, "");
 MAKE_ENTRY(throw_exception, "");
+MAKE_ENTRY(rethrow, "");
+MAKE_ENTRY(make_backtrace, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -1269,6 +1315,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_float_power = enter_raise_float, .compute_single_power = enter_raise_single, .compute_whole_power = enter_raise_whole, .find_symbol = enter_find_symbol,
                      .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = enter_arrive_at_check, .compute_open_object_id = enter_compute_open_object_id,
                      .compute_content = enter_compute_content, .throw_exception = enter_throw_exception, .take_exception = enter_take_exception,
+                     .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
                      .region = region, .leave = leave};
 }
 

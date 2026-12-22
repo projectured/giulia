@@ -116,6 +116,7 @@ place of an open type is an address also, and a number there gets a box
 | an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `copy` |
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
 | an error | `error(text)` throws an `ErrorException` with the text |
+| the calls that waited at a throw | `catch_backtrace()` in a `catch` |
 | a call of C | `ccall((:name, LIBRARY), Result, (Type,), value)`, where `LIBRARY` is a constant with the name of the library |
 | an address of C | `C_NULL`, a `Ptr{Cvoid}`; `address + n` and `address - n`, which is `n` bytes away for each type; `Ptr{T}(address)`, the same address with another type; `==` and `!=`, also of addresses of two types; `Int(address)` and `UInt64(address)` |
 | the memory | `GC.gc()`, `objectid(value)`, `fix_address!(value)`, `free_address!(value)` ([memory.md](../runtime/memory.md)) |
@@ -227,6 +228,9 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 - **A `ConditionError`** has no text for the program. The reason of a run that it ends names the condition and the method with the names of now, also
   after a `rethrow()`. Only a broken condition makes one: a program can not call `ConditionError(...)`. A run checks the conditions of its safety level,
   so a program must not use this exception to find its way: at level 0 the same call throws nothing.
+- **`catch_backtrace()`** gives the calls that waited at the throw that its `catch` took. A `rethrow()` and the end of a `finally` keep these calls. In stock Julia the value is a vector of
+  machine addresses, which differ from run to run. Here it is closed: a program can keep it, pass it on, and print it as `Base.Backtrace()`, and it can not name its type. The answer of
+  `giulia evaluate` shows the calls of such a value ([instance.md](../runtime/instance.md#a-request-takes-effect-completely-or-not-at-all)). No function makes a text of it yet.
 
 ## What the compiler says about a text that it rejects
 
@@ -281,6 +285,8 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``a `finally` block runs to its end, so that it does not hide an exception`` | a `return`, `break` or `continue` that leaves the block of a `finally` |
 | ``` `rethrow()` is only in a `catch` block``` | `rethrow()` outside of a `catch` |
 | ``` `rethrow` takes no value; write `throw(exception)` for a new exception``` | `rethrow(value)` |
+| ``` `catch_backtrace()` is only in a `catch` block``` | `catch_backtrace()` outside of a `catch`, where Julia gives an empty vector |
+| ``` `catch_backtrace` takes no value``` | `catch_backtrace(value)` |
 | ``ErrorException is a type of the language`` | a definition with the name of a type of the language, such as `Exception`, `Int` or `Cint`, and a variable with a name of C such as `Cint` |
 | ``the field i of BoundsError is not in the language yet, because …`` | a read of a field of an exception that needs a tuple or a function as a value |
 | ``BoundsError takes no values yet: the field i …`` | `BoundsError(…)`, `InexactError(…)` or `MethodError(…)`, whose values need these fields |
@@ -333,7 +339,7 @@ Each of them has a plan:
 | tuples, dictionaries, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | a read and a write of the memory of C, `Ref` | [a-program-opens-a-window.md](../../../plan/pending/a-program-opens-a-window.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
-| weak references, the text of an exception (`showerror`), `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
+| weak references, the text of an exception and of the calls that waited (`showerror`) | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
 [delivery-roadmap.md](../../requirement/delivery-roadmap.md) gives the state of each plan.
 

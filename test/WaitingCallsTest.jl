@@ -237,6 +237,82 @@ const WAITING_PROGRAM = """
     function call_steps(text::String)
         return name_number(step_11(ncodeunits(text)))
     end
+
+    function add_one(x::Int)
+        return 1 + check(x)
+    end
+
+    function run_again(x::Int)
+        try
+            return add_one(x)
+        catch
+            rethrow()
+        end
+    end
+
+    function run_to_end(x::Int, ends::Vector{Int})
+        try
+            return 2 + run_again(x)
+        finally
+            push!(ends, check(0))
+        end
+    end
+
+    function call_again(text::String)
+        return name_number(run_to_end(ncodeunits(text), Int[]))
+    end
+
+    function run_twice(x::Int)
+        try
+            try
+                return add_one(x)
+            finally
+                check(1)
+            end
+        catch
+            try
+                check(2 * x)
+            catch
+                check(2)
+            end
+            rethrow()
+        end
+    end
+
+    function call_twice(text::String)
+        return name_number(run_twice(ncodeunits(text)))
+    end
+
+    function throw_other(x::Int)
+        try
+            return add_one(x)
+        catch exception
+            throw(exception)
+        end
+    end
+
+    function call_other(text::String)
+        return name_number(throw_other(ncodeunits(text)))
+    end
+
+    function count_with_end(x::Int)::Int
+        try
+            if x == 0
+                error("the end")
+            end
+            return 0 - count_with_end(x - 1)
+        finally
+            check(3)
+        end
+    end
+
+    function call_ends(text::String)
+        return name_number(count_with_end(ncodeunits(text)))
+    end
+
+    function call_no_end(text::String)
+        return name_number(count_with_end(0 - 1))
+    end
     """
 
 @testset "a run that ended has the calls that waited" begin
@@ -252,7 +328,8 @@ const WAITING_PROGRAM = """
             found = Compiler.find_node(trees[replace(slot, r"; .*\)" => ")")], node)
             return "$slot: $(WAITING_PROGRAM[found.first:found.last])"
         end
-        names = ["call_throw", "call_select", "call_divide", "call_default", "call_keyword", "call_deep", "call_forever", "call_values", "call_empty", "call_steps"]
+        names = ["call_throw", "call_select", "call_divide", "call_default", "call_keyword", "call_deep", "call_forever", "call_values", "call_empty", "call_steps", "call_again",
+                 "call_twice", "call_other", "call_ends", "call_no_end"]
         results = Dict(zip(names, run_calls(program, [name => "x" ^ 30 for name in names]; time_limit = 1.0)))
         show_calls(name) = show_call.(results[name].waiting.calls)
         @test results["call_throw"].exception == "Oops"
@@ -274,6 +351,15 @@ const WAITING_PROGRAM = """
         # The copies lie in one another. The call of `check` is the end of `step_0`, so it is a jump, and `step_0` waits only as a copy.
         end_call = copy_limit == 0 ? [] : ["step_0(Int): check(x)"]
         @test show_calls("call_steps") == ["check(Int): throw(Oops(x))"; end_call; ["step_$step(Int): step_$(step - 1)(x)" for step in 1:11]; "call_steps(String): step_11(ncodeunits(text))"]
+        # `rethrow()` and the end of a `finally` keep the calls of the throw, and the calls that wait for them follow.
+        thrown = ["check(Int): throw(Oops(x))", "add_one(Int): check(x)"]
+        @test show_calls("call_again") == [thrown; "run_again(Int): add_one(x)"; "run_to_end(Int, Vector{Int}): run_again(x)"; "call_again(String): run_to_end(ncodeunits(text), Int[])"]
+        @test show_calls("call_twice") == [thrown; "run_twice(Int): add_one(x)"; "call_twice(String): run_twice(ncodeunits(text))"]
+        @test show_calls("call_other") == ["throw_other(Int): throw(exception)", "call_other(String): throw_other(ncodeunits(text))"]
+        @test results["call_ends"].waiting.count == 32
+        @test show_calls("call_ends") == ["count_with_end(Int): error(\"the end\")"; fill("count_with_end(Int): count_with_end(x - 1)", 18); "call_ends(String): count_with_end(ncodeunits(text))"]
+        @test results["call_no_end"].outcome == Giulia.stack_full && results["call_no_end"].waiting.count > 1_000
+        @test show_calls("call_no_end")[16:20] == [fill("count_with_end(Int): count_with_end(x - 1)", 4); "call_no_end(String): count_with_end(0 - 1)"]
     end
 end
 
@@ -321,6 +407,26 @@ const REPORT_PROGRAM = """
     function test_place()
         return sum_values([1, 2], 3) == 3
     end
+
+    function get_calls(depth::Int)
+        try
+            count_down(depth)
+        catch
+            return catch_backtrace()
+        end
+        return nothing
+    end
+
+    function pass_calls(depth::Int)
+        calls = Any[]
+        push!(calls, get_calls(depth))
+        return calls[1]
+    end
+
+    function test_calls()
+        calls = pass_calls(1)
+        return calls === nothing
+    end
     """
 
 @testset "the answers have the method and the expression of each call that waited" begin
@@ -340,10 +446,11 @@ const REPORT_PROGRAM = """
         @test contains(answer, "\"outcome\": \"stack_full\", \"signal\": 0, $of_forever, \"more_calls\": ")
         @test contains(answer, "\"reason\": \"the index 3 is outside, the number of elements is 2\", $of_place, \"used\": ")
         @test contains(send("explain", "main", "test_place()"), "\"reason\": \"the index 3 is outside, the number of elements is 2\", $of_place, \"passed_in\": null, ")
+        @test contains(send("explain", "main", "test_calls()"), "{\"call\": \"pass_calls(1)\", \"result\": \"Base.Backtrace()\"}")
     end
     with_server() do server
         send(arguments...; input = "") = ask_server(server, arguments...; input).text
-        send("set", "main"; input = REPORT_PROGRAM)
+        @test startswith(send("set", "main"; input = REPORT_PROGRAM), "{\"program\": 2, ")
         check_answers(send)
     end
     mktempdir() do folder
@@ -356,6 +463,12 @@ const REPORT_PROGRAM = """
             answer = send("evaluate", "work", "values = [1, 2]\nsum_values(values, 3)")
             @test contains(answer, "$(show_list((get_value, "values[place]"), (sum_values, "get_value(values, place)"))), \"changed\": ")
             @test contains(send("evaluate", "work", "count_down(30)"), "\"reason\": \"the end\", \"calls\": [{") && !contains(send("evaluate", "work", "[1][2]"), "\"calls\"")
+            # The value of `catch_backtrace()` shows no part of itself. The answer has its calls.
+            answer = send("evaluate", "work", "calls = pass_calls(1)\ncalls")
+            of_value = show_list(("count_down(Int)", "error(\\\"the end\\\")"), count_down, ("get_calls(Int)", "count_down(depth)"), ("pass_calls(Int)", "get_calls(depth)"))
+            @test contains(answer, "\"value\": \"Base.Backtrace()\", \"type\": \"Any\", $of_value, \"changed\": ")
+            @test contains(send("evaluate", "work", "get_calls(40)"), ", \"more_calls\": 22, \"changed\": ")
+            @test contains(send("evaluate", "work", "kept = Any[]\npush!(kept, calls)\nkept"), "\"value\": \"Any[Base.Backtrace()]\", \"type\": \"Vector{Any}\", \"changed\": ")
         end
     end
 end

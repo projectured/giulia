@@ -27,7 +27,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_inner_method" => ["0", "1"],
     "fail_hasmethod" => ["0", "1"],
     (name => ["", "error", "custom", "number"] for name in EXCEPTION_FUNCTIONS)...,
-    (name => [FAULTS; FAULTS_WITH_MISSING_FIELD] for name in ["run_fault", "fail_fault", "fail_fault_again"])...,
+    (name => [FAULTS; FAULTS_WITH_MISSING_FIELD] for name in ["run_fault", "run_kept_calls", "fail_fault", "fail_fault_again"])...,
     "fail_caught" => FAULTS,
     (name => MADE_EXCEPTIONS for name in ["run_made_exception", "fail_made_exception"])...)
 
@@ -57,7 +57,7 @@ end
 
 @testset "a search for free memory at each new value keeps the exception that a `catch` takes" begin
     program = compile_program(LANGUAGE_PROGRAM)
-    calls = [name => fault for name in ("run_fault", "fail_caught") for fault in [FAULTS; FAULTS_WITH_MISSING_FIELD]]
+    calls = [name => fault for name in ("run_fault", "run_kept_calls", "fail_caught") for fault in [FAULTS; FAULTS_WITH_MISSING_FIELD]]
     get_ends(results) = [(result.outcome, result.text) for result in results]
     each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")
     @test get_ends(each_value) == get_ends(run_calls(program, calls))

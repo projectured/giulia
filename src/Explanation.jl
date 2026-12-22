@@ -142,7 +142,7 @@ function make_defined_types()
             fields = CompilerInJulia.get_fields(tree)
             shown_count = CompilerInJulia.count_shown_fields(number, length(fields))
             typed_names = [TypedName(index <= shown_count ? names.texts[field.name] : "", names.texts[only(field.children).name], 0) for (index, field) in enumerate(fields)]
-            definitions[name] = StructDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)], false, typed_names, 0, "")
+            definitions[name] = StructDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)], tree.kind == CompilerInJulia.NODE_MUTABLE_STRUCT, typed_names, 0, "")
         end
     end
     return definitions

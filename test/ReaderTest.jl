@@ -341,6 +341,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("for i in 1:a\ntry\na = i\nfinally\ncontinue\nend\nend\nreturn a"), 6, "a `finally` block runs to its end")
         @test is_rejected(in_function("if b\nrethrow()\nend\nreturn a"), 3, "`rethrow()` is only in a `catch` block")
         @test is_rejected(in_function("try\na = 1\ncatch\nrethrow(a)\nend\nreturn a"), 5, "`rethrow` takes no value")
+        @test is_rejected(in_function("return catch_backtrace()"), 2, "`catch_backtrace()` is only in a `catch` block")
+        @test is_rejected(in_function("try\na = 1\nfinally\nf(catch_backtrace())\nend\nreturn a"), 5, "`catch_backtrace()` is only in a `catch` block")
+        @test is_rejected(in_function("try\na = 1\ncatch\nf(catch_backtrace(a))\nend\nreturn a"), 5, "`catch_backtrace` takes no value")
+        @test is_rejected("function catch_backtrace()\n    return 1\nend", 1, "catch_backtrace is a function of the language")
         # A variable that gets its first value in a `try` or a `catch` has no value after it, as in Julia.
         @test is_rejected(in_function("try\nx = 1\ncatch\nx = 2\nend\nreturn x"), 7, "a path reads x before it has a value")
         @test is_rejected(in_function("try\nthrow(a)\ncatch\nthrow(a)\nend\nreturn a"), 7, "this can never run")

@@ -233,7 +233,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     first = Held(held[1]).value
                     first isa String || return 3
                     push!(held, "added")
-                    throw(Held(held))
+                    kept = Any[]
+                    push!(kept, held)
+                    push!(kept, catch_backtrace())
+                    throw(Held(kept))
                 end
             end
             """
@@ -244,7 +247,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("build", "main", "read_late(Vector{String})", path)) == 0
                 @test run_file(`$path a b abc`)[1] == 3
                 code, _, errors = run_file(`$path one "two words"`)
-                @test code == 1 && contains(errors, "Held([\"one\", \"two words\", \"added\"])")
+                @test code == 1 && contains(errors, "Held(Any[[\"one\", \"two words\", \"added\"], Base.Backtrace()])")
             end
         end
     end

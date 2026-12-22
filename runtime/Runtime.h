@@ -102,6 +102,20 @@ typedef struct Handler {
     struct Handler *before;
 } Handler;
 
+// The calls that waited at a throw, the innermost one first. A call is the slot of its method and its place among the calls in the text for LLVM of the
+// method, from 1. The compiler has the expression at this place (`ASK_CALL_NODES`). Of a list with more than `WAITING_CALL_LIMIT` calls, only the first ones
+// and the last ones are here, so a list has a fixed size and a `catch` can keep it in the frame of its function. The last ones go around in their part: the
+// next call takes the place of the first of them. `compiler/LlvmText.gl` has the size.
+enum { WAITING_CALL_LIMIT = 20, LAST_CALL_COUNT = 5 };
+typedef struct {
+    int64_t count;                      // of all calls
+    struct { int32_t slot, call; } calls[WAITING_CALL_LIMIT];
+} WaitingCalls;
+
+// The numbers of a list in an answer: the count of all calls, and the slot and the place of each call that is here, in their order.
+enum { WAITING_CALL_NUMBERS = 1 + 2 * WAITING_CALL_LIMIT };
+int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers);
+
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
@@ -163,6 +177,12 @@ typedef struct {
     void (*throw_exception)(char **table, char *exception);   // it does not return
     char *exception;
     char *(*take_exception)(char **table, const int64_t *types);
+    // A `finally`, and a `catch` with `rethrow()` or `catch_backtrace()`, copy the list of the last throw into the frame of their function. The list ends
+    // at this function. The next two functions add the calls that wait for it. `rethrow` throws an exception with such a list. `make_backtrace` makes the
+    // value of `catch_backtrace()`, whose type has the number `type`, and it holds the numbers of the list in an array of the type `array_type`.
+    WaitingCalls *thrown_calls;
+    void (*rethrow)(char **table, char *exception, const WaitingCalls *calls);     // it does not return
+    char *(*make_backtrace)(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -196,19 +216,6 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
 // `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
 enum { DECLARATION_ARGUMENT_UNIT = 256 };
-
-// The calls that waited when a run ended, the innermost one first. A call is the slot of its method and its place among the calls in the text for LLVM of
-// the method, from 1. The compiler has the expression at this place (`ASK_CALL_NODES`). Of a list with more than `WAITING_CALL_LIMIT` calls, only the first
-// ones and the last ones are here.
-enum { WAITING_CALL_LIMIT = 20, LAST_CALL_COUNT = 5 };
-typedef struct {
-    int64_t count;                      // of all calls
-    struct { int64_t slot, call; } calls[WAITING_CALL_LIMIT];
-} WaitingCalls;
-
-// The numbers of a list in an answer: the count of all calls, and the slot and the place of each call that is here.
-enum { WAITING_CALL_NUMBERS = 1 + 2 * WAITING_CALL_LIMIT };
-int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers);
 
 // Why the last run ended, as data: the kind of the fault, two numbers, a text, and the calls that waited. The text is that of `error`, the value of a broken
 // `provides`, or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.
@@ -260,15 +267,12 @@ void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
 void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
+bool has_type_name(char **table, const char *value, const char *type_name);
 void set_stack_limit(const char *page, const char *limit);
-bool is_full_stack_access(const char *instruction);
-const Handler *take_full_stack_handler(const Program *program);
-void note_full_stack(void);
-void note_calls_at(const char *instruction, const char *const *stack);
-void note_calls_at_entry(void);
+const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 void start_run(Program *program, const char *stack_end);
 void prepare_walk(const Program *program, const char *start_code, const char *stack_end);
-void list_waiting_calls(const char *place, bool is_after_call, const char *const *stack, WaitingCalls *list);
+void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
 void forget_frames(void);
 void keep_region(void);
 void search_kept_region(Program *program);
@@ -295,6 +299,7 @@ typedef struct {
 } AnswerPrint;
 bool print_answer_value(char **table, int64_t slot_count, int64_t type, const char *value, int64_t time_end, AnswerPrint *print);
 void free_answer_print(AnswerPrint *print);
+const Array *find_backtrace_calls(char **table, int64_t type, const char *place);
 // The shortest text of a float that reads back as the float, as `show` of Julia writes it with `is_typed`, and as `string` without it. A
 // `Float32` has the value of `value`, and its exponent comes after `exponent_mark`. The text has at most 32 bytes.
 size_t write_float_text(char *bytes, double value, bool is_single, bool is_typed, char exponent_mark);

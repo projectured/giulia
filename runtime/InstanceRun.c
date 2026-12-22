@@ -46,8 +46,9 @@
 //   evaluate:  the outcome, or -1 when the request does not fit the instance; the process; the microseconds of the code; the count of the
 //              changed variables and their names; the kind of the fault and its two numbers, which are 0 when the run did not stop; a text:
 //              the start of the print of the value, the text of the fault, or why the request does not fit. After a run that ended: the bytes
-//              of the whole print, its end, the count of the names of types that the print wrote, and each name with how often it wrote it. After a
-//              run that stopped: the count of the calls that waited, and the slot and the place of each one that `WaitingCalls` holds
+//              of the whole print, its end, the count of the names of types that the print wrote, and each name with how often it wrote it. After
+//              both, the calls that waited, at the end of the run or in a value of `catch_backtrace()`: the count of them, and the slot and the place
+//              of each one that `WaitingCalls` holds
 //   forget:    the process, the count of the variables that it forgot, and their names
 //   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
 //              since the start; 1 when the instance makes a copy; the safety level; the name and the branch; the name of the instance that
@@ -619,6 +620,13 @@ static void add_print_parts(Writer *answer, const AnswerPrint *print) {
     }
 }
 
+// The calls in the value of a request, or a list without a call.
+static void add_value_calls(Writer *answer, int64_t type, const char *value) {
+    const Array *calls = type > 0 ? find_backtrace_calls(program.table, type, value) : NULL;
+    if (!calls) add_number(answer, 0);
+    for (int64_t index = 0; calls && index < calls->count; index++) add_number(answer, ((const int64_t *)calls->elements)[index]);
+}
+
 // Run the code of a request with its own copy of the arguments. Return false when the connection closed.
 static bool run_evaluation(int connection, Evaluation *evaluation) {
     char *arguments = aligned_alloc(16, (evaluation->argument_size + 15) / 16 * 16 + 16);
@@ -710,6 +718,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
         add_text(&answer, print.start ? print.start : "", print.start_size);
         add_print_parts(&answer, &print);
         free_answer_print(&print);
+        add_value_calls(&answer, evaluation->value_type, result);
         send_answer(connection, &answer, 7);
         stop_at_test_point(8);
         if (is_edited) end_edited_request(connection, done[1], microseconds);

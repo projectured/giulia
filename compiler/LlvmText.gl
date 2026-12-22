@@ -74,7 +74,7 @@ mutable struct LlvmWriter
     finally_blocks::Vector{Node}             # and the `finally` block that it starts, or a `NODE_NONE`
     handler_loops::Vector{Int}               # and how many loops are around it
     handler_catches::Vector{Int}             # and how many `catch` blocks are around it
-    catches::Vector{String}                  # for each `catch` block around a statement, the memory of its exception
+    catches::Vector{String}                  # for each `catch` block around a statement, the number of its `try`, which names its memory
     volatile::Vector{Bool}                   # for each variable, whether a `try` can change it, so that it stays in memory
     node::Int                                # the number of the innermost expression or statement whose code comes now
     is_noting::Bool                          # only the numbers of the calls matter: `call_nodes` gets the number of `node` for each call in the text
@@ -881,7 +881,8 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
         return false
     elseif node.name == NAME_RETHROW && node.kind == NODE_CALL
         note_node!(writer, node)
-        write_throw!(writer, add_value!(writer, ["load ptr, ptr ", writer.catches[length(writer.catches)]]))
+        memory = writer.catches[length(writer.catches)]
+        write_rethrow!(writer, combine_texts(["%caught", memory]), combine_texts(["%catch_calls", memory]))
         return false
     elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES || node.kind == NODE_DECLARES
         # `write_conditions!` writes the conditions of the method, and a declaration has no code.
@@ -995,8 +996,12 @@ const HANDLER_BEFORE = 5
 const HANDLER_DECLARATIONS = 6
 const MACHINE_HANDLER = 31                   # the entry of the machine for the last handler
 
-# The memory of each `try` lies in the start block: the handler of its `catch`, and the exception that `rethrow()` reads there; the handler of
-# its `finally`, and the exception that the `finally` throws again. A `finally` block has a copy at each way out, and a `try` in it has new labels
+# The list of the calls that waited at a throw: `WaitingCalls` of `runtime/Runtime.h`.
+const CALLS_TYPE = "[21 x i64]"
+const CALLS_SIZE = 168
+
+# The memory of each `try` lies in the start block: the handler of its `catch`, and the exception and the list of the calls that `rethrow()` and
+# `catch_backtrace()` read there; the handler of its `finally`, and the exception and the list that the `finally` throws again. A `finally` block has a copy at each way out, and a `try` in it has new labels
 # in each copy, but one memory: only one copy runs at a time.
 function write_try_memory!(writer::LlvmWriter, node::Node)
     if node.kind == NODE_TRY
@@ -1004,15 +1009,33 @@ function write_try_memory!(writer::LlvmWriter, node::Node)
         if node.children[2].kind == NODE_BLOCK
             add_line!(writer, ["%catch_handler", number, " = alloca ", HANDLER_TYPE])
             add_line!(writer, ["%caught", number, " = alloca ptr"])
+            if reads_waiting_calls(node.children[2])
+                add_line!(writer, ["%catch_calls", number, " = alloca ", CALLS_TYPE])
+            end
         end
         if node.children[3].kind == NODE_BLOCK
             add_line!(writer, ["%finally_handler", number, " = alloca ", HANDLER_TYPE])
             add_line!(writer, ["%pending", number, " = alloca ptr"])
+            add_line!(writer, ["%finally_calls", number, " = alloca ", CALLS_TYPE])
         end
     end
     for child in node.children
         write_try_memory!(writer, child)
     end
+end
+
+# Whether the `catch` block around a node reads the list of its throw there. In the `catch` block of a `try` in the node, `rethrow()` and
+# `catch_backtrace()` read the list of that one.
+function reads_waiting_calls(node::Node)::Bool
+    if node.kind == NODE_CALL && (node.name == NAME_RETHROW || node.name == NAME_CATCH_BACKTRACE)
+        return true
+    end
+    for index in 1:length(node.children)
+        if !(node.kind == NODE_TRY && index == 2) && reads_waiting_calls(node.children[index])
+            return true
+        end
+    end
+    return false
 end
 
 # A variable is volatile when a handler waits while it gets a value: in the block of a `try`, and in the `catch` block of a `try` with a
@@ -1069,14 +1092,17 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
     if has_catch
         add_label!(writer, "catch", number)
         restore_declarations!(writer, catch_handler)
+        writer.node = 0                      # the calls that take the exception belong to no expression
         exception = write_machine_exception!(writer)
-        caught = combine_texts(["%caught", memory])
-        add_line!(writer, ["store ptr ", exception, ", ptr ", caught])
+        add_line!(writer, ["store ptr ", exception, ", ptr %caught", memory])
+        if reads_waiting_calls(catch_block)
+            add_line!(writer, ["call void ", use_helper!(writer, HELPER_KEEP_CALLS), "(ptr %table, ptr %catch_calls", memory, ")"])
+        end
         if node.target != 0
             write_store_variable!(writer, node.target, write_converted!(writer, exception, NAME_ANY, writer.checker.variable_types[node.target]))
             set_request_flag!(writer, node.target)
         end
-        push!(writer.catches, caught)
+        push!(writer.catches, memory)
         catch_continues = write_statements!(writer, catch_block)
         pop!(writer.catches)
         if catch_continues
@@ -1096,10 +1122,14 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         end
         add_label!(writer, "finally_throw", number)
         restore_declarations!(writer, finally_handler)
+        writer.node = 0
         pending = combine_texts(["%pending", memory])
+        calls = combine_texts(["%finally_calls", memory])
         add_line!(writer, ["store ptr ", write_machine_exception!(writer), ", ptr ", pending])
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_KEEP_CALLS), "(ptr %table, ptr ", calls, ")"])
         if write_statements!(writer, finally_block)
-            write_throw!(writer, add_value!(writer, ["load ptr, ptr ", pending]))
+            writer.node = 0
+            write_rethrow!(writer, pending, calls)
         end
     end
     if continues
@@ -1203,7 +1233,7 @@ function write_machine_exception!(writer::LlvmWriter)
     if !writer.has_exception_types
         writer.has_exception_types = true
         numbers = String[]
-        for type in (NAME_EXCEPTION + 1):LAST_DEFINED_TYPE
+        for type in (NAME_EXCEPTION + 1):LAST_EXCEPTION_TYPE
             push!(numbers, get_type_number!(writer, type))
         end
         for type in [NAME_STRING, NAME_INT, NAME_FLOAT64, NAME_FLOAT32, NAME_NOTHING_TYPE]
@@ -1225,6 +1255,22 @@ end
 function write_throw!(writer::LlvmWriter, exception::String)
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_THROW), "(ptr %table, ptr ", exception, ")"])
     add_line!(writer, ["unreachable"])
+end
+
+# Throw the exception that lies in the memory `exception` again, with its list of the calls.
+function write_rethrow!(writer::LlvmWriter, exception::String, calls::String)
+    value = add_value!(writer, ["load ptr, ptr ", exception])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_RETHROW), "(ptr %table, ptr ", value, ", ptr ", calls, ")"])
+    add_line!(writer, ["unreachable"])
+end
+
+# `catch_backtrace()`: the list that the `catch` block kept, and the calls that wait for this function.
+function write_backtrace!(writer::LlvmWriter, node::Node)
+    note_node!(writer, node)
+    type = get_type_number!(writer, NAME_BACKTRACE)
+    array_type = get_type_number!(writer, get_vector_type(writer.checker.program.names, NAME_INT))
+    return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_BACKTRACE), "(ptr %table, ptr %catch_calls", writer.catches[length(writer.catches)],
+        ", i64 ", type, ", i64 ", array_type, ")"])
 end
 
 # Write the block of a loop. After its last statement, the loop continues at the label `step`.

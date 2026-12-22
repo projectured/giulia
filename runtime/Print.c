@@ -585,6 +585,14 @@ bool print_answer_value(char **table, int64_t slot_count, int64_t type, const ch
     return true;
 }
 
+// The numbers of the calls that the value of a request holds, or NULL when it is no value of `catch_backtrace()`. The print shows none of them.
+const Array *find_backtrace_calls(char **table, int64_t type, const char *place) {
+    int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
+    if (kind != VALUE_OPEN && kind != VALUE_MUTABLE_STRUCT) return NULL;
+    const char *value = read_address(place);
+    return has_type_name(table, value, "Base.Backtrace") ? (const Array *)read_address(value) : NULL;
+}
+
 void free_answer_print(AnswerPrint *print) {
     free(print->start);
     free(print->end);

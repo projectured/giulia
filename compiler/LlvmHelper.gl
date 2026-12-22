@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 33 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 37 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -52,6 +52,10 @@
 #   33     exception                                     the exception of the last throw, or null after a fault
 #   34     take_exception(table, types)                  gives the exception of the last throw, and makes it after a fault, from the numbers of
 #                                                        the types at `types`
+# A `finally`, `rethrow()` and `catch_backtrace()` use the last three:
+#   35     thrown_calls                                  the address of the list of the calls that waited at the last throw, up to the handler
+#   36     rethrow(table, exception, calls)              the same as `throw` with the kept list `calls` and the calls that wait for the function
+#   37     make_backtrace(table, calls, type, array_type)   gives the value of `catch_backtrace()` with these calls
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -145,7 +149,11 @@ const HELPER_THROW = 45
 const HELPER_TAKE_EXCEPTION = 46
 const HELPER_STACK_SAVE = 47                  # the stack pointer and the start of a handler, which LLVM declares
 const HELPER_SET_JUMP = 48
-const HELPER_COUNT = 48
+const HELPER_COPY_BYTES = 49                  # the bytes of a memory, whose count is a constant, which LLVM declares
+const HELPER_KEEP_CALLS = 50
+const HELPER_RETHROW = 51
+const HELPER_MAKE_BACKTRACE = 52
+const HELPER_COUNT = 52
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
@@ -154,7 +162,8 @@ function get_helper_name(helper::Int)
              "@is_same_value", "@has_method", "@compute_float_power", "@compute_single_power", "@compute_whole_power", "@llvm.sqrt.f64", "@llvm.sqrt.f32",
              "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@is_character_start", "@llvm.ctlz.i32",
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
-             "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp"]
+             "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
+             "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace"]
     return names[helper]
 end
 
@@ -178,6 +187,8 @@ function get_needed_helpers(helper::Int)
         return [HELPER_CHECK_INDEX, HELPER_CHECK, HELPER_STOP, HELPER_IS_CHARACTER_START, HELPER_READ_CONTINUED]
     elseif helper == HELPER_NEXT_CHARACTER
         return [HELPER_READ_CONTINUED]
+    elseif helper == HELPER_KEEP_CALLS
+        return [HELPER_COPY_BYTES]
     end
     return Int[]
 end
@@ -287,6 +298,17 @@ function write_helper(helper::Int)::String
         return "declare ptr @llvm.stacksave.p0()\n"
     elseif helper == HELPER_SET_JUMP
         return "declare i32 @llvm.eh.sjlj.setjmp(ptr)\n"
+    elseif helper == HELPER_COPY_BYTES
+        return "declare void @llvm.memcpy.inline.p0.p0.i64(ptr, ptr, i64, i1)\n"
+    elseif helper == HELPER_KEEP_CALLS
+        return combine_texts(["define internal void @keep_calls(ptr %table, ptr %calls) alwaysinline #0 {\n", read_machine(35),
+            "  call void @llvm.memcpy.inline.p0.p0.i64(ptr %calls, ptr %f, i64 ", make_number_text(CALLS_SIZE), ", i1 false)\n  ret void\n}\n"])
+    elseif helper == HELPER_RETHROW
+        return combine_texts(["define internal void @rethrow(ptr %table, ptr %exception, ptr %calls) alwaysinline #0 {\n", read_machine(36),
+            "  call void %f(ptr %table, ptr %exception, ptr %calls)\n  unreachable\n}\n"])
+    elseif helper == HELPER_MAKE_BACKTRACE
+        return combine_texts(["define internal ptr @make_backtrace(ptr %table, ptr %calls, i64 %type, i64 %array_type) alwaysinline #0 {\n", read_machine(37),
+            "  %backtrace = call ptr %f(ptr %table, ptr %calls, i64 %type, i64 %array_type)\n  ret ptr %backtrace\n}\n"])
     end
     return write_trace_helper(helper)
 end

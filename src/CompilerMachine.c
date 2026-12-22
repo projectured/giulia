@@ -11,9 +11,13 @@ static jmp_buf start;
 static void leave_call(void) { longjmp(start, 1); }
 
 // The reason of a fault goes to Julia, without the calls that waited.
-void list_waiting_calls(const char *place, bool is_after_call, const char *const *stack, WaitingCalls *list) {
-    (void)place, (void)is_after_call, (void)stack;
-    list->count = 0;
+void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end) {
+    (void)list, (void)instruction, (void)is_waiting, (void)stack, (void)end;
+}
+
+int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers) {
+    numbers[0] = list->count;
+    return 1;
 }
 
 _Noreturn void fail(const char *message) {
