@@ -56,6 +56,10 @@ server keeps. The [testing guide](documentation/guide/testing-guide.md#the-rando
 After you write tests for a part of the compiler, look which faults they miss: `julia --project test/run-faults.jl random 200 --in Binder -- BinderTest`.
 `julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.
 
+After each push to `main`, GitHub runs all test files with the official Julia, in about 5 minutes. Do not wait for it, but read the result before your
+session ends: `gh run list --commit <the full number of the commit>`. A red run on `main` is a fault of `main`: the session that pushed corrects it
+before more work lands ([the run on GitHub](documentation/guide/testing-guide.md#the-run-on-github)).
+
 The files in `compiler/` use only the part of Julia that the language has. The tests use the machine code that the compiler made of
 itself. If the compiler needs a feature more, stop and name it. When a test fails and the cause can be this machine code,
 read the results of `SelfCompileTest.jl` first: it compares the machine code with Julia, which runs the same source. `GIULIA_SETTINGS="copy limit=0"` is a setting for a test that must see
