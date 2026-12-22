@@ -254,6 +254,10 @@ end
     # The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`, so the printed text has these types.
     @test print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n"
+    # `@noinline` stands in the line of its `function`.
+    marked = "# why no caller copies it\n@noinline function f(a::Int)::Int\n    return a\nend\n"
+    @test print_text(marked) == marked
+    @test print_text("@noinline   function f(a::Int) # one\n return a end") == "@noinline function f(a::Int)                 # one\n    return a\nend\n"
     # A condition is a statement at the start of the body, with its comments.
     conditions = "function f(a::Int)::Int\n    # what the caller gives\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
     @test print_text(conditions) == conditions
@@ -273,15 +277,20 @@ end
           "function f(c::Counter)\n    declares(writes, c, Counter.total)\n    return 1\nend\n"
 
     @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
+    @test print_text(TUPLE_PROGRAM) == TUPLE_PROGRAM
+    # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
+    @test print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
+          "function f(p)\n    a, b = 1, 2\n    (a,) = p\n    c = (1, 2)\n    return (a, b)\nend\n"
     # The comments in the block of a closure stay there. The closure that a call gets first goes behind its other values.
     @test print_text(WRITTEN_CLOSURES) == PRINTED_CLOSURES
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 5, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 6, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000
-    result = compare_random_prints(MersenneTwister(21), 40)
+    # A small round. The comparison `printer` of `run-comparisons.jl` does the large rounds, with new seeds.
+    result = compare_random_prints(MersenneTwister(21), 16)
     @test result.different == 0
-    @test result.accepted > 200
+    @test result.accepted > 80
 end

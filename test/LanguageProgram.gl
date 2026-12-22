@@ -2475,6 +2475,22 @@ function fail_fault_again(text::String)
     return "no fault"
 end
 
+# The calls that waited at a throw are a value, which a program can keep and pass on. Each call of `catch_backtrace()` gives another object.
+function run_kept_calls(text::String)
+    kept = Any[]
+    try
+        cause_fault(text)
+    catch exception
+        push!(kept, catch_backtrace())
+        push!(kept, catch_backtrace())
+        if kept[1] isa Exception || kept[1] === nothing || kept[1] === kept[2] || kept[2] !== kept[2]
+            return "wrong calls"
+        end
+        return describe_exception(exception)
+    end
+    return "no fault"
+end
+
 # The print of an exception, for the types that a program can not name.
 function fail_caught(text::String)
     try
@@ -2644,4 +2660,287 @@ end
 function run_same_texts(text::String)
     number = 12
     return "$("$number" == "12")$("$number" === string(1, 2))$(objectid("$number") == objectid("12"))$(ncodeunits("$(number)é"))$("$(number)é"[3])"
+end
+
+# A value with a number, a next one, which can make a ring, and the weak references of its readers. A search can start at each new value, so a
+# program reads a weak reference to a value that nothing else holds only after `GC.gc()`. The functions that make values have `@noinline`, so no
+# address of a value stays in the frame of the function that calls `GC.gc()`. That function uses `kept` after the search, because Julia frees the
+# value of a variable after its last use.
+mutable struct Knot
+    number::Int
+    next::Union{Knot,Nothing}
+    readers::Vector{WeakRef}
+end
+
+struct Tie
+    knot::Knot
+    name::String
+end
+
+@noinline function make_knot(number::Int)
+    return Knot(number, nothing, WeakRef[])
+end
+
+# What a weak reference holds now: the number of its knot, "-" for no value, and the kind of each other value.
+@noinline function describe_reference(reference::WeakRef)::String
+    value = reference.value
+    if value === nothing
+        return "-"
+    elseif value isa Knot
+        return describe(value.number)
+    elseif value isa Tie
+        return combine_texts([value.name, describe(value.knot.number)])
+    elseif value isa Vector{Int}
+        return describe(value)
+    elseif value isa String
+        return value
+    elseif value isa Int
+        return describe(value)
+    elseif value isa WeakRef
+        return combine_texts(["(", describe_reference(value), ")"])
+    end
+    return "?"
+end
+
+@noinline function describe_references(references::Vector{WeakRef})
+    texts = String[]
+    for reference in references
+        push!(texts, describe_reference(reference))
+    end
+    return join_texts(texts, " ")
+end
+
+# Makes `count` knots, and keeps each third one.
+@noinline function add_knots!(references::Vector{WeakRef}, kept::Vector{Knot}, count::Int)
+    for index in 1:count
+        knot = make_knot(index)
+        push!(references, WeakRef(knot))
+        rem(index, 3) == 0 && push!(kept, knot)
+    end
+end
+
+@noinline function drop_knots!(kept::Vector{Knot}, count::Int)
+    for index in 1:count
+        pop!(kept)
+    end
+end
+
+@noinline function count_same(references::Vector{WeakRef}, kept::Vector{Knot})
+    count = 0
+    for reference in references
+        for knot in kept
+            if reference.value === knot
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
+function run_weak_references(text::String)
+    references = WeakRef[]
+    kept = Knot[]
+    add_knots!(references, kept, 30)
+    GC.gc()
+    after = describe_references(references)
+    same = count_same(references, kept)
+    drop_knots!(kept, 4)
+    GC.gc()
+    return join_texts([after, describe(same), describe_references(references), describe(length(kept))], "; ")
+end
+
+# A ring that nothing else holds goes. A ring with one knot that the program holds stays.
+@noinline function add_ring!(references::Vector{WeakRef}, kept::Vector{Knot}, first::Int, is_kept::Bool)
+    start = make_knot(first)
+    last = start
+    push!(references, WeakRef(start))
+    for number in (first + 1):(first + 4)
+        knot = make_knot(number)
+        last.next = knot
+        push!(references, WeakRef(knot))
+        push!(knot.readers, WeakRef(last))
+        last = knot
+    end
+    last.next = start
+    is_kept && push!(kept, last)
+end
+
+@noinline function describe_readers(knot::Knot)
+    return describe_references(knot.readers)
+end
+
+function run_weak_rings(text::String)
+    references = WeakRef[]
+    kept = Knot[]
+    for index in 1:6
+        add_ring!(references, kept, 10 * index, rem(index, 2) == 0)
+    end
+    GC.gc()
+    return join_texts([describe_references(references), describe_readers(kept[1])], "; ")
+end
+
+# Each kind of value behind a weak reference. Nothing holds a value of the first list, and `kept` holds those of the second one.
+@noinline function add_kinds!(references::Vector{WeakRef}, kept::Vector{Any}, first::Int, is_kept::Bool)
+    numbers = [first, first + 1]
+    name = combine_texts(["name", make_number_text(first)])
+    tie = Tie(make_knot(first), name)
+    inner = WeakRef(tie.knot)
+    push!(references, WeakRef(numbers))
+    push!(references, WeakRef(name))
+    push!(references, WeakRef(tie.knot))
+    push!(references, WeakRef(inner))
+    if is_kept
+        push!(kept, numbers)
+        push!(kept, name)
+        push!(kept, tie)
+        push!(kept, inner)
+    end
+end
+
+function run_weak_kinds(text::String)
+    references = WeakRef[]
+    kept = Any[]
+    add_kinds!(references, kept, 1000, false)
+    add_kinds!(references, kept, 2000, true)
+    GC.gc()
+    return join_texts([describe_references(references), describe(length(kept))], "; ")
+end
+
+# Two weak references in a tuple with a knot. The tuple is in an array of open values, and it keeps its knot, but not the value of a weak reference.
+@noinline function add_tuples!(references::Vector{WeakRef}, kept::Vector{Any}, count::Int)
+    for index in 1:count
+        knot = make_knot(index)
+        push!(kept, (WeakRef(knot), WeakRef(make_knot(100 + index)), knot, index))
+        push!(references, WeakRef(knot))
+    end
+end
+
+function run_weak_tuples(text::String)
+    references = WeakRef[]
+    kept = Any[]
+    add_tuples!(references, kept, 5)
+    pop!(kept)
+    GC.gc()
+    texts = [describe_references(references)]
+    for value in kept
+        if value isa Tuple{WeakRef,WeakRef,Knot,Int}
+            push!(texts, describe_references([value[1], value[2], WeakRef(value[3])]))
+            push!(texts, describe(value[4]))
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# The value of a weak reference can change, also after a search made it empty.
+@noinline function set_values!(references::Vector{WeakRef}, kept::Vector{Knot}, first::Int)
+    for index in 1:length(references)
+        knot = make_knot(first + index)
+        references[index].value = knot
+        rem(index, 2) == 0 && push!(kept, knot)
+    end
+end
+
+function run_weak_changes(text::String)
+    references = [WeakRef(nothing), WeakRef(nothing), WeakRef(nothing), WeakRef(nothing)]
+    kept = Knot[]
+    texts = [describe_references(references)]
+    for round in 1:3
+        set_values!(references, kept, 100 * round)
+        GC.gc()
+        push!(texts, describe_references(references))
+    end
+    push!(texts, describe(length(kept)))
+    return join_texts(texts, "; ")
+end
+
+# A graph whose arrows come from the text. A weak reference is empty exactly when no kept knot reaches its knot.
+mutable struct Place
+    number::Int
+    arrows::Vector{Place}
+    readers::Vector{WeakRef}
+    is_reached::Bool
+end
+
+@noinline function make_places!(references::Vector{WeakRef}, kept::Vector{Place}, count::Int, seed::Int)
+    places = Place[]
+    for number in 1:count
+        place = Place(number, Place[], WeakRef[], false)
+        push!(places, place)
+        push!(references, WeakRef(place))
+    end
+    state = seed
+    for index in 1:(count + div(count, 5))
+        state = rem(state * 48271, 2147483647)
+        source = places[1 + rem(state, count)]
+        state = rem(state * 48271, 2147483647)
+        target = places[1 + rem(state, count)]
+        push!(source.arrows, target)
+        push!(target.readers, WeakRef(source))
+    end
+    for index in 1:div(count, 10)
+        state = rem(state * 48271, 2147483647)
+        push!(kept, places[1 + rem(state, count)])
+    end
+end
+
+@noinline function mark_reached!(kept::Vector{Place}, is_reached::Vector{Bool})
+    waiting = copy(kept)
+    while length(waiting) > 0
+        place = pop!(waiting)
+        if !place.is_reached
+            place.is_reached = true
+            is_reached[place.number] = true
+            for next in place.arrows
+                push!(waiting, next)
+            end
+        end
+    end
+end
+
+@noinline function count_wrong_places(references::Vector{WeakRef}, is_reached::Vector{Bool})
+    count = 0
+    for index in 1:length(references)
+        value = references[index].value
+        if value isa Place
+            (is_reached[index] && value.number == index) || (count = count + 1)
+            for reader in value.readers
+                source = reader.value
+                if source isa Place
+                    is_reached[source.number] || (count = count + 1)
+                end
+            end
+        elseif is_reached[index]
+            count = count + 1
+        end
+    end
+    return count
+end
+
+@noinline function count_empty(references::Vector{WeakRef})
+    count = 0
+    for reference in references
+        if reference.value === nothing
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function run_weak_graph(text::String)
+    counts = Int[]
+    for round in 1:5
+        references = WeakRef[]
+        kept = Place[]
+        make_places!(references, kept, 400, 7 * round + ncodeunits(text))
+        is_reached = Bool[]
+        for index in 1:400
+            push!(is_reached, false)
+        end
+        mark_reached!(kept, is_reached)
+        GC.gc()
+        push!(counts, count_wrong_places(references, is_reached))
+        push!(counts, count_empty(references))
+        push!(counts, length(kept))
+    end
+    return describe(counts)
 end

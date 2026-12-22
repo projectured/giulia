@@ -920,18 +920,20 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
             code = "point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n" *
-                   "push!(node.next, node)\ncount = 4"
+                   "push!(node.next, node)\ncount = 4\npair = (1, (Point(5), 2))\nnumbers = (1, \"a\")"
             @test ask_json(send, "evaluate", "a", code)["code"] == 0
             newest = set_program!(send, replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, newest)
             @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
-                  [("box", "box.point", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"), ("shelf", "shelf.points[...]", "Point")]
+                  [("box", "box.point", "Point"), ("pair", "pair[2][1]", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"),
+                   ("shelf", "shelf.points[...]", "Point")]
             @test ask_json(send, "evaluate", "a", "point.x + box.point.x + points[1].x + length(shelf.points)")["value"] == "8"
-            @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf")["forgotten"]) == ["box", "point", "points", "shelf"]
+            @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf", "pair")["forgotten"]) == ["box", "pair", "point", "points", "shelf"]
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "length(node.next) + count + Point(1, 2).y")["value"] == "7"
+            @test ask_json(send, "evaluate", "a", "numbers")["value"] == "(1, \"a\")"
         end
     end
 
@@ -1223,19 +1225,29 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
                 end
                 return nothing
             end
+            function make_mixed(value::Function)::Tuple{Int,Function}
+                return (1, value)
+            end
+            function call_second(value::Any, count::Int)
+                if value isa Tuple{Int,Function}
+                    return value[2](count)
+                end
+                return nothing
+            end
             """
         with_instance_server(; program = text) do send, server, folder
             ask_value(code) = (answer = ask_json(send, "evaluate", "a", code); get(answer, "value", answer))
             ask_json(send, "start", "main", "a")
             ask_json(send, "evaluate", "a", "cell = make_cell()\nother = Cell(triple)\nactions = Function[]\npush!(actions, double)\npush!(actions, triple)\nholder = make_holder(2)\n" *
-                                            "link = make_link()\nvalue = make_any(double)\ntwice = double\ncount = 4")
-            # The request says nothing about the function in a field, in an array, below an abstract type, in a union or in `Any`.
+                                            "link = make_link()\nvalue = make_any(double)\ntwice = double\ncount = 4\n" *
+                                            "pair = (1, double)\nmixed = make_mixed(double)\npairs = Any[]\npush!(pairs, (1, double))")
+            # The request says nothing about the function in a field, in an array, below an abstract type, in a union, in a tuple or in `Any`.
             calls = ["cell.compute(4)", "other.compute(4)", "actions[1](4)", "actions[2](4)", "call(actions[2], 4)", "call_holder(holder, 4)", "call_any(value, 4)",
-                     "call_any(link.action, 4)", "twice(4)"]
-            @test ask_value.(calls) == ["8", "12", "8", "12", "12", "8", "8", "8", "8"]
+                     "call_any(link.action, 4)", "twice(4)", "pair[2](4)", "mixed[2](4)", "call_second(pairs[1], 4)", "call_second(mixed, 4)"]
+            @test ask_value.(calls) == ["8", "12", "8", "12", "12", "8", "8", "8", "8", "8", "8", "8", "8"]
             set_program!(send, replace(text, "2 * value" => "20 * value", "3 * value" => "30 * value"))
             @test ask_json(send, "update", "a")["code"] == 0
-            @test ask_value.(calls) == ["80", "120", "80", "120", "120", "80", "80", "80", "80"]
+            @test ask_value.(calls) == ["80", "120", "80", "120", "120", "80", "80", "80", "80", "80", "80", "80", "80"]
             # A function with an error stops each request that can call it, and no other one.
             set_program!(send, replace(text, "3 * value" => "3 * other"))
             @test ask_json(send, "update", "a")["code"] == 0
@@ -1249,8 +1261,8 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test answer["code"] == 1 && allunique(answer["old_values"])
             # The answer names the first way from a variable to the function: `holder` and `value` also reach it through `Link.action`.
             @test Set((value["way"], value["struct"]) for value in answer["old_values"]) ==
-                  Set((way, "typeof(triple)") for way in ("cell.compute", "other.compute", "actions[...]", "holder.compute", "link.action", "value"))
-            ask_json(send, "forget", "a", "cell", "other", "actions", "holder", "link", "value")
+                  Set((way, "typeof(triple)") for way in ("cell.compute", "other.compute", "actions[...]", "holder.compute", "link.action", "value", "mixed[2]", "pairs[...]"))
+            ask_json(send, "forget", "a", "cell", "other", "actions", "holder", "link", "value", "mixed", "pairs")
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_value("cell = Cell(twice)\ncell.compute(4)") == "8" && ask_value("cell.compute(4)") == "8"
