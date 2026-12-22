@@ -727,7 +727,8 @@ One run of each program at a load of about 13, on 2026-12-22:
   instructions. The counted runs of `set` with the 100 texts differ by 1.8 % in one run, and the least of them by 1.0 to 1.8 % between runs, so its
   step is 2 %. A wait for a quiet server before each request changes neither spread. More rows can need a wider step: ten exact runs of one
   commit give the range of each row before the proof of measure 2.
-- **Measure 1** held in two runs: 91 s on 8 cores at a load of 7 to 9, and 114 s at a load of 9 to 13.
+- **Measure 1** holds on a machine with little other work: 91 s on 8 cores at a load of 7 to 9, and 114 s at a load of 9 to 13. It does not hold beside much
+  other work: 142 s at a load of 12 to 21, without the 27 s in which Julia compiled the package first.
 - **Measure 2:** the first two of the 20 exact runs of b4b62e7 ended with each rule held. The owner asked to stop at a safe point, so the run
   stopped there. [guard-proof-runs.sh](../../probe/guard-proof-runs.sh) runs 10 exact runs alone and 10 beside a loop of all test
   files.
