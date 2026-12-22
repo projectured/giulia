@@ -48,6 +48,7 @@ mutable struct ProgramStore
     name_places::NumberMap                   # the other direction
     answer_numbers::Vector{Int}              # the number of each text in `answers`
     answer_places::NumberMap
+    new_answer_count::Int                    # how many answers got a number above `NEW_ANSWER`
     read_answer_texts::Vector{String}        # the texts of answers that came from the store, which have no place in `answers`
     read_answer_places::NumberMap            # the place in `read_answer_texts` of a number in the store
     questions::Vector{StoredQuestion}        # by their places in the memory
@@ -63,7 +64,7 @@ end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], make_number_map(),
-                        String[], make_number_map(), StoredQuestion[], StoredThing[], false, Int[], 0, 0, Int[], -1)
+                        0, String[], make_number_map(), StoredQuestion[], StoredThing[], false, Int[], 0, 0, Int[], -1)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lines
@@ -156,7 +157,8 @@ function get_answer_number!(program::Program, text::String)
     place = get_number!(program.answers, text)
     number = find_stored_text(link.store, text)
     if number == 0
-        number = NEW_ANSWER + place
+        link.new_answer_count = link.new_answer_count + 1
+        number = NEW_ANSWER + link.new_answer_count
     end
     push!(link.answer_numbers, number)
     set_value!(link.answer_places, number, place)
@@ -178,6 +180,63 @@ function get_answer_text!(program::Program, answer::Int)
         set_value!(link.read_answer_places, answer, place)
     end
     return link.read_answer_texts[place]
+end
+
+# The text of an answer that the store does not have.
+function get_new_answer_text(program::Program, answer::Int)
+    return program.answers.texts[find_value(program.store.answer_places, answer)]
+end
+
+# Drop the texts of the answers that no question names, such as the code of a function between two edits of one request. Else the memory of a holder grows
+# with each edit. No other answer ever gets the number of a dropped one. A text that the store has stays only when a question gives it now, because the
+# program can read it again.
+function drop_unused_answers!(program::Program)
+    link = program.store
+    is_used = make_zeros(length(program.answers.texts))
+    for number in 1:length(program.questions)
+        question = program.questions[number]
+        mark_answer!(link, is_used, question.answer)
+        mark_new_reads!(link, is_used, question.reads)
+        for record in question.records
+            mark_new_answer!(link, is_used, record.answer)
+            mark_new_reads!(link, is_used, record.reads)
+        end
+        mark_new_answer!(link, is_used, link.questions[number].records_answer)
+        mark_new_reads!(link, is_used, link.questions[number].reads)
+    end
+    answers = make_text_table()
+    numbers = Int[]
+    places = make_number_map()
+    for place in 1:length(is_used)
+        if is_used[place] == 1
+            push!(numbers, link.answer_numbers[place])
+            set_value!(places, link.answer_numbers[place], get_number!(answers, program.answers.texts[place]))
+        end
+    end
+    program.answers = answers
+    link.answer_numbers = numbers
+    link.answer_places = places
+end
+
+function mark_answer!(link::ProgramStore, is_used::Vector{Int}, answer::Int)
+    place = find_value(link.answer_places, answer)
+    if place != 0
+        is_used[place] = 1
+    end
+end
+
+function mark_new_answer!(link::ProgramStore, is_used::Vector{Int}, answer::Int)
+    if answer > NEW_ANSWER
+        mark_answer!(link, is_used, answer)
+    end
+end
+
+function mark_new_reads!(link::ProgramStore, is_used::Vector{Int}, reads::Vector{Int})
+    index = 2
+    while index <= length(reads)
+        mark_new_answer!(link, is_used, reads[index])
+        index = index + 2
+    end
 end
 
 function read_last_text_number(store::Store)

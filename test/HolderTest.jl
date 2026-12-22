@@ -176,6 +176,18 @@ end
             foreach(limit -> send("set", "main"; input = make_functions(limit)), 1:15)
             @test wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50)
         end
+        # The server checks the program after each edit of a request by code, so each request leaves 100 texts of the code of the test.
+        with_holders() do send, server, folder
+            make_function(index, limit) = "function work_$index(x::Int)\n    return x + $(index + limit)\nend\n"
+            send("set", "main"; input = join(make_function(index, 0) for index in 1:200) *
+                                        "function test_works()\n    return $(join(("work_$index(0)" for index in 1:200), " + ")) > 0\nend\n")
+            send("start", "main", "work")
+            for limit in 1:5
+                answer = last(send("evaluate", "work", "-"; input = join("set_text!(program, $(repr(make_function(index, limit))))\n" for index in 1:100)))
+                @test contains(answer, "\"edit\": {\"program\": ")
+            end
+            @test wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50)
+        end
     end
 
     @testset "1,000 reads take no more memory of a holder than its next search" begin

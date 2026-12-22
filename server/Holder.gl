@@ -230,6 +230,9 @@ end
 
 # The search gives all free memory back to the system, because the system copies the table of the pages of this process for each copy.
 function search_memory!(holder::Holder)
+    for bound in holder.programs
+        drop_unused_answers!(bound.program)
+    end
     GC.gc()
     ccall((:give_back_free_memory, RUNTIME), Cvoid, ())
     holder.searched_memory = get_used_memory()

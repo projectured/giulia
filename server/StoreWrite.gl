@@ -275,7 +275,7 @@ function store_answer!(program::Program, answer::Int)
         return answer
     end
     link = program.store
-    return store_text!(link.store, program.answers.texts[answer - NEW_ANSWER])
+    return store_text!(link.store, get_new_answer_text(program, answer))
 end
 
 # Write the state of each question that got another record or another input. A check without a parent gets the state of each question.
