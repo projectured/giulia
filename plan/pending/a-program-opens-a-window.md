@@ -279,7 +279,7 @@ The results after step 3, on 2026-12-22, beside other work on the machine. "Juli
 | 1 | 34 µs against 33 to 35 µs in Julia, median of 200. In an executable 159 µs, which is more than 4 times the time of Julia. | yes, but not in an executable |
 | 2 | 39 µs against 36 µs in Julia, which is 1.1 times. In an executable 45 µs against 40 µs, which is also 1.1 times. | yes |
 | 3 | Step 3 changed no byte of the 398 functions. Step 2 changed one of 382: `run_c_functions` has 88 bytes less, because step 2 removed the wrong check of `Int(address)`. | yes, with this exception |
-| 4 | MEASURE4 | MEASURE4 |
+| 4 | 2.7 to 2.9 s alone with 8 cores, and 3.2 to 3.9 s in a run of all test files. The start of the server takes 1.9 s of it, as in each other test with a server. | no |
 
 The executable is slow in measure 1 because its code is for each x86-64 processor
 ([decision 83](../../documentation/design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). So its vector
