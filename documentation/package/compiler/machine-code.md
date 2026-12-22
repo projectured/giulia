@@ -109,8 +109,8 @@ The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with t
 numbers in `LlvmHelper.gl` and in `Machine.c`.
 
 A function with a large frame touches each page of the frame. So a full stack always reaches the pages without access at its end, and the run
-ends as `stack_full`. Each function keeps its frame pointer (`"frame-pointer"="all"`), and the run process is compiled with
-`-fno-omit-frame-pointer`. So the first word of each frame is the address of the frame before it, and the second word is the return address. The code calls no function of the C library by itself, because it can hold no address.
+ends as `stack_full`. Only a function with a `try` keeps a frame pointer, because its handler holds the address of the frame. A frame pointer in
+each function costs up to 14 % more instructions in a program with many small calls. The code calls no function of the C library by itself, because it can hold no address.
 
 ## The checks
 

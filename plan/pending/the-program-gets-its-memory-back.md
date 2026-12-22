@@ -760,8 +760,11 @@ the run process. `error(text)` makes its `ErrorException` and calls `throw`. So 
 the reason of each exception of a fault comes from its type and its fields in the same way. The search for free memory keeps the exception in the machine alive and at its
 place. `stop` stays for the limits of Giulia.
 
-**Frame pointers.** Each function gets `"frame-pointer"="all"`, and the run process is compiled with `-fno-omit-frame-pointer`. So the first word of a frame is the frame
-before it, and the second word is the return address.
+**Frame pointers.** Only a function with a `try` keeps its frame pointer, because its handler holds the address of the frame. Part 1 first gave each function a frame
+pointer, so that part 4 can follow the frames. The session of the measures found on 2026-12-22 that this costs programs without a `try` up to 14 % more
+instructions: Fibonacci +14.3 %, BinaryTree +12.1 %, Mandelbrot +10.3 %, Shapes +4.9 %, Fannkuch +2.1 %. Measures 4 and 10 showed only the compiler, where it costs 2 %. So no
+other function keeps one. Part 4 starts with a design that costs a call nothing. A candidate is the size of the frame of each block, which LLVM can write for the server
+(`stack-size-section`) and which the server keeps beside the table of the calls.
 
 **`finally`.** The compiler writes the body of `finally` at each way out of the `try` and of the `catch`: at their end, at each `return`, `break` and `continue` that leaves
 them, and in a handler of its own, which runs the body and throws the exception again. This is the form of Julia. A `return`, `break` or `continue` that leaves the body of a
