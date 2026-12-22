@@ -1,9 +1,9 @@
 # A function keeps a set of restrictions
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. Part 1
-> of step 1, the probe, is done on the branch `restrictions` ([section 14](#14-the-results-of-the-probe)), with one question for the owner. Parts 2 to 4 wait
-> for step 4 of [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md), because both change the same files, and for the
-> correction of the branch `facts-cost` (section 13).
+> of step 1, the probe, is done ([section 14](#14-the-results-of-the-probe)). Parts 2 to 4 wait for step 4 of
+> [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md), because both change the same files, and for the correction of
+> the branch `facts-cost` (section 13).
 
 ## 1. The goal
 
@@ -32,6 +32,7 @@ can rely on it without the body?**
 | A function has a set, and a method can have a larger one | the owner, 2026-12-22 |
 | A function that comes in as an argument must keep the set too | the owner, 2026-12-22 |
 | `exact_types` is a restriction. It is the one fact of this plan that is not among the eleven facts of the owner | the owner, 2026-12-22 |
+| `ends` stays strict, and `Algorithm` leaves it out. An agent adds it where the end of a method matters ([section 14](#14-the-results-of-the-probe)) | the owner, 2026-12-22, after the probe |
 | **P1.** A restriction only forbids. The same text gives the same result with and without its set, and the same machine code (section 4) | proposal |
 | **P2.** One rule checks all restrictions, and it reads the facts of the summary. No other part of the compiler asks for a set (section 5) | proposal |
 | **P3.** A fact that rests on a promise does not count for a set. So the summary says whether a yes rests on a `declares` in its reach (section 5) | proposal |
@@ -43,11 +44,11 @@ can rely on it without the body?**
 ## 3. An example
 
 ```julia
-const Algorithm = restrictions(no_outside_effect, ends, exact_types)
+const Algorithm = restrictions(no_outside_effect, exact_types)
 const Query = restrictions(Algorithm, reads_only)      # a set can hold another one
 
 function find_largest(items::Vector{Int})::Int
-    keeps(Query)
+    keeps(Query, ends)                                 # the end of this method matters, so it adds a word to the set
     largest = items[1]
     for item in items
         if item > largest
@@ -142,7 +143,7 @@ question for a callee. Only a method asks for the set of its function.
 
 | Form | What it is |
 |---|---|
-| `const Algorithm = restrictions(no_outside_effect, ends)` | a set. Each value is a word of the language or the name of another set. A circle of sets is an error. |
+| `const Algorithm = restrictions(no_outside_effect, exact_types)` | a set. Each value is a word of the language or the name of another set. A circle of sets is an error. |
 | `keeps(Algorithm)`, `keeps(Algorithm, reads_only)` | a statement at the start of a body, after each `declares`. It is a side part of the method, as `requires` and `declares` are. |
 | `keeps(area, Algorithm)` outside of a function | the part `keeps` of the thing of the function `area`. The text of a group shows it before the first method of `area` in this group. |
 
@@ -321,10 +322,8 @@ set would then stand at the wrong line. Step 8 of the plan of the facts decides 
 **What the probe does not say.** No method of the compiler has an effect outside or a value of an open type. So the first two rows show only that the compiler refuses
 nothing wrong there, and not that an agent knows when to leave these words out. The assistant also knew a part of `Summary.gl` before, with 1 of the 50 bodies.
 
-**A question for the owner: what is the place of `ends`?** The rule "not shown is an error" makes the word useful for few methods today.
+**The place of `ends`: decided by the owner on 2026-12-22.** The word stays strict, and `Algorithm` leaves it out, as do the other sets that the documents propose. An agent
+adds `ends` to a method where the end matters.
 
-- *Way A:* the word stays strict, and the sets that the documents propose, such as `Algorithm`, leave it out. An agent adds it to a method where the end matters.
-- *Way B:* a measure counts for this one word, although only level 2 checks it. More methods can keep `ends`, and the set then rests on a promise, against P3.
-- *Way C:* the word comes only when stage 4 of the conditions can prove a measure.
-
-The assistant recommends way A.
+- **Rejected:** a measure counts for this one word, although only level 2 checks it. More methods can then keep `ends`, but the set rests on a promise, against P3.
+- **Rejected:** the word comes only when stage 4 of the conditions can prove a measure. The methods whose end the compiler shows today then have no word for it.

@@ -31,7 +31,7 @@ digraph plan_map_quality {
   F10 [label="Facts 10 · bounds", group=F];
   F11 [label="Facts 11 · no shared state", group=F];
   F12 [label="Facts 12 · proof", group=F];
-  R1 [label="Restrictions 1 · a set\non a method\npart 1 of 4 is done\non a branch", group=R];
+  R1 [label="Restrictions 1 · a set\non a method\npart 1 of 4 is done", group=R];
   R2 [label="Restrictions 2 · a set\non a function", group=R];
   R3 [label="Restrictions 3 · a function\nas an argument", group=R];
   R4 [label="Restrictions 4 · the sets of\na condition and a test", group=R];
