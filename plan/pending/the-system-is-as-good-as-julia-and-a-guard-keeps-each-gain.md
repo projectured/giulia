@@ -70,7 +70,7 @@ Four limits do not hold in the plans today. They are the first work of the round
 
 | What | Limit | Value | Source |
 |---|---|---|---|
-| `giulia save` after an edit, 10,000 functions, in a copy of a holder | 50 ms | 159.3 ms, a probe of 2026-12-18 | [the plan of the holders](a-holder-keeps-the-program-of-a-branch.md#7-what-step-1-gave) |
+| `giulia save` after an edit, 10,000 functions, in a copy of a holder | 50 ms | 159.3 ms, a probe of 2026-12-18 | [the plan of the holders](../done/a-holder-keeps-the-program-of-a-branch.md#7-what-step-1-gave) |
 | from a failed test to its report, 10,000 functions, in a copy of a holder | 100 ms | 175.2 ms, the same probe | the same |
 | the processor time of a run of the compiler, after the memory work against before | 5 % more | 22 % more: 118.8 ms against 97.7 ms, 21 runs. The owner accepted it on 2026-12-19. | [the plan of the memory](the-program-gets-its-memory-back.md#16-the-design-of-step-2) |
 | the size of the seed in git | 1 MB | 1,745,467 bytes on 2026-12-20 | [the plan of the system without Julia](the-system-needs-no-julia.md#6-the-proof-and-the-measures) |

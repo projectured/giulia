@@ -1387,7 +1387,7 @@ each. A search marks each fixed value, and its page does not move.
 
 ## 94. A holder keeps the newest program of a branch
 
-**Built in** [Holder.gl](../../server/Holder.gl), with [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
+**Built in** [Holder.gl](../../server/Holder.gl), with [the plan of the holder](../../plan/done/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
 request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read
 itself while each edit runs in a copy of it. The owner also agreed that `test` and `explain` run in a copy, that an agent that leaves
 during a read ends the holder, and when a holder searches for free memory. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its

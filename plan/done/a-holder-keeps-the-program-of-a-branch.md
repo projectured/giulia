@@ -2,14 +2,14 @@
 
 > **Status (2026-12-18):** approved by the owner on 2026-12-18 after three answers (section 2). Step 1, the probe, stopped it
 > ([section 7](#7-what-step-1-gave)). The owner then made decisions 4 and 5, and this is the new form of the plan for them, with new steps 2 to 5. The owner approved
-> the new form on 2026-12-18. Step 2 stopped the plan again ([section 8](#8-what-step-2-gave)), and the owner took proposal 1 (decision 6). Step 3 is done ([section 9](#9-what-step-3-gave)). The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
+> the new form on 2026-12-18. Step 2 stopped the plan again ([section 8](#8-what-step-2-gave)), and the owner took proposal 1 (decision 6). Step 3 is done ([section 9](#9-what-step-3-gave)). The code builds on the start of the server of step 3 of [the system that needs no Julia](../pending/the-system-needs-no-julia.md),
 > which landed on 2026-12-18. Step 4 is done on 2026-12-22 ([section 10](#10-what-step-4-gave)). Step 5 is open.
 
 ## 1. The goal
 
 The server in the language gives each request a process of its own, which is a copy of the server ([decision 77](../../documentation/design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
 The copy starts with an empty program, and reads from the store what it needs. When a request needs the whole program, this read takes most of its time.
-Part 7 of step 6 of [the compiler plan](the-compiler-compiles-itself.md) measured it with 10,000 functions, with a load of the machine near 1.5:
+Part 7 of step 6 of [the compiler plan](../pending/the-compiler-compiles-itself.md) measured it with 10,000 functions, with a load of the machine near 1.5:
 
 | Request | Limit | Server in the language | Server in Julia |
 |---|---|---|---|
@@ -36,11 +36,11 @@ The owner answered three questions on 2026-12-18, made two more decisions after 
 |---|---|
 | 1 | Each request of a branch starts from the newest program of the branch in a **holder**: a process that keeps this program in memory. Each request is a copy of the holder. This holds for edits and test reports too, and not only for the requests that read the whole program. Decision 5 changes it for the reads. |
 | 2 | A holder ends after 10 minutes without a request, and at most N holders are there at one time. N is a setting of the server, such as 8. A new holder ends the holder that waited longest. |
-| 3 | The owner: "We should go on the direction where garbage collection will be implemented soon." The question had three options for the change of a holder after an edit. This plan takes option 1, without the bound that the assistant proposed with it: the request that wrote the new program of a branch becomes its holder, and the old holder ends. The search for free memory of [plan C](the-program-gets-its-memory-back.md) gives the memory of a holder back. |
+| 3 | The owner: "We should go on the direction where garbage collection will be implemented soon." The question had three options for the change of a holder after an edit. This plan takes option 1, without the bound that the assistant proposed with it: the request that wrote the new program of a branch becomes its holder, and the old holder ends. The search for free memory of [plan C](../pending/the-program-gets-its-memory-back.md) gives the memory of a holder back. |
 | 4 | After step 1, on 2026-12-18: a holder for each branch, and not the server. The owner asked whether the server can keep the programs, because another agent makes the garbage collector of plan C. A copy of the server would then copy the programs of all branches for each request: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms (section 7). |
 | 5 | (Decision 8 changes it for `test` and `explain`.) After step 1, on 2026-12-18, the owner agreed with the proposal of the assistant: a holder answers each read itself, and an edit runs in a copy of the holder, which becomes the holder when it wrote the new program (decision 3). So a refused edit needs no undo: its copy ends. The other way was an edit in the holder itself, which must undo what it changed in memory when it is refused. |
 | 6 | After step 2, on 2026-12-18: step 2 is done at 29 ms, and step 3 starts (proposal 1 of section 8). The copies of a large process for the compile and the tests get a plan of their own. |
-| 7 | On 2026-12-22: the two limits of [the plan of the tools](the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures) that do not hold stay as they are, and step 4 measures them again: `list` in 10 ms, and 100 edits by code in at most 20 ms more than `set`. They are goals: the server in the language becomes the one that agents use without them (the owner, on the same day). |
+| 7 | On 2026-12-22: the two limits of [the plan of the tools](../pending/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures) that do not hold stay as they are, and step 4 measures them again: `list` in 10 ms, and 100 edits by code in at most 20 ms more than `set`. They are goals: the server in the language becomes the one that agents use without them (the owner, on the same day). |
 | 8 | After step 4, on 2026-12-22, the owner agreed to three proposals of the assistant: `test` and `explain` run in a copy of the holder; an agent that leaves during a read ends the holder; and a holder searches for free memory after a pause of 100 ms, or after an edit when it grew by 128 MB. |
 
 All other choices in this plan are proposals of the assistant. Section 3 names each new mechanism.
@@ -192,7 +192,7 @@ often, and with a pause of 1 s in place of 10 minutes. The tests set both with v
 | 6 | memory of a holder after 100 edits, and after 1,000 reads | two times the memory of a new holder |
 | 7 | an edit of 100 definitions by code, against `set` with the same texts | 20 ms more |
 
-**What the measures 1 and 7 give before step 4,** from [the measures of the tools](the-tools-of-an-agent-are-functions.md#108-what-step-7-gave)
+**What the measures 1 and 7 give before step 4,** from [the measures of the tools](../pending/the-tools-of-an-agent-are-functions.md#108-what-step-7-gave)
 of 2026-12-19, each the median of 100:
 
 | Measure | Now | What step 4 can change |
@@ -444,7 +444,7 @@ processor for one edit by code against one `set`:
   proposal of the assistant, not in this plan:* the check after a change leaves out the texts for LLVM until the end of the request.
 
 **What it means for the open item of the compiler plan.** Item 4 of part 7 of step 6 makes the server in the language the one that agents use. The owner decided
-on 2026-12-22 that it does not wait for these limits ([the plan of the compiler](the-compiler-compiles-itself.md)). So these results do not stop it.
+on 2026-12-22 that it does not wait for these limits ([the plan of the compiler](../pending/the-compiler-compiles-itself.md)). So these results do not stop it.
 
 **The memory of a holder (measures 5 and 6),** from [holder-memory.jl](../../probe/holder-memory.jl) with 10,000 functions:
 

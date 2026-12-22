@@ -1,4 +1,4 @@
-// The probe of a holder, item 2 of step 1 of plan/pending/a-holder-keeps-the-program-of-a-branch.md. It measures the time from the connection of an agent to
+// The probe of a holder, item 2 of step 1 of plan/done/a-holder-keeps-the-program-of-a-branch.md. It measures the time from the connection of an agent to
 // the first byte of the answer, in three ways:
 //
 //   server   the server makes a copy of itself for the request, as now. The server has little memory.

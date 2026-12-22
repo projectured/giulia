@@ -1,4 +1,4 @@
-# The measures 3, 4 and 5 of plan/pending/a-holder-keeps-the-program-of-a-branch.md, and one of its risks. A server with holders and one without get the same
+# The measures 3, 4 and 5 of plan/done/a-holder-keeps-the-program-of-a-branch.md, and one of its risks. A server with holders and one without get the same
 # requests one after the other, so both see the same load. The server must be built first.
 #
 #   julia --project probe/holder-costs.jl [<folder of the build>]
