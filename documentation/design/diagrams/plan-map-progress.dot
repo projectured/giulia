@@ -87,35 +87,37 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  Z3 [label="3 · key of\na result\n(done on a branch)", group=Z];
+  PR1 [label="1 · output\nin a test\n(done on a branch)", group=PR];
+  W3 [label="3 · memory of C\n(done on a branch)", group=W];
   Q2 [label="2 · origin of each\ndefinition\n(done on a branch)", group=Q];
   V3 [label="3 · change\nof places\n(done on a branch)", group=V];
   F4 [label="4 · it ends\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  T7 [label="7 · comparison\nwith agents\n(100 runs at 20:00)", group=T];
+  F5 [label="5 · same result\neach time\n(in work)", group=F];
+  N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
+  J2 [label="2 · brackets and\noperations\n(in work)", group=J];
+  I1 [label="1 · two kinds\nof tables\n(in work)", group=I];
   Y6 [label="6 · night run\n(in work)", group=Y];
-  W3 [label="3 · memory of C\n(in work)", group=W];
-  PR1 [label="1 · output\nin a test\n(in work)", group=PR];
   B2 [label="2 · abstract types\n5 of 6 parts done\n(in work)", group=B];
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
-  C3 [label="3 · exceptions\n3 of 6 parts done\n(part 4 is next)", group=C];
+  C3 [label="3 · exceptions\n3 of 6 parts done\n(in work)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
   U1 [label="1 · probe\n(in work)", group=U];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  I1 [label="1 · two kinds\nof tables\n(can start now)", group=I];
-  Z3 [label="3 · key of\na result\n(can start now)", group=Z];
   S1 [label="1 · probe\n(can start now)", group=S];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
-  J2 [label="2 · brackets and\noperations\n(can start now)", group=J];
   J3 [label="3 · keywords,\ninvoke\n(can start now)", group=J];
   J4 [label="4 · two kinds\nof numbers\n(can start now)", group=J];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  T7 [label="7 · comparison\nwith agents\n(100 runs: owner)", group=T];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -161,7 +163,6 @@ digraph plan_map_progress {
   X5 [label="5 · parts of\nplans B to E", group=X];
   K7 [label="7 · its own\ncycle", group=K];
   K8 [label="8 · proof", group=K];
-  N4 [label="4 · tests of\nthe compiler", group=N];
   N5 [label="5 · tests of\nthe server", group=N];
   N6 [label="6 · proof", group=N];
   L2 [label="2 · program that\na person starts", group=L];
@@ -191,7 +192,6 @@ digraph plan_map_progress {
   U6 [label="6 · proof", group=U];
   Z4 [label="4 · results\nin a copy", group=Z];
   Z5 [label="5 · proof", group=Z];
-  F5 [label="5 · same result\neach time", group=F];
   F6 [label="6 · faults", group=F];
   F7 [label="7 · allocation", group=F];
   F8 [label="8 · fresh result", group=F];
