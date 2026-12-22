@@ -29,7 +29,7 @@ digraph plan_map_progress {
   Q [label="Small merge\n1 of 6 done", group=Q];
   U [label="Common program\nof a team\n0 of 6 done", group=U];
   Z [label="Test results between\ntwo stores\n2 of 5 done", group=Z];
-  F [label="Facts of a method\n5 of 12 done", group=F];
+  F [label="Facts of a method\n3 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
   R [label="Restrictions\n0 of 4 done", group=R];
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
@@ -81,8 +81,6 @@ digraph plan_map_progress {
   F1 [label="1 · frame, and\nfirst fact", group=F];
   F2 [label="2 · no effect\noutside", group=F];
   F3 [label="3 · writes", group=F];
-  F4 [label="4 · it ends", group=F];
-  F5 [label="5 · same result\neach time", group=F];
   Y1 [label="1 · probe", group=Y];
   Y3 [label="3 · probe on\nGitHub", group=Y];
   Y4 [label="4 · run after\neach push", group=Y];
@@ -96,6 +94,7 @@ digraph plan_map_progress {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   Q2 [label="2 · origin of each\ndefinition\n(done on a branch)", group=Q];
   V3 [label="3 · change\nof places\n(done on a branch)", group=V];
+  F4 [label="4 · it ends\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
@@ -103,17 +102,15 @@ digraph plan_map_progress {
   H5 [label="5 · proof\n(in work)", group=H];
   W3 [label="3 · memory of C\n(in work)", group=W];
   PR1 [label="1 · output\nin a test\n(in work)", group=PR];
-  B2 [label="2 · abstract types\n5 of 6 parts done\n(in work)", group=B];
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
-  C3 [label="3 · exceptions\n3 of 6 parts done\n(part 4 is next)", group=C];
+  C3 [label="3 · exceptions\n2 of 6 parts done\n(part 3 is built)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
   U1 [label="1 · probe\n(in work)", group=U];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  F6 [label="6 · faults\n(can start now)", group=F];
-  R1 [label="1 · set on a method\n1 of 4 parts done\n(can start now)", group=R];
+  B2 [label="2 · abstract types\nparts 6.3, 6.4 open\n(can start now)", group=B];
   I1 [label="1 · two kinds\nof tables\n(can start now)", group=I];
   Z3 [label="3 · key of\na result\n(can start now)", group=Z];
   S1 [label="1 · probe\n(can start now)", group=S];
@@ -200,12 +197,15 @@ digraph plan_map_progress {
   U6 [label="6 · proof", group=U];
   Z4 [label="4 · results\nin a copy", group=Z];
   Z5 [label="5 · proof", group=Z];
+  F5 [label="5 · same result\neach time", group=F];
+  F6 [label="6 · faults", group=F];
   F7 [label="7 · allocation", group=F];
   F8 [label="8 · fresh result", group=F];
   F9 [label="9 · invariant\nof a struct", group=FF];
   F10 [label="10 · bounds", group=FF];
   F11 [label="11 · no shared\nstate", group=FF];
   F12 [label="12 · proof", group=FF];
+  R1 [label="1 · set on a method\n1 of 4 parts done", group=R];
   R2 [label="2 · set on\na function", group=R];
   R3 [label="3 · function as\nan argument", group=R];
   R4 [label="4 · sets of\nconditions, tests", group=R];
