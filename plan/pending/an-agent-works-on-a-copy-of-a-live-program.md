@@ -3,8 +3,8 @@
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). Step 1, the probe, is done, and
 > [section 9](#9-the-results-of-the-probe) has its results. The owner approved [the proposals 15 to 21](#96-the-proposals-15-to-21) that came from it, on
 > the same day. Step 2, the copy of an instance of an agent, is done and on `main`, and [section 10](#10-the-results-of-step-2) has its results. Step 3, the
-> change of places, is done on the branch `live-copy`, and [section 11](#11-the-results-of-step-3) has its results. **Its proposals 22 to 25 wait for the owner**,
-> and proposal 22 changes the order of section 3.5. It is the plan of stage 5 of [the roadmap](the-roadmap.md). Steps 4 and 5 need steps of plan E and of the
+> change of places, is done and on `main`, and [section 11](#11-the-results-of-step-3) has its results. The owner approved its proposals 22 to 25 on the same day,
+> and section 3.5 has the order of proposal 22. It is the plan of stage 5 of [the roadmap](the-roadmap.md). Steps 4 and 5 need steps of plan E and of the
 > plan of stage 4, which section 4 names.
 
 ## 1. The goal
@@ -220,17 +220,18 @@ giulia exchange-instances mailer before [--before <code>] [--then <code>]
 2. The code of `--before` runs in the program, for example to save a file. A fault here ends the command, and nothing changed.
 3. The program becomes a copy: all its tasks are held, the code of `--close` closes its window, and its connections close as in section 3.4. So its window
    goes away, also when the program does not work any more and can not run the code.
-4. **The two names change.** This is the one moment: before it the old process is `mailer`, and after it the other one. Linux has one operation for it,
-   `renameat2` with `RENAME_EXCHANGE`, and the command does it. A kill at each point of it makes no wrong state ([section 9.4](#94-the-names)).
-5. The code of `--then` runs in the new program, and then the code of `--open`, which opens the window.
+4. The code of `--then` runs in the copy, which is the new program, and then the code of `--open`, which opens the window.
+5. **The two names change.** This is the one moment: before it the old process is `mailer`, and after it the other one. Linux has one operation for it,
+   `renameat2` with `RENAME_EXCHANGE`, and the server does it. A kill at each point of the command makes no wrong state
+   ([section 11](#11-the-results-of-step-3)).
 6. The tasks of the new program continue, but for those that the agent holds.
 
-Step 3 found that the code of `--then` must run before the names change. [Proposal 22](#11-the-results-of-step-3) has the reason, and waits for the owner.
+The names change after the code of `--then`, and the server changes them: these are the [proposals 22 and 23](#11-the-results-of-step-3), which the owner approved.
 
-- **A fault in step 5** changes the names back. The old process runs its `--open` code, and its tasks continue. The answer has the fault. When the
-  old process does not live any more, the names stay, and the new program keeps all its tasks held. A request can then look at its data and correct it.
-- **A process that ends in the middle:** each of the two processes looks at which socket file has the name now. When it is its own file, it
-  is the program, else it is the copy.
+- **A fault in step 4** changes no name. The old process runs its `--open` code, and its tasks continue. The answer has the fault. When the
+  old process does not live any more, the names still change, and the new program keeps all its tasks held. A request can then look at its data and
+  correct it.
+- **A process that ends in the middle:** the server tells each process its name, and a copy can take the place of a process that ended.
 - **The list.** `exchange-instances mailer before --list` changes nothing. It shows what the agent must look at first:
 
 ```json
@@ -621,11 +622,11 @@ stock Julia ran 12 rounds with 600 requests, 82 updates and 139 kills, and found
   message on its own control socket.
 - **`collect` asks one instance after the other for its program.** A change of places in between could hide an instance from it. It is now refused then.
 
-**The proposals of the assistant,** which the branch has and which wait for the owner:
+**The proposals of the assistant,** which the owner approved on 2026-12-22:
 
 | | Proposal | Rejected |
 |---|---|---|
-| 22 | **The names change last,** after the code of `--then`. A fault or an agent that leaves then changes no name, and no name has to go back. The result of each case of section 3.5 and of proposal 20 is the same. | The order of section 3.5: the names change, and then the code of `--then` runs in the new program. An agent that leaves in between, for example by a time limit of its command, leaves a program that runs without this code. From step 4 on, its tasks then continue, and Bob gets his letter two times. |
-| 23 | **The server changes the names,** and tells each process its new name on the control socket. | Each process looks which socket file has its name, as in sections 3.5 and 9.4. The server can change the names after the process looked. |
+| 22 | **The names change last,** after the code of `--then`. A fault or an agent that leaves then changes no name, and no name has to go back. The result of each case of section 3.5 and of proposal 20 is the same. | The first order of section 3.5: the names change, and then the code of `--then` runs in the new program. An agent that leaves in between, for example by a time limit of its command, leaves a program that runs without this code. From step 4 on, its tasks then continue, and Bob gets his letter two times. |
+| 23 | **The server changes the names,** and tells each process its new name on the control socket. | Each process looks which socket file has its name, as in section 9.4. The server can change the names after the process looked. |
 | 24 | **A copy can take the place of an instance that ended,** with the same command. Section 3.9 needs it: "the new code ends the program: the command". The row of an instance that ended stays in the server while a copy of it lives. | A command that gives an instance another name. |
 | 25 | **The code of `--before` and of `--then` can not change the program of a branch.** The request can store one edit, and it belongs to one instance. | An edit for each code, which two instances then take or drop together. |

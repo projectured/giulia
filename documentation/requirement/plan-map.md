@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 15:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 15:10. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 25 open plans in [plan/pending/](../../plan/pending/) have 150 steps: 48 are done and on `main`, and 102 are open. The port of the editor is a
+The 25 open plans in [plan/pending/](../../plan/pending/) have 150 steps: 49 are done and on `main`, and 101 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -140,7 +140,6 @@ those of `main`.
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is open. |
 | `short-comparisons` | Short tests 5 | Built: each random comparison has the count of a short run and the count of a night. The owner approved the land, and the last tests run. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `agent-tasks` | Tools 7, part 4 | 60 runs of agents in a small program are done. All runs solved their task, and the tools cost a little more than text files there. The comparison in a program of about 45 times the size is ready, and a trial with 4 runs worked. Its 100 runs wait for the owner. |
-| `live-copy` | Live copy 3 | Built: an instance and its copy change places, with the command `exchange-instances`. The last tests wait for free processors. The proposals 22 to 25 and the land wait for the owner. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 | `c-memory` | Window 3 | In work: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The measures are open. |
 | `small-merge` | Small merge 2 | Built: `giulia merge alice main --only wrap`, with an origin for each definition. The merge with `main` is in work. |

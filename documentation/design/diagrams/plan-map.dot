@@ -10,7 +10,6 @@ digraph plan_map {
   W [label="Window, C libraries\n2 of 4 steps\n(in work)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n1 of 5 steps\n(step 2 is done on a branch)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n1 of 6 steps\n(step 2 is done on a branch)"];
-  S5 [label="Stage 5 · the copy\nof a live program\n2 of 6 steps\n(step 3 is done on a branch)"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
   F [label="Facts of a method\n3 of 12 steps\n(in work)"];
@@ -31,6 +30,7 @@ digraph plan_map {
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   A [label="A · values, library\n1 of 6 steps"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n1 of 7 steps"];
+  S5 [label="Stage 5 · the copy\nof a live program\n3 of 6 steps"];
   D [label="D · fields by name\n1 of 6 steps"];
   E [label="E · tasks and files\n1 of 7 steps"];
   M [label="Macros\n1 of 6 steps"];

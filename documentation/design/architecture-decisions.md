@@ -2677,7 +2677,7 @@ file at its end ([memory.md](../package/runtime/memory.md#the-report-about-the-s
 
 **Built** in step 3 of [the plan of the copy](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md)
 ([Holder.gl](../../server/Holder.gl), [Instance.gl](../../server/Instance.gl), [instance.md](../package/runtime/instance.md#a-change-of-places)). **The owner**, on
-2026-12-22: the way back is a change of places. How it works is a choice of the assistant. `giulia exchange-instances <name> <copy>` gives an instance and a copy
+2026-12-22: the way back is a change of places. How it works is a proposal of the assistant, which the owner approved on the same day. `giulia exchange-instances <name> <copy>` gives an instance and a copy
 of it the name of each other. The code of `--before` runs in the instance, and the code of `--then` in the copy.
 
 - **How:** the names change last, after the code of both options. The server exchanges the names of the socket files, tells both processes and changes both

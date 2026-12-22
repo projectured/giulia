@@ -22,7 +22,7 @@ digraph plan_map_progress {
   N [label="No Julia\n3 of 6 done", group=N];
   T [label="Tools of an agent\n6 of 7 done", group=T];
   L [label="Update of a live program\n1 of 7 done", group=L];
-  V [label="Copy of a live program\n2 of 6 done", group=V];
+  V [label="Copy of a live program\n3 of 6 done", group=V];
   I [label="New version of\na store\n0 of 3 done", group=I];
   O [label="Copy between two stores\n1 of 6 done", group=O];
   Q [label="Small merge\n1 of 6 done", group=Q];
@@ -52,6 +52,7 @@ digraph plan_map_progress {
   Z1 [label="1 · probe", group=Z];
   V1 [label="1 · probe", group=V];
   V2 [label="2 · instance\nof an agent", group=V];
+  V3 [label="3 · change\nof places", group=V];
   X1 [label="1 · probe", group=X];
   X2 [label="2 · build\nand start", group=X];
   X3 [label="3 · ends\nof a run", group=X];
@@ -91,7 +92,6 @@ digraph plan_map_progress {
   Y5 [label="5 · two counts of\nthe comparisons\n(done on a branch)", group=Y];
   Z2 [label="2 · a test\nruns again\n(done on a branch)", group=Z];
   Q2 [label="2 · origin of each\ndefinition\n(done on a branch)", group=Q];
-  V3 [label="3 · change\nof places\n(done on a branch)", group=V];
   F4 [label="4 · it ends\n(done on a branch)", group=F];
 
   // in work on a branch
