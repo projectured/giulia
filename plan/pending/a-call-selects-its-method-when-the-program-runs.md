@@ -493,6 +493,25 @@ Three rules make the way short:
    **The owner, 2026-12-22:** this holds for the branch `open-types-proof` too. It lands without its parts 6.3, the rows of section 10 from the real server, and 6.4, the limits of
    section 13. The closures need neither, so both parts come later, on a branch of their own.
 
+### What goes first while many sessions work
+
+One chain decides when the JSON editor is ready, and each step of it needs the one before it: abstract types, closures, type parameters, scoped values and tuples, the cells, the JSON
+editor. More sessions can not make this chain shorter, but they can slow it: on 2026-12-22 at 14:55, the tests of the exceptions waited for free processors while seven jobs of other
+plans ran.
+
+**The owner, 2026-12-22,** agreed to three more rules. No session stops because of them:
+
+1. **Processors.** A job for the JSON editor goes first. Each other session runs one job at a time during the day. Its large proofs run in the evening or on GitHub, and not from 02:00 to
+   08:00, when the quiet measures run.
+2. **Lands.** When two branches change the same code, the one for the JSON editor lands first, and the other one merges it.
+3. **Proofs.** The last parts of the closures and of the exceptions, which are proofs and reports, come after the JSON editor: part 5 of
+   [step 3 of this plan](#the-parts), and parts 5 and 6 of [step 3 of plan C](the-program-gets-its-memory-back.md#17-the-design-of-step-3).
+
+**The steps for the JSON editor** are those that lead to "Port 4" in
+[the picture of the language plans](../../documentation/requirement/plan-map.md#the-language-up-to-the-json-editor): steps 2 to 5 of this plan, steps 3 and 4 of plan C, steps 2 to 5 of
+[plan A](the-language-gets-the-values-of-julia.md), steps 2 to 4 of [plan D](a-field-is-found-by-its-name.md), steps 2 to 6 of
+[the operations](an-operation-is-a-call-of-a-function.md), steps 3 and 4 of [the window](a-program-opens-a-window.md), and part 2 of the converter in the repository of projectured.
+
 ## 17. The design of step 2
 
 These points are proposals of the assistant. The sections above do not decide them.
@@ -1194,7 +1213,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 3: shared variables and local functions.** *Done when* closures that change one variable, closures from a loop, and a local function that calls itself give the result of stock Julia.
 - [ ] **Part 4: the servers.** The record of a test, the facts, the report of a fault, an instance with its update, a request, and an executable. *Done when* both servers give the same answers, and an
   update with a moved closure is refused.
-- [ ] **Part 5: the proof and the measures.** Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
+- [ ] **Part 5: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
 
 **The order with the other branches.** Part 2 starts when `open-types-proof` is on
 `main`, because both change the same places of `Checker.gl`, `Selection.gl` and `SelectionCode.gl`. The session that works on `open-types-proof` asked for this on 2026-12-22. In part 1,
