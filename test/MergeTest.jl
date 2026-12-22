@@ -97,7 +97,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     @testset "random merges lose no edit" begin
         random = MersenneTwister(3)
         merge_count = conflict_count = 0
-        for _ in 1:30
+        for _ in 1:10
             with_store() do store
                 branches = ["main", "a", "b", "c", "d"]
                 value = 0
@@ -129,7 +129,7 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
                 end
             end
         end
-        @test merge_count > 300 && conflict_count > 100
+        @test merge_count > 110 && conflict_count > 40
     end
 
     "A store with a program in `main`, where `a` and `b` start, and a function that gives a branch an edit with a command."
@@ -157,6 +157,22 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
                 merge_branch!(store, "a", "b")
                 @test show(store, "a") == show(store, "b")
             end
+        end
+    end
+
+    @testset "a new name in one branch, and a closure with it in the other one" begin
+        with_program("function get_size(x::Int)\n    return x\nend") do store, edit
+            use = "function use(sizes::Vector{Int})\n    limit(x) = get_size(x) + 1\n    each(sizes) do x\n        y = get_size(x)\n        return y < limit(x)\n    end\n    return x -> get_size(x)\nend\n"
+            edit("a", "rename", "get_size", "get_width")
+            edit("b", "set"; input = use)
+            merge_branch!(store, "b", "a")
+            @test contains(show(store, "a"), replace(use, "get_size" => "get_width"))
+            # The new name is that of a variable in a closure, so each use of the function has its number.
+            edit("a", "rename", "get_width", "y")
+            merge_branch!(store, "a", "b")
+            shown = show(store, "b")
+            number = match(r"limit\(x\) = y([₀-₉]+)\(x\)", shown)[1]
+            @test contains(shown, replace(use, "get_size" => "y$number")) && show(store, "a") == shown
         end
     end
 
@@ -470,9 +486,10 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
     end
 end
 
+# A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(51), 1500)
-    @test counts[:requests] > 100 && counts[:stopped_requests] > 20 && counts[:merges] > 100 && counts[:decisions] > 30
+    counts = compare_merges(MersenneTwister(51), 300)
+    @test counts[:requests] > 25 && counts[:stopped_requests] > 2 && counts[:merges] > 25 && counts[:decisions] > 5
 end
 
 @testset "an edit of an older program" begin

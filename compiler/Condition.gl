@@ -67,7 +67,8 @@ function print_side_part(names::TextTable, statements::Vector{Node}, notes::Vect
     if length(statements) == 0
         return ""
     end
-    printer = Printer(names, notes, UInt8[], 0, 4, false)
+    printer = make_printer(names, notes)
+    printer.indent = 4
     for statement in statements
         replace_names!(statement, arguments, marks)
         print_statement!(printer, statement)
