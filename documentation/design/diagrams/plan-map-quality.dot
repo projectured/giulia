@@ -10,6 +10,7 @@ digraph plan_map_quality {
   F3 [label="Facts of a method\nsteps 1 to 3", group=F];
   Y1 [label="Short tests\nstep 1", group=Y];
   Y3 [label="Short tests 3 · the probe\non GitHub", group=Y];
+  Y4 [label="Short tests 4 · the run\nafter each push", group=Y];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
@@ -17,10 +18,10 @@ digraph plan_map_quality {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  F4 [label="Facts 4 · it ends\nparts 1 to 3 of 4 are\ndone on a branch\n(in work)", group=F];
+  F4 [label="Facts 4 · it ends\nall 4 parts are built\non a branch\n(in work)", group=F];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
   Y2 [label="Short tests 2 · the budget\non main; the quiet runs\nare open\n(in work)", group=Y];
-  Y4 [label="Short tests 4 · the run\nafter each push on main;\nits first 5 runs are open\n(in work)", group=Y];
+  Y5 [label="Short tests 5 · two counts\nof the comparisons\n(in work)", group=Y];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
@@ -38,7 +39,6 @@ digraph plan_map_quality {
   R4 [label="Restrictions 4 · the sets of\na condition and a test", group=R];
   G6 [label="Measures 6 · the guard\nof each day", group=G];
   G7 [label="Measures 7 · the rounds\nto the target", group=G];
-  Y5 [label="Short tests 5 · two counts\nof the comparisons", group=Y];
   Y6 [label="Short tests 6 · the\nnight run", group=Y];
 
   // a step that another picture shows

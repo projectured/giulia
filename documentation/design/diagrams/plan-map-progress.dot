@@ -30,7 +30,7 @@ digraph plan_map_progress {
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
   R [label="Restrictions\n0 of 4 done", group=R];
   G [label="Measures\n0 of 7 done, 4 on a branch", group=G];
-  Y [label="Short tests\n2 of 6 done", group=Y];
+  Y [label="Short tests\n3 of 6 done", group=Y];
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
@@ -71,6 +71,7 @@ digraph plan_map_progress {
   F3 [label="3 · writes", group=F];
   Y1 [label="1 · probe", group=Y];
   Y3 [label="3 · probe on\nGitHub", group=Y];
+  Y4 [label="4 · run after\neach push", group=Y];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
@@ -86,14 +87,16 @@ digraph plan_map_progress {
   C3 [label="3 · exceptions\n2 of 6 parts done\n(part 3 in work)", group=C];
   W2 [label="2 · addresses,\nnames of C\n(in work)", group=W];
   V2 [label="2 · instance\nof an agent\n(in work)", group=V];
-  F4 [label="4 · it ends\n3 of 4 parts done\n(in work)", group=F];
+  F4 [label="4 · it ends\nbuilt, not landed\n(in work)", group=F];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
-  Y4 [label="4 · run after\neach push\n(in work)", group=Y];
+  Y5 [label="5 · two counts of\nthe comparisons\n(in work)", group=Y];
+  P1 [label="1 · converter\n(in work)", group=P];
+  T7 [label="7 · comparison\nwith agents\n(in work)", group=T];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  P1 [label="1 · converter\n(can start now)", group=P];
+  H4 [label="4 · reads in\nthe holder\n(can start now)", group=H];
   Q1 [label="1 · probe\n(can start now)", group=Q];
   U1 [label="1 · probe\n(can start now)", group=U];
   Z1 [label="1 · probe\n(can start now)", group=Z];
@@ -101,7 +104,6 @@ digraph plan_map_progress {
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
   K6 [label="6 · server\nof the agents\n(waits for the owner)", group=K];
-  T7 [label="7 · comparison\nwith agents\n(waits for the owner)", group=T];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -142,7 +144,6 @@ digraph plan_map_progress {
   X5 [label="5 · parts of\nplans B to E", group=X];
   K7 [label="7 · its own\ncycle", group=K];
   K8 [label="8 · proof", group=K];
-  H4 [label="4 · reads in\nthe holder", group=H];
   H5 [label="5 · proof", group=H];
   N4 [label="4 · tests of\nthe compiler", group=N];
   N5 [label="5 · tests of\nthe server", group=N];
@@ -190,7 +191,6 @@ digraph plan_map_progress {
   R4 [label="4 · sets of\nconditions, tests", group=R];
   G6 [label="6 · guard of\neach day", group=G];
   G7 [label="7 · rounds to\nthe target", group=G];
-  Y5 [label="5 · two counts of\nthe comparisons", group=Y];
   Y6 [label="6 · night run", group=Y];
 
   // the order of the rows
