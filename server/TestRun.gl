@@ -360,13 +360,34 @@ function find_runs(store::Store, key::Int)
     return runs
 end
 
-# The codes under which a result of a run holds in a program: the machine, and the key of each name.
+# The codes under which a result of a run holds in a program: the maker or the machine, and the key of each name.
 function find_run_codes!(program::Program, run::TestedRun)
-    codes = [program.store.store.machine]
+    codes = [find_run_maker!(program, run.names)]
     for number in run.names
         push!(codes, find_name_key!(program, load_name!(program, number)))
     end
     return codes
+end
+
+# What the result of a run belongs to: the maker of the code, so the result holds on each processor. When the run reached C, and one of its functions gives C
+# a float or takes one from it, it is the machine, which has the processor. The code of a function also has the calls of the small functions that it holds a
+# copy of. The names are numbers of the store.
+function find_run_maker!(program::Program, numbers::Vector{Int})
+    store = program.store.store
+    has_c = false
+    for number in numbers
+        has_c = has_c || is_c_slot(program.names, load_name!(program, number))
+    end
+    if has_c
+        line = combine_texts(["\n  ", C_FLOAT_LINE, "\n"])
+        for number in numbers
+            name = load_name!(program, number)
+            if !is_selected_name(program.names, name) && find_part(find_question_text!(program, ASK_CODE, name), line, 1) != 0
+                return store.machine
+            end
+        end
+    end
+    return store.maker
 end
 
 # Delete each kept result of a test that holds in a program. A test that gives two outcomes can have more than one, each with other names that ran.
@@ -409,7 +430,7 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
             bind_number!(statement, 1, test)
             bind_numbers!(statement, 2, numbers)
             run = take_number!(statement)
-            codes = [store.machine]
+            codes = [find_run_maker!(program, numbers)]
             for number in numbers
                 name = load_name!(program, number)
                 push!(codes, store_question_answer!(program, get_key_kind(program, name), get_key_name(program, name)))

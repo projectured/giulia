@@ -212,12 +212,6 @@ enum Outcome { COMPLETE, PASSED = COMPLETE, FAILED, STACK_FULL, TIME_OVER, STOPP
 // The memory that one run can use. It is the same on each machine, so that a run does not depend on the machine.
 #define MEMORY_LIMIT ((size_t)4 << 30)
 
-// The version of the run process. The build of the tests gives it. A person who compiles the run process of a clone gives none, and then
-// the server takes the hash of this file as the version.
-#ifndef RUNTIME_VERSION
-#define RUNTIME_VERSION ""
-#endif
-
 Program open_program(const char *code_path, int64_t slot_count);
 Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count);
 Program copy_program(const Program *program);

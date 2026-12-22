@@ -87,10 +87,10 @@ its text. A thing is the number of its long number. The number of a question is 
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
 | `lists` | what a request must find without a name, in any program: the groups, the things with an open use of a field, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
 | `compilers` | the hash of all functions and settings of a compiler |
-| `code` | the answer `ASK_CODE` or `ASK_CALLER` and the machine of a block, and its place, its size and its hash in the code file |
+| `code` | the answer `ASK_CODE` or `ASK_CALLER` of a block, the text of its machine, which has the processor, and its place, its size and its hash in the code file |
 | `code_file` | the number of the code file |
 | `runs` | a test, and one set of slots that ran for it, with its selections |
-| `results` | one such set, the codes in these slots, and the outcome |
+| `results` | one such set, the codes, and the outcome. The first code is the text of the maker, which has no processor, or that of the machine when C got or gave a float ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). The others are the codes in the slots. |
 | `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. So a request reads the file of a library again only when its size or its time changed. |
 
 **Lines.** A program or a check stands in a line: each one of a line was made from the one before. A row with the number and the line of its

@@ -19,7 +19,7 @@ The first argument selects the form. [Main.c](../../../runtime/Main.c) reads it.
 | `giulia run-functions <code file>` | the tests of the compiler | runs functions that get a text and give a text, each in a copy of itself |
 | `giulia compare-test-runs <code file>` | a server, for `explain` | runs a test in two programs side by side ([fault-report.md](fault-report.md)) |
 | `giulia run-instance <code file>` | the server in the language | an instance, which keeps variables between its requests ([instance.md](instance.md)) |
-| `giulia runtime-version` | a server | prints the hash of the sources of the program |
+| `giulia runtime-version` | a server | prints the hash of the sources of the program and of the options of its build |
 
 A second program lies inside `giulia`: the small run process of an executable ([executable.md](executable.md)).
 
@@ -101,7 +101,8 @@ of the copy lies in such memory too. A test that needs more than 1,048,576 numbe
 The store keeps the outcomes `passed` and `failed`. A kept result holds in each program in which the slots that ran
 have the same keys, and the calls with values of open types select the same methods ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). The other outcomes can come from the machine, so these tests run each time. A test that called a C
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
-such as `const LIBC_strlen_is_pure = true`.
+such as `const LIBC_strlen_is_pure = true`. In the server in the language, a kept result also holds on another kind of processor, but not when C got or gave a float
+([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
 `giulia test <branch> --again` runs each test, also one with a kept result, and names each outcome that is not the kept one
 ([decision 136](../../design/architecture-decisions.md#136-an-agent-can-run-a-test-again-although-a-result-is-there)).
 
@@ -155,7 +156,8 @@ The variables of the server in the language are in [server.md](../server/server.
 ## The build
 
 `sh runtime/compile.sh <path of giulia>` compiles the program with the C compiler of the machine. It writes the new file beside the old one and then
-gives it the name, so a process that runs the old file is safe. The server in Julia calls the script at its start, when the store has no `giulia`
+gives it the name, so a process that runs the old file is safe. The script also computes the version that `giulia runtime-version` prints: the
+hash of the files in `runtime/` and of the options that the command gives. So two C compilers give one version. The server in Julia calls the script at its start, when the store has no `giulia`
 with the hash of these sources. The server in the language is this program itself: at its start it copies its own file into the store, when the
 file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) has the steps.
 

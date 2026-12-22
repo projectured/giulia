@@ -47,6 +47,24 @@ make_deep_test(depth) = """
         end
     end
 
+    @testset "two C compilers give one version, and a change of a source gives another one" begin
+        mktempdir() do folder
+            sources = cp(Giulia.RUNTIME_FOLDER, joinpath(folder, "sources"))
+            path = joinpath(folder, "giulia")
+            compiler = joinpath(mkdir(joinpath(folder, "compiler")), "cc")
+            write(compiler, "#!/bin/sh\nexec $(Sys.which("cc")) \"\$@\" -O0\n")
+            chmod(compiler, 0o700)
+            function find_version()
+                run(addenv(`sh $(joinpath(sources, "compile.sh")) $path`, "PATH" => "$(dirname(compiler)):$(ENV["PATH"])"))
+                return readchomp(`$path runtime-version`)
+            end
+            @test find_version() == Giulia.compute_runtime_version()
+            @test read(path) != read(get_runtime_path())
+            open(file -> println(file, "// another version"), joinpath(sources, "Main.c"), "a")
+            @test find_version() != Giulia.compute_runtime_version()
+        end
+    end
+
     @testset "the tests of the example, and the functions that ran for each" begin
         with_store() do store
             results = run_branch_tests(store, EXAMPLE)

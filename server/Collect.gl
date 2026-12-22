@@ -177,26 +177,15 @@ function add_kept_results!(work::KeptWork, program::Program)
     for number in read_list(store, LIST_TESTS)
         slot = load_name!(program, number)
         if ask(program, ASK_SOURCE, slot) != ""
-            key = find_question_answer!(program, ASK_CODE, slot)
-            statement = prepare_query!(store, QUERY_RUNS, "SELECT number, slots FROM runs WHERE test = ?")
-            bind_number!(statement, 1, key)
-            runs = Int[]
-            lists = Vector{Int}[]
-            while next_row!(statement)
-                push!(runs, read_number_column(statement, 1))
-                push!(lists, read_numbers_column(statement, 2))
-            end
-            for index in 1:length(runs)
-                codes = [store.machine]
+            for run in find_runs(store, find_question_answer!(program, ASK_CODE, slot))
                 is_complete = true
-                for used in lists[index]
+                for used in run.names
                     name = load_name!(program, used)
                     is_complete = is_complete && (ask(program, ASK_SOURCE, name) != "" || is_made_slot(program.names, name) || is_selected_name(program.names, name))
-                    push!(codes, find_name_key!(program, name))
                 end
                 if is_complete
-                    push!(work.runs, runs[index])
-                    push!(work.codes, codes)
+                    push!(work.runs, run.number)
+                    push!(work.codes, find_run_codes!(program, run))
                 end
             end
         end

@@ -483,6 +483,58 @@ end
         end
     end
 
+    # A change of the text of the machine gives the store of a computer with another processor.
+    @testset "on another processor, only the tests that give C a float or take one run again" begin
+        program = """
+            const LIBC = "libc.so.6"
+            const LIBM = "libm.so.6"
+            const LIBC_strlen_is_pure = true
+            const LIBC_memcmp_is_pure = true
+            const LIBM_fabs_is_pure = true
+            struct Point
+                x::Float64
+                y::Float64
+            end
+            struct Shape
+                number::Int
+                corner::Point
+            end
+            function find_distance(x::Float64)
+                return ccall((:fabs, LIBM), Float64, (Float64,), x)
+            end
+            function test_distance()
+                return find_distance(-2.5) == 2.5
+            end
+            function test_length()
+                return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), "four") == 4
+            end
+            function test_shapes()
+                shapes = [Shape(1, Point(2.0, 3.0))]
+                return ccall((:memcmp, LIBC), Int32, (Ptr{Shape}, Ptr{Shape}, Int), shapes, shapes, 24) == Int32(0)
+            end
+            function test_sum()
+                return 0.5 + 0.25 == 0.75
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test contains(last(send("set", "main"; input = program)), "\"tests\": {\"passed\": 4, ")
+                @test send("test", "main") == (0, """{"passed": 4, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            run_query!(database, "UPDATE texts SET text = text || ',+other' WHERE number IN (SELECT machine FROM code)")
+            Giulia.close_database!(database)
+            with_new_server(folder) do send
+                code, answer = send("test", "main")
+                @test code == 0 && startswith(answer, "{\"passed\": 4, ")
+                @test endswith(answer, "\"ran\": [\"test_distance()\", \"test_shapes()\"]}\n")
+                @test contains(answer, "\"find_distance(Float64)\", \"test_distance()\", \"test_shapes()\", \"type ")
+                @test !contains(answer, "test_length()") && !contains(answer, "test_sum()")
+                @test endswith(last(send("test", "main")), "\"compiled\": [], \"ran\": []}\n")
+            end
+        end
+    end
+
     # The function is not pure, so no check stores the question about its library. Only the code of its C function asks for the version.
     @testset "the store keeps the version of a library until the size or the time of its file changes" begin
         mktempdir() do folder
