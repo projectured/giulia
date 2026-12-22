@@ -354,6 +354,11 @@ design stops the plan and asks the owner.
   *Done when* a program with a window and a background task runs from a terminal, an agent calls its functions with `evaluate`, and 100
   requests with `--copy` that fail give the window back through the backup, while the command does not end. The program runs on when the server stops, and the next server
   reaches it. It takes a new function after a `collect`.
+  *The test on a real screen.* The probe ran without a screen and without the graphics card. So this step repeats the 100 requests with a window that a person
+  sees, with OpenGL and the driver of the graphics card. After each request, the pixels are right, no thread of the library stays after `--close`, and the
+  kernel has no new dump of the card in `/sys/class/devcoredump`. The test also notes how long the window is away, and if it comes back at its place and with
+  the keyboard. A fault of the driver can end the desktop session and all jobs of the computer, so the test asks the owner before it runs, and it stops at the
+  first fault.
   *Needs* steps 2, 4 and 6 of [plan E](a-program-has-tasks-files-and-processes.md), and the server in the language as the server of the agents.
 - [ ] **Step 3: the list.** Sections 3.2 and 3.8: a copy of the process makes it, and `--convert` compares the program.
   *Done when* each old value of the tests of plan C is in the list with the right count, field and place, also a value whose struct has another
@@ -516,7 +521,7 @@ does not exist, and the copy waits without end. This leaves two ways:
 - To open the window and to draw 50 frames takes 37 to 48 ms.
 - A request without a copy that fails leaves the window as it is, and its change stays.
 - **Not tested:** a real screen and the driver of a graphics card. The tests ran with the software renderer and with OpenGL on the processor, and without a
-  screen.
+  screen. Step 2 has this test.
 
 *Rejected after a trial:* load the library one time, and write its data back in each backup. The first backup drew right pixels. In the next ones the
 driver crashed or drew wrong pixels. Two seconds after the start with OpenGL, the kernel made a dump of the graphics card, and the desktop session of the
