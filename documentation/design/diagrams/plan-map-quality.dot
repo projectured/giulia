@@ -7,6 +7,7 @@ digraph plan_map_quality {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  Y2 [label="Land on GitHub 2 · the\ncommand", group=Y];
   Y1 [label="Land on GitHub 1 · the\nworkflow", group=Y];
   F6 [label="Facts 6 · faults", group=F];
   F5 [label="Facts 5 · the same\nresult each time", group=F];
@@ -20,7 +21,6 @@ digraph plan_map_quality {
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   F7 [label="Facts 7 · allocation\n(in work)", group=F];
-  Y2 [label="Land on GitHub 2 · the\ncommand\n(in work)", group=Y];
   R1 [label="Restrictions 1 · a set\non a method\npart 1 of 4 is done\n(in work)", group=R];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
 

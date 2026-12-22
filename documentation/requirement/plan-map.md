@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 22:50. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 23:30. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 26 open plans in [plan/pending/](../../plan/pending/) have 151 steps: 50 are done and on `main`, and 101 are open. The port of the editor is a
+The 26 open plans in [plan/pending/](../../plan/pending/) have 151 steps: 54 are done and on `main`, and 97 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -17,12 +17,11 @@ picture does not show which other plan.
 
 ## What can start now
 
-Nobody works on these steps, and they wait for no other step:
+Nobody works on this step, and it waits for no other step:
 
 | Step | Plan |
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
-| the first item of a list goes away with `popfirst!`, in the same time for each length | [a struct is a function, and a list drops its first item](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md), step 1 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -131,10 +130,11 @@ those of `main`.
 
 | Branch | Step | State |
 | --- | --- | --- |
-| `rows-of-an-edit` | B2, parts 6.3 and 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. Part 6.4, the limits of the selection, needs a quiet machine and is planned for 2026-12-23. |
 | `closures`, `closures-shared` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Parts 2 to 4 are done on the branches: their code, the variables that closures share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
+| on `main` | B2, part 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. Part 6.4, the limits of the selection, needs a quiet machine and is planned for 2026-12-23. |
 | `type-parameters` | B4, part 1 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. It lands after the closures. Part 2, the exact types and their code, is next. |
 | `plain-tuples` | A2, part 6.1 | Done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. It lands after the closures. |
+| `first-item` | First item 1 | In work: `popfirst!` takes the first item out of a list, in the same time for each length. |
 | on `main`, in the folder `probe/` | A5, part 2 of 3 | The first half is done: 40 functions for arrays, for functions that take a function, and for the order. They give the same results as those of Julia, in Julia itself. The second half, the same comparison in Giulia, waits for the closures, the type parameters and the ranges. |
 | `open-fields` | D2 | In work: `x.a` where only the run knows the type of `x`. |
 | `small-forms` | A4, part 1 of 5 | Done: the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. It lands after the type parameters. |
@@ -143,14 +143,11 @@ those of `main`.
 | `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is done on the branch. |
 | `keyword-calls` | Operations 3 | Done: calls with keywords that select their method when the program runs, and `invoke`. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
-| `land-command` | Land on GitHub 2 | In work: the command that brings a branch into the land queue. Step 1 is on `main`: GitHub tests each branch `queue/*` in three parts, 4 to 5 minutes from the push to the result, in place of 6 to 9. |
 | `restrictions` | Restrictions 1 | Part 1 of 4, the probe, is on `main`. Parts 2 and 3 are done on the branch: the text and the store, and the rule with its errors. Part 4, the proof with random programs, is in work. |
 | `allocation-facts` | Facts 7 | In work: a summary says whether a call makes a value, and whether something keeps an argument. Each step that makes a value has an object of its own. The owner approved this design. |
 | `agent-tasks` | Tools 7, part 4 | Done on the branch: 60 runs of agents in a small program, and 100 runs in a program of about 45 times the size. All runs solved their task. In the large program, a run with the tools takes 42 % of the time of a run with text files, and the agent reads 21 % more text. The land needs the word of the owner. |
-| `live-copy` | Live copy 3 | Done: an instance and its copy change places, with the command `exchange-instances`. The owner approved the proposals 22 to 25. The land is open. |
 | `c-memory` | Window 3 | Done: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The last tests run before the land. |
-| `output-of-a-test` | Print 1 | Done: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |
-| `result-key` | Results 3 | Done: the key of a test result holds no processor, and a rule covers the C functions that take or give a float. |
+| `text-with-values` | Print 2 | In work: texts with values in them, such as `"$name"`. |
 | `two-kinds-of-tables` | New version 1 | Done: the tables that never change, and the tables that the system computes again. |
 | `git-branch-follows` | Team 2 | In work: a git branch follows a branch of the store, so a person can read each state of the program as files. It is built on `two-kinds-of-tables` and lands after it. |
 | `small-merge-answer` | Small merge 3 | Done: the answer names what is missing, and the options `--with-used`, `--replace` and `--known`. |
