@@ -24,7 +24,6 @@ Nobody works on these steps, and they wait for no other step:
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
 | two kinds of numbers in one operation, such as `1.5 + 1`, and a number that converts at a place with a type | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 4 |
 | the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. It starts from the branch `open-types-proof`, or after its land | [the values](../../plan/pending/the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5), part 4.1 |
-| the library with its functions for texts and numbers, each compared with stock Julia. More than one session can write functions | [the values](../../plan/pending/the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5), part 5.1 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -136,12 +135,13 @@ those of `main`.
 | `open-types-proof` | B2, part 6 | The random programs of the language and the programs with tests have open types. The merge with `main` is in work, and its comparisons run. The owner decided on 2026-12-22 that the branch lands without the rows of the real server and the limits, which are parts 6.3 and 6.4. They come later, on a branch of their own. |
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, is done on top of `open-types-proof`, and lands after it. Part 3 is next: variables that closures share, and local functions. |
 | `weak-references` | C4 | Part 1 of 5 is started: `WeakRef(x)` and `@noinline`. |
-| `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is started. |
+| `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, has its design and its probe, and its code is started. |
 | `loop-measure`, `facts` | Facts 4 | Done: a condition calls only methods that end, and a method in a cycle of calls, or a `while`, declares a measure. The owner approved the land, which waits for `open-types-proof`. |
 | `facts` | Facts 5 | In work: a method has the same result each time. Parts 1 to 3 of 4 are done. |
 | `own-operations` | Operations 2 | In work: a program writes methods of the functions and operators of the language for its own structs, such as `c[]` and an own `==`. |
 | `keyword-calls` | Operations 3 | Started: calls with keywords that select their method when the program runs, and `invoke`. |
 | `editor-converter`, in the repository of the editor | Port 1, part 2 | In work: the converter puts each definition of the editor that Giulia accepts into a store. Part 1, the report, is done: Giulia accepts 16.1 % of the methods today. |
+| no branch yet | A5, part 1 of 3 | Started: the library as a program of its own, with the functions for texts and numbers. Each function runs beside that of stock Julia with 10,000 random arguments. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
 | `agent-tasks` | Tools 7, part 4 | 60 runs of agents in a small program are done. All runs solved their task, and the tools cost a little more than text files there. The owner approved the 100 runs in a program of about 45 times the size. They start on 2026-12-22 at 20:00. |
 | `live-copy` | Live copy 3 | Done: an instance and its copy change places, with the command `exchange-instances`. The owner approved the proposals 22 to 25. The land is open. |
