@@ -12,6 +12,7 @@ This guide says which command to run after a change, how the test command works,
 | a document | `julia --project test/runtests.jl DocumentationTest` |
 | what a kept answer depends on | the random comparison of the part, with 20 to 100 rounds ([the table](#the-random-comparisons)) |
 | a test | `test/run-faults.jl` for the code that the test must guard ([The faults](#the-faults)) |
+| a task of `test/agent-tasks/`, or its program | `julia --project test/check-agent-tasks.jl <task>` ([The tasks for agents](#the-tasks-for-agents)) |
 | before a merge into `main` | `julia --project test/runtests.jl`, which runs each file |
 
 Run the smallest set of files that covers the change first.
@@ -68,6 +69,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `LanguageRun.jl`, `MachineCode.jl` | the calls of compiled functions, in the run process and in the test process |
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, and of the instances with the REPL of Julia |
+| `AgentTasks.jl` | the tasks for agents: the start of each one, a solution, and the check of what an agent made |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
 | `make-printable.jl` | writes `runtime/Printable.h` with the version of Julia that the tests compare with |
@@ -202,6 +204,18 @@ makes the times longer, so a number of this command needs the load of the machin
 `julia --project test/run-measures.jl --tools` measures the limits of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures)
 in the server in the language: the queries, a request in an instance with 100 MB and with 1,000 MB, the memory of a new instance, and an edit of 100
 definitions by code against `set`.
+
+## The tasks for agents
+
+[test/agent-tasks/](../../test/agent-tasks/) has ten tasks that compare two ways of work of an agent: with the tools of Giulia, and with text files and Julia. All tasks
+use one program, a small shop in `program/`. The folder of a task has two files: `task.md` is the text that the agent gets, and `Task.jl` has the start, a
+solution, some wrong solutions and the requirements. The check runs the program of the agent in stock Julia, so it is the same for both ways.
+
+`julia --project test/check-agent-tasks.jl [<task>...]` checks the tasks without an agent, in about a minute. For each task, the check must refuse the start
+and each wrong solution, and it must accept the solution, also in the text that Giulia prints. The start and the solution must have no error in Giulia.
+The command is not a part of `runtests.jl`.
+
+An agent that solves a task must not see this folder, because `Task.jl` has the solution.
 
 ## The variables of the tests
 

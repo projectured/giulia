@@ -1,0 +1,38 @@
+# Two new names. Three other structs have a field with the same name, and they must keep it.
+
+const SOLUTION_OF_NUMBER = [
+    "customer.gl" => "struct Customer\n    code::String" => "struct Customer\n    number::String",
+    "customer.gl" => r"customer\.code" => "customer.number",
+    "customer.gl" => "function get_customer(" => "function find_customer(",
+    "shop.gl" => "get_customer(shop.customers, customer).code" => "find_customer(shop.customers, customer).number",
+    "shop.gl" => r"get_customer\(" => "find_customer(",
+    "report.gl" => r"get_customer\(" => "find_customer(",
+    "report.gl" => r"(customer|best)\.code" => s"\1.number",
+    "report.gl" => "row.code" => "row.number",
+    "sample.gl" => "customer.code" => "customer.number",
+    "test.gl" => r"get_customer\(" => "find_customer(",
+    "test.gl" => "customer.code" => "customer.number",
+]
+
+(
+    versions = ["main" => []],
+    keeps_tests = false,
+    solution = SOLUTION_OF_NUMBER,
+    wrong_solutions = [
+        "one use keeps the old name" => [SOLUTION_OF_NUMBER; "report.gl" => "row.number" => "row.code"],
+        "the old function stays" => [SOLUTION_OF_NUMBER; "customer.gl" => "" => "function get_customer(book::CustomerBook, code::String)\n    return find_customer(book, code)\nend\n"],
+        "the lines of an order get the name too" => [SOLUTION_OF_NUMBER; "order.gl" => "    code::String  " => "    number::String"; "order.gl" => "lines[index].code" => "lines[index].number";
+                                                     [file => "line.code" => "line.number" for file in ("order.gl", "price.gl", "invoice.gl", "report.gl")]; "shop.gl" => r"line\.code" => "line.number"],
+    ],
+    requirements = [
+        "the fields have the right names" => result -> fieldnames(result.program.Customer) == (:number, :name, :country, :level) &&
+                                                       all(name -> fieldnames(getglobal(result.program, name)) == fieldnames(getglobal(result.start, name)), (:Item, :StockRow, :OrderLine, :Order)),
+        "no definition names `get_customer`" => result -> !any(definition -> occursin("get_customer", string(definition.expression)), result.definitions),
+        "each text is the same as before" => result -> begin
+            make_texts(program) = (shop = program.make_sample_shop(); day = program.Date(2026, 4, 20);
+                                   [program.print_invoice(shop, 4), program.print_reminder(shop, 3, day), program.make_customer_report(shop), program.make_late_report(shop, day)])
+            make_texts(result.program) == make_texts(result.start)
+        end,
+        "each test of the start is there" => has_test_names_of_start,
+    ],
+)

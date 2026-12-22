@@ -1,0 +1,109 @@
+# The reports for the owner of the shop. A sale is an order that is not cancelled. The sales are net amounts.
+
+function is_sale_in_month(order::Order, year::Int, month::Int)
+    return order.state !== :cancelled && order.day.year == year && order.day.month == month
+end
+
+function compute_sales_of_month(shop::Shop, year::Int, month::Int)
+    sales = 0
+    for order in shop.orders
+        if is_sale_in_month(order, year, month)
+            sales = sales + compute_net(order, get_customer(shop.customers, order.customer))
+        end
+    end
+    return sales
+end
+
+function compute_sales_of_category(shop::Shop, category::Symbol, year::Int, month::Int)
+    sales = 0
+    for order in shop.orders
+        if is_sale_in_month(order, year, month)
+            customer = get_customer(shop.customers, order.customer)
+            for line in order.lines
+                if get_item(shop.catalog, line.code).category === category
+                    sales = sales + compute_line_net(line, customer)
+                end
+            end
+        end
+    end
+    return sales
+end
+
+function compute_sales_of_customer(shop::Shop, code::String)
+    sales = 0
+    customer = get_customer(shop.customers, code)
+    for order in shop.orders
+        if order.customer == code && order.state !== :cancelled
+            sales = sales + compute_net(order, customer)
+        end
+    end
+    return sales
+end
+
+# The customer with the largest sales. The first one wins when two have the same.
+function find_best_customer(shop::Shop)
+    best = shop.customers.customers[1]
+    for customer in shop.customers.customers
+        if compute_sales_of_customer(shop, customer.code) > compute_sales_of_customer(shop, best.code)
+            best = customer
+        end
+    end
+    return best
+end
+
+function count_orders(shop::Shop, state::Symbol)
+    count = 0
+    for order in shop.orders
+        if order.state === state
+            count = count + 1
+        end
+    end
+    return count
+end
+
+# The numbers of the open orders whose payment is late.
+function list_late_orders(shop::Shop, today::Date)
+    numbers = Int[]
+    for order in shop.orders
+        if is_late(order, today)
+            push!(numbers, order.number)
+        end
+    end
+    return numbers
+end
+
+function make_month_report(shop::Shop, year::Int, month::Int)
+    lines = [join_texts(["Sales of ", make_number_text(year), "-", make_two_digits(month)], "")]
+    for category in list_categories(shop.catalog)
+        push!(lines, make_amount_row(get_category_name(category), compute_sales_of_category(shop, category, year, month)))
+    end
+    push!(lines, make_amount_row("Total", compute_sales_of_month(shop, year, month)))
+    return join_texts(lines, "\n")
+end
+
+function make_customer_row(customer::Customer, sales::Int)
+    return join_texts([pad_right(customer.code, 6), pad_right(customer.name, 24), pad_left(format_money(sales), 14)], "")
+end
+
+function make_customer_report(shop::Shop)
+    lines = ["Sales by customer"]
+    for row in shop.customers.customers
+        push!(lines, make_customer_row(row, compute_sales_of_customer(shop, row.code)))
+    end
+    push!(lines, join_texts(["Best customer: ", show_customer(find_best_customer(shop))], ""))
+    return join_texts(lines, "\n")
+end
+
+function make_late_report(shop::Shop, today::Date)
+    lines = [join_texts(["Late on ", show_date(today)], "")]
+    total = 0
+    for number in list_late_orders(shop, today)
+        order = get_order(shop, number)
+        customer = get_customer(shop.customers, order.customer)
+        amount = compute_total(order, customer, shop.catalog)
+        push!(lines, join_texts([pad_left(make_number_text(number), 4), "  ", make_customer_row(customer, amount)], ""))
+        total = total + amount
+    end
+    push!(lines, join_texts(["Together ", format_money(total)], ""))
+    return join_texts(lines, "\n")
+end

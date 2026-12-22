@@ -329,8 +329,8 @@ agreed that the table leaves this plan, because it needs functions as values (10
   owner chose the rule of Julia, and the fix is done, see 10.9. The answer of `evaluate` shows at most 10,000 bytes of a value, as the owner
   agreed, and the proof of 200 rounds then has no difference, see 10.10. Parts 1 to 3 landed on 2026-12-22. The limits of
   `list` in measure 1 and of measure 5 do not hold. The owner kept both on 2026-12-22, and step 4 of
-  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. Part 4, the comparison with agents, waits for
-  the word of the owner.
+  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. The ten tasks of part 4 are written, see
+  10.11. The run of the agents waits for the word of the owner.
 
 ### 10.1 What step 1 gave
 
@@ -1348,6 +1348,44 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
 - [x] The land of parts 1 to 3 on `main` and the push. The owner said yes on 2026-12-22.
 - [x] The limits of the measures 1 and 5. The owner said on 2026-12-22: "yes, keep both limits and move them". They are the measures 1 and 7 of
   [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#5-the-proof-and-the-measures), after its step 4. Only part 4 is open here.
+
+### 10.11 The ten tasks of the comparison
+
+On 2026-12-22 the owner asked for the ten tasks, with their program and with the check that decides whether a task is solved, and without a run of the
+agents. They are on the branch `agent-tasks`, in [test/agent-tasks/](../../test/agent-tasks/). Everything below is a proposal of the assistant.
+
+**The program** is a small shop: items, customers, stock, orders, prices, invoices and reports. It has 13 files with about 1,190 lines, 45 of its functions are
+tests, and it knows nothing of Giulia. It runs in Giulia and in stock Julia with the same results.
+
+| | Task | What it asks of the agent |
+|---|---|---|
+| 1 | [find-callers](../../test/agent-tasks/1-find-callers/task.md) | a question: the 17 functions that reach `compute_part` directly or through others |
+| 2 | [find-change](../../test/agent-tasks/2-find-change/task.md) | a question: which of 10 changed functions between two branches moves the total of an order by 0.26 EUR |
+| 3 | [find-cause](../../test/agent-tasks/3-find-cause/task.md) | two tests fail, and the cause is a function far from them, whose own test passes |
+| 4 | [free-shipping](../../test/agent-tasks/4-free-shipping/task.md) | a report of a customer, which no test shows; the correction needs a new test |
+| 5 | [currency](../../test/agent-tasks/5-currency/task.md) | a new argument of a function, and of all functions on the way to it |
+| 6 | [customer-number](../../test/agent-tasks/6-customer-number/task.md) | another name for a field and a function; three other structs have a field with the same name |
+| 7 | [coupons](../../test/agent-tasks/7-coupons/task.md) | a new feature in the orders, the price, the invoice and the shop |
+| 8 | [error-names](../../test/agent-tasks/8-error-names/task.md) | the same small change at 20 places in 9 files |
+| 9 | [large-report](../../test/agent-tasks/9-large-report/task.md) | a fault that only much data shows: 200,000 orders, which take 2 to 3 s to make |
+| 10 | [merge-taxes](../../test/agent-tasks/10-merge-taxes/task.md) | a merge with a conflict in the text, and with a new function that calls another one in its old form |
+
+**The check** runs in stock Julia for both ways of work, so no way has a check of its own. It reads the text of `main` and the answer, defines the
+program in a new module, and runs its tests, the tests of a solution, and some calls that the agent does not know. For a question, it computes the answer
+from the program. In tasks 4 and 9, it puts the old functions back, and a new test must then fail.
+
+**What is checked without an agent.** `test/check-agent-tasks.jl` found all ten tasks good. The check refuses the start of each task and 30 wrong
+solutions, and accepts each solution, also in the text that Giulia prints. The merge of task 10 has a conflict in Giulia and in git.
+In task 3, `explain` names the wrong call at once.
+
+**What a reader of the result must know:**
+
+- **The program is small.** An agent with text files can read all of it in one step. A larger program would show more of the queries, so the result is a lower limit for them.
+- **Some tasks help one way.** Tasks 3 and 6 fit `explain` and `rename`. Tasks 7 and 8 have much new text, which costs the same in both ways.
+- **The agent with text files has a normal project of Julia:** git, a search in files, and a command that runs the tests.
+
+**What the run needs, and what does not exist:** the text that tells each agent its way of work, the command that makes the start as a store and as a git
+repository, starts an agent, counts its requests and characters and calls the check, and the number of runs for each task.
 
 ## 11. The proof and the measures
 
