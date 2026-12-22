@@ -208,7 +208,8 @@ and it can move each object behind it.
 
 ### The measure of a method
 
-At the safety level 2, the run checks the measure of a method that declares `ends`, as in `declares(ends, measure = depth)`. A method with a
+At the safety level 2, the run checks the measure of a method that declares `ends`, as in `declares(ends, measure = depth)`
+([decision 128](../../design/architecture-decisions.md#128-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)). A method with a
 measure has a record in its frame: the slot of the method, the measure, and the address of the record of its group before it. The methods are in
 64 groups (`MEASURE_GROUP_COUNT`), by their slots modulo 64, and the machine has a word for each group, `active_measures`, with the address of the
 newest record of the group, or 0.

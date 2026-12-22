@@ -191,6 +191,9 @@ a condition is data of the store, a field of a thing, and that a method has it.
   declaration against an effect that it finds, so a test with an effect does not run unless it declares `outside_effect`. At the safety level 2,
   the run ends when such a method or test reaches a C function without the pure declaration
   ([decision 122](../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
+- A method in a cycle of calls declares that it ends, with a measure that gets smaller at each call inside of a call. A condition calls only
+  methods that end, so it can not run without end. At the safety level 2, the run ends when a measure does not get smaller
+  ([decision 128](../design/architecture-decisions.md#128-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
 - The compiler checks 79 conditions of its own source
   ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in

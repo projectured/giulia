@@ -238,8 +238,9 @@ plan comes last.
   [section 17](#17-step-3-the-design-in-the-work).* Step 4 has the arguments; the fields are new. Value: safe edits, and facts 1, 8 and 9 need
   it. Measure 3 does not hold for this fact, and part 4 has a proposal of another limit.
   *Done when* each form of a write gives its argument or its field, and level 2 finds a write that the declaration does not have.
-- [ ] **Step 4: fact 1, terminates.** *In work, with the four parts of [section 18](#18-step-4-the-design-in-the-work).* Value: a condition
-  can not run without end. Cost: the cycles and the loops, and the check of a measure.
+- [x] **Step 4: fact 1, terminates.** *Done 2026-12-22 on the branch `facts`, with the four parts of
+  [section 18](#18-step-4-the-design-in-the-work).* The measure of a `while` is a part of its own after it. Measure 3 does not hold for this fact, and
+  part 4 has a proposal of another limit. Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
   *Done when* a condition that calls a method with a `while` or a cycle without a measure gets an error, and level 2 ends a run whose measure does not
   get smaller.
 - [ ] **Step 5: fact 4, the same result each time.** Value: kept results. Cost: small, after facts 2 and 5.
@@ -1234,7 +1235,9 @@ end
   each of the comparisons `questions`, `servers`, `store` and `conditions` show no difference. The probe gives `answers_differ 0`, and
   measure 1 is 0.53 times the check.
 
-**An open question for the owner: a call that selects its method when the program runs.** Such a call is unknown for each fact. For the
+**A call that selects its method when the program runs stays unknown for now: way A. The owner, 2026-12-22:** "leave run-time calls for now". The
+plan of [the restrictions](a-function-keeps-a-set-of-restrictions.md) gives such a call facts in its step 2, from the declaration of the function.
+The question was this. Such a call is unknown for each fact. For the
 facts 2 and 5, the method with the call declares the fact, and level 2 checks it. Step 3 gave a condition this way:
 
 ```julia
@@ -1260,8 +1263,7 @@ No declaration of step 4 covers this: a measure counts only for a cycle, and the
   `Shape`, such as `count_shape!(shape::Shape, counter::Counter)`. Each method for a subtype must keep what this method declares, and the
   compiler checks this at the definition of the new method. So the error stands at the new method, and the run needs no check for it.
 
-The assistant recommends way C, as a step of its own after the owner sees it: it is a change of the frame of the steps 2 and 3 too. Until
-the answer, way A holds.
+The assistant recommended way C. It stays possible later.
 
 **Part 3: the check at level 2.** Done 2026-12-21.
 
@@ -1273,7 +1275,7 @@ the answer, way A holds.
   when the program runs. **Rejected:** "smaller than the measure of the method that calls". The code of a call then depends on the cycle of
   its target, and two methods of a cycle with the same measure have a fault at their first call.
 - **The mechanism, as built:** a record in the frame of each call of a method that declares: the slot of the method, the measure, and the
-  address of the record before it. One new word of the machine, `active_measure`, the entry 31, has the address of the newest record. The
+  address of the record before it. One new word of the machine has the address of the newest record. Part 4 made 64 words of it. The
   code walks from there to the nearest record of the same method (`write_measure_start!`), and each end of the method writes the old address
   back. The walk takes one step for a method that calls itself. **Rejected:** a word for each method. The code of a method has no memory of
   its own in the process. **Rejected:** a list in the machine, which needs memory that grows and a function of the machine for each call.
@@ -1292,7 +1294,7 @@ the answer, way A holds.
 - **A traced run** gives the inner machine the word of the outer one, as for the two other words. `start_run` gives each run the word 0, so
   a run that a fault ended leaves no record for the next request of an instance.
 - **A limit for the exceptions of the language:** a method that an exception leaves must write the old address back, as for the two other
-  words.
+  words. Part 4 does this.
 
 **The results of part 3.** All 39 test files pass with 71,094 checks, with a new seed of 2,176 functions and 1,734,267 bytes of code. The
 new tests: "a run at level 2 ends when the measure of a method is not smaller in a call inside of a call" in
@@ -1300,21 +1302,53 @@ new tests: "a run at level 2 ends when the measure of a method is not smaller in
 executable checks the measure of a method at the safety level 2, with the names of its build" in [BuildTest.jl](../../test/BuildTest.jl).
 8 rounds of each of the comparisons `questions`, `servers`, `store`, `conditions`, `executables` and `builds` show no difference.
 
-**Part 4: the proof of step 4.** The comparisons `questions` and `conditions` get cycles of calls with measures and loops; measure 1 and
-measure 3; a new seed; and the documents with one decision for the step.
+**Part 4: the proof of step 4.** Done 2026-12-22, with
+[decision 128](../../documentation/design/architecture-decisions.md#128-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end).
+The comparisons `questions` and `conditions` have cycles of calls with measures and loops.
 
-**An open question for the owner: the measure of a `while`.** Section 8 gives a `while` the measure of its method, checked at each pass. This
-measure is an expression of the arguments, so it can get smaller only when the loop changes an object of an argument, such as a `pop!`. A
-loop that moves a variable has no such measure:
+- **64 words in place of one.** Measure 3 found the fault: with one word for all methods, the walk to the nearest record of the same method
+  passes each call of another method with a measure. The program `ends-far` runs a method with a measure inside of 1 to 1,000 calls of another
+  one, and it was 120 times slower at level 2 than at level 0. Now the methods are in 64 groups by their slots, and the machine has a word for
+  each group: 1.41 times. The entries 34 to 97 of the machine are these words. **A limit:** two methods of one group still pass each other.
+  **Rejected:** a word for each method, because the code of a method has no memory of its own in the process.
+- **The exceptions came to `main` during the work.** A throw jumps over the ends of the methods that it leaves, and each of them would write the
+  old address of its group back. So the throw takes these records away (`leave_measures` in [Machine.c](../../runtime/Machine.c)): each record that
+  lies below the stack pointer of the handler is in the frame of a call that the throw leaves. A `try` has no work for this. **Rejected:** each
+  handler keeps the words of the groups, as it keeps the two words of the facts 2 and 5. Each `try` at level 2 then copies 64 words two times.
+  **A limit for the tasks of the language:** the rule compares addresses of one stack, so each task needs words of its own.
+- **The steps of a `catch`.** The exceptions gave the local facts the step `STEP_CATCH`. The fact `ends` does not read it: a `catch` runs one time.
+
+**The results of part 4.**
+
+- **The compiler on its own source,** which has more functions now: 383 of its 1,326 methods end, and 943 are not known to end. The step at the
+  end of the calls from the method: a `while` for 543 methods, a call in a cycle for 316, and a `for` for 84. It has 184 `while` loops, and 354 `for`
+  loops over an array, of which 82 are known to end. `answers_differ 0` in three orders.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.695 s, the local facts 0.189 s and the summaries 0.203 s, the median of
+  3 rounds on a machine with other work. The facts take 0.56 times the check, against the limit of 3 times, and 0.31 times its memory, against 2.
+- **Measure 3 does not hold for a small method in a cycle:**
+
+  | Program | Level 2 | Level 0 | Level 2 against level 0 | Each call with a measure |
+  | --- | --- | --- | --- | --- |
+  | `ends-self`: a method that calls itself two times, 57,000,000 calls | 0.128 s | 0.055 s | 2.32 times | 1.3 ns more |
+  | `ends-pair`: two methods that call each other, one with a measure, 88,000,000 calls of it | 0.239 s | 0.088 s | 2.73 times | 1.7 ns more |
+  | `ends-far`: a method inside of 1 to 1,000 calls of another one, 200,000,000 calls | 0.491 s | 0.348 s | 1.41 times | 0.7 ns more |
+
+  **A proposal, not a decision of the owner:** the limit for fact 1 is a cost, as part 4 of step 3 proposes for fact 2: at most 3 ns for each call
+  of a method with a measure whose nearest call is the newest record of its group. The reason: these methods do almost no work, so each check
+  is a large part of their time. The code of the levels 1 and 0 has no check.
+CHECKS
+
+**A `while` gets a measure of its own: way B. The owner, 2026-12-22:** "yes, allow the loop measure". It is a small part of its own after step 4 is on
+`main`, so it does not delay step 4. The question was this. Section 8 gives a `while` the measure of its method, checked at each pass. This measure
+is an expression of the arguments, so it can get smaller only when the loop changes an object of an argument, such as a `pop!`. A loop that moves
+a variable has no such measure. With way B, a statement at the start of the body of the `while` can read the variables:
 
 ```julia
-while low < high                       # the arguments do not change, so no expression of them gets smaller
+while low < high
+    declares(ends, measure = high - low)   # checked at each pass at level 2. The text is a proposal, and its design comes with the part
     middle = div(low + high, 2)
     ...
 end
 ```
 
-Way A is the text of section 8. Way B is a measure of the loop: a statement at the start of the body of the `while` that can read the
-variables, such as `high - low`. Way B is a new place for a statement, so it is a decision of the owner. The assistant recommends way B. Until
-the answer, a `while` stays unknown in step 4, and the way out is a `for` over a range with a `break`. The "done when" of step 4 holds without
-a measure of a `while`.
+Until this part, a `while` is unknown, and the way out is a `for` over a range with a `break`. The "done when" of step 4 holds without it.
