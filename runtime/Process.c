@@ -57,13 +57,13 @@ void write_bytes(int file, const void *bytes, size_t size) {
 
 void empty_file(int file) {
     int nothing = open("/dev/null", O_RDWR | O_CLOEXEC);
-    if (nothing < 0 || dup2(nothing, file) < 0) fail("cannot open /dev/null");
+    if (nothing < 0 || dup3(nothing, file, 0) < 0) fail("cannot open /dev/null");
     close(nothing);
 }
 
 int take_answer_file(void) {
-    int file = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
-    if (file < 0) fail("cannot copy the number of the standard output");
+    int file = open("/dev/null", O_RDWR | O_CLOEXEC);       // the first free number, which then gets the standard output
+    if (file < 0 || dup3(STDOUT_FILENO, file, O_CLOEXEC) < 0) fail("cannot open /dev/null");
     empty_file(STDOUT_FILENO);
     return file;
 }
