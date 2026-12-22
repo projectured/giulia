@@ -1,0 +1,105 @@
+# The checks of a program after an edit, and what stops a function that can not run.
+
+# The helpers
+
+# The text of two functions `f`, which calls `g`, and `g`, which gives a value.
+function make_callee_text(value::String)::String
+    return combine_texts(["function f()\n return g()\nend\nfunction g()\n return ", value, "\nend\n"])
+end
+
+# Whether the function in a slot has no error and needs no definition with an error for its types.
+function is_valid_function(program::Program, slot::String)::Bool
+    answer = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, slot))
+    return length(answer.error_messages) == 0 && answer.obstacle == 0
+end
+
+function is_valid_check(check::SlotCheck)::Bool
+    return length(check.errors) == 0 && check.blocked_by == ""
+end
+
+# The definition whose error stops a run of the function in a slot, or "": the first function that is not valid, in the order of the texts,
+# that the slot reaches through functions that are valid, followed to the definition with the errors.
+function find_obstacle_slot(checked::CheckedText, slot::String)::String
+    seen = [slot]
+    waiting = [slot]
+    first = ""
+    while length(waiting) > 0
+        check = get_slot_check(checked, pop!(waiting))
+        if !is_valid_check(check)
+            if first == "" || is_text_before(check.slot, first)
+                first = check.slot
+            end
+        else
+            for called_slot in check.called_slots
+                if find_slot_check(checked.checks, called_slot) != 0 && !has_text(seen, called_slot)
+                    push!(seen, called_slot)
+                    push!(waiting, called_slot)
+                end
+            end
+        end
+    end
+    if first == ""
+        return ""
+    end
+    check = get_slot_check(checked, first)
+    while length(check.errors) == 0
+        check = get_slot_check(checked, check.blocked_by)
+    end
+    return check.slot
+end
+
+# A program text, and the definition whose error stops `g()`.
+struct BlockCase
+    text::String
+    error_slot::String
+end
+
+# The first text where another definition stops `g()`, or where `g()` names a slot without a definition as its block, or "".
+function find_first_wrong_block(cases::Vector{BlockCase})::String
+    for block_case in cases
+        checked = check_text(block_case.text)
+        error_slot = find_obstacle_slot(checked, "g()")
+        if error_slot != block_case.error_slot
+            return combine_texts([block_case.text, "=> stopped by ", error_slot])
+        end
+        # The caller names the definition, which an agent can read.
+        blocked_by = get_slot_check(checked, "g()").blocked_by
+        if blocked_by != "" && is_made_slot(checked.program.names, get_number!(checked.program.names, blocked_by))
+            return combine_texts([block_case.text, "=> blocked by ", blocked_by])
+        end
+    end
+    return ""
+end
+
+# A check after an edit
+
+function test_checked_program_gives_no_type_to_functions_that_begin_to_call_each_other()
+    program = make_program_of_text(make_callee_text("1"))
+    if !is_valid_function(program, "f()") || !is_valid_function(program, "g()")
+        return false
+    end
+    reading = read_definitions(make_callee_text("f()"), program.names)
+    for index in 1:length(reading.definitions)
+        set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
+    end
+    update_program!(program)
+    return !is_valid_function(program, "f()") && !is_valid_function(program, "g()")
+end
+
+# A slot with keywords or of default values that is not valid
+
+function test_checked_program_blocks_a_slot_of_a_method_by_its_definition()
+    bad = "function bad()\n return nothing_here()\nend\n"
+    return find_first_wrong_block([
+        # The body waits for `bad()`, so the slot of the call has no result type.
+        BlockCase(combine_texts([bad, "function f(a::Int; j::Int = 1, k::Int = 2)\n return a + j + k + bad()\nend\nfunction g()\n return f(1; k = 3)\nend\n"]), "bad()"),
+        BlockCase(combine_texts([bad, "function f(a::Int; j::Int = 1, k::Int = 2)\n return a + j + k + bad()\nend\nfunction g()\n return f(1; j = 1, k = 3)\nend\n"]), "bad()"),
+        BlockCase(combine_texts([bad, "function f(a::Int, b::Int = 2)\n return a + b + bad()\nend\nfunction g()\n return f(1)\nend\n"]), "bad()"),
+        # With a written result type the caller has a type, and the slot that it calls has no code.
+        BlockCase(combine_texts([bad, "function f(a::Int; j::Int = 1, k::Int = 2)::Int\n return a + j + k + bad()\nend\nfunction g()\n return f(1; k = 3)\nend\n"]), "bad()"),
+        BlockCase(combine_texts([bad, "function f(a::Int, b::Int = 2)::Int\n return a + b + bad()\nend\nfunction g()\n return f(1)\nend\n"]), "bad()"),
+        # A default value with an error. The definition has the error also when the call gives that keyword.
+        BlockCase("function f(a::Int; j::Int = 1, k::Int = nothing_here())\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n", "f(Int)"),
+        BlockCase("function f(a::Int; j::Int = nothing_here(), k::Int = 2)::Int\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n", "f(Int)"),
+        BlockCase("function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n", "f(Int, Int)")]) == ""
+end

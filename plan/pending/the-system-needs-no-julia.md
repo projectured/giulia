@@ -452,7 +452,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
 1. **Done on 2026-12-22 ([section 14](#14-what-step-4-gave)). The frame:** `test/groups`, the helpers in Giulia, the Julia file that runs the branch `tests`, and `ReaderTest.gl`. `ReaderTest.jl` asks Julia
    nothing and needs only `Example.jl`.
 2. **Done on 2026-12-22 ([section 14](#part-2-the-printer-the-names-and-the-requests)).** `PrinterTest`, `NamesTest`, `RequestTest`, `SelfCompileTest` and `MutationTest`.
-3. `CheckerTest` and `CheckedProgramTest`, with the tables of types as arrays.
+3. **Done on 2026-12-22 ([section 14](#part-3-the-checker)).** `CheckerTest` and `CheckedProgramTest`, with the tables of types as arrays.
 4. `QuestionTest`, `BinderTest` and `CodeTest`.
 5. `LanguageTest`, with the expected results of its 24 places that ask Julia.
 6. **`comparison/`** for the reader, the language, the names and the compiler: the places of parts 1 to 5 that asked Julia, and the comparisons of
@@ -531,3 +531,33 @@ Part 2 ran on 2026-12-22. The design of section 13 holds. Each choice below is a
 - **A test can fail:** with a wrong text of a name, a wrong answer of a request and a count of 75 for a place with 74, these three tests failed
   and 160 passed. A test that checks a list compares the text of the first wrong case with `""`, so `giulia explain` showed the wrong case:
   `"wherex is where"`, `"point gives arguments: point; value: Point; results: -"` and `PlaceCheck(74, "")`.
+
+### Part 3: the checker
+
+Part 3 ran on 2026-12-22. The design of section 13 holds. Each choice below is a proposal of the assistant.
+
+| File in Julia | Tests in Giulia | What goes to another part |
+|---|---|---|
+| `CheckerTest.jl` | `CheckerTest.gl`: 102 tests | five comparisons of the result types with Julia: part 6. The chain of 10,000 calls: step 5. |
+| `CheckedProgramTest.jl` | `CheckedProgramTest.gl`: 2 tests | the random edits with kept checks and keys, the checks again after an edit, and `find_obstacles`: they test `src/`, so they go with `src/` in step 5 |
+
+- **The helpers:** `Checking.gl` checks each definition and each slot without a definition that the program needs, as `check_program` of
+  `src/Questions.jl` does, with the answers of the compiler. Its helpers compare the result with expected errors, types, messages and called
+  slots. An expected table of Julia becomes an array of a struct, such as `SlotError(slot, line, message)`, in the same order as in the Julia
+  file. The comparison of errors and of types does not count the order, and the comparison of the messages of one slot does.
+- **A trial first:** four tests with the helpers passed before the conversion. A Sonnet agent then converted the two files, and I checked its
+  work: each message of the Julia file is in the Giulia file, the new names are free in the program, and a run with two wrong expected values
+  failed in these two tests only.
+- **The comparisons with Julia:** five test sets compare the result types with stock Julia. The Giulia tests keep the explicit expected table of
+  each one, and part 6 asks Julia again.
+- **The order of the checks:** the 200 random programs, each checked in 3 orders, are 8 tests with 25 programs each, because a test has 1 s of
+  processor time. A small generator in the tests takes the place of `MersenneTwister`, as section 4 says for a random test that compares Giulia
+  with itself. So the programs are others than in Julia. In place of "more than 1,000 functions without a result type" for all, each test needs
+  more than 125.
+- **The long chain of calls** in Giulia has 1,000 functions, because 10,000 take more than 1 s. This is weaker: a fault that only a deep chain
+  shows can pass. So the chain of 10,000 stays in `CheckerTest.jl` after part 7, beside the other checks for step 5, and step 5 moves it to a test
+  of the server, whose edit has no limit of 1 s.
+- **A check of `src/` that tests the compiler:** "a new method changes only the calls where it wins" reads `program.computed` of the compiler
+  directly. "Two functions that begin to call each other have no type" edits one program with `set_definition!` and `update_program!` in place
+  of `make_checked_program` with a program before.
+- **The time:** `TestProgramTest.jl` needs 28.7 s for the 267 tests.

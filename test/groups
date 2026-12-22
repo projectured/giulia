@@ -48,3 +48,6 @@ test/LanguageText.gl
 test/PrinterTest.gl
 test/NamesTest.gl
 test/RequestTest.gl
+test/Checking.gl
+test/CheckerTest.gl
+test/CheckedProgramTest.gl
