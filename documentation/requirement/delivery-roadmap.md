@@ -105,14 +105,16 @@ These plans have the approval of the owner, and only their probe or no step is d
 The five plans of the language serve one goal: the port of the projectured editor to Giulia. Each plan names the steps of the other plans that
 its steps need. The plan of the compiler and the plan of the system without Julia serve the second goal: the system is developed in itself.
 
-[The roadmap](../../plan/pending/the-roadmap.md) puts the work into ten stages, which stand in three lines. The owner approved them on 2026-12-19
-and 2026-12-20.
+[The roadmap](../../plan/pending/the-roadmap.md) puts the work into nine stages, which stand in three lines. The owner approved them on 2026-12-19
+and 2026-12-20, and took stage 3 out on 2026-12-22: the run process stays in C.
 
-| Stages | At their end | Plans that are not written yet |
-| --- | --- | --- |
-| 1 to 3 | Agents develop the compiler, the server and the plain parts of the run process through the server. | the plain parts of the run process as a program of Giulia |
-| 4 to 6 | A live program takes an update and keeps its state, and the editor is developed from within. | none |
-| 7 to 10 | Two stores share their programs, and no copy changes what it copies. | none |
+| Stages | At their end |
+| --- | --- |
+| 1 and 2 | Agents develop the compiler and the server through the server. |
+| 4 to 6 | A live program takes an update and keeps its state, and the editor is developed from within. |
+| 7 to 10 | Two stores share their programs, and no copy changes what it copies. |
+
+Each stage has its plans.
 
 Git stays the text form of a program, and a second way between two stores.
 
@@ -122,3 +124,4 @@ Git stays the text form of a program, and a second way between two stores.
 - A way from one form of a store to the next one.
 - The exchange of programs with the public.
 - The disk space of a store, which nobody measured.
+- The run process as a program of Giulia ([the reasons](../../plan/pending/the-roadmap.md#54-the-run-process)).

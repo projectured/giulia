@@ -39,10 +39,6 @@ digraph plan_map {
   S6 [label="Stage 6 · the editor\nfrom within"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps"];
 
-  // a stage of the roadmap without a plan
-  node [style="rounded,filled,dashed", fillcolor="#ffffff", color="#777777"];
-  S3 [label="Stage 3 · the run process\n(no plan yet)"];
-
   // a step -> a step that needs it
   B -> C;
   B -> A;
@@ -62,7 +58,6 @@ digraph plan_map {
   B -> S1;
   C -> S1;
   S1 -> S2;
-  S2 -> S3 [style=dashed];
   E -> S4;
   S4 -> S5 [label="steps 5, 6"];
   S5 -> S6;

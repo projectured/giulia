@@ -31,7 +31,6 @@ digraph plan_map_progress {
   R [label="Restrictions\n0 of 4 done", group=R];
   G [label="Measures\n0 of 7 done, 4 on a branch", group=G];
   Y [label="Short tests\n2 of 6 done", group=Y];
-  S [label="Stages of the roadmap\nwithout a plan", group=S];
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
@@ -84,7 +83,7 @@ digraph plan_map_progress {
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   B2 [label="2 · abstract types\n5 of 6 parts done\n(in work)", group=B];
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
-  C3 [label="3 · exceptions\n1 of 6 parts done\n(part 2 is built)", group=C];
+  C3 [label="3 · exceptions\n2 of 6 parts done\n(part 3 in work)", group=C];
   W2 [label="2 · addresses,\nnames of C\n(in work)", group=W];
   V2 [label="2 · instance\nof an agent\n(in work)", group=V];
   F4 [label="4 · it ends\n3 of 4 parts done\n(in work)", group=F];
@@ -194,13 +193,9 @@ digraph plan_map_progress {
   Y5 [label="5 · two counts of\nthe comparisons", group=Y];
   Y6 [label="6 · night run", group=Y];
 
-  // a stage of the roadmap without a plan
-  node [style="rounded,filled,dashed", fillcolor="#ffffff", color="#777777"];
-  S3 [label="Stage 3 · plain parts\nof the run process", group=S];
-
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> E -> W -> P -> M -> X -> K -> H -> N -> T -> L -> V -> O -> Q -> U -> Z -> F -> FF -> R -> G -> Y -> S; }
+    B -> C -> A -> D -> E -> W -> P -> M -> X -> K -> H -> N -> T -> L -> V -> O -> Q -> U -> Z -> F -> FF -> R -> G -> Y; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -227,5 +222,4 @@ digraph plan_map_progress {
   R -> R1 [style=invis]; R1 -> R2 -> R3 -> R4;
   G -> G1 [style=invis]; G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7;
   Y -> Y1 [style=invis]; Y1 -> Y2 -> Y3 -> Y4 -> Y5 -> Y6;
-  S -> S3 [style=invis];
 }

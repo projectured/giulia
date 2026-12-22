@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 12:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 12:09. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 22 open plans in [plan/pending/](../../plan/pending/) have 137 steps: 37 are done and on `main`, and 100 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
@@ -41,7 +41,6 @@ dashed arrow is an order that the owner or a plan chose, and not a need. The col
 | yellow, "can start now" | waits for nothing, and nobody works on it |
 | pink, "waits for the owner" | waits for a decision of the owner |
 | gray | waits for the steps that its arrows come from |
-| white with a dashed line, "no plan yet" | is a stage of the roadmap without a plan |
 | white with gray text | is in another picture |
 
 ## All plans and stages
@@ -87,7 +86,7 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 ## The system becomes its own program
 
-![The compiler, the holder, the system without Julia, the tools, and stage 3 of the roadmap](../design/diagrams/plan-map-own-program.svg)
+![The compiler, the holder, the system without Julia, and the tools](../design/diagrams/plan-map-own-program.svg)
 
 | Name | Plan |
 | --- | --- |
@@ -129,7 +128,7 @@ those of `main`.
 | --- | --- | --- |
 | `open-types-proof` | B2, part 6 | The random programs of the language have open types. The programs with tests, the rows of the real server and the limits are open. |
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, waits for `open-types-proof`. |
-| `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. Part 2, in which each fault of Julia throws its exception, also a broken condition, is built on the branch and waits for the yes to land. |
+| `full-stack` | C3 | Parts 1 and 2 are on `main`: `try`, `catch`, `finally` and `throw`, and an exception for each fault of Julia and for a broken condition. Part 3, in which a full stack throws a `StackOverflowError`, started. |
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done, and part 4 is in work. The owner answered its two questions. |
 | `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. Both corrections are on `main`. |
 | `short-tests` | Short tests 2 | On `main`: the budget and the limit of a file work. The runs on a quiet machine are open. The owner approved the land before them; they run in the night of 2026-12-22. |
