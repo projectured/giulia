@@ -32,6 +32,10 @@ methods without a winner gets a warning, and an instance holds values of open ty
 ([a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), parts 1 to 4 and
 5.1 to 5.3 of step 2).
 
+**Keywords and `invoke`.** A call with keywords selects its method when the program runs, by the types of its positional arguments, and
+`invoke(f, Tuple{T}, x)` calls the method that the written types select, both as in Julia
+([an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 3).
+
 **The report of a fault.** `giulia explain` names the first call that gives another value than in the last program where a test passed (step 5
 of the same plan).
 
@@ -89,7 +93,7 @@ These plans have the approval of the owner, and only their probe or no step is d
 | What | Plan | How far |
 | --- | --- | --- |
 | A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
-| An operation is a call of a function: brackets and operations of a struct, operations with values of open types, the conversion of numbers, calls with keywords that select their method when the program runs, `invoke`, and questions about types | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md) | 1 step of 7, the probe. Its seven corrections are in the plan. Steps 2, 3 and 4 can start now. Steps 2 and 3 come before the tests of the cells in the port. |
+| An operation is a call of a function: brackets and operations of a struct, operations with values of open types, the conversion of numbers, calls with keywords that select their method when the program runs, `invoke`, and questions about types | [an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md) | 2 steps of 7: the probe, and step 3, the calls with keywords that select their method when the program runs, and `invoke`. Step 2 is in work, on a branch, and it comes before the tests of the cells in the port. Step 4 can start now. |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
 | The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | 3 steps of 12. Step 4 is in work, on a branch. |
 | Named sets of restrictions, which a function or one method of it keeps: an edit that leaves the set is an error, and a function that comes in as an argument must keep the set too | [a-function-keeps-a-set-of-restrictions.md](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) | no step of 4. Part 1 of step 1, the probe, is done. The other parts wait for step 4 of the plan of the facts, and for the correction of the cost of the facts. |

@@ -1074,6 +1074,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test errors("invoke(h, Tuple{Box}, 1)") == expect("the `invoke` needs Box here, the value gives Int")
         @test errors("invoke(h, Tuple{typeof(x)}, Box(1))") ==
               expect("the value for `typeof(x)` of a value of an open type is `x` itself in an `invoke`")
+        # Another variable with the same open type can hold a value of another type.
+        @test find_check_errors(shapes * "function f(x::Shape, y::Shape)\n return invoke(h, Tuple{typeof(x)}, y)\nend") ==
+              Dict("f(Shape, Shape)" => [(2, "the value for `typeof(x)` of a value of an open type is `x` itself in an `invoke`")])
         @test errors("invoke(g, Tuple{typeof(x), Union{Nothing,Box}}, x, nothing)") ==
               expect("an invoke with typeof of a value of an open type takes no union at another place; write one member of Union{Nothing,Box}")
         @test errors("invoke(g, Tuple{Box, Int}, Box(1), 1)") == expect("there is no g(Box, Int); g exists as g(Box, Shape), g(Shape, Box)")

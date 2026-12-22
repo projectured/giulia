@@ -13,6 +13,7 @@ digraph plan_map_language {
   D1 [label="D · fields by name\nstep 1", group=D];
   W1 [label="Window, C libraries\nsteps 1 and 2", group=W];
   J1 [label="Operations 1 · probe", group=J];
+  J3 [label="Operations 3 ·\nkeywords, invoke"];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
@@ -27,7 +28,6 @@ digraph plan_map_language {
   C3 [label="C3 · exceptions\nparts 1 to 3 of 6 are\ndone, part 4 is in work", group=C];
 
   P1 [label="Port 1 · the converter\npart 1 of 3 is done,\npart 2 is in work", group=P];
-  J3 [label="Operations 3 ·\nkeywords, invoke\n(in work)"];
   A5T [label="A5 · library: texts\nand numbers\n(in work)"];
 
   // can start now, and nobody works on it
