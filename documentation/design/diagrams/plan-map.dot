@@ -7,6 +7,9 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  S10 [label="Stage 10 · the test results\ngo with a version\n1 of 5 steps\n(step 2 is done on a branch)"];
+  S9 [label="Stage 9 · a merge brings\nsingle definitions\n1 of 6 steps\n(step 2 is done on a branch)"];
+  S5 [label="Stage 5 · the copy\nof a live program\n2 of 6 steps\n(step 3 is done on a branch)"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
   F [label="Facts of a method\n3 of 12 steps\n(in work)"];
@@ -19,10 +22,8 @@ digraph plan_map {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P [label="The port of the editor\n0 of 6 steps\n(part 2 of step 1 can start now)"];
-  S5 [label="Stage 5 · the copy\nof a live program\n2 of 6 steps\n(step 3 can start now)"];
   I [label="New version of a store\n0 of 3 steps\n(step 1 can start now)"];
-  S9 [label="Stage 9 · a merge brings\nsingle definitions\n1 of 6 steps\n(step 2 can start now)"];
-  S10 [label="Stage 10 · the test results\ngo with a version\n1 of 5 steps\n(step 2 can start now)"];
+  N [label="Same answers in each store\n0 of 3 steps\n(step 1 can start now)"];
   J [label="Operations\n1 of 7 steps\n(steps 2 to 4 can start now)"];
 
   // waits for the steps that its arrows come from
@@ -71,6 +72,7 @@ digraph plan_map {
   E -> F [label="step 11"];
   F -> R [label="step 4"];
   B -> R [label="step 3"];
+  B -> N [label="step 2"];
   F -> G [style=invis];
   G -> Y [style=invis];
 }

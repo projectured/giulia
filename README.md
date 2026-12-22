@@ -76,6 +76,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | --- | --- | --- |
 | ✅ | Many agents edit, compile, test and merge one program at the same time, each on a branch of its own | [the whole cycle](plan/done/the-smallest-language-runs-the-whole-cycle.md) |
 | ✅ | An edit compiles and tests only what it reaches, and a kept result equals a new one | [the whole cycle](plan/done/the-smallest-language-runs-the-whole-cycle.md) |
+| ⬜ | One program gives the same errors and warnings in each store. When a function can not run for more than one reason, the answer names all of them | [the compiler names all](plan/pending/the-compiler-names-all-and-never-picks-one.md) |
 | ✅ | A program is a database of definitions. Each name is stored one time, so a new name compiles nothing | [the bound database](plan/done/the-program-is-a-bound-database.md) |
 | ✅ | An edit of an older program merges into the newest one, and each name keeps the meaning that the agent read | [the bound database](plan/done/the-program-is-a-bound-database.md) |
 | ✅ | `save` and `load`: a program goes into git as text, and comes back as the same definitions | [the bound database](plan/done/the-program-is-a-bound-database.md) |
