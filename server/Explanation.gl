@@ -621,9 +621,9 @@ function get_type_kind(type::String)
         return KIND_DATA_TYPE
     end
     kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol", "Bool",
-             "String", "Ptr{UInt8}"]
+             "String", "Ptr{"]
     for kind in 1:length(kinds)
-        if kinds[kind] == type
+        if kinds[kind] == type || kinds[kind] == "Ptr{" && starts_with(type, "Ptr{")
             return kind
         end
     end

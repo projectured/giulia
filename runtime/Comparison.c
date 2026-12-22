@@ -440,7 +440,10 @@ static void add_value(Description *description, const SideInput *input, int64_t 
         break;
     }
     case TYPE_BOOL: add_format(description, *value ? "true" : "false"); break;
-    case TYPE_POINTER: add_format(description, "Ptr{UInt8}(0x%" PRIx64 ")", *(uint64_t *)value); break;
+    case TYPE_POINTER:
+        add_name(description, type->name);
+        add_format(description, "(0x%016" PRIx64 ")", *(uint64_t *)value);
+        break;
     case TYPE_TEXT: add_literal(description, (*(Text **)value)->bytes, (*(Text **)value)->count, 0, room, true); break;
     case TYPE_ARRAY: add_array(description, input, type, *(Array **)value, room); break;
     case TYPE_STRUCT: case TYPE_MUTABLE_STRUCT:

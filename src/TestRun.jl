@@ -80,7 +80,7 @@ struct TestResult
 end
 
 "The signature of a test: no argument, and a `Bool` as its result."
-const TEST_SIGNATURE = SignatureInput([], "Bool", [])
+const TEST_SIGNATURE = SignatureInput([], "Bool", [], [])
 
 """
 Run tests, and return a result for each test. `code` is the code of each function that the tests reach and of
