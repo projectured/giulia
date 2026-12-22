@@ -1,0 +1,223 @@
+# The proof that a holder can die at each place. A process of a holder gets SIGKILL before one of its system calls. Then these rules hold: the agent gets one
+# answer; the edit is in the store as a whole or not at all, and it is there after a good answer; one process at most did the request; the next request gets an
+# answer; and the server has the files and the processes from before.
+
+load_helpers("Example", "NewServerUse")
+
+using Mmap, Sockets
+
+"The process that gets the signal, as `KillAtCall.c` numbers it."
+@enum KillTarget HOLDER = 1 REQUEST_COPY NEXT_HOLDER SERVER_COPY
+
+"The place of each number that the tests and `KillAtCall.c` share."
+@enum OrderPlace ORDER = 1 TARGET CALL DONE PROCESS KILLED_CALL COUNT FOUND
+
+const KILL_CASES = [
+    "read" => HOLDER,             # the holder answers `show`
+    "list" => HOLDER,             # the holder answers `list`
+    "save" => HOLDER,             # the holder answers `save`
+    "slow" => HOLDER,             # the holder answers a large `show` for an agent that takes no bytes for some time
+    "rest" => REQUEST_COPY,       # the copy that then gives this agent the rest of the answer
+    "copy" => HOLDER,             # the holder makes the copy for an edit
+    "edit" => REQUEST_COPY,       # the copy does the edit
+    "next" => NEXT_HOLDER,        # the holder that the copy of an edit makes
+    "start" => SERVER_COPY]       # the holder that the server makes, for a `show`
+
+const KILL_ANSWER_LIMIT = 20.0
+
+"A server whose processes can get SIGKILL before a system call."
+struct KillServer
+    tracer::Base.Process
+    process::Int
+    folder::String
+    orders::Vector{Int}
+end
+
+function start_kill_server(folder)
+    tracer, path = joinpath(folder, "tracer"), joinpath(folder, "orders")
+    run(`cc -O1 -o $tracer $(joinpath(@__DIR__, "KillAtCall.c"))`)
+    write(path, zeros(Int, length(instances(OrderPlace))))
+    orders = open(file -> mmap(file, Vector{Int}, length(instances(OrderPlace))), path, "r+")
+    settings = [name => nothing for name in ("GIULIA_HOLDERS", "GIULIA_HOLDER_PAUSE", "GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")]
+    process = open(pipeline(addenv(`$tracer $path $(get_server_program()) start $folder`, settings...); stderr = joinpath(folder, "errors")))
+    startswith(readline(process), "The server is ready.") || error("the server did not start")
+    return KillServer(process, only(process.id for process in list_process_tree(getpid(process)) if process.depth == 1), folder, orders)
+end
+
+"""
+The example with two functions that give `mark`, so that a part of an edit shows. With more functions, the answer of `show` is larger than what a connection
+holds.
+"""
+function make_marked_program(mark, function_count)
+    return EXAMPLE * "function first_mark()\n    return $mark\nend\n\nfunction second_mark()\n    return $mark\nend\n\n" *
+           "function test_marks()\n    return first_mark() == second_mark()\nend\n" *
+           join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:function_count)
+end
+
+"""
+Send a request as the command `giulia`, and return the bytes that come until the end of the connection. The agent takes no bytes during the first `pause`
+seconds. An answer that does not come in time is an error.
+"""
+function read_answer_bytes(server, arguments...; input = "", pause = 0.0)
+    connection = Sockets.connect(joinpath(server.folder, "socket"))
+    text = join(argument * '\0' for argument in arguments) * input
+    write(connection, sizeof(text), length(arguments), text)
+    is_late = Ref(false)
+    timer = Timer(_ -> (is_late[] = true; close(connection)), KILL_ANSWER_LIMIT)
+    pause > 0 && sleep(pause)
+    bytes = UInt8[]
+    # The system reports an error after the last byte when the server closed the connection and did not read the whole request.
+    while (try !eof(connection) catch; bytesavailable(connection) > 0 end)
+        append!(bytes, readavailable(connection))
+    end
+    close(timer), close(connection)
+    is_late[] && error("no answer came to $(join(arguments, ' '))")
+    return bytes
+end
+
+"""
+What the bytes of an answer are for an agent. The fault after a zero byte takes the place of all before it, and an answer ends with a line end. So a second
+answer without a zero byte is a difference.
+"""
+function describe_answer(bytes)
+    isempty(bytes) && return "no answer"
+    text = String(bytes[something(findlast(iszero, bytes), 0)+1:end])
+    endswith(text, '\n') || return "a part of an answer"
+    contains(text, r"\n[01][{#]") && return "two answers"
+    startswith(text, '0') && return "a good answer"
+    return contains(text, "the process of the request ended") ? "the fault" : text
+end
+
+"The number of the program of `main`, and its marks."
+function read_marked_program(server)
+    text = String(read_answer_bytes(server, "show", "main"))
+    return (; number = parse(Int, match(r"^0# program (\d+)", text)[1]),
+            marks = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n    return (\d+)", text)])
+end
+
+"The number, the name and the state of each process that the server made. The state `Z` is that of a process that ended and that nobody waited for."
+function list_server_processes(server)
+    found = @NamedTuple{id::Int, name::String, state::Char}[]
+    for id in parse.(Int, split(read("/proc/$(server.process)/task/$(server.process)/children", String)))
+        status = try read("/proc/$id/stat", String) catch; "" end
+        parts = match(r"^\d+ \((.*)\) (\w)"s, status)
+        parts === nothing || push!(found, (; id, name = String(parts[1]), state = only(parts[2])))
+    end
+    return found
+end
+
+count_server_files(server) = length(readdir("/proc/$(server.process)/fd"))
+
+"""
+Wait until the server has one holder that waits, no request, and `file_count` open files. A holder that got the signal after its answer leaves no holder and
+two files less, and then the next read makes a holder.
+"""
+function wait_until_quiet(server, file_count)
+    for _ in 1:400
+        names = [process.name for process in list_server_processes(server) if process.state != 'Z' && process.name != "giulia"]
+        names == ["holder"] && count_server_files(server) == file_count && return true
+        isempty(names) && count_server_files(server) == file_count - 2 ? read_answer_bytes(server, "show", "main", "wrap") : sleep(0.005)
+    end
+    return false
+end
+
+"Let the target of the next request get SIGKILL before its system call with the number `call`."
+function order_kill!(server, target, call)
+    foreach(place -> server.orders[Int(place)] = 0, (DONE, PROCESS, KILLED_CALL, COUNT, FOUND))
+    server.orders[Int(TARGET)], server.orders[Int(CALL)] = Int(target), call
+    Threads.atomic_fence()
+    server.orders[Int(ORDER)] += 1
+end
+
+"Take the order back. Return whether the target got the signal."
+function end_kill_order!(server)
+    is_killed = server.orders[Int(DONE)] == server.orders[Int(ORDER)]
+    server.orders[Int(DONE)] = server.orders[Int(ORDER)]
+    return is_killed
+end
+
+"""
+Kill the process of a case before its system calls with the numbers `first_call`, `first_call + step`, and so on, one in each request, until it ends before the
+call. Return how many processes got the signal, how many agents got which answer, and the differences from the rules.
+"""
+function check_kills(case; first_call = 1, step = 1)
+    target, is_edit, is_slow = Dict(KILL_CASES)[case], case in ("copy", "edit", "next"), case in ("slow", "rest")
+    function_count = is_slow ? 5000 : 40
+    counts, differences = Dict{String,Int}(), String[]
+    mktempdir() do folder
+        server = start_kill_server(folder)
+        try
+            describe_answer(read_answer_bytes(server, "set", "main", "--from", "1"; input = make_marked_program(0, function_count))) == "a good answer" ||
+                error("the store does not take the program")
+            wait_for_holder(server)
+            file_count, answer_size = count_server_files(server), length(read_answer_bytes(server, "show", "main"))
+            program, ended = read_marked_program(server), Set{Int}()
+            for (mark, call) in enumerate(Iterators.countfrom(first_call, step))
+                report(text) = push!(differences, "$case, call $call (system call $(server.orders[Int(KILLED_CALL)])): $text")
+                case == "start" && end_holders(server)
+                order_kill!(server, target, call)
+                bytes = is_edit ? read_answer_bytes(server, "set", "main", "--from", string(program.number); input = make_marked_program(mark, function_count)) :
+                        case == "list" ? read_answer_bytes(server, "list", "main", "work_1") :
+                        case == "save" ? read_answer_bytes(server, "save", "main", joinpath(folder, "files")) :
+                        read_answer_bytes(server, "show", "main"; pause = is_slow ? 0.15 : 0.0)
+                case == "next" && sleep(0.03)
+                is_killed, answer = end_kill_order!(server), describe_answer(bytes)
+                counts[answer] = get(counts, answer, 0) + 1
+                # The server does not wait for an agent, so an agent that takes no bytes can not get the fault.
+                answer in ("a good answer", "the fault") || is_slow && answer == "a part of an answer" || report(answer)
+                is_slow && answer == "a good answer" && length(bytes) != answer_size && report("$(length(bytes)) bytes of $answer_size")
+                # The next request gets an answer at once. A copy that nobody watches can still do the edit, so the program counts when the server is quiet.
+                read_marked_program(server)
+                wait_until_quiet(server, file_count) || report("$(count_server_files(server)) files, $(list_server_processes(server))")
+                new_program = read_marked_program(server)
+                is_new = new_program.number != program.number
+                new_program == (is_new ? (; number = program.number + 1, marks = [mark, mark]) : program) || report("$program, and then $new_program")
+                is_edit && answer == "a good answer" && !is_new && report("a good answer to an edit that is not in the store")
+                # A copy that nobody waited for lost its holder before the server knew it. It did the request, so no other process must answer it.
+                new_ended = [process for process in list_server_processes(server) if process.state == 'Z' && !(process.id in ended)]
+                answer == "a good answer" && any(process -> process.name == "request", new_ended) && report("two processes did the request")
+                union!(ended, (process.id for process in new_ended))
+                program = new_program
+                is_killed || break
+                counts["kills"] = get(counts, "kills", 0) + 1
+            end
+        finally
+            kill(server.tracer, Base.SIGKILL)
+            wait(server.tracer)
+        end
+    end
+    return (; counts, differences)
+end
+
+"Wait for the first holder of the server, and until the store and the server did their work after an edit."
+function wait_for_holder(server)
+    file_count = 0
+    while count(process -> process.name == "holder" && process.state != 'Z', list_server_processes(server)) != 1 ||
+          any(process -> process.name == "request", list_server_processes(server)) || count_server_files(server) != file_count
+        file_count = count_server_files(server)
+        sleep(0.02)
+    end
+end
+
+"End the holders of a server, so that the next request needs a new one."
+function end_holders(server)
+    holders = [process.id for process in list_server_processes(server) if process.name == "holder" && process.state != 'Z']
+    foreach(holder -> ccall(:kill, Cint, (Cint, Cint), holder, Base.SIGKILL), holders)
+    while any(process -> process.id in holders, list_server_processes(server))
+        sleep(0.001)
+    end
+end
+
+"Kill the process of each case before each `step`-th system call, from a random first one."
+function compare_kills(random, step)
+    kills, answers, faults, different = 0, 0, 0, 0
+    for (case, _) in KILL_CASES
+        (; counts, differences) = check_kills(case; first_call = rand(random, 1:step), step)
+        foreach(println, differences)
+        kills += get(counts, "kills", 0)
+        answers += get(counts, "a good answer", 0)
+        faults += get(counts, "the fault", 0)
+        different += length(differences)
+    end
+    return (; kills, answers, lost = faults, different)
+end

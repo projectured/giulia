@@ -1396,7 +1396,7 @@ each. A search marks each fixed value, and its page does not move.
 
 ## 94. A holder keeps the newest program of a branch
 
-**Built in** [Holder.gl](../../server/Holder.gl), with [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
+**Built in** [Holder.gl](../../server/Holder.gl), with [the plan of the holder](../../plan/done/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
 request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read
 itself while each edit runs in a copy of it. The owner also agreed that `test` and `explain` run in a copy, that an agent that leaves
 during a read ends the holder, and when a holder searches for free memory. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its
@@ -2702,6 +2702,30 @@ proposal of the assistant: `giulia test <branch> --again [<test>...]`.
 - **Cost:** the server in Julia does not have it, because it goes away.
 - **Shown by:** the test "a test runs again with --again, and the answer names each kept outcome that is not the new one" of
   [NewServerTest.jl](../../test/NewServerTest.jl), and the random comparison `again` of [AgainComparison.jl](../../test/AgainComparison.jl).
+
+## 137. A process of a holder can end at each place
+
+**Built in [server/Holder.gl](../../server/Holder.gl), [server/Server.gl](../../server/Server.gl) and [runtime/Client.c](../../runtime/Client.c). A proposal of the
+assistant from 2026-12-22.** The system can end a process with `SIGKILL` between two of its calls, for example when the machine has no memory. What a process
+gives to others goes through the system, so an end before each system call shows each state that an end can leave.
+
+- **A fault after a zero byte.** The server can not know how much of an answer a process sent before its end. So it sends a zero byte and then the fault as a
+  whole answer, and the command `giulia` takes what follows the zero byte. A comment of a program can have a zero byte too, so the command looks for one with
+  the start of the error after it.
+- **An answer ends with a line end.** The server never waits for an agent, so it can not give the fault to an agent that takes no bytes. The command then
+  finds no line end, prints nothing of the part, and ends with the exit code 100.
+- **The mark before the copy.** The server and the process of a request share a file in memory for the reason of a fault. A holder writes a line end into it before
+  it makes the copy for a request, and it sends the number of the copy after it. When the holder ends without this message, the server answers the request in a copy of its own only when the file is empty.
+- **Why no second try after the mark:** the copy can live without its holder, and nobody knows its number. A second try would do an edit two times. The agent
+  gets the fault, as for each other end of a process, and looks with `show` whether the store has the edit.
+- **What stays:** a copy without a holder ends its work without a watch, so the server does not end it when its agent leaves. After its end the system keeps its number until the
+  server ends, because the server does not know that it must ask for it.
+- **Rejected:** a pipe through which the holder lets the copy start: each edit would wait for one more change of the process. Also rejected: a message
+  before the copy. It wakes the server one more time, and a rename then took 1.5 % more instructions. Also rejected: an answer in a file in memory
+  that the process and the server share, with its offset as the count of the bytes that went out: each request would pay for a second file.
+- **Cost:** one more call of the system for each request that is no read, and one byte for a fault.
+- **Shown by:** the kind `kills` of [run-comparisons.jl](../../test/run-comparisons.jl), and two cases of it in [HolderTest.jl](../../test/HolderTest.jl): a process of a
+  holder gets `SIGKILL` before each of its system calls in nine cases. The same test file has a server that closes a connection early.
 
 ## Open decisions
 

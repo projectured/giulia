@@ -5,8 +5,8 @@
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
 state of 2026-12-22, 16:10. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 26 open plans in [plan/pending/](../../plan/pending/) have 154 steps: 51 are done and on `main`, and 103 are open. The port of the editor is a
-plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
+The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 47 are done and on `main`, and 102 are open. The port of the editor is a
+plan of another repository, with 6 more steps. The 9 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
 
@@ -93,12 +93,11 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 ## The system becomes its own program
 
-![The compiler, the holder, the system without Julia, and the tools](../design/diagrams/plan-map-own-program.svg)
+![The compiler, the system without Julia, and the tools](../design/diagrams/plan-map-own-program.svg)
 
 | Name | Plan |
 | --- | --- |
 | Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). Step 6 is done: agents use the server in the language, and its limits of time that do not hold stay goals. |
-| Holder | [a holder keeps the program of a branch](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
 | No Julia | [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) |
 | Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The first comparison is done on a branch: 60 runs of agents in a small program. The owner approved the design of the comparison in a large program, and it is in work. |
 
@@ -150,7 +149,6 @@ those of `main`.
 | `result-key` | Results 3 | Done: the key of a test result holds no processor, and a rule covers the C functions that take or give a float. |
 | `two-kinds-of-tables` | New version 1 | In work: the tables that never change, and the tables that the system computes again. The plan says how the step is built, in three parts. |
 | `small-merge-next` | Small merge 2 | Done: `giulia merge alice main --only wrap`, with an origin for each definition. The last tests run before the land. |
-| `holder-proof` | Holder 5 | Done: the proof and the measures of the holder. It is the last step of its plan. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
 | `night-run` | Short tests 6 | Built: GitHub runs the random comparisons and the faults each night. Its proof, a planted fault that the run must find, is open. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `stopped-request`, `answer-before-store` | no step | Built: two faults that stop a request, after which the store refuses each later edit. The converter of the editor found them. |

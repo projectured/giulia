@@ -148,8 +148,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | The compiler is written in the language and compiles itself. Its machine code gives the same bytes as its source in Julia | [the compiler](plan/pending/the-compiler-compiles-itself.md), steps 1 to 4 |
 | ✅ | A server written in the language. A clone starts it from the seed without Julia, and each request has a process of its own | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 6; [no Julia](plan/pending/the-system-needs-no-julia.md), steps 1 to 3 |
 | ✅ | Agents use this server | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 6 |
-| ✅ | A holder keeps the newest program of a branch in memory. It answers the reads itself, and each edit is a copy of it | [the holder](plan/pending/a-holder-keeps-the-program-of-a-branch.md), steps 1 to 4 |
-| ⬜ | The proof of the holders with faults | [the holder](plan/pending/a-holder-keeps-the-program-of-a-branch.md), step 5 |
+| ✅ | A holder keeps the newest program of a branch in memory. It answers the reads itself, and each edit is a copy of it | [the holder](plan/done/a-holder-keeps-the-program-of-a-branch.md) |
+| ✅ | A process of a holder can end at each place: the agent gets one answer, and the store has the whole edit or nothing of it | [the holder](plan/done/a-holder-keeps-the-program-of-a-branch.md), step 5 |
 | ⬜ | The tests of the compiler and of the server are programs of Giulia, and the Julia package goes away | [no Julia](plan/pending/the-system-needs-no-julia.md), steps 4 to 6 |
 | ⬜ | A store takes a new version of Giulia with one option at the start of its server, keeps all its programs and branches, and can go back. An older version can use the same store | [a new version](plan/pending/a-store-takes-a-new-version-of-giulia.md) |
 | ⬜ | An agent changes the compiler with `giulia set`, and the server takes the new compiler between two requests | [the compiler](plan/pending/the-compiler-compiles-itself.md), steps 7 and 8 |

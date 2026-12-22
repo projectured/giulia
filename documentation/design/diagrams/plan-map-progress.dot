@@ -19,7 +19,6 @@ digraph plan_map_progress {
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
   K [label="Compiler\n6 of 8 done", group=K];
-  H [label="Holder\n4 of 5 done", group=H];
   N [label="No Julia\n3 of 6 done", group=N];
   T [label="Tools of an agent\n6 of 7 done", group=T];
   L [label="Update of a live program\n1 of 7 done", group=L];
@@ -64,10 +63,6 @@ digraph plan_map_progress {
   K4 [label="4 · it compiles\nitself", group=K];
   K5 [label="5 · report\nof a fault", group=K];
   K6 [label="6 · server\nof the agents", group=K];
-  H1 [label="1 · probe", group=H];
-  H2 [label="2 · edit\nin a copy", group=H];
-  H3 [label="3 · holders", group=H];
-  H4 [label="4 · reads in\nthe holder", group=H];
   N1 [label="1 · names", group=N];
   N2 [label="2 · libraries of\nthe system", group=N];
   N3 [label="3 · seed", group=N];
@@ -95,7 +90,6 @@ digraph plan_map_progress {
   Z3 [label="3 · key of\na result\n(done on a branch)", group=Z];
   PR1 [label="1 · output\nin a test\n(done on a branch)", group=PR];
   W3 [label="3 · memory of C\n(done on a branch)", group=W];
-  H5 [label="5 · proof\n(done on a branch)", group=H];
   Q2 [label="2 · origin of each\ndefinition\n(done on a branch)", group=Q];
   V3 [label="3 · change\nof places\n(done on a branch)", group=V];
   F4 [label="4 · it ends\n(done on a branch)", group=F];
@@ -216,7 +210,7 @@ digraph plan_map_progress {
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> J -> E -> W -> PR -> P -> M -> X -> K -> H -> N -> T -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> S -> G -> Y; }
+    B -> C -> A -> D -> J -> E -> W -> PR -> P -> M -> X -> K -> N -> T -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> S -> G -> Y; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -231,7 +225,6 @@ digraph plan_map_progress {
   M -> M1 [style=invis]; M1 -> M2 -> M3 -> M4 -> M5 -> M6;
   X -> X1 [style=invis]; X1 -> X2 -> X3 -> X4 -> X5;
   K -> K1 [style=invis]; K1 -> K2 -> K3 -> K4 -> K5 -> K6 -> K7 -> K8;
-  H -> H1 [style=invis]; H1 -> H2 -> H3 -> H4 -> H5;
   N -> N1 [style=invis]; N1 -> N2 -> N3 -> N4 -> N5 -> N6;
   T -> T1 [style=invis]; T1 -> T2 -> T3 -> T4 -> T5 -> T6 -> T7;
   L -> L1 [style=invis]; L1 -> L2 -> L3 -> L4 -> L5 -> L6 -> L7;
