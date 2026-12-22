@@ -1053,6 +1053,20 @@ end
 - **The record of a test** holds the slot of each scoped value that it read. The content of this slot is the type and the first value.
 - **The facts of a method:** a read of a scoped value makes the fact "the same result each time" a no, because the result depends on more than the arguments. A `with` changes nothing outside of its call, so it changes no other fact.
 
+**How it is built.** Written on 2026-12-23, before the code. These points are proposals of the assistant, inside of the approved design. They become decision 159.
+
+- **The first value is a method that the compiler makes:** the slot `first DEPTH()`, with the first value as its result. It is small, so the code of a read holds a copy of it, and the copy marks the slot. So the
+  record of a test, the edit of a first value in a running program and the traced run need nothing new. A test whose `with` always sets the value does not run again after an edit of the first value.
+- **The errors of the definition** are in the layout of the scoped value, as those of a struct are: a type that the program does not have, and a first value of another type. The stock language changes the first value
+  into the written type, as in `ScopedValue{Float64}(1)`. Here this is an error.
+- **`=>` stays a sign of the text.** The reader takes it only in a `with`. Part 3 makes it a value.
+- **A `with` has one pair or more,** and names each scoped value one time.
+- **The run process** has the table of the pointers, the number of each scoped value in it, and a list of the old pointers. It gives a number at the first `with` of a scoped value, and not at the load of the code,
+  because the number 0 has an empty place and a read of it gives the first value.
+- **A change of the approved design: the end of a `with` is no `finally`.** A `with` writes the old pointers back at its end. The handler of a `try` notes the length of the list at its start, and a throw takes each
+  later pointer back. A `finally` needs a handler of its own for each `with`, it makes each variable around it volatile, and its function has no copies. The result for a program is the same.
+- **`with` and `ScopedValue` are names of the language,** as `hasmethod` is. A variable can have the name `with`, and a function of the program can not.
+
 ### Loops, pairs and `hash`
 
 These functions are ordinary code. The branch `library` of section 7 of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) starts with them.

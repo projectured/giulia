@@ -24,6 +24,7 @@ compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/LlvmOperation.gl
 compiler/CFunction.gl
+compiler/ScopedValue.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
 compiler/CodeText.gl

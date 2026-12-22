@@ -684,6 +684,13 @@ function print_call!(printer::Printer, node::Node, rest::Int)
     elseif node.name == NAME_NOT
         print!(printer, "!")
         print_value!(printer, node.children[1], takes_rest(node.children[1]), rest)
+    elseif node.name == NAME_SCOPED_VALUE && node.children[1].kind == NODE_TYPED_VALUE
+        value = node.children[1]
+        print!(printer, "ScopedValue{")
+        print_name!(printer, value.children[2].name)
+        print!(printer, "}(")
+        print_value!(printer, value.children[1], false, rest + 1)
+        print!(printer, ")")
     else
         print_name!(printer, node.name)
         print_call_values!(printer, node.children, 1, rest)

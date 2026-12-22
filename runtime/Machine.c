@@ -57,6 +57,7 @@ static int64_t read_bits(float number) {
     return bits;
 }
 
+_Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second);
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_region(char **table, int64_t size);
 static char *allocate_in_pages(char **table, int64_t size);
@@ -102,12 +103,69 @@ static void leave_measures(Machine *machine, const Handler *handler) {
             machine->active_measures[group] = machine->active_measures[group]->outer;
 }
 
+// The scoped values.
+//
+// A `with` writes the address of a value into the list of the run, and the address before goes into the list of the changes. The list has a place for each
+// slot of the program, and only the pages of the few slots of scoped values use memory.
+enum { FIRST_SCOPED_ROOM = 1 << 16, SCOPED_CHANGE_ROOM = 1 << 20 };
+
+static ScopedValues main_scoped_values;
+
+static void grow_scoped_values(ScopedValues *scoped, int64_t slot) {
+    int64_t room = scoped->room ? scoped->room : FIRST_SCOPED_ROOM;
+    while (room <= slot) room *= 2;
+    char **values = map_memory(room * sizeof *values, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    for (int64_t index = 0; index < scoped->change_count; index++) values[scoped->changes[index].slot] = scoped->values[scoped->changes[index].slot];
+    if (!scoped->changes) scoped->changes = map_memory(SCOPED_CHANGE_ROOM * sizeof *scoped->changes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
+    char **before = scoped->values;
+    int64_t before_room = scoped->room;
+    scoped->values = values;
+    scoped->room = room;
+    if (before) munmap(before, before_room * sizeof *before);
+}
+
+// The change is in its list before the address changes, so that a run which the time limit stops between the two leaves nothing behind.
+static void set_scoped_value(char **table, int64_t slot, char *value) {
+    ScopedValues *scoped = get_machine(table)->scoped_values;
+    if (slot >= scoped->room) grow_scoped_values(scoped, slot);
+    if (scoped->change_count == SCOPED_CHANGE_ROOM) stop(table, FAULT_STACK, 0, 0);
+    scoped->changes[scoped->change_count] = (ScopedChange){slot, scoped->values[slot], __builtin_frame_address(0)};
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->change_count++;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->values[slot] = value;
+}
+
+static void take_scoped_value_back(ScopedValues *scoped) {
+    const ScopedChange *change = &scoped->changes[scoped->change_count - 1];
+    scoped->values[change->slot] = change->before;
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    scoped->change_count--;
+}
+
+static void leave_scoped_values(char **table, int64_t count) {
+    ScopedValues *scoped = get_machine(table)->scoped_values;
+    for (int64_t index = 0; index < count; index++) take_scoped_value_back(scoped);
+}
+
+// Takes back the changes of each `with` that an exception leaves.
+static void leave_scopes(Machine *machine, const Handler *handler) {
+    ScopedValues *scoped = machine->scoped_values;
+    while (scoped->change_count > 0 && is_left(scoped->changes[scoped->change_count - 1].frame, handler)) take_scoped_value_back(scoped);
+}
+
+// Takes back all changes, before a new run.
+void clear_scoped_values(ScopedValues *scoped) {
+    while (scoped->change_count > 0) take_scoped_value_back(scoped);
+}
+
 // Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the frame pointer of its first word, the
 // stack pointer of its third word, and at the place of its second word.
 _Noreturn static void jump_to_handler(Machine *machine) {
     Handler *handler = machine->handler;
     machine->handler = handler->before;
     leave_measures(machine, handler);
+    leave_scopes(machine, handler);
     __asm__ volatile("movq 8(%0), %%rcx\n\tmovq (%0), %%rbp\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
     __builtin_unreachable();
 }
@@ -132,7 +190,6 @@ static const char *get_exception_name(int64_t kind) {
     }
 }
 
-_Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second);
 static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count);
 
 // Takes away the records of the calls that an exception leaves and that declare which exceptions can leave them. The run ends at the first one whose
@@ -321,6 +378,7 @@ const Handler *take_full_stack_handler(const Program *program) {
     machine.exception = full_stack_exception.data;
     machine.handler = handler->before;
     leave_measures(&machine, handler);
+    leave_scopes(&machine, handler);
     // A declaration says nothing about a full stack.
     while (machine.active_throws && is_left(machine.active_throws, handler)) machine.active_throws = machine.active_throws->outer;
     return handler;
@@ -1380,6 +1438,8 @@ MAKE_ENTRY(arrive_at_check, "");
 MAKE_ENTRY(compute_open_object_id, "");
 MAKE_ENTRY(compute_content, "");
 MAKE_ENTRY(throw_exception, "");
+MAKE_ENTRY(set_scoped_value, "");
+MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -1393,6 +1453,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_float_power = enter_raise_float, .compute_single_power = enter_raise_single, .compute_whole_power = enter_raise_whole, .find_symbol = enter_find_symbol,
                      .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = enter_arrive_at_check, .compute_open_object_id = enter_compute_open_object_id,
                      .compute_content = enter_compute_content, .throw_exception = enter_throw_exception, .take_exception = enter_take_exception,
+                     .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
                      .region = region, .leave = leave};
 }
 
@@ -1410,7 +1471,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 
 enum { PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
 enum { HELD_WORD_ROOM = 1 << 20 };     // the held words of `hold_words`
-enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM };              // two for each word of a stack of 16 MB, and for each held word
+// Two for each word of a stack of 16 MB, for each held word, and for the two addresses of each change of a scoped value.
+enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM + 4 * SCOPED_CHANGE_ROOM };
 static const int64_t SEARCH_SIZE = (int64_t)256 << 20;
 enum PageState { PAGE_UNUSED, PAGE_SMALL, PAGE_LARGE_FIRST, PAGE_LARGE_REST };
 
@@ -1553,8 +1615,8 @@ static void add_held_word(char **table, const char *word) {
     add_held_value(find_value(table, (const char *)((uintptr_t)word - 1)));             // a word that points exactly to the end of a value
 }
 
-// Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, and the exception of
-// the last throw. It runs before the marks of the last search go.
+// Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, the exception of the last
+// throw, and the scoped values with those that a `with` replaced. It runs before the marks of the last search go.
 static __attribute__((noinline)) void find_held_values(char **table) {
     volatile int64_t here = 0;
     memory.held_count = 0;
@@ -1562,6 +1624,11 @@ static __attribute__((noinline)) void find_held_values(char **table) {
         add_held_word(table, *word);
     for (int64_t index = 0; index < memory.held_word_count; index++) add_held_word(table, memory.held_words[index]);
     add_held_word(table, get_machine(table)->exception);
+    const ScopedValues *scoped = get_machine(table)->scoped_values;
+    for (int64_t index = 0; index < scoped->change_count; index++) {
+        add_held_word(table, scoped->changes[index].before);
+        add_held_word(table, scoped->values[scoped->changes[index].slot]);
+    }
 }
 
 static void add_work(char *value) {
@@ -2105,6 +2172,7 @@ void start_run(Program *program, const char *stack_end) {
     machine.exception = NULL;
     memset(machine.active_measures, 0, sizeof machine.active_measures);
     machine.active_throws = NULL;
+    clear_scoped_values(machine.scoped_values);
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;

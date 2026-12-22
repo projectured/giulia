@@ -215,7 +215,7 @@ end
 # `language ==(Color, Color)`, stands for a call of the function behind it. The name of a closure is its type.
 function get_called_name(slot::String)
     name = get_text_part(slot, 1, find_slot_byte(slot, 40) - 1)
-    for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, LANGUAGE_SLOT_START]
+    for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, LANGUAGE_SLOT_START, FIRST_SLOT_START]
         if starts_with(name, start)
             return get_text_part(name, ncodeunits(start) + 1, ncodeunits(name))
         end

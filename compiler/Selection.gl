@@ -105,10 +105,13 @@ function find_default_constructor(program::Program, name::Int)
 end
 
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
-# `default f(Int)` is `f(Int)`, as in Julia. The method `language ==(Color, Color)` is `==(Color, Color)`.
+# `default f(Int)` is `f(Int)`, as in Julia. The method `language ==(Color, Color)` is `==(Color, Color)`, and `first DEPTH()` is `DEPTH[]`.
 function get_shown_method(names::TextTable, method::Int)
     if has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START) || has_slot_start(names, method, LANGUAGE_SLOT_START)
         return get_inner_slot(names, method)
+    elseif has_slot_start(names, method, FIRST_SLOT_START)
+        text = get_text(names, get_inner_slot(names, method))
+        return get_number!(names, combine_texts([get_text_part(text, 1, ncodeunits(text) - 2), "[]"]))
     end
     return method
 end

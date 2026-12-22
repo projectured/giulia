@@ -488,7 +488,7 @@ function check_function_once!(checker::FunctionChecker)
         add_check_error!(checker, tree, combine_texts([get_method_text(checker), " has the types of the fields of ", name,
             "; this method makes the value with `new`"]))
     end
-    if !is_thing_number(name) && !is_function_type(program.names, tree.name)
+    if !is_thing_number(name) && !is_function_type(program.names, tree.name) && !has_slot_start(program.names, slot, FIRST_SLOT_START)
         # The long number of a thing belongs to nothing else. Only a program without numbers can have this error.
         constant = ask_tree(program, tree.name)
         if constant.kind == NODE_CONSTANT
@@ -1780,6 +1780,8 @@ function describe_value(checker::FunctionChecker, node::Node)::String
         slot = checker.called_slots[node.target]
         if has_slot_start(checker.program.names, slot, SELECT_SLOT_START) || has_slot_start(checker.program.names, slot, LANGUAGE_SLOT_START)
             slot = get_inner_slot(checker.program.names, slot)
+        elseif node.kind == NODE_EMPTY_ARRAY
+            return combine_texts([get_text(checker.program.names, node.children[1].name), "[]"])
         end
         return get_text(checker.program.names, slot)
     elseif node.kind == NODE_CALL && (node.name < FIRST_SIGN || node.name > LAST_SIGN)
@@ -1795,18 +1797,8 @@ end
 # Find the type of a value, and write it into its node. It is 0 after an error in the value, so that one error gives one message.
 function find_value_type!(checker::FunctionChecker, node::Node)::Int
     type = 0
-    if node.kind == NODE_INTEGER
-        type = NAME_INT
-    elseif node.kind == NODE_FLOAT
-        type = get_float_literal_type(checker.program.names, node.name)
-    elseif node.kind == NODE_CHARACTER
-        type = NAME_CHAR
-    elseif node.kind == NODE_SYMBOL
-        type = NAME_SYMBOL
-    elseif node.kind == NODE_BOOL
-        type = NAME_BOOL
-    elseif node.kind == NODE_TEXT
-        type = NAME_STRING
+    if is_literal(node)
+        type = get_literal_type(checker.program.names, node)
     elseif node.kind == NODE_NAME
         type = find_name_type!(checker, node)
     elseif node.kind == NODE_FIELD
@@ -1816,10 +1808,7 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
     elseif node.kind == NODE_ARRAY
         type = find_array_type!(checker, node)
     elseif node.kind == NODE_EMPTY_ARRAY
-        type = find_type!(checker, node.children[1].name, node)
-        if type != 0
-            type = get_vector_type(checker.program.names, type)
-        end
+        type = find_empty_index_type!(checker, node)
     elseif node.kind == NODE_C_CALL
         type = find_c_call_type!(checker, node)
     elseif node.kind == NODE_CLOSURE
@@ -1880,6 +1869,10 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return 0
     elseif constant.kind != NODE_CONSTANT
         add_check_error!(checker, node, describe_missing_thing(program, node.name, "there is no variable or constant ", "constant"))
+        return 0
+    elseif is_scoped_value(constant)
+        name = get_text(program.names, node.name)
+        add_check_error!(checker, node, combine_texts([name, " is a scoped value; `", name, "[]` is its value"]))
         return 0
     end
     value = constant.children[1]
@@ -2599,6 +2592,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     end
     if node.name == NAME_HASMETHOD
         return find_question_type!(checker, node)
+    elseif node.name == NAME_WITH
+        return find_with_type!(checker, node)
     elseif node.name == NAME_RETHROW
         return NAME_NOTHING
     end

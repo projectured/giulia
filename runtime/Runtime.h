@@ -127,6 +127,23 @@ typedef struct ThrowsRecord {
     const struct ThrowsRecord *outer;   // the record of the call before it
 } ThrowsRecord;
 
+// What a `with` replaced: the address that the scoped value of a slot had before, and a place in the stack below the frame of the `with`.
+typedef struct {
+    int64_t slot;
+    char *before;
+    const void *frame;
+} ScopedChange;
+
+// The scoped values of a run. The code reads the first two: how many slots the list has, and the list, with an address for each slot. For the slot
+// `first DEPTH()` it is the address of the value that the innermost `with` gives `DEPTH`, in the form of a value of an open type. It is NULL when no
+// `with` gives it one, and for each other slot. The changes are those of each `with` that did not end yet.
+typedef struct {
+    int64_t room;
+    char **values;
+    ScopedChange *changes;
+    int64_t change_count;
+} ScopedValues;
+
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
@@ -197,6 +214,11 @@ typedef struct {
     // the code of such a method writes the address of its record after the check of each `requires`, and writes the old value back at its end.
     // An exception that leaves the call takes the record away, and ends the run when the declaration does not name its type.
     const ThrowsRecord *active_throws;
+    // `with` and the read of a scoped value use these three. The number of a scoped value is that of the slot of its first value. The end of a `with`
+    // gives back what its changes replaced, and an exception that leaves it does so too.
+    ScopedValues *scoped_values;
+    void (*set_scoped_value)(char **table, int64_t slot, char *value);
+    void (*leave_scoped_values)(char **table, int64_t count);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -274,6 +296,7 @@ int64_t read_processor_time(void);
 
 Machine make_machine(size_t size, void (*leave)(void));
 void set_c_address_bit(char *value);
+void clear_scoped_values(ScopedValues *scoped);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);

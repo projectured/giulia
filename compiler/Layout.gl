@@ -13,7 +13,7 @@ mutable struct Layout
     field_types::Vector{Int}
     fields_type::String                      # the type of LLVM for the fields
     has_data::Bool                           # whether a value has any byte
-    is_abstract::Bool                        # the layout of an abstract type
+    is_abstract::Bool                        # the layout of an abstract type or of a scoped value, which only holds the errors of its definition
 end
 
 function make_layout(is_mutable::Bool)
@@ -32,10 +32,12 @@ function get_layout_type(layout::Layout)
     return layout.fields_type
 end
 
-# The layout of the struct or the abstract type with a name, as a text, or "" when there is none.
+# The layout of the struct, the abstract type or the scoped value with a name, as a text, or "" when there is none.
 function compute_layout(program::Program, name::Int)
     tree = ask_tree(program, name)
-    if !is_type_definition(tree)
+    if is_scoped_value(tree)
+        return write_layout(program, make_scoped_layout(program, tree))
+    elseif !is_type_definition(tree)
         return ""
     end
     layout = make_layout(tree.kind == NODE_MUTABLE_STRUCT)
