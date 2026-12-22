@@ -1138,6 +1138,9 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **The store keeps no result** when a search of the test made a `WeakRef` empty. The sign goes with the answer of `run-tests`, and both servers read it.
     - **The report of a broken condition skips the value of a `WeakRef`.** The number that says whether a value changed follows it only for an argument that a `declares` names. So a search in a method that declares
       `reads_only` gives no false report.
+    - **A read of the value makes the fact "the same result each time" a no,** because the place of a search in the run decides what the read gives. The facts of a method came to `main` during this
+      part. The step has a kind of its own, `STEP_RUN_READ`, and the read of a scoped value can use it too. At the safety level 2, the run ends at such a read in a method that declares `same_result`, and the
+      reason names the read as Julia does: `getproperty(WeakRef, :value)`. Stock Julia has the same check from `read_value` of `ConditionChecks.jl`. A method that reads no `WeakRef` has no new instruction.
     - **Refused, with a message:** `WeakRef()` without a value, and `==` of two `WeakRef`. `===`, `objectid`, `typeof`, `isa` and the print give what stock Julia gives.
     - **The tests.** Lists, rings, kinds of values, changes of the field and random graphs of 400 values, against stock Julia, with a search at each place. Four rules were broken by hand in the C code, one at a time:
       the number of the content, the search that empties, the sign for the store, and the correction. The tests found each of them. A fifth rule, the one for a shared page, breaks no result. It costs memory,
