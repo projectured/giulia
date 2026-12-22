@@ -201,7 +201,8 @@ The table says what must occur. Step 6 compares it with the real server. 100 fun
 | the same, and 10 functions hold the name as a value | 10 | 100, and those of the 10 functions |
 | a new field at the end of the struct | those that make a value of the struct | their tests, and those that asked for `fieldnames` |
 | a new field before the others | those that use the struct by numbers | their tests |
-| a new struct with a field of the same name | 0 | 0 |
+| a new struct with a field of the same name and the same type | 0 | 0 |
+| the same with another type, so that the result of the open uses becomes `Any` | those with such a use that has no written type | their tests |
 | an open use becomes a bound one | 1 | the tests of this function |
 | the own `getproperty` of a struct gets a new body | the functions that hold a copy of it | their tests |
 
@@ -255,7 +256,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 - **The compiler** binds a field with the types that it finds, and keeps the name where it finds none. It gets questions for the fields with a name, the names of a struct, and the own
   `getproperty` of a struct.
-- **The run process** gets the rows for names in its table of selections, and the names in the descriptions of the types.
+- **The run process** gets the rows for names in its table of selections, and the names of now of the fields beside its program table.
 - **The record of a test** holds the rows for names.
 - **The database** keeps an open use as a name, and a symbol beside its struct as a number.
 - **The commands** `rename`, `delete`, `set` and `merge` give the lists, and `uses` gets `--by-name`.
@@ -278,3 +279,39 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **An own `getproperty` can do everything,** for example write a file. So a reader can not know from `x.title` alone that it only reads. This is the same in Julia.
 - **A default hides a fault.** A path with an old name often gives a default and no exception. The test then fails later, or not at all. The record still knows that the test looked
   for this name, so the test runs again.
+
+## 15. The design of step 2
+
+The owner agreed to the four decisions and to the smaller points on 2026-12-22. The parts and the forms in the compiler are proposals of the assistant.
+
+**The four decisions:**
+
+1. **The names of the fields come beside the program table,** as the names of the types do. No description of a type and no code holds a name of a field that has a
+   number. So a new name compiles nothing. A run gets these names only when its code has a use that needs them.
+   *Rejected:* the names in the descriptions. A new name then changes the block of the type.
+2. **A use with a number whose object gets an open type has an error** until an agent writes the use again. The system does not put the name back, because the
+   use then means another thing. The other way stays automatic: an open use gets its number when the compiler knows the struct.
+3. **`x.size` with `x::Union{Nothing,Label}` holds the number,** when the union has exactly one struct and each other member is a type without fields: `Nothing`, a number, `Bool`,
+   `Char`, `String`, `Symbol` or an address. With `nothing`, the run throws `FieldError(Nothing, :size)`. A union of two structs stays open.
+4. **The type of the result is the join of the types of the fields with this name,** from only the structs that the object can be. One type gives this type, and two types give the
+   same join as the results of a call that selects its method.
+
+**The smaller points:**
+
+- When no struct that the object can be has the field, the edit is refused. When a later edit deletes the last such field, the use gets an error.
+- A field that only Julia has, such as the `size` of an array, ends the run, and no `catch` takes this end.
+- `item.size = 3` is in this step. The value must have the type of the field. Another type, and a struct that can not change, end the run without a `catch`, until numbers convert.
+- For `declares(writes, ...)`, an open write changes the whole object. A `requires` and a `provides` can read an open field.
+- `FieldError` is a type of the language, with the fields `type::DataType` and `field::Symbol`.
+- Until step 5, the answer to `rename` does not list the open uses.
+
+**The parts.** Each part ends with its test files green and one commit.
+
+- [ ] **Part 1: the compiler finds the field.** An input gives the structs that have a field with a name. The binder gives it only for the names of open uses, so a program without
+  an open use pays nothing. A question gives what a use finds in a type: the type of the result, and for an exact struct also the number of the field. A new struct with a field that
+  fits changes no answer of this question, so it checks no method again. The checker and the binder follow the four decisions.
+- [ ] **Part 2: the run.** A slot `field size` names the use in the code. The run process looks for the name in the names of the struct, and keeps the place in its table of
+  selections. It gets the read, the write, the `FieldError` and the two ends without a `catch`.
+- [ ] **Part 3: the record of a test.** A row holds the name and the struct. Its key is the answer of the question of part 1, with the number and the type of the field. Both servers keep and compare it.
+- [ ] **Part 4: each other run.** The names reach a traced run, `giulia run`, an instance with its updates, an executable and a seed. In a traced run, the old and the new program have names of their own.
+- [ ] **Part 5: the proof of the step.** The rows of section 9 without names as values come from the real server. Random edits compare the kept results with those of an empty store. The documents are up to date.
