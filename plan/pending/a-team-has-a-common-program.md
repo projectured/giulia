@@ -350,4 +350,4 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A change that a person makes in git, as a move without a command.** `giulia load` and `giulia merge` stay the way back.
 - **A message to the members** when the common program moves. A member copies when they want the newest version.
 - **A condition that is a function of the program.**
-- **The results of the store of the team in the store of a member.** This is stage 10.
+- **The results of the store of the team in the store of a member.** This is stage 10, which has [a plan of its own](the-test-results-go-with-a-version.md).

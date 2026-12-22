@@ -112,7 +112,7 @@ and 2026-12-20.
 | --- | --- | --- |
 | 1 to 3 | Agents develop the compiler, the server and the plain parts of the run process through the server. | the plain parts of the run process as a program of Giulia |
 | 4 to 6 | A live program takes an update and keeps its state, and the editor is developed from within. | none |
-| 7 to 10 | Two stores share their programs, and no copy changes what it copies. | the results that go with a version |
+| 7 to 10 | Two stores share their programs, and no copy changes what it copies. | none |
 
 Git stays the text form of a program, and a second way between two stores.
 
