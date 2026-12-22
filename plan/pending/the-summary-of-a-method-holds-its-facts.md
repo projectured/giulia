@@ -493,10 +493,16 @@ million: its source has more functions.
   needs 340 edits to come to the first state that pays. So the share of these states did not change, and the time between them did. A holder that
   searches after its answer to an edit would take this cost from the reads. This is an idea, and not in this plan.
 
-**Checked:** all 40 test files pass with 72,441 checks. Each of the six comparisons ran 8 rounds without a difference: `questions` with 5,815,770
-answers, `servers`, `store`, `conditions`, `executables` and `builds`. A copy of the server with one more check found no question that keeps an old
-number, and found the fault that was put into it. The second clone of the compiler gives the same seed. New tests in `QuestionTest.jl` count how
-many times a computation looks at a read, and which groups and cycles an edit computes.
+**Checked:** all 41 test files pass with 28,706 checks and 97.6 % of the budget. Each of the six comparisons ran 8 rounds without a difference, and
+4 more after the merge with part 1 of the closures: `questions` with 5,815,770 answers in the 8 rounds, `servers`, `store`, `conditions`,
+`executables` and `builds`. A copy of the server with one more check found no question that keeps an old number, and found the fault that was put
+into it. The second clone of the compiler gives the same seed. New tests in `QuestionTest.jl` count how many times a computation looks at a read,
+and which groups and cycles an edit computes.
+
+**The memory of two test files.** `QuestionTest` and `ExplanationTest` went over the limit of 3,500 MB after the merge, by at most 50 MB, and on
+`main` they were 12 and 100 MB below it. The memory of the questions had room for two times the first check, and the first check of the compiler
+grows with its source. So the questions start again after fewer edits now ([julia-package.md](../../documentation/package/julia/julia-package.md)),
+and `QuestionTest` makes one program with the whole compiler and not two. The two files need 2,574 and 3,052 MB.
 
 ## 15. Step 1: the design in the work
 
