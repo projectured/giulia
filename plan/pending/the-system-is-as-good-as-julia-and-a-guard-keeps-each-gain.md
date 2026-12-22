@@ -702,8 +702,10 @@ One run of each program at a load of about 13, on 2026-12-22:
 - **The instructions of a request are the least of its runs, in different states of the holder.** A request runs in a copy of the holder of the
   branch. When the holder took nearly 256 MB since its last search for free memory, each copy pays for a search of its own. With 10,000
   functions this is 100 to 450 million instructions: `list main position` needs 1,937 million without a search, and 2,185 to 2,345 million with
-  one. The state comes back after about 20 edits. The median of 3 or 5 runs in one state found or missed the search by chance.
-  Now an exact run makes 1, 2, 4, 8 and 16 edits between the runs. Two runs of one commit then differ by less than 0.1 % in most rows. The two
+  one. The median of 3 or 5 runs in one state found or missed the search by chance.
+  Now an exact run makes three edits of 125 functions before each of the five counted runs. With both corrections, 13 such edits bring the holder from
+  one search to the next one, and 5 of the 13 states have no search. 31 small edits were not enough: they left the holder in one
+  state, and all five runs had the search. Two runs of one commit then differ by less than 0.1 % in most rows. The two
   rows of an edit of an older program and the three smallest queries differ by up to 0.84 %, so their step is 1 %.
 - **A line of the counts counts only with its end.** Linux writes a line that crosses a page of the file in two parts, so a server with more than
   about 60 counts could give `instructions 4` as a count, and the next difference was then the total since its start.
@@ -791,9 +793,18 @@ without `"frame-pointer"="all"`, which each function got so that a throw can wal
 The records keep the numbers of the code before the exceptions. The session of the exceptions takes the attribute away, because no code on `main`
 walks through the calls yet.
 
-**A finding for a round:** after an edit of 100 functions of another branch, each request on `main` needs 26.5 million instructions more, until the
-next edit of `main`: `show main wrap` needs 29.0 million in place of 2.5. A request most likely reads the new rows of the store again each time,
-because only an edit moves the holder. The row "`show main wrap` after an edit of 100 functions of another branch" keeps this number.
+**Findings for a round:**
+
+- **A copy of the holder searches in place of the holder.** In 8 of 13 states of the holder, each `list` with a text, `show` and `set --whole`
+  of a program with 10,000 functions pays about 400 million instructions more, a fifth of its cost. The holder forgets the result of
+  the copy, so the next request pays again. A search of the holder itself, while it waits for a request, would pay once.
+- **The compiler needs more than its share for a larger source.** The compiler with both corrections needs 5,317 million instructions for the
+  source of 2bb1785, which has 792,267 bytes, and 6,816 million for its own source of 928,290 bytes: 28 % more for 17 % more text.
+  With the source of 2bb1785, the facts and the exceptions cost 1.8 %. The row of its own source grows with each feature, so the row "the compiler as a
+  file compiles its source of 2bb1785" shows the cost of the compiler alone.
+- **A query reads the edits of another branch again each time.** After an edit of 100 functions of another branch, each
+  request on `main` needs 26.5 million instructions more, until the next edit of `main`: `show main wrap` needs 29.0 million in place of 2.5. A request most likely reads the new rows of the store again each time,
+  because only an edit moves the holder. The row "`show main wrap` after an edit of 100 functions of another branch" keeps this number.
 
 **The owner decided on 2026-12-22:** "wait for the correction, then measure again and land". After the exact run with the exceptions:
 "wait for both corrections, then measure again and land". The two corrections are that of the facts and that of the frame pointer.

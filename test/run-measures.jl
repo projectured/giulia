@@ -123,18 +123,22 @@ measure_run!(action, samples, server, index, warm_count) = index > warm_count ? 
 """
 The median of the times of a request, and the least of its instructions. A request runs in a copy of the holder of the branch, and the copy pays for a
 search for free memory when the holder took nearly 256 MB since its last search. With 10,000 functions, a search costs 100 to 450 million
-instructions, and 20 edits bring the holder back to the same state. So the least is the cost of the request without a search.
+instructions. So the least is the cost of the request without a search.
 """
 make_request_results(name, samples::RequestSamples) =
     [make_median_result(name, samples.times), make_least_result("$name, instructions", samples.instructions)]
 
 """
-Bring the holder of `main` into another state before the counted run with a number, with 1, 2, 4, 8 and 16 edits of `wrap`. Without it, all runs of
-an exact run can have the state in which each copy pays for a search. A run of the times has more runs, and its instructions stop no land.
+Bring the holder of `main` into another state before the counted run with a number: three edits, each of which gives 125 functions `work_` of the
+program another number. With 10,000 functions, 13 such edits bring the holder from one search to the next one, and in 5 of these 13 states `list` with
+a text has no search. So the 15 edits of five counted runs meet a state without a search. Small edits do not move the holder enough: 31 edits of
+`wrap` left it in one state. A run of the times needs no such edit, because its instructions stop no land.
 """
-function move_holder(server::CountedServer, number)
+function move_holder(server::CountedServer, number, program)
     IS_EXACT && number > 0 || return
-    foreach(edit -> send_edit(server.folder, "set"; input = make_edit(2000 + 100number + edit)), 1:2^(number - 1))
+    texts = [found.match for found in eachmatch(r"function work_(\d+)\(.*?\nend\n"s, program) if 5000 <= parse(Int, found[1]) < 5125]
+    isempty(texts) && return
+    foreach(edit -> send_edit(server.folder, "set"; input = replace(join(texts), r" \+ \d+\n" => " + $edit\n")), 3number-2:3number)
 end
 
 # The commands of an agent.
@@ -274,7 +278,7 @@ function measure_reports(label, program)
             occursin("\"first_difference\": {\"call\": \"wrap(", answer) || push!(CHECK_FAILURES, "a report names another call: $(first(answer, 500))")
         end
         for index in 1:warm_count+counted_count
-            move_holder(server, index - warm_count)
+            move_holder(server, index - warm_count, program)
             send_edit(server.folder, "set"; input = make_edit(1000 + index))
             send_edit(server.folder, "set"; input = make_edit(-index))
             if index == 1
@@ -320,7 +324,7 @@ function measure_late_edits(edit_count)
         samples = RequestSamples()
         warm_count, counted_count = OTHER_RUNS
         for index in 1:warm_count+counted_count
-            move_holder(server, index - warm_count)
+            move_holder(server, index - warm_count, REACHING_PROGRAM)
             from = PROGRAM_NUMBERS[server.folder]
             foreach(number -> send_edit(server.folder, "set"; input = "function work_2(x::Int)\n    return x + $(100index + number)\nend"), 1:edit_count)
             measure_run!(() -> send_edit(server.folder, "set"; input = make_edit(1000 + index), from), samples, server, index, warm_count)
@@ -393,7 +397,7 @@ function measure_queries()
         foreach(index -> measure_run!(() -> run_command(server.folder, "show", "main", "wrap"), late_samples, server, index, warm_count), 1:warm_count+counted_count)
         send_edit(server.folder, "set"; input = make_edit(1000))
         for index in 1:warm_count+counted_count
-            move_holder(server, index - warm_count)
+            move_holder(server, index - warm_count, CALLERS_PROGRAM)
             for (query, query_samples) in zip(queries, samples)
                 answer = measure_run!(() -> run_command(server.folder, query...), query_samples, server, index, warm_count)
                 occursin("\"error\"", answer) && push!(CHECK_FAILURES, "a query has an error: $(first(answer, 500))")
@@ -412,7 +416,7 @@ function measure_whole_texts()
         shows, sets = RequestSamples(), RequestSamples()
         warm_count, counted_count = OTHER_RUNS
         for index in 1:warm_count+counted_count
-            move_holder(server, index - warm_count)
+            move_holder(server, index - warm_count, CALLERS_PROGRAM)
             text = measure_run!(() -> run_command(server.folder, "show", "main"), shows, server, index, warm_count)
             changed = replace(text, r"if position < \d+" => "if position < $(1000 + index)"; count = 1)
             answer = measure_run!(() -> send_edit(server.folder, "set", "--whole"; input = changed), sets, server, index, warm_count)
@@ -683,6 +687,15 @@ end
 
 measure_instances() = [measure_instance_requests(100); measure_instance_requests(1000); measure_instance_memory(); measure_code_edits()]
 
+const FIXED_COMMIT = "2bb1785"
+
+"The source of the compiler in a commit as one text, in the order that this commit gives its files."
+function read_compiler_source(commit)
+    read_committed(path) = read(`git -C $PROJECT show $commit:$path`, String)
+    files = match(r"const FILES = \[(.*?)\]"s, read_committed("src/CompilerInJulia.jl"))[1]
+    return join((read_committed("compiler/$(found[1]).gl") for found in eachmatch(r"\"(\w+)\"", files)), "\n")
+end
+
 """
 The measures of the executables: the size and the start of a file that only gives a number, the first build of the compiler, a build after an edit,
 the compiler as a file, and the highest version of the C library.
@@ -738,6 +751,11 @@ function measure_executables()
         output, counts = count_command(`$compiler $input`)
         push!(results, MeasureResult("the compiler as a file compiles its source, instructions", counts["instructions"]))
         push!(results, MeasureResult("the compiler as a file compiles its source, largest memory", counts["largest_kB"]))
+        # Its own source grows with each feature, so the source of one commit shows the cost of the compiler alone.
+        fixed_input = joinpath(folder, "fixed.gl")
+        write(fixed_input, read_compiler_source(FIXED_COMMIT))
+        fixed_counts = last(count_command(`$compiler $fixed_input`))
+        push!(results, MeasureResult("the compiler as a file compiles its source of $FIXED_COMMIT, instructions", fixed_counts["instructions"]))
         compiled_program = compile_program(CompilerInJulia.SOURCE * COMPILE_TEXT)
         expected = only(run_calls(compiled_program, [("compile_text", CompilerInJulia.SOURCE)]; memory_limit = 2^32))
         expected.outcome == Giulia.passed || error("the code of the tests gave $(expected.outcome): $(expected.text)")

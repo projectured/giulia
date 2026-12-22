@@ -116,6 +116,7 @@ the `set` of this edit, instructions	instructions	exact		0.5 %	16_017_558
 a build without an edit	ms	time		10 %		
 a build without an edit, instructions	instructions	exact		0.5 %	464_951_089	
 the compiler as a file compiles its source, instructions	instructions	exact		0.5 %	5_221_171_939	
+the compiler as a file compiles its source of 2bb1785, instructions	instructions	exact		0.5 %	5_221_171_939	
 the compiler as a file compiles its source, largest memory	kB	exact		2 % 512	303_584	
 the compiler as a file compiles its source	ms	time		10 %		
 the compiler as a file, against the code of the tests	ratio	time	1.05	10 %		
