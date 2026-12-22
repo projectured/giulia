@@ -111,12 +111,15 @@ digraph plan_map_progress {
   Y2 [label="2 · budget\n(in work)", group=Y];
   U1 [label="1 · probe\n(in work)", group=U];
 
+  P1 [label="1 · converter\n1 of 3 parts done\n(part 2 in work)", group=P];
+  J3 [label="3 · keywords,\ninvoke\n(in work)", group=J];
+
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   S1 [label="1 · probe\n(can start now)", group=S];
-  P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
-  J3 [label="3 · keywords,\ninvoke\n(can start now)", group=J];
   J4 [label="4 · two kinds\nof numbers\n(can start now)", group=J];
+  A4 [label="4 · texts, print\n(part 1 of 5\ncan start now)", group=A];
+  A5 [label="5 · library\n(part 1 of 3\ncan start now)", group=A];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
@@ -130,8 +133,6 @@ digraph plan_map_progress {
   C6 [label="6 · proof", group=C];
   A2 [label="2 · values\n5 of 7 parts done", group=A];
   A3 [label="3 · arguments\nparts 1 to 4 done", group=A];
-  A4 [label="4 · texts, print", group=A];
-  A5 [label="5 · library", group=A];
   A6 [label="6 · proof", group=A];
   D2 [label="2 · open uses", group=D];
   D3 [label="3 · names\nas values", group=D];

@@ -1037,9 +1037,9 @@ total = sum(item.size for item in items)
 | `library/text.gl` | `isempty`, `strip`, `split`, `startswith`, `join`, `lowercase`, `occursin`, `replace`, `endswith`, `nextind`, `rstrip`, `lpad`, `rpad`, `uppercase`, `isdigit`, `isletter`, `repeat` |
 | `library/number.gl` | `max`, `min`, `clamp`, `abs`, `ceil`, `floor`, `mod`, `mod1`, `divrem`, `fld`, `cld`, `isodd`, `iseven`, `sign` |
 | `library/array.gl` | `first`, `last`, `collect`, `in`, `vcat`, `append!`, `eachindex`, `deleteat!`, `insert!`, `reverse`, `fill`, `zeros`, `popfirst!`, `pushfirst!`, `only`, `resize!`, `empty!` |
-| `library/function.gl` | `any`, `all`, `foreach`, `sum`, `filter`, `map`, `findfirst`, `count`, `maximum`, `minimum`, `findlast`, `reduce`, `foldr`, `something`, `get` |
+| `library/function.gl` | `any`, `all`, `foreach`, `sum`, `filter`, `map`, `findfirst`, `count`, `maximum`, `minimum`, `findlast`, `reduce`, `foldr`, `something` |
 | `library/order.gl` | `sort!`, `sort`, `sortperm`, `unique`, `unique!`, `searchsortedlast`, `argmin`, `issorted` |
-| `library/dictionary.gl` | [part 4 of step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) |
+| `library/dictionary.gl` | `get`, `get!`, `haskey` and the others of [part 4 of step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) |
 
 **Two comparisons show that a function is right:**
 
@@ -1075,4 +1075,5 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   nothing for the first one.
 - [ ] **Part 5.3: the list is complete.** *Done when* the converter finds no missing function in the methods of the cells and of the thin chain. *Needs* part 2 of the converter, and the parts above.
 
-**What the cells need:** their 15 functions of parts 5.1 and 5.2, and part 4.4 for the 47 checks with a print.
+**What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
+need part 4.4 too.

@@ -988,7 +988,8 @@ call that it leaves. An exception that only one of the two runs has is a differe
    comes later with `showerror(io, exception)`, when the language has its own print
    ([plan A](the-language-gets-the-values-of-julia.md)). **Rejected:** an `ErrorException` with the text. The run process then needs a table with the names, and a rename must
    run each test again that can read such a text.
-   **Open, and no plan has it:** a text with names makes a kept result of a test depend on names, also the print of a struct in the program. One solution must serve both.
+   **The record of the names:** a text with names makes a kept result of a test depend on names, also the print of a struct in the program. One solution serves both: the record of a test holds each name that a print gave,
+   in [the design of the print](the-language-gets-the-values-of-julia.md#print), part 4.4 of plan A.
 
 ## 18. The design of step 4
 
