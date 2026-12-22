@@ -82,10 +82,10 @@
 <!-- T7 -->
 <g id="node5" class="node">
 <title>T7</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M588.03,-260.28C588.03,-260.28 463.38,-260.28 463.38,-260.28 457.38,-260.28 451.38,-254.28 451.38,-248.28 451.38,-248.28 451.38,-223.14 451.38,-223.14 451.38,-217.14 457.38,-211.14 463.38,-211.14 463.38,-211.14 588.03,-211.14 588.03,-211.14 594.03,-211.14 600.03,-217.14 600.03,-223.14 600.03,-223.14 600.03,-248.28 600.03,-248.28 600.03,-254.28 594.03,-260.28 588.03,-260.28"/>
+<path fill="#f7d3e3" stroke="#a83f6f" stroke-width="1.6" d="M588.03,-260.28C588.03,-260.28 463.38,-260.28 463.38,-260.28 457.38,-260.28 451.38,-254.28 451.38,-248.28 451.38,-248.28 451.38,-223.14 451.38,-223.14 451.38,-217.14 457.38,-211.14 463.38,-211.14 463.38,-211.14 588.03,-211.14 588.03,-211.14 594.03,-211.14 600.03,-217.14 600.03,-223.14 600.03,-223.14 600.03,-248.28 600.03,-248.28 600.03,-254.28 594.03,-260.28 588.03,-260.28"/>
 <text xml:space="preserve" text-anchor="middle" x="525.7" y="-245.51" font-family="Helvetica,sans-Serif" font-size="11.00">Tools 7 · the comparison</text>
 <text xml:space="preserve" text-anchor="middle" x="525.7" y="-232.01" font-family="Helvetica,sans-Serif" font-size="11.00">with agents</text>
-<text xml:space="preserve" text-anchor="middle" x="525.7" y="-218.51" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="525.7" y="-218.51" font-family="Helvetica,sans-Serif" font-size="11.00">(waits for the owner)</text>
 </g>
 <!-- T6&#45;&gt;T7 -->
 <g id="edge9" class="edge">
