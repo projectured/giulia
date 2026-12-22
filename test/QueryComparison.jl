@@ -101,13 +101,16 @@ function compare_uses(checked)
         slot = get_thing_slot(program, method)
         # A type without a thing has no exact name, so the name of a method can mean more than one.
         found = Set(entry.slot for use in ask_query(find_uses, checked, [exact(method)]).uses if use.thing == shown(method) for entry in use.definitions)
-        calls(user) = checked.checks[get_thing_slot(program, user)] isa FunctionCheck && slot in checked.checks[get_thing_slot(program, user)].called_slots
+        reaches(user, part) = (check = checked.checks[get_thing_slot(program, user)]; check isa FunctionCheck && (part in check.called_slots || part in check.value_slots))
+        calls(user) = reaches(user, slot)
         callers = Set(shown(user) for user in definitions if calls(user))
         shown_callers = describe_thing(checked, method).callers
         Set(shown_callers) == callers && allunique(shown_callers) || error("$(exact(method)) has the callers $callers, and `show` gives $shown_callers")
         issubset(callers, found) || error("$(exact(method)) has the callers $callers, and the uses are $found")
-        # Without an error, the checker knows each method. A call in code that never runs calls none, and only a function with one method finds it.
-        others = [user for user in definitions if shown(user) in found && !calls(user)]
+        # Without an error, the checker knows each method. A method can have the function as a value and not call it. A call in code that never runs
+        # calls none, and only a function with one method finds it.
+        value_slot = "type Typeof{$(program.contents[method].definition.name)}"
+        others = [user for user in definitions if shown(user) in found && !calls(user) && !reaches(user, value_slot)]
         is_only_method = !any(other -> other != method && program.contents[other].definition.name == program.contents[method].definition.name &&
                                        program.contents[other].definition isa FunctionDefinition, definitions)
         can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
