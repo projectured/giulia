@@ -489,7 +489,8 @@ operations in their programs too, where the kind makes programs, and none of the
 5. *`isless` of two numbers of one type, two characters and two `Bool`* came with this step, because an own `isless` of a struct compares its fields with it.
 6. *An operator with a written negative exponent,* `color ^ -1`, is refused. Julia calls `inv` there, and Giulia has no `inv`.
 7. *In git,* the line of an own method in the file `numbers` starts with the name of the function: `==(12, 12) v5t8q1x4zn`.
-8. *`uses` and the callers of an own method* come from the answers of the checker, because the text `a + b` names no method. They go through the made slots, so `uses` of `==(Color, Color)` finds `a != b`.
+8. *`uses` and the callers of an own method* come from the answers of the checker, because the text `a + b` names no method. They go through the methods that the compiler makes, so `uses` of `==(Color, Color)` finds `a != b`. The field
+   `callers` names no function that selects the method only when it runs, as before this step.
 9. *A small merge* of an own method, `giulia merge alice main --only '==(Color, Color)'`, brings its group and not the function, which each program has.
 
 **Faults of `main` that the work found, and that are corrected:**
@@ -498,6 +499,14 @@ operations in their programs too, where the kind makes programs, and none of the
 - A default value that calls a function, such as `f(x::Int = large(2))`, gave code that LLVM refused, when another function with a copy of its body called `large` too.
 - The server in Julia did not name a function that calls itself as one of its callers.
 - `giulia explain` stopped with an error when the way to the difference goes through a function that the compiler makes, such as that of a default value.
+- A call that selects the default constructor of a struct when it runs, such as `Row(a)` with a value of an open type, named the struct as the obstacle. When the error is in the type of a field, such as `Union{Paint,Oil}` with a
+  wrong `Paint`, the struct itself has no error, and the answer was "a fault in the server". Now the obstacle is `Paint`.
+- The reader took `Base.:==(a, b)` for the function `==`, where Julia reads `:=` and `=`.
+
+**The merge with the open types of [plan B](a-call-selects-its-method-when-the-program-runs.md)** gave the random programs own operations and open types together. The arguments of an own operation have exact types, because an operation with a
+value of an open type waits for step 5. The random edits can make a function that calls itself again, and this found two faults: the one with the default constructor above, and a circle of calls that goes through an operator of the language,
+such as an `isless` that uses `a > b`. The error of such a circle now belongs to `isless`, and each caller of `a > b` names `isless` as its obstacle. One seed of 70 shows a limit that `main` has too: of two methods with an error that a call can
+select, the compiler names the first one in the order of the random numbers. The plan [the compiler names all](the-compiler-names-all-and-never-picks-one.md) corrects it.
 
 **What stays out until a later step:** an operation with a value of an open type (step 5), two kinds of numbers (step 4), `hasmethod(length, …)`, which needs a function as a value, and `NAME[]` with a constant.
 
