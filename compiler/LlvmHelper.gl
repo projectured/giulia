@@ -501,9 +501,9 @@ function write_remove_element_helper()
 "])
 end
 
-# Let an array start at its second element. The code read the first element, and its place holds 0. The number of the elements is already the new
-# one. LLVM knows the size, so only one of the two ways stays. An element of 0 bytes, or of a size that is no multiple of 8 bytes, has no place
-# for the number of the dropped elements, so there the other elements move.
+# Let an array start at its second element. The code read the first element, and its place holds no pointer. The number of the elements is already
+# the new one. LLVM knows the size, so only one of the two ways stays. An element of 0 bytes, or of a size that is no multiple of 8 bytes, has no
+# place for the number of the dropped elements, so there the other elements move.
 function write_drop_first_helper()
     return combine_texts(["define internal void @drop_first(ptr %table, ptr %array, i64 %size) alwaysinline #0 {
   %rest = and i64 %size, 7

@@ -1,19 +1,29 @@
 # How long do one `push!` and one `popfirst!` take in Giulia and in stock Julia, for a queue of some items? Both run the same text of a program.
 #
-# The time of a pair is the difference of a call with many pairs and of a call with none, so it has no start of a process. The least of 5 calls counts.
+# The time of a pair is the difference of a call with many pairs and of a call with none, so it has no start of a process. The least time of each
+# call in all rounds counts, and the two systems take turns, because other work on the machine slows both. Stock Julia runs in a plain process of its own: in the process of the
+# tests, the same text needs 3 times as long.
 #
 # Run: julia --startup-file=no --project probe/drop-first-items-times.jl
-include(joinpath(@__DIR__, "..", "test", "Setup.jl"))
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
-foreach(name -> delete!(ENV, name), ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
-
-const PAIRS = 50_000_000
+const IS_STOCK = ARGS == ["stock"]
+const PAIRS, ROUNDS = 10_000_000, 30
+const COUNTS = (1, 10, 1000, 100_000)
 # Each type of an item, its definition, a value of it that a number gives, and a number that a value of it gives.
 const ITEMS = [("Int", "", "number", "item"),
                ("Pair2", "struct Pair2\nname::String\nvalue::Int\nend", "Pair2(\"name\", number)", "item.value"),
                ("Four", "struct Four\na::Int\nb::Int\nc::Int\nd::Int\nend", "Four(number, 1, 2, 3)", "item.a")]
+# The text of an argument is the number of the items and the number of the pairs.
 const PROGRAM = join(("""
     $definition
+    function use_queue$(place)!(items::Vector{$type}, count::Int)
+        sum = 0
+        for number in 1:count
+            push!(items, $make)
+            item = popfirst!(items)
+            sum = sum + $read
+        end
+        return sum
+    end
     function run_queue$place(text::String)
         parts = [0, 0]
         part = 1
@@ -29,31 +39,51 @@ const PROGRAM = join(("""
         for number in 1:parts[1]
             push!(items, $make)
         end
-        sum = 0
-        for number in 1:parts[2]
-            push!(items, $make)
-            item = popfirst!(items)
-            sum = sum + $read
-        end
-        return make_number_text(sum + length(items))
+        return make_number_text(use_queue$(place)!(items, parts[2]) + length(items))
     end
     """ for (place, (type, definition, make, read)) in enumerate(ITEMS)))
 
-"The least time of a pair in ns, from the time of a call with a text."
-find_time(call, count, pairs) = (find_least(text) = minimum(_ -> @elapsed(call(text)), 1:5); (find_least("$count $pairs") - find_least("$count 0")) / pairs * 1e9)
-
-const COMPILED, IN_JULIA = compile_program(TEXT_FUNCTIONS * PROGRAM), define_in_julia(PROGRAM; known = TEXT_MODULE)
-function call_giulia(name, text)
-    (result,) = run_calls(COMPILED, [name => text]; time_limit = 100.0, memory_limit = 2^32)
-    result.outcome == Giulia.passed || error(result.text)
-    return result.text
+if IS_STOCK
+    make_number_text(number) = string(number)
+    Core.eval(Main, Meta.parseall(PROGRAM))
+    call(name, text) = Base.invokelatest(Base.invokelatest(getglobal, Main, Symbol(name)), text)
+else
+    include(joinpath(@__DIR__, "..", "test", "Setup.jl"))
+    load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
+    foreach(name -> delete!(ENV, name), ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
+    const COMPILED = compile_program(TEXT_FUNCTIONS * PROGRAM)
+    function call(name, text)
+        (result,) = run_calls(COMPILED, [name => text]; time_limit = 100.0, memory_limit = 2^32)
+        result.outcome == Giulia.passed || error(result.text)
+        return result.text
+    end
 end
-call_julia(name, text) = Base.invokelatest(Base.invokelatest(getglobal, IN_JULIA, Symbol(name)), text)
 
-println("type    items in the queue   Giulia ns   Julia ns   Giulia / Julia")
-for (place, (type,)) in enumerate(ITEMS), count in (0, 1, 10, 1000, 100_000)
-    name = "run_queue$place"
-    call_giulia(name, "$count 1000") == call_julia(name, "$count 1000") || error("another result")
-    own, julia = find_time(text -> call_giulia(name, text), count, PAIRS), find_time(text -> call_julia(name, text), count, PAIRS)
-    println(rpad(type, 8), lpad(count, 18), lpad(round(own; digits = 2), 12), lpad(round(julia; digits = 2), 11), lpad(round(own / julia; digits = 2), 17))
+"The sum of the results, which is the same in both systems, and for each type and each number of items the time with no pair and with many, in ns."
+function measure_round()
+    sum, times = 0, Float64[]
+    for place in eachindex(ITEMS), count in COUNTS
+        name = "run_queue$place"
+        sum += parse(Int, call(name, "$count 1000"))
+        push!(times, @elapsed(call(name, "$count 0")) / PAIRS * 1e9, @elapsed(call(name, "$count $PAIRS")) / PAIRS * 1e9)
+    end
+    return [sum; times]
+end
+
+if IS_STOCK
+    println(join(measure_round(), ' '))
+else
+    rounds = map(1:ROUNDS) do _
+        stock = parse.(Float64, split(readchomp(`$(Base.julia_cmd()[1]) --startup-file=no $(@__FILE__) stock`)))
+        measure_round() => stock
+    end
+    all(((own, stock),) -> own[1] == stock[1], rounds) || error("the two systems give other results")
+    own, stock = map((first, last)) do side
+        least = minimum(stack(side.(rounds)); dims = 2)
+        return least[3:2:end] - least[2:2:end]
+    end
+    println("type    items in the queue   Giulia ns   Julia ns   Giulia / Julia")
+    for (index, (count, (type,))) in enumerate(Iterators.product(COUNTS, ITEMS))
+        println(rpad(type, 8), lpad(count, 18), (lpad(round(value; digits = 2), 12) for value in (own[index], stock[index], own[index] / stock[index]))...)
+    end
 end
