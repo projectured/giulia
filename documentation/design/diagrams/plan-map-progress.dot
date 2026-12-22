@@ -86,35 +86,39 @@ digraph plan_map_progress {
   G3 [label="3 · programs", group=G];
   G4 [label="4 · other\nmeasures", group=G];
 
+  // done only on a branch
+  node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  Y5 [label="5 · two counts of\nthe comparisons\n(done on a branch)", group=Y];
+  Z2 [label="2 · a test\nruns again\n(done on a branch)", group=Z];
+  Q2 [label="2 · origin of each\ndefinition\n(done on a branch)", group=Q];
+  V3 [label="3 · change\nof places\n(done on a branch)", group=V];
+  F4 [label="4 · it ends\n(done on a branch)", group=F];
+
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  Y6 [label="6 · night run\n(in work)", group=Y];
+  H5 [label="5 · proof\n(in work)", group=H];
+  K6 [label="6 · server\nof the agents\n(in work)", group=K];
+  W3 [label="3 · memory of C\n(in work)", group=W];
   B2 [label="2 · abstract types\n5 of 6 parts done\n(in work)", group=B];
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
-  C3 [label="3 · exceptions\n2 of 6 parts done\n(part 3 in work)", group=C];
-  F4 [label="4 · it ends\nbuilt, not landed\n(in work)", group=F];
+  C3 [label="3 · exceptions\n2 of 6 parts done\n(part 3 is built)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
-  Y5 [label="5 · two counts of\nthe comparisons\n(in work)", group=Y];
-  T7 [label="7 · comparison\nwith agents\n(in work)", group=T];
   U1 [label="1 · probe\n(in work)", group=U];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   I1 [label="1 · two kinds\nof tables\n(can start now)", group=I];
   S1 [label="1 · probe\n(can start now)", group=S];
-  Q2 [label="2 · origin of each\ndefinition\n(can start now)", group=Q];
-  Z2 [label="2 · a test\nruns again\n(can start now)", group=Z];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
-  K6 [label="6 · server\nof the agents\n(can start now)", group=K];
-  H5 [label="5 · proof\n(can start now)", group=H];
-  V3 [label="3 · change\nof places\n(can start now)", group=V];
-  W3 [label="3 · memory of C\n(can start now)", group=W];
   J2 [label="2 · brackets and\noperations\n(can start now)", group=J];
   J3 [label="3 · keywords,\ninvoke\n(can start now)", group=J];
   J4 [label="4 · two kinds\nof numbers\n(can start now)", group=J];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  T7 [label="7 · comparison\nwith agents\n(100 runs: owner)", group=T];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -204,7 +208,6 @@ digraph plan_map_progress {
   S3 [label="3 · guard", group=S];
   G6 [label="6 · guard of\neach day", group=G];
   G7 [label="7 · rounds to\nthe target", group=G];
-  Y6 [label="6 · night run", group=Y];
 
   // the order of the rows
   { rank=same; edge [style=invis];
