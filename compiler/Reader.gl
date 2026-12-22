@@ -384,7 +384,7 @@ function check_definition!(reading::Reading, node::Node)
     check_name!(reading, node.name, node.line)
     check_condition_name!(reading, node.name, node.line)
     name = get_text(reading.names, node.name)
-    if node.name >= FIRST_TYPE && node.name <= LAST_TYPE || node.name >= FIRST_DEFINED_TYPE && node.name <= LAST_DEFINED_TYPE
+    if node.name >= FIRST_TYPE && node.name <= LAST_C_TYPE || node.name >= FIRST_DEFINED_TYPE && node.name <= LAST_DEFINED_TYPE
         add_error!(reading, node.line, combine_texts([name, " is a type of the language"]))
     elseif node.name >= FIRST_VALUE && node.name <= LAST_VALUE
         add_error!(reading, node.line, combine_texts([name, " is a value of the language"]))
@@ -408,7 +408,7 @@ end
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
 function check_supertype!(reading::Reading, node::Node)
     supertype = get_supertype(node)
-    if supertype != NAME_ANY && supertype >= FIRST_TYPE && supertype <= LAST_TYPE
+    if supertype != NAME_ANY && supertype >= FIRST_TYPE && supertype <= LAST_C_TYPE
         message = combine_texts([get_text(reading.names, supertype), " is no abstract type, so it can not be a supertype"])
         add_error!(reading, node.children[1].line, message)
     elseif supertype != NAME_ANY
@@ -494,6 +494,9 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
         add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
     elseif name >= NAME_VECTOR && name <= LAST_TYPE && name != NAME_NOTHING
         add_error!(reading, line, combine_texts(["`", text, "` is a part of a type, so it can not be a variable"]))
+    elseif name >= FIRST_C_TYPE && name <= LAST_C_TYPE
+        # The reader puts the type into the place of this name, so a variable with the name would have no use.
+        add_error!(reading, line, combine_texts(["`", text, "` is a type of the language, so it can not be a variable"]))
     elseif name >= FIRST_VALUE && name <= LAST_VALUE
         add_error!(reading, line, combine_texts(["`", text, "` is a value of the language, so it can not be a variable"]))
     end

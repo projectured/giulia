@@ -64,7 +64,7 @@ const NAME_NOTHING = 51                    # a value; as a type, it is what a fu
 const NAME_CVOID = 52                      # what a C function gives that gives no value
 const LAST_TYPE = 52
 
-const FIRST_C_TYPE = 53                    # the names of C for a type, from `Cint` on; `get_c_meaning` has their types
+const FIRST_C_TYPE = 53                    # the names of C for a type, right after the types; `get_c_meaning` has their types
 const LAST_C_TYPE = 66
 
 const FIRST_DEFINED_TYPE = 67              # the types whose definitions the compiler makes, as `Core` of Julia has them

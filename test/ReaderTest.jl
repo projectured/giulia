@@ -90,6 +90,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("struct A\n x::Dict{Int}\nend", 2, "a type is")
         @test is_rejected("struct A\n x::Int\n x::Bool\nend", 3, "two fields")
         @test is_rejected("struct Int\nend", 1, "is a type of the language")
+        @test is_rejected("struct A <: Cint\nend", 1, "no abstract type")
     end
 
     @testset "a method inside its struct is a definition of its own" begin
@@ -135,13 +136,18 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     end
 
     @testset "a name means the same as in Julia" begin
-        for name in ("+", "eval", "include", "Int", "Vector", "Int32")
+        for name in ("+", "eval", "include", "Int", "Vector", "Int32", "Cint")
             @test any(error -> error.line == 1, find_read_errors("function $name(x::Int)\n return 1\nend"))
         end
         for name in ("_", "__", "ccall", "cglobal", "var\"a b\"")
             @test !isempty(find_read_errors("function $name(x::Int)\n return 1\nend"))
             @test !isempty(find_read_errors("function f($name::Int)\n return 1\nend"))
             @test !isempty(find_read_errors(in_function("$name = 1\nreturn 1")))
+        end
+        for name in ("Cint", "Cdouble")
+            @test is_rejected("struct $name\nend", 1, "$name is a type of the language") && is_rejected("const $name = 1", 1, "$name is a type of the language")
+            @test is_rejected("function f($name::Int)\n return 1\nend", 1, "`$name` is a type of the language, so it can not be a variable")
+            @test is_rejected(in_function("$name = 1\nreturn 1"), 2, "`$name` is a type of the language, so it can not be a variable")
         end
         for name in ("push!", "length", "error", "div", "codeunit")
             @test is_rejected("function $name(x::Int)\n return 1\nend", 1, "$name is a function of the language")
