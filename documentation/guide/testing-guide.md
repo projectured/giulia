@@ -20,7 +20,7 @@ Run the smallest set of files that covers the change first.
 
 `julia --project test/runtests.jl` runs them all, and `julia --project test/runtests.jl StoreTest BinderTest` runs two of the files.
 `Pkg.test()` runs the same file. The exit code is 1 when a file did not pass, and 2 when a name is no test file. The answer has one line for each
-file that passed. For each other one, it has the tests that did not pass:
+file that passed, and under it a line for each test that this machine can not run. For each other one, it has the tests that did not pass:
 
 ```
 StoreTest            16,918 checks         3.2 s    0.9 %
@@ -36,7 +36,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the 40 files, and says which 13 need the setting `copy limit=0`. These tests say which
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the 41 files, and says which 13 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
@@ -87,6 +87,7 @@ A test file starts with the names of the helper files that it uses, for example
 |---|---|
 | `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
 | `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl` | the texts of programs, and pieces of text for each place of a definition |
+| `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
@@ -147,6 +148,9 @@ Some kinds of tests are special:
   `GIULIA_EXECUTABLES`, the comparison `executables` writes each file and each call into a folder, and
   [executables-in-container.sh](../../probe/executables-in-container.sh) runs these calls again in a container of `podman`.
   [executable-measures.jl](../../probe/executable-measures.jl) builds the compiler as a file and measures the build, the size and the speed.
+- **A window:** a program opens a window of SDL2, draws, reads its pixels and takes an event out of the queue. A test of the program in the server, an
+  executable and stock Julia give the same pixels ([WindowTest.jl](../../test/WindowTest.jl)). It uses the driver `dummy` of SDL, so it needs no
+  screen.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ## The random comparisons
@@ -254,5 +258,5 @@ The tests of the holders and of the instances also set variables of the server, 
 - The tests need Julia, because the helpers compare each result with stock Julia, and because the Julia package builds the server for them.
   Steps 4 and 5 of [the plan](../../plan/pending/the-system-needs-no-julia.md) change this.
 - A test file can not run inside the store as a program of the language yet.
-- A machine where `bwrap` can not make a container skips the container test of `BuildTest`.
+- A machine where `bwrap` can not make a container skips the container test of `BuildTest`, and a machine without `libSDL2-2.0.so.0` skips `WindowTest`.
 - A machine that can not count instructions checks no budget of the test files.
