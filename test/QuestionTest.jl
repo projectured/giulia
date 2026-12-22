@@ -397,6 +397,80 @@ end
     @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.items", "Counter.total"])
 end
 
+@testset "a text is an object that a result and a new value can hold, and that no write changes" begin
+    source = """
+        struct Label
+            text::String
+            size::Int
+        end
+        mutable struct Page
+            title::String
+            size::Int
+        end
+        function get_title(page::Page, title::String)
+            return page.title
+        end
+        function choose(page::Page, title::String)
+            if page.size > 0
+                return title
+            end
+            return "empty"
+        end
+        function make_label(page::Page, title::String)
+            return Label(title, page.size)
+        end
+        function make_titles(page::Page, title::String)
+            return [page.title, title]
+        end
+        function make_text(page::Page, title::String)
+            bytes = UInt8[]
+            push!(bytes, codeunit(title, 1))
+            return String(copy(bytes))
+        end
+        function set_title!(page::Page, title::String)
+            page.title = title
+            return nothing
+        end
+        function clear_first!(items::Vector{Any})
+            first = items[1]
+            if first isa Page
+                first.title = ""
+            end
+            return nothing
+        end
+        function clear!(page::Page, title::String)
+            items = Any[]
+            push!(items, page)
+            push!(items, title)
+            clear_first!(items)
+            return items
+        end
+        function is_same(page::Page, title::String)
+            return objectid(title) == objectid(page.title)
+        end
+        """
+    program = ask_about(source)
+    "The summary of a method with a page and a title: the changed objects of the arguments, and what the result can be and hold."
+    function read_objects(name)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "$name(Page, String)"))
+        return (summary.changed, summary.given, summary.held)
+    end
+    page, title, page_parts = 1, 2, 1 << 31
+    @test read_objects("get_title") == (0, page_parts, 0)
+    # A written text is a part of the program, and no value of the run.
+    @test read_objects("choose") == (0, title, 0)
+    @test read_objects("make_label") == (0, 0, title)
+    @test read_objects("make_titles") == (0, 0, page_parts | title)
+    # `String(copy(bytes))` makes a new text, which holds nothing.
+    @test read_objects("make_text") == (0, 0, 0)
+    # A write changes the page, and not its title.
+    @test read_objects("set_title!") == (page, 0, 0)
+    @test read_objects("clear!") == (page, 0, page | page_parts | title)
+    # The number of a text comes from its bytes, so `objectid` of a text changes nothing.
+    @test read_objects("is_same") == (0, 0, 0)
+    @test Compiler.read_fact_value(get_answer(program, Compiler.ASK_READS_ONLY, "is_same(Page, String)")) == Compiler.FACT_YES
+end
+
 @testset "the exception of a `catch` can be each object that its method reaches" begin
     source = """
         mutable struct Counter
@@ -459,9 +533,9 @@ end
     # The result is the exception, which can be or hold each object of an argument. The method still changes nothing.
     summary = read_summary("keep_caught$both")
     @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values[1:4]) == (true, 0, all, all, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
-    # A write into the exception can change each object of an argument.
+    # A write into the exception can change each argument. A struct and an array of numbers have no parts that can change.
     summary = read_summary("change_caught!$both")
-    @test (summary.is_known, summary.changed, summary.fields, summary.values[1:4]) == (true, all, ["Counter.total"], [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.fields, summary.values[1:4]) == (true, counter | values, ["Counter.total"], [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     summary = read_summary("change_after!$both")
     @test (summary.changed, summary.array_changed, summary.values[1:4]) == (values, values, [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     # For the rule of a declaration, the exception is a new value: the compiler can not say more, and the run of level 2 checks it.
@@ -819,9 +893,9 @@ end
     @test read_writes("sum_all") == (no, reached, reached, [])
     # A declared field can be in each object that the method reaches, so each argument can change, and only by this field.
     declare!("sum_shapes", "writes, Counter.total")
-    @test read_writes("sum_shapes") == (declared_no, all, 0, ["Counter.total"])
+    @test read_writes("sum_shapes") == (declared_no, reached, 0, ["Counter.total"])
     declare!("sum_shapes", "writes, Counter.total, values")
-    @test read_writes("sum_shapes") == (declared_no, all, whole(values), ["Counter.total"])
+    @test read_writes("sum_shapes") == (declared_no, reached, whole(values), ["Counter.total"])
     # `reads_only` says that the method changes nothing. Then its callers change only what their own steps change.
     declare!("sum_shapes", "reads_only")
     @test read_writes("sum_shapes") == (declared_yes, 0, 0, [])

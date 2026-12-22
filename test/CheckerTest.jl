@@ -758,6 +758,28 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(String[], condition; methods = get_total(["reads_only"])) ==
               errors((2, only_reads * "and the compiler can not say whether $slot has an effect outside of the program; the method can declare `no_outside_effect`"))
         @test find_messages(String[], condition; methods = get_total(["writes, counter", "no_outside_effect"])) == errors((2, only_reads * "and $slot declares `writes`"))
+        # A `requires` can call a method that writes into a new page beside a text of an argument. No write changes the text.
+        pages = """
+            mutable struct Page
+                title::String
+            end
+            function clear_first!(items::Vector{Any})
+                first = items[1]
+                if first isa Page
+                    first.title = ""
+                end
+                return length(items)
+            end
+            function clear!(page::Page, title::String)
+                items = Any[]
+                push!(items, page)
+                push!(items, title)
+                return clear_first!(items)
+            end
+            """
+        find_page_messages(call) = find_check_messages("$(pages)function f(page::Page, title::String)\n requires($call == 2)\n return 1\nend", "f(Page, String)")
+        @test find_page_messages("clear!(Page(title), title)") == NO_MESSAGES
+        @test find_page_messages("clear!(page, title)") == errors((2, only_reads * "clear!(Page, String) can change page"))
         # A call with a value of an open type selects its method when the program runs, so no declaration of a method says what the call changes.
         @test find_messages(String[], ["requires(describe(shapes[1]) > 0)"]) ==
               errors((2, only_reads * "and the call describe(Shape) selects its method when the program runs; test each value of an open type with `isa` first"))

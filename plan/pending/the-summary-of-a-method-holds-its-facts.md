@@ -1682,7 +1682,9 @@ end
     no array that its body changes. The new values of a call are now one object, which can hold itself.
   - Two arguments can be one object. After `first.items = items`, a read of `second.items` can give `items`, and the solution did not know it. So the changes of a method also
     missed an argument. A write into one argument now counts for each argument that can hold another object.
-- [ ] **Texts are objects too.**
+- [x] **Texts are objects too: done 2026-12-22.** The local facts say from the types of the arguments which objects can hold another one, and which ones a write can change. So a
+  text of an argument is never a changed object, also beside a page in a `Vector{Any}`. The local facts of the compiler have 22,195 steps in place of 19,091, and the time of the
+  summaries stays the same, 0.29 s. Four methods need more than the 63 objects.
 
 **Part 2: the data of fact 6.** Two facts, because one can be a yes and the other a no, and they have different uses:
 

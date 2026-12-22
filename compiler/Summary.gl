@@ -35,6 +35,7 @@ mutable struct LocalFacts
     argument_count::Int
     value_count::Int
     holders::Int                             # the objects of the arguments that can hold another object, each with its parts; an array of numbers holds none
+    changing::Int                            # the objects of the arguments and of their parts that a write can change; it can not change a text
     kinds::Vector{Int}
     targets::Vector{Int}
     sources::Vector{Int}
@@ -121,13 +122,15 @@ mutable struct FactSolution
     start_thrown::Vector{String}
     arguments::Int                           # the objects of the arguments and of their parts
     holders::Int                             # those of them that can hold another object
+    fixed::Int                               # those of them that no write can change
     made::Vector{Int}                        # for each step that makes values, the bit of their object, and 0 for each other step
     causes::Vector{Int}                      # for each fact, the first step that made it no, or 0
     unknown_causes::Vector{Int}              # for each fact, the first call that made it unknown, or 0
 end
 
 function make_local_facts(argument_count::Int, value_count::Int)
-    return LocalFacts(true, argument_count, value_count, compute_argument_bits(argument_count), Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], String[], fill_facts(0), 0, String[], String[], Int[], 0)
+    arguments = compute_argument_bits(argument_count)
+    return LocalFacts(true, argument_count, value_count, arguments, arguments, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], String[], fill_facts(0), 0, String[], String[], Int[], 0)
 end
 
 # One number for each fact.
@@ -268,12 +271,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
     for type in list_declared_exceptions(program.names, tree.children[3])
         add_sorted_text!(facts.declared_types, get_text(program.names, type))
     end
-    facts.holders = 0
-    for argument in 1:facts.argument_count
-        if can_hold_another(program, checker.argument_types[argument])
-            facts.holders = facts.holders | get_bits_of_argument(argument)
-        end
-    end
+    set_argument_objects!(facts, program, checker.argument_types)
     if program.needed != 0
         facts.is_known = false
         return facts
@@ -281,6 +279,25 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
     add_block_steps!(facts, checker, tree.children[3])
     add_side_steps!(facts, checker, tree)
     return facts
+end
+
+# Say which objects of the arguments can hold another object, and which ones a write can change, from the types of the arguments.
+function set_argument_objects!(facts::LocalFacts, program::Program, types::Vector{Int})
+    facts.holders = 0
+    facts.changing = 0
+    for argument in 1:facts.argument_count
+        object = get_object_bit(get_argument_object(argument))
+        parts = get_bits_of_argument(argument) - object
+        if can_hold_another(program, types[argument], true)
+            facts.holders = facts.holders | object | parts
+        end
+        if can_change(program, types[argument])
+            facts.changing = facts.changing | object
+        end
+        if can_hold_another(program, types[argument], false)
+            facts.changing = facts.changing | parts
+        end
+    end
 end
 
 # A step for each call of a method in a condition and in a measure, of the method or of a loop, after the steps of its body. Such a call changes
@@ -370,6 +387,7 @@ function write_local_facts(program::Program, facts::LocalFacts)
     append_number_field!(bytes, facts.argument_count)
     append_number_field!(bytes, facts.value_count)
     append_number_field!(bytes, facts.holders)
+    append_number_field!(bytes, facts.changing)
     for fact in 1:FACT_COUNT
         append_number_field!(bytes, facts.declared[fact])
     end
@@ -398,6 +416,7 @@ function read_local_facts(program::Program, text::String)
     facts = make_local_facts(read_number_field!(reader), read_number_field!(reader))
     facts.is_known = is_known
     facts.holders = read_number_field!(reader)
+    facts.changing = read_number_field!(reader)
     for fact in 1:FACT_COUNT
         facts.declared[fact] = read_number_field!(reader)
     end
@@ -455,43 +474,51 @@ function make_value!(facts::LocalFacts)
     return facts.value_count
 end
 
-# Whether a value of a type can be or hold an object that a write can change: an array, a struct that can change, a struct with such a field, and
-# a value of an open type. A number, a `Bool`, a text, an address of C, `nothing` and a type hold none.
-function can_hold_object(program::Program, type::Int)::Bool
+# Whether a value of a type can be or hold an object: a text, an array, a struct that can change, a struct with such a field, and a value of an
+# open type. A number, a `Bool`, a character, a symbol, an address of C, `nothing` and a type hold none.
+function can_hold_object(program::Program, type::Int)
+    return can_hold_value(program, type, true)
+end
+
+# Whether a write can change a value of a type, or an object that it holds. A write changes no text.
+function can_change(program::Program, type::Int)
+    return can_hold_value(program, type, false)
+end
+
+# Whether a value of a type can be or hold an object, where a text counts or does not count.
+function can_hold_value(program::Program, type::Int, with_texts::Bool)::Bool
     if type == NAME_ANY
         return true
+    elseif type == NAME_STRING
+        return with_texts
     elseif type == 0 || type == NAME_NOTHING || is_plain_or_address(program.names, type)
         return false
     elseif is_vector_type(program.names, type) || is_open_type(program, type)
         return true
     end
     layout = ask_layout(program, type)
-    if layout.is_mutable
-        return true
-    end
-    for field_type in layout.field_types
-        if can_hold_object(program, field_type)
+    return layout.is_mutable || has_holding_field(program, layout, with_texts)
+end
+
+function has_holding_field(program::Program, layout::Layout, with_texts::Bool)::Bool
+    for type in layout.field_types
+        if can_hold_value(program, type, with_texts)
             return true
         end
     end
     return false
 end
 
-# Whether an object of a type can hold another object that a write can change. An array of numbers, and a struct with only numbers and texts, hold none.
-function can_hold_another(program::Program, type::Int)
-    if !can_hold_object(program, type)
+# Whether an object of a type can hold another object, where a text counts or does not count. An array of numbers and a text hold none.
+function can_hold_another(program::Program, type::Int, with_texts::Bool)
+    if type == NAME_STRING || !can_hold_value(program, type, with_texts)
         return false
     elseif is_vector_type(program.names, type)
-        return can_hold_object(program, get_element_type(program.names, type))
-    elseif is_open_type(program, type)
+        return can_hold_value(program, get_element_type(program.names, type), with_texts)
+    elseif type == NAME_ANY || is_open_type(program, type)
         return true
     end
-    for field_type in ask_layout(program, type).field_types
-        if can_hold_object(program, field_type)
-            return true
-        end
-    end
-    return false
+    return has_holding_field(program, ask_layout(program, type), with_texts)
 end
 
 function add_block_steps!(facts::LocalFacts, checker::FunctionChecker, block::Node)
@@ -659,7 +686,7 @@ function describe_field(checker::FunctionChecker, node::Node)
     return combine_texts([get_text(names, type), ".", get_text(names, name)])
 end
 
-# A `for` over a range has a last pass, so it has no step of its own. A `for` over an array has a step with the array and with the last step of
+# A `for` over a range or over a text has a last pass, so it has no step of its own. A `for` over an array has a step with the array and with the last step of
 # its body, because the body can give the array more elements.
 function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     values = node.children[1]
@@ -669,7 +696,7 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         add_value_steps!(facts, checker, values.children[2])
     else
         array = add_value_steps!(facts, checker, values)
-        if array != 0
+        if array != 0 && values.type != NAME_STRING
             add_step!(facts, STEP_FOR, 0, array, node)
             loop = length(facts.kinds)
         end
@@ -754,8 +781,13 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     name = node.name
     if name >= FIRST_FUNCTION && name <= LAST_FUNCTION && name != NAME_NEW
         return add_language_call_steps!(facts, checker, node)
-    elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_STRING ||
-           is_address_type(program.names, name)
+    elseif name == NAME_STRING
+        # `String(copy(bytes))` makes the text directly from `bytes`.
+        add_value_steps!(facts, checker, node.children[1].children[1])
+        value = make_value!(facts)
+        add_step!(facts, STEP_NEW, value, 0, node)
+        return value
+    elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || is_address_type(program.names, name)
         for child in node.children
             add_value_steps!(facts, checker, child)
         end
@@ -836,7 +868,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     end
     is_effect = name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC || name == NAME_CCALL
     # The number of an object that can change comes from the run at the first ask, so the ask changes the memory of the run.
-    if name == NAME_OBJECTID && can_hold_object(program, node.children[1].type)
+    if name == NAME_OBJECTID && can_change(program, node.children[1].type)
         is_effect = true
     end
     if is_effect
@@ -1121,7 +1153,7 @@ function add_declared_writes_to_summary!(summary::Summary, facts::LocalFacts, ar
     if declared == FACT_NO
         summary.values[FACT_READS_ONLY] = FACT_DECLARED_NO
         if length(fields) > 0
-            summary.changed = arguments
+            summary.changed = arguments & facts.changing
         end
     end
 end
@@ -1296,7 +1328,8 @@ end
 # hold their own object.
 function make_fact_solution(facts::LocalFacts)
     solution = FactSolution(Int[], Int[], 0, 0, String[], 0, false, facts.is_known, facts.is_known, String[], String[],
-                            compute_argument_bits(facts.argument_count), facts.holders, list_made_objects(facts), fill_facts(0), fill_facts(0))
+                            compute_argument_bits(facts.argument_count), facts.holders,
+                            compute_argument_bits(facts.argument_count) - facts.changing, list_made_objects(facts), fill_facts(0), fill_facts(0))
     for value in 1:facts.value_count
         bits = 0
         if value <= facts.argument_count
@@ -1464,9 +1497,9 @@ function compute_array_writes(solution::FactSolution, facts::LocalFacts, summari
     objects = 0
     for step in first:last
         if facts.kinds[step] == STEP_STORE && facts.fields[step] == ""
-            objects = objects | solution.values[facts.targets[step]]
+            objects = objects | get_changing(solution, solution.values[facts.targets[step]])
         elseif facts.kinds[step] == STEP_CALL
-            objects = objects | compute_called_objects(solution, facts, step, summaries[facts.places[step]].array_changed)
+            objects = objects | compute_changed_objects(solution, facts, step, summaries[facts.places[step]].array_changed)
         end
     end
     return objects
@@ -1488,7 +1521,7 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     elseif kind == STEP_LOAD
         return add_value_bits!(solution, target, compute_contents(solution, solution.values[source]))
     elseif kind == STEP_STORE
-        objects = solution.values[target]
+        objects = get_changing(solution, solution.values[target])
         is_changed = add_changed!(solution, objects)
         if facts.fields[step] == ""
             is_changed = add_array_changed!(solution, objects) || is_changed
@@ -1579,9 +1612,9 @@ function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     elseif !solution.is_known
         return is_changed
     end
-    changed = compute_called_objects(solution, facts, step, summary.changed)
+    changed = compute_changed_objects(solution, facts, step, summary.changed)
     is_changed = add_changed!(solution, changed) || is_changed
-    is_changed = add_array_changed!(solution, compute_called_objects(solution, facts, step, summary.array_changed)) || is_changed
+    is_changed = add_array_changed!(solution, compute_changed_objects(solution, facts, step, summary.array_changed)) || is_changed
     if (changed & solution.arguments) != 0
         for field in summary.fields
             is_changed = add_changed_field!(solution, field) || is_changed
@@ -1622,6 +1655,16 @@ function compute_called_objects(solution::FactSolution, facts::LocalFacts, step:
         end
     end
     return objects
+end
+
+# The objects of a caller that a call changes, where `bits` has the objects of the summary.
+function compute_changed_objects(solution::FactSolution, facts::LocalFacts, step::Int, bits::Int)
+    return get_changing(solution, compute_called_objects(solution, facts, step, bits))
+end
+
+# Those of some objects that a write can change. An argument of an open type can hold a text and an array, and a text stays the same.
+function get_changing(solution::FactSolution, objects::Int)
+    return objects - (objects & solution.fixed)
 end
 
 function add_value_bits!(solution::FactSolution, value::Int, bits::Int)
@@ -1747,10 +1790,12 @@ function check_conditions_only_read!(checker::FunctionChecker)
                 user = "`provides`"
             end
             variables = list_argument_names(checker)
+            types = copy(checker.argument_types)
             if statement.name != 0
                 push!(variables, statement.name)
+                push!(types, checker.result_type)
             end
-            check_condition_reads!(checker, statement, statement.children[1], user, variables)
+            check_condition_reads!(checker, statement, statement.children[1], user, variables, types)
         end
     end
 end
@@ -1794,11 +1839,13 @@ end
 
 # The rule for an expression of a side statement: a condition, or the measure of a method or of a loop. `user` names it in an error. The
 # variables that the expression can read are the arguments of its local facts, and `variables` has their names: the arguments of the method, the
-# name of the result of a `provides`, and for the measure of a loop each variable of the method.
-function check_condition_reads!(checker::FunctionChecker, statement::Node, expression::Node, user::String, variables::Vector{Int})
+# name of the result of a `provides`, and for the measure of a loop each variable of the method. `types` has their types.
+function check_condition_reads!(checker::FunctionChecker, statement::Node, expression::Node, user::String, variables::Vector{Int},
+                                types::Vector{Int})
     program = checker.program
     argument_count = length(variables)
     facts = make_local_facts(argument_count, argument_count)
+    set_argument_objects!(facts, program, types)
     add_value_steps!(facts, checker, expression)
     found = Summary[]                        # the summary of each call
     summaries = Summary[]                    # the same, with a summary that the solution can read for a call about which nothing is known
@@ -1819,12 +1866,15 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node, expre
     end
     solution = make_fact_solution(facts)
     solve_local_facts!(solution, facts, summaries)
-    arguments = compute_argument_bits(argument_count)
     for step in 1:length(facts.kinds)
         kind = facts.kinds[step]
         node = find_node(statement, facts.nodes[step])
-        if kind == STEP_STORE && (solution.values[facts.targets[step]] & arguments) != 0
-            names = describe_objects(program.names, variables, solution.values[facts.targets[step]] & arguments)
+        changed = 0
+        if kind == STEP_STORE
+            changed = get_changing(solution, solution.values[facts.targets[step]]) & solution.arguments
+        end
+        if changed != 0
+            names = describe_objects(program.names, variables, changed)
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", describe_write(checker, node), " changes ", names]))
         elseif kind == STEP_CALL
             check_called_summary!(checker, statement, user, variables, facts, step, solution, found[facts.places[step]])
@@ -1857,7 +1907,7 @@ function check_called_summary!(checker::FunctionChecker, statement::Node, user::
         end
         return
     end
-    changed = compute_called_objects(solution, facts, step, summary.changed) & compute_argument_bits(facts.argument_count)
+    changed = compute_changed_objects(solution, facts, step, summary.changed) & solution.arguments
     if changed != 0 && summary.values[FACT_READS_ONLY] == FACT_DECLARED_NO
         # The changed objects of a method that declares can hold each object that the call reaches, so their names say nothing here.
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and ", method, " declares `", WRITES_WORD, "`"]))
@@ -1943,7 +1993,7 @@ function check_loop_measures!(checker::FunctionChecker)
         statement = loop.children[2].children[1]
         if checker.program.needed == 0 && !has_error_inside(checker, statement)
             measure = get_loop_measure(loop)
-            check_condition_reads!(checker, statement, measure, MEASURE_WORD, list_read_variables(checker, measure))
+            check_condition_reads!(checker, statement, measure, MEASURE_WORD, list_read_variables(checker, measure), checker.variable_types)
         end
     end
 end
@@ -1968,7 +2018,7 @@ function check_declared_end!(checker::FunctionChecker)
             for value in statement.children
                 check_measure_calls!(checker, statement, get_argument(value), members)
                 if program.needed == 0 && !has_error_inside(checker, statement)
-                    check_condition_reads!(checker, statement, get_argument(value), MEASURE_WORD, list_argument_names(checker))
+                    check_condition_reads!(checker, statement, get_argument(value), MEASURE_WORD, list_argument_names(checker), checker.argument_types)
                 end
                 if program.needed != 0
                     return
@@ -2077,6 +2127,7 @@ function check_declared_writes!(checker::FunctionChecker)
     value = read_summary(text).values[FACT_READS_ONLY]
     facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
     facts.declared[FACT_READS_ONLY] = declared
+    set_argument_objects!(facts, program, checker.argument_types)
     add_block_steps!(facts, checker, body)
     if declared == FACT_NO
         add_declared_writes!(facts, checker, body)
@@ -2125,7 +2176,7 @@ function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solut
         run_ending = ", and no `writes` can have it"
     end
     if kind == STEP_STORE
-        outside = solution.values[facts.targets[step]] & kept
+        outside = get_changing(solution, solution.values[facts.targets[step]]) & kept
         if outside != 0 && (facts.fields[step] == "" || !is_text_in(facts.declared_fields, facts.fields[step]))
             node = find_node(tree, facts.nodes[step])
             insert_check_error!(checker, node, combine_texts([describe_write(checker, node), " changes ",
@@ -2134,9 +2185,9 @@ function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solut
     elseif kind == STEP_CALL && summaries[facts.places[step]].is_known
         summary = summaries[facts.places[step]]
         method = get_text(names, facts.slots[step])
-        outside = compute_called_objects(solution, facts, step, summary.array_changed) & kept
+        outside = compute_changed_objects(solution, facts, step, summary.array_changed) & kept
         if !is_each_text_in(summary.fields, facts.declared_fields)
-            outside = outside | (compute_called_objects(solution, facts, step, summary.changed) & kept)
+            outside = outside | (compute_changed_objects(solution, facts, step, summary.changed) & kept)
         end
         if outside != 0
             insert_check_error!(checker, find_node(tree, facts.nodes[step]),

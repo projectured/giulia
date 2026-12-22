@@ -1778,12 +1778,14 @@ end
   made by the same step, so these arrays are one object.
 - **Two arguments can be one object,** because a caller can give one value two times, or a value and a part of it. So what a method puts into one
   argument, a read of each other argument can give. An argument that can hold no other object, such as an array of numbers, gets nothing.
+- **A text is an object** that a result or a new value can hold, because it needs memory. No write changes a text, so it is never one of the changed
+  objects. A written text is a part of the program, and no object.
 - **The reach of an edit:** a new body gives its method new local facts. Each summary that read them solves again, and each condition whose summary
   changed gets its check again. A summary with the same answer stops the way, so a new body that writes nothing more reaches no condition.
 - **Rejected:** rule 1 of the plan, which refuses each write, also of a value that the function made.
 - **Cost:** only the check of a method with a condition asks a summary. An object is one bit of a number. A summary knows 31 arguments, and the object of
   the 31st argument is also the object of each argument after it. The last bit is the object of each step that has no other one. This is less
-  exact, and never wrong. Of the 1,419 methods of the compiler, one needs more bits than the 63.
+  exact, and never wrong. Of the 1,425 methods of the compiler, four need more bits than the 63.
 - **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with each form of a write and of an effect, and "an edit
   that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl).
 

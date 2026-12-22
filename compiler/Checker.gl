@@ -785,7 +785,7 @@ function check_written_place!(checker::FunctionChecker, value::Node)
             return
         elseif value.target < 1 || value.target > length(checker.tree.children[1].children)
             add_check_error!(checker, value, form)
-        elseif !can_hold_object(program, checker.variable_types[value.target])
+        elseif !can_change(program, checker.variable_types[value.target])
             add_check_error!(checker, value, combine_texts(["the argument ", get_text(names, value.name), " holds no value that can change"]))
         end
         return
