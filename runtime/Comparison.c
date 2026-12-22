@@ -180,7 +180,7 @@ static bool compare_field(const Type *type, const Type *other_type, int64_t inde
 }
 
 static bool compare_fields(const Type *type, const Type *other_type, const char *value, const char *other) {
-    for (int64_t index = 0; index < type->field_count; index++)
+    for (int64_t index = 0; index < type->shown_count; index++)
         if (!compare_field(type, other_type, index, value, other)) return false;
     return true;
 }
@@ -373,16 +373,16 @@ static void add_value(Description *description, const SideInput *input, int64_t 
 
 static void add_fields(Description *description, const SideInput *input, const Type *type, const char *value, int64_t room) {
     enum { LEAST_ROOM = 4 };            // of a field
-    if (type->field_count > 0 && room < LEAST_ROOM * type->field_count) {
+    if (type->shown_count > 0 && room < LEAST_ROOM * type->shown_count) {
         add_format(description, "(…)");
         return;
     }
     int64_t end = description->count + room;
     add_format(description, "(");
-    for (int64_t index = 0; index < type->field_count; index++) {
+    for (int64_t index = 0; index < type->shown_count; index++) {
         if (index > 0) add_format(description, ", ");
         add_value(description, input, type->fields[index].type, value + type->fields[index].offset,
-                  (end - description->count) / (type->field_count - index));
+                  (end - description->count) / (type->shown_count - index));
     }
     add_format(description, ")");
 }

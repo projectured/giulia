@@ -24,9 +24,6 @@ This plan answers one question:
 | the memory of C | `unsafe_load`, `unsafe_store!`, `unsafe_string`, and structs with the layout of C | 3 |
 | a place for a result of C | `Ref{Cint}(0)` and `Ref(Rect(0, 0, 40, 30))` as arguments of C | 4 |
 
-Stage 3 of [the roadmap](the-roadmap.md#54-the-run-process) moves parts of the run process from C to Giulia, and it needs reads and writes of raw memory
-too. Steps 2 and 3 give them.
-
 ## 2. What is decided
 
 The owner decided the goal, and agreed on 2026-12-22 to a plan with two parts: the forms of Julia for addresses and for the types of C, and the program of

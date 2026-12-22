@@ -167,8 +167,8 @@ end
             for _ in 1:2
                 answer = read_tests(ask("test", "main"))
                 @test answer.ran == Set(["test_first()", "test_message()", "test_library()"])
-                @test contains(answer.problems, """{"test": "test_first()", "outcome": "stopped", "reason": """)
-                @test contains(answer.problems, """{"test": "test_message()", "outcome": "stopped", "reason": "a \\"text\\" of the program\"""")
+                @test contains(answer.problems, """{"test": "test_first()", "outcome": "stopped", "exception": "BoundsError", "reason": """)
+                @test contains(answer.problems, """{"test": "test_message()", "outcome": "stopped", "exception": "ErrorException", "reason": "a \\"text\\" of the program\"""")
                 @test contains(answer.problems, "no_such_function")
             end
         end

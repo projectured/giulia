@@ -1646,6 +1646,10 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
         end
         add_open_value_error!(checker, node.children[1], type, combine_texts(["the field ", get_text(names, node.name)]))
         return 0
+    elseif type >= FIRST_DEFINED_TYPE && type <= LAST_DEFINED_TYPE && describe_missing_field(type, get_text(names, node.name)) != ""
+        add_check_error!(checker, node, combine_texts(["the field ", get_text(names, node.name), " of ", get_text(names, type), " ",
+            describe_missing_field(type, get_text(names, node.name))]))
+        return 0
     elseif !is_plain_or_address(names, type) && !is_vector_type(names, type)
         layout = get_layout!(checker, type)
         for index in 1:length(layout.field_names)
@@ -1717,6 +1721,12 @@ function find_call_type!(checker::FunctionChecker, node::Node)
         push!(types, type)
         has_error = has_error || type == 0
         has_keyword = has_keyword || argument.kind == NODE_KEYWORD
+    end
+    missing = get_missing_field(node.name)
+    if missing != ""
+        add_check_error!(checker, node, combine_texts([get_text(program.names, node.name), " takes no values yet: the field ", missing, " ",
+            describe_missing_field(node.name, missing)]))
+        return 0
     end
     is_open = !has_error && has_open_type(program, types)
     if !has_keyword && !is_open && has_layout(program, node.name) && ask(program, ASK_METHODS, node.name) == ""

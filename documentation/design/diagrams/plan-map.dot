@@ -11,24 +11,21 @@ digraph plan_map {
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
   F [label="Facts of a method\n3 of 12 steps\n(in work)"];
   G [label="Measures\n4 of 7 steps on a branch\n(in work)"];
-  Y [label="Short tests\n2 of 6 steps\n(in work)"];
+  Y [label="Short tests\n3 of 6 steps\n(in work)"];
+  P [label="The port of the editor\n0 of 6 steps\n(in work)"];
+  S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(in work)"];
   S5 [label="Stage 5 · the copy\nof a live program\n1 of 6 steps\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  S1 [label="Stage 1 · one server, no Julia\ncompiler 5 of 8, holder 3 of 5,\nno Julia 3 of 6 steps\n(step 4 of the holder can start now)"];
   W [label="Window, C libraries\n2 of 4 steps\n(step 3 can start now)"];
-  P [label="The port of the editor\n0 of 6 steps\n(step 1 can start now)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n0 of 6 steps\n(step 1 can start now)"];
   S8 [label="Stage 8 · the common\nprogram of a team\n0 of 6 steps\n(step 1 can start now)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n0 of 5 steps\n(step 1 can start now)"];
 
-  // waits for a decision of the owner
-  node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(waits for the owner)"];
-  S1 [label="Stage 1 · one server, no Julia\ncompiler 5 of 8, holder 3 of 5,\nno Julia 3 of 6 steps\n(waits for the owner)"];
-
   // waits for the steps that its arrows come from
-  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
+  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   A [label="A · values, library\n1 of 6 steps"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n1 of 7 steps"];
   D [label="D · fields by name\n1 of 6 steps"];
@@ -38,10 +35,6 @@ digraph plan_map {
   R [label="Restrictions of a function\n0 of 4 steps"];
   S6 [label="Stage 6 · the editor\nfrom within"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps"];
-
-  // a stage of the roadmap without a plan
-  node [style="rounded,filled,dashed", fillcolor="#ffffff", color="#777777"];
-  S3 [label="Stage 3 · the run process\n(no plan yet)"];
 
   // a step -> a step that needs it
   B -> C;
@@ -62,7 +55,6 @@ digraph plan_map {
   B -> S1;
   C -> S1;
   S1 -> S2;
-  S2 -> S3 [style=dashed];
   E -> S4;
   S4 -> S5 [label="steps 5, 6"];
   S5 -> S6;
