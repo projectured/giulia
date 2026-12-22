@@ -552,6 +552,50 @@ end
     @test (read_start("find_first"), read_start("limit"), read_start("walk")) == (["BoundsError", "ConditionError"], [], ["DivideError"])
 end
 
+@testset "a call of a method of a struct has the facts of this method" begin
+    # `Holder(number)` calls the method with an `Int`, and `Holder(values)` makes the value from its fields.
+    program = ask_about("""
+        const LIBC = "libc.so.6"
+        struct Holder
+            values::Vector{Int}
+        end
+        function Holder(number::Int)
+            return Holder([number, Int(ccall((:getppid, LIBC), Cint, ()))])
+        end
+        function Holder(values::Vector{Int}, number::Int)
+            push!(values, number)
+            return Holder(values)
+        end
+        function use_number(number::Int)
+            return length(Holder(number).values)
+        end
+        function use_values(values::Vector{Int})
+            return length(Holder(values).values)
+        end
+        function add_number(values::Vector{Int}, number::Int)
+            return Holder(values, number)
+        end
+        struct Checked
+            values::Vector{Int}
+            function Checked(values::Vector{Int})
+                return new(values)
+            end
+        end
+        function change_checked(values::Vector{Int})
+            checked = Checked(values)
+            push!(checked.values, 1)
+            return length(values)
+        end
+        """)
+    yes, no = Compiler.FACT_YES, Compiler.FACT_NO
+    read_values(slot) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for kind in (Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT)]
+    @test read_values("use_number(Int)") == [yes, no]
+    @test read_values("use_values(Vector{Int})") == [yes, yes]
+    @test read_values("add_number(Vector{Int}, Int)") == [no, yes]
+    # The value that `new` makes holds the array, so a write into this array is a write of the argument.
+    @test read_values("change_checked(Vector{Int})") == [no, yes]
+end
+
 @testset "a declaration counts where the compiler can not say, and an edit of it reaches the summaries that read it" begin
     shapes = """
         abstract type Shape end

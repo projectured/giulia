@@ -1516,6 +1516,9 @@ one decision; and a test that the rule for a kept result did not change.
   each row about the compiler as a program is 4 to 7 % worse: its first build, its file, and the compile of its own source. The row with the fixed source of
   2bb1785 shows no change, so the compiler does not work more for the same program. One row had another cause: a build without an edit needed 14.5 % more,
   because the table of the conditions parsed the text of each method two times. It parses it one time now.
+- **Found in the work of step 6, two faults of the facts since step 1:** a call of a struct that selects a method of the struct, such as `Holder(number)`, counted as a new value
+  from its fields, so the facts missed all that this method does. And the value of `new(...)` counted as one that holds no object, so a write into an array that
+  it holds was no write of the argument. Now the first one is a call, and the second one a new value that holds its fields.
 - **Open:** a new seed, all test files and the exact measures. They come after the merge with `main`, because each merge needs a new seed.
 
 ## 20. Step 6: the design in the work
