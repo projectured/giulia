@@ -33,10 +33,11 @@ digraph plan_map_progress {
   R [label="Restrictions\n0 of 4 done", group=R];
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
   G [label="Measures\n4 of 7 done", group=G];
-  Y [label="Tests of a land\nrun on GitHub\n0 of 5 done", group=Y];
+  Y [label="Tests of a land\nrun on GitHub\n1 of 5 done", group=Y];
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  Y1 [label="1 · workflow", group=Y];
   F6 [label="6 · faults", group=F];
   F5 [label="5 · same result\neach time", group=F];
   F4 [label="4 · it ends", group=F];
@@ -102,7 +103,7 @@ digraph plan_map_progress {
   R1 [label="1 · set on a method\n1 of 4 parts done\n(in work)", group=R];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
   P1 [label="1 · converter\n2 of 3 parts done\n(part 3 in work)", group=P];
-  A4 [label="4 · texts, print\n(part 1 of 5\nin work)", group=A];
+  A4 [label="4 · texts, print\n(part 1 of 5\non a branch)", group=A];
   D2 [label="2 · open uses\n(in work)", group=D];
   B2 [label="2 · abstract types\n6.3 on a branch\n(in work)", group=B];
   C4 [label="4 · scoped values,\ndictionaries\n(part 1 on a branch)", group=C];
@@ -112,13 +113,13 @@ digraph plan_map_progress {
   B3 [label="3 · closures\n1 of 5 parts done\n(2 to 4 on a branch)", group=B];
   C3 [label="3 · exceptions\n3 of 6 parts done\n(part 4 on a branch)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
-  Y1 [label="1 · workflow\n(in work)", group=Y];
 
   B4 [label="4 · type\nparameters\n(part 1 on a branch)", group=B];
   A2 [label="2 · values\n5 of 7 parts done\n(6.1 on a branch)", group=A];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  Y2 [label="2 · command\n(can start now)", group=Y];
   S1 [label="1 · probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
@@ -203,7 +204,6 @@ digraph plan_map_progress {
   S3 [label="3 · guard", group=S];
   G6 [label="6 · guard of\neach day", group=G];
   G7 [label="7 · rounds to\nthe target", group=G];
-  Y2 [label="2 · command", group=Y];
   Y3 [label="3 · proof\non GitHub", group=Y];
   Y4 [label="4 · rules", group=Y];
   Y5 [label="5 · three days\nof use", group=Y];
