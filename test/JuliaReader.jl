@@ -329,6 +329,7 @@ function describe_value(value)
     end
     args[1] === :ccall && return describe_c_call(args)
     args[1] === :hasmethod && return describe_question(args)
+    args[1] === :with && return describe_with(args)
     args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
     positional, keywords = split_keywords(args[2:end])
     # In a call, `name = value` is a keyword too. The language takes the keywords after the other values.
@@ -356,6 +357,16 @@ end
 function describe_typed_scoped_value(args)
     check(length(args) == 2 && length(args[1].args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
     return join_parts("ScopedValue", join_parts("::", describe_value(args[2]), describe_type(args[1].args[2])))
+end
+
+"`with(f, NAME => value)` with one pair or more. Only a `with` has pairs."
+function describe_with(args)
+    check(length(args) > 2)
+    pairs = map(args[3:end]) do pair
+        check(Meta.isexpr(pair, :call, 3) && pair.args[1] === :(=>) && pair.args[2] isa Symbol)
+        return join_parts("=>", describe_variable(pair.args[2]), describe_value(pair.args[3]))
+    end
+    return join_parts("with", describe_value(args[2]), pairs...)
 end
 
 "The name of a keyword of a call: `name = value`, or `name` alone after the `;`."

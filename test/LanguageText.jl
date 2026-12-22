@@ -3,8 +3,25 @@
 const TEXT_FUNCTIONS = read(joinpath(CompilerInJulia.FOLDER, "Text.gl"), String)
 const LANGUAGE_PROGRAM = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.gl"), String)
 
-# Each form of a closure, of a local function, of the call of a value, and of the type of a value.
+# Each form of a closure, of a local function, of the call of a value, of the type of a value, and of a scoped value.
 const CLOSURE_PROGRAM = """
+    # How deep the walk is.
+    const DEPTH = ScopedValue(0)                 # each call adds one
+    const NAMES = ScopedValue{Union{Nothing,Vector{String}}}(nothing)
+
+    function walk(limit::Int)::Int
+        names = String[]
+        with(DEPTH => DEPTH[] + 1, NAMES => names) do
+            # The last call finds the limit.
+            DEPTH[] < limit && walk(limit)
+        end
+        size = with(() -> walk(limit - DEPTH[]), DEPTH => limit)
+        return size + with(get_size, NAMES => nothing) + with(NAMES => ["a", "b"], DEPTH => 0) do
+            size = walk(1)
+            return size
+        end
+    end
+
     # Sum the places of the boxes.
     function sum_places(boxes::Vector{Box}, limit::Int, show!)::Int
         total = 0
@@ -117,7 +134,14 @@ const PIECES = [
     "::Int::Int", "(x)::Int", "f(x)::Int", " f(x)::Int", "-1::Int", "- 1::Int", "-x::Int", "!x::Bool", "1::Int", "1.5::Float64", "\"a\"::String", ":a::Symbol", "'a'::Char", "x::Int ^ 2", "2 ^ x::Int", "x::Int.y", "(x::Int).y", "x.y::Int", "x[1]::Int", "[x::Int]", "(x + 1)::Int",
     "x[]", "x[1, 2]", "x[1, 2] = 3", "x[] = 3", "f(x)[]", "x[1][]", "Int[] = 1", "x[1; 2]", "x[1, y = 2]", "x[1, 2,]", "getindex(x, 1)", "setindex!(x, 1, 2)", "isless(x, x)",
     " Base.length", " Base.:(==)", " Base.:+", " Base.:length", " Base.:(length)", " Base.:!", " Base.sin", " Base.Int", " Base.error", " Main.length", " Base.length.x", " Base . length", " Base.:(===)", " Base.:(", " Base.:",
-    "x::Vector{Int}[1]", "x::f(x)", "f(x)::Int = 1", "x.y::Int = 1", "x::(Int) -> x", "x::Int < 2", "x::Int:3"]
+    "x::Vector{Int}[1]", "x::f(x)", "f(x)::Int = 1", "x.y::Int = 1", "x::(Int) -> x", "x::Int < 2", "x::Int:3",
+    "with(x, A => 1)", " with(x, A => 1, B => x + 1)", "with(A => 1) do\n f(A[])\nend", " with(A => x) do f(x) end", "with(f, A => 1) do\nend", "with(A => 1) do y\n f(y)\nend", "with()", "with(x)", "with(x, 1)", "with", " = with",
+    "with(x; A => 1)", "with(x, A => B => 1)", "with(x, A => 1, A => 2)", "with(x, A => y -> y)", "with(x, A => (1))", "with(x, (A => 1))", "with(x, A => 1, 2)", "with(x, A[] => 1)", "with(x, a = 1)", "with(x, A => x < 1 || x)",
+    "with(x, A\n=> 1)", "with(x, A =>\n1)", "with(x, A => 1,)", "with(x, A = > 1)", "with(x, A=>1)", "with(() -> x, A => 1)[1]", "with(x, 1 => A)", "with(x, A => x ? 1 : 2)", "A[]", " A[]", "A[] + 1", "A => 1", " => 1", "[A => 1]", "f(A => 1)",
+    "const A = ScopedValue(1)", "const A = ScopedValue(-1)", "const A = ScopedValue(nothing)", "const A = ScopedValue(\"a\")", "const A = ScopedValue(:a)", "const A = ScopedValue{Int}(1)", "const A = ScopedValue{Union{Int, Nothing}}(-1)",
+    "const A = ScopedValue{Vector{Int}}(nothing)", "const A = ScopedValue(x)", "const A = ScopedValue()", "const A = ScopedValue(1, 2)", "const A = ScopedValue{Int}", "const A = ScopedValue{}(1)", "const A = ScopedValue{Int, Int}(1)", "const A = ScopedValue",
+    "const A = ScopedValue{Int}(1; x = 2)", "const A = ScopedValue([1])", "const A = ScopedValue{Int}(1)(2)", "const A = ScopedValue{Int}(x = 1)", "const A = ScopedValue(1)::Int", "const A = ScopedValue{Int} (1)", "const A = ScopedValue {Int}(1)",
+    "ScopedValue(1)", "ScopedValue{Int}(1)", "x = ScopedValue(1)", "const A = ScopedValue(1) + 1", "const A = ScopedValue((1))", "const A = (ScopedValue(1))"]
 const PLACES = [
     "function f(x::Int)|\n return x\nend", "function f(x::Int)\n if x < 1|\n  return 1\n end\n return x\nend",
     "function f(x::Int)\n if x < 1\n  return 1\n else|\n  return 2\n end\n return x\nend", "function f(x::Int)\n y = x|\n return x\nend",

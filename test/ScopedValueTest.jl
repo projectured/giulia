@@ -331,20 +331,30 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
         end
         return kept
     end
-    # Only the scoped value holds the array while the search for free memory runs.
-    function run_memory(text::String)
-        read = () -> begin
-            make_waste(1000)
-            GC.gc()
-            make_waste(1000)
-            numbers = NUMBERS[]
-            if numbers === nothing
-                return 0
-            end
-            return numbers[1] + length(numbers)
+    # An array in a page with only dead values, so that the page is free when nothing holds the array.
+    function make_alone(first::Int)
+        make_waste(2000)
+        numbers = [first, 20, 30]
+        make_waste(2000)
+        return numbers
+    end
+    function read_numbers()
+        GC.gc()
+        make_waste(2000)
+        numbers = NUMBERS[]
+        if numbers === nothing
+            return 0
         end
-        inner = () -> read() + with(read, NUMBERS => copy([10, 20, 30])) * 10 + read()
-        return show_number(with(inner, NUMBERS => copy([ncodeunits(text), 2])))
+        return numbers[1] + length(numbers)
+    end
+    # Only the scoped value holds the array while the search runs. The inner `with` takes its place, and then only the run holds the outer array.
+    function run_memory(text::String)
+        inner = () -> begin
+            before = read_numbers()
+            inside = with(read_numbers, NUMBERS => make_alone(10))
+            return before * 10000 + inside * 100 + read_numbers()
+        end
+        return show_number(with(inner, NUMBERS => make_alone(ncodeunits(text))))
     end
     """
 

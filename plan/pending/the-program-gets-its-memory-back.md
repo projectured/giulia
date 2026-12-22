@@ -1055,16 +1055,17 @@ end
 
 **How it is built.** Written on 2026-12-23, before the code. These points are proposals of the assistant, inside of the approved design. They become decision 159.
 
-- **The first value is a method that the compiler makes:** the slot `first DEPTH()`, with the first value as its result. It is small, so the code of a read holds a copy of it, and the copy marks the slot. So the
-  record of a test, the edit of a first value in a running program and the traced run need nothing new. A test whose `with` always sets the value does not run again after an edit of the first value.
+- **The first value is a method that the compiler makes:** the slot `first DEPTH()`, with the first value as its result. So the record of a test, the edit of a first value in a running program and the traced
+  run need nothing new. No code holds a copy of it, so an edit of the first value compiles only this method, and a test whose `with` always sets the value does not run again. The read of a first value takes 0.9 ns
+  in this form, and nothing that can be measured with a copy.
 - **The errors of the definition** are in the layout of the scoped value, as those of a struct are: a type that the program does not have, and a first value of another type. The stock language changes the first value
   into the written type, as in `ScopedValue{Float64}(1)`. Here this is an error.
 - **`=>` stays a sign of the text.** The reader takes it only in a `with`. Part 3 makes it a value.
 - **A `with` has one pair or more,** and names each scoped value one time.
-- **The run process** has the table of the pointers, the number of each scoped value in it, and a list of the old pointers. It gives a number at the first `with` of a scoped value, and not at the load of the code,
-  because the number 0 has an empty place and a read of it gives the first value.
-- **A change of the approved design: the end of a `with` is no `finally`.** A `with` writes the old pointers back at its end. The handler of a `try` notes the length of the list at its start, and a throw takes each
-  later pointer back. A `finally` needs a handler of its own for each `with`, it makes each variable around it volatile, and its function has no copies. The result for a program is the same.
+- **The run process** has a list with one address for each slot, and a scoped value has the place of its slot `first DEPTH()`. So it needs no numbers of its own. The list is mapped without memory behind it, and only the
+  pages of the slots of scoped values use memory. A second list has the changes: the slot, the address from before, and the place of the `with` in the stack.
+- **A change of the approved design: the end of a `with` is no `finally`.** A `with` writes the old pointers back at its end. A throw takes back each change whose place in the stack is below the stack pointer of the
+  handler, as for the records of the measures, so a handler notes nothing. A `finally` needs a handler of its own for each `with`, it makes each variable around it volatile, and its function has no copies. The result for a program is the same.
 - **`with` and `ScopedValue` are names of the language,** as `hasmethod` is. A variable can have the name `with`, and a function of the program can not.
 
 ### Loops, pairs and `hash`

@@ -100,11 +100,11 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 99 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 102 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
-measures ([The measure of a method](#the-measure-of-a-method)), and the last one is the record of the newest declaration of exceptions
-([The exceptions that leave a method](#the-exceptions-that-leave-a-method)). The others are functions of
+measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
+([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), and the 100th is the list of the scoped values ([Scoped values](#scoped-values)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -126,6 +126,7 @@ measures ([The measure of a method](#the-measure-of-a-method)), and the last one
 | `compute_open_object_id` | for `objectid` of a value of an open type |
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
+| `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -393,6 +394,23 @@ fault: the slot of the method and the place of the condition. The run needs it f
 and no print, `objectid` or report shows it, because two stores give one method different slots (`count_shown_fields` of
 [Type.gl](../../../compiler/Type.gl)).
 
+## Scoped values
+
+The machine has a list with one address for each slot of the program, and the scoped value `DEPTH` has the place of its slot `first DEPTH()` in it. The address names a value in the form of a value of an
+open type, and 0 says that no `with` waits. The list is mapped without memory behind it, so only the pages of the few slots of scoped values use memory.
+
+```text
+DEPTH[]                       the address at its place: 0 calls the function `first DEPTH()`, and another one gives the value behind it
+with(f, DEPTH => 1)           set_scoped_value(table, slot, a box with 1), the call of f, leave_scoped_values(table, 1)
+```
+
+The function `first DEPTH()` gives the first value. The compiler makes it from the definition of the constant (`make_first_tree` of [ScopedValue.gl](../../../compiler/ScopedValue.gl)). So a read of the first
+value marks this slot, and an edit of the first value gives a program that runs a new function. A read in a `with` takes less than 1 ns, and so does a read of the first value.
+
+`set_scoped_value` writes the slot, the address from before and the place of its frame in the stack into the list of the changes. The end of a `with` takes the last changes back. **An exception** jumps over
+this end. So before the run continues at a handler, the machine takes back each change whose place is below the stack pointer of the handler (`leave_scopes` of
+[Machine.c](../../../runtime/Machine.c)), as it does with the records of the measures. A `with` needs no handler, so it costs no more than its changes and its call. The end of a run takes all changes back.
+
 ## The code for two machines
 
 The store keeps the code for two machines. The tests and the programs that run use the code of the processor of this machine. The server in the
@@ -406,8 +424,8 @@ A function holds a copy of each small function that it calls
 ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). The setting `copy limit` of the
 compiler says how small: the default is 20 ([questions.md](questions.md#the-settings-of-the-compiler)). A copy marks the slot of the small
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
-so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, a slot with keywords and
-the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key. A function
+so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, the first value of a scoped value, such as
+`first DEPTH()`, a slot with keywords and the definition of a method with keywords are never copied, so an edit of a default value, of a first value or of a keyword gives no caller another key. A function
 with a `try` is never copied either, because its handler belongs to its own frame. At the safety level 2, a method that declares `ends`,
 `throws_nothing` or `throws` is never copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames.
 
