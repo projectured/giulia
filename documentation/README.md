@@ -51,6 +51,7 @@ The structure is that of the documentation of
 | [communication-anatomy.md](design/communication-anatomy.md) | design | Which processes are there, how do they talk, and which files do they share? |
 | [architecture-decisions.md](design/architecture-decisions.md) | decision | Why is it built this way, which other way was rejected, and what shows that? |
 | [agent-tools.md](design/agent-tools.md) | design | How does an agent read, change and try a program, and why do the tools have their form? |
+| [memory-without-a-search.md](design/memory-without-a-search.md) | design | How could a program get memory back before a search, and how could a part of it run without one? Not built, and without a plan. |
 
 The folder [design/diagrams/](design/diagrams/) holds the pictures of these documents, as files of Graphviz with their SVG files.
 
