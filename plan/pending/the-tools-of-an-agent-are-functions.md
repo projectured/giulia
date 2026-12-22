@@ -1619,7 +1619,7 @@ program, and the same command then measures each improvement.
 | | Step | Done when | Model |
 |---|---|---|---|
 | 1, done | the limit of the answers | the tests of these commands pass, and the edit of the probe gives an answer that the shell shows as a whole | no |
-| 2 | the generator and its table | all tests pass in stock Julia and in Giulia, and the sizes are those of decision 1 | no |
+| 2, done | the generator and its table | all tests pass in stock Julia and in Giulia, and the sizes are those of decision 1 | no |
 | 3 | the ten tasks in the large program | `check-agent-tasks.jl` accepts each solution and refuses each wrong one | no |
 | 4 | the command with `--program large`, the texts and the numbers | the script without a model solves 20 of 20 runs, each one with a start of less than 2 s | no |
 | 5 | the trial with 4 runs | the four runs come to their end, and the counts are right | yes |
@@ -1634,6 +1634,25 @@ edit of the probe that breaks 550 tests now gives an answer of 5.2 KB in place o
 - **The lists share the room,** and a list that is not complete has the number of the used functions or of the callers in place of their names. With the names, the room of an edit had space for a
   few problems only, and for none when a test uses hundreds of functions.
 - **`move` and `bind` have the limit too,** because they give the same answer as the other edits, and so do the edits of the code of an instance.
+
+**Step 2, the generator,** is done on 2026-12-22: [LargeProgram.jl](../../test/LargeProgram.jl), with the table [areas.txt](../../test/agent-tasks/areas.txt) and the text of the
+functions in [area-parts.txt](../../test/agent-tasks/area-parts.txt). All 2,914 tests pass in stock Julia and in Giulia, and Giulia finds no error. The sizes are near those of decision 1:
+
+| | Decision 1 | The program |
+|---|---|---|
+| Size | 1.7 MB | 1.65 MB |
+| Definitions | 6,700 | 7,255 |
+| Tests | 2,000 | 2,914 |
+| Areas, groups | 60, 193 | 66, 211 |
+| `list main --all` | under 30 KB | 20 KB |
+| Functions that reach `compute_part` | 70 | 73 |
+| Functions that get the currency | 40 | 36 |
+| Places with an error | 900 | 756, and 20 in the shop |
+
+- **The expected values of the tests are computed apart.** The generator has the sample values, and computes a sum or a count from them with its own code. So a wrong text of a function
+  makes a test fail.
+- **Each error has a call that ends with it,** in the text of the functions. The check of task 8 needs it.
+- **A change in the history** gives a function another one of its forms, so the program does the same.
 
 ## 11. The proof and the measures
 

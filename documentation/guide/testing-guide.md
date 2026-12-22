@@ -101,6 +101,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `RandomProgram.jl`, `RandomLanguageProgram.jl`, `RandomEdit.jl` | random programs, and random changes of a text and of a definition |
 | `LanguageComparison.jl`, `QuestionComparison.jl`, `BinderComparison.jl`, `MergeComparison.jl`, `LoadComparison.jl`, `QueryComparison.jl`, `WholeTextComparison.jl`, `SystemComparison.jl`, `ServerComparison.jl`, `ExchangeComparison.jl`, `ExecutableComparison.jl`, `ConditionComparison.jl`, `InstanceComparison.jl` | the random comparisons: of the language, of the kept answers of the compiler, of the names of things, of the merge, of the files in git, of the queries, of the edits with a whole text, of the whole system, of the two servers, of two servers that share a program through git, of the executables, of the conditions and the declarations at the safety levels, and of the instances with the REPL of Julia |
 | `AgentTasks.jl` | the tasks for agents: the start of each one, a solution, and the check of what an agent made |
+| `LargeProgram.jl` | the large program of these tasks: it writes 66 areas of a company around the shop, from a table and the text of their functions |
 | `AgentRuns.jl`, `ScriptedAgent.jl` | a run of an agent: its folder, its sandbox, its start and the count of what it did; the script that takes the place of a model |
 | `CompilerFaults.jl` | random faults in the compiler, and the report of each one |
 | `Workers.jl`, `TestFiles.jl`, `run-test-file.jl` | not a helper of a test: the processes of the three commands, the list of the test files, and the run of one test file in a process |
@@ -252,6 +253,15 @@ and each wrong solution, and it must accept the solution, also in the text that 
 The command is not a part of `runtests.jl`.
 
 An agent that solves a task must not see this folder, because `Task.jl` has the solution.
+
+**The large program** has 1.65 MB, 7,255 definitions and 2,914 tests. It is the shop and 66 other areas of the same company, such as vehicles, suppliers and rooms.
+[LargeProgram.jl](../../test/LargeProgram.jl) writes the areas, so the repository does not have their text:
+
+- [areas.txt](../../test/agent-tasks/areas.txt) is the table: for each area, the names of its thing, its fields, its states and the steps between them.
+- [area-parts.txt](../../test/agent-tasks/area-parts.txt) has the text of the functions and tests of an area, with `{thing}` in the place of a name. Many functions have
+  two or three forms that do the same, and an area gets one of them.
+- An area can use the things of other areas, up to four areas together. All of them use the texts of the shop, and some use its money, its days and its customers.
+- The generator computes the expected value of each test from the sample values and not with the text of the functions.
 
 `julia --project test/run-agent-tasks.jl` lets agents solve the tasks. `--agent` says who solves them:
 
