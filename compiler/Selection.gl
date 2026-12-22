@@ -17,15 +17,26 @@ function compute_selection(program::Program, slot::Int)
     return join_texts(texts, "\n")
 end
 
-# The methods that fit a slot of a call, where none accepts fewer types than another one.
+# The methods that fit a slot of a call, where none accepts fewer types than another one. A method with a type that the checker refuses, such as
+# `Vector{<:Item}`, is the one for each call with as many values when no method has exactly the types of the call. The call then has the method as its
+# obstacle, and does not run another method.
 function list_best_methods(program::Program, slot::Int)
     names = program.names
     types = get_slot_types(names, slot)
     fitting = Int[]
+    refused = 0
+    has_exact = false
     for method in list_call_methods(program, find_function_name(program, slot), length(types))
-        if fits_types(program, types, get_slot_types(names, method))
+        method_types = get_slot_types(names, method)
+        if fits_types(program, types, method_types)
             push!(fitting, method)
+            has_exact = has_exact || has_same_numbers(types, method_types)
+        elseif refused == 0 && has_unchecked_type(names, method)
+            refused = method
         end
+    end
+    if refused != 0 && !has_exact
+        return [refused]
     end
     best = Int[]
     for method in fitting
@@ -40,6 +51,39 @@ function list_best_methods(program::Program, slot::Int)
         end
     end
     return best
+end
+
+# Whether the checker refuses a type in the slot of a method.
+function has_unchecked_type(names::TextTable, method::Int)
+    for type in get_slot_types(names, method)
+        if describe_unchecked_type(names, type) != ""
+            return true
+        end
+    end
+    return false
+end
+
+# The first method with an argument whose type has a name for a type in it, such as `Cell` of `const Cell = Box{Any}`, or 0. The checker refuses this name.
+function find_method_with_type_name(program::Program, methods::Vector{Int})
+    for method in methods
+        for type in get_slot_types(program.names, method)
+            if has_type_name(program, type)
+                return method
+            end
+        end
+    end
+    return 0
+end
+
+function has_type_name(program::Program, type::Int)
+    named = Int[]
+    collect_named_types!(named, program.names, type)
+    for name in named
+        if is_type_name(ask_tree(program, name))
+            return true
+        end
+    end
+    return false
 end
 
 function fits_types(program::Program, types::Vector{Int}, method_types::Vector{Int})
@@ -108,7 +152,7 @@ end
 
 # Whether a tree calls `new`, or `new{T}`.
 function calls_new(names::TextTable, node::Node)::Bool
-    if node.kind == NODE_CALL && (node.name == NAME_NEW || starts_with(get_text(names, node.name), "new{"))
+    if node.kind == NODE_CALL && is_name_of_new(names, node.name)
         return true
     end
     for child in node.children
@@ -333,7 +377,8 @@ function can_meet(program::Program, type::Int, other::Int)::Bool
     return false
 end
 
-# The methods of a function that can fit a call with values of open types, in the order of `ASK_METHODS`.
+# The methods of a function that can fit a call with values of open types, in the order of `ASK_METHODS`. A method with a type that the checker
+# refuses is one of them.
 function find_possible_methods(program::Program, call::Int)
     names = program.names
     types = get_slot_types(names, call)
@@ -344,7 +389,7 @@ function find_possible_methods(program::Program, call::Int)
         for index in 1:length(types)
             can_fit = can_fit && can_meet(program, types[index], method_types[index])
         end
-        if can_fit
+        if can_fit || has_unchecked_type(names, method)
             push!(possible, method)
         end
     end

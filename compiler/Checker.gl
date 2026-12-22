@@ -570,15 +570,20 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
     names = program.names
     if is_plain_type(type)
         return type
+    end
+    message = describe_unchecked_type(names, type)
+    if message != ""
+        add_check_error!(checker, node, message)
+        return 0
     elseif is_vector_type(names, type)
         if find_type!(checker, get_element_type(names, type), node) == 0
             return 0
         end
         return type
     elseif is_address_type(names, type)
-        message = describe_address_fault(program, type)
-        if message != ""
-            add_check_error!(checker, node, message)
+        fault = describe_address_fault(program, type)
+        if fault != ""
+            add_check_error!(checker, node, fault)
             return 0
         end
         return type
@@ -589,11 +594,6 @@ function find_type!(checker::FunctionChecker, type::Int, node::Node)::Int
             end
         end
         return type
-    end
-    message = describe_unchecked_type(names, type)
-    if message != ""
-        add_check_error!(checker, node, message)
-        return 0
     elseif !has_layout(program, type) && !is_abstract_type(program, type)
         if is_type_name(ask_tree(program, type))
             set_obstacle!(checker, type, node)
@@ -2311,6 +2311,12 @@ function find_question_type!(checker::FunctionChecker, node::Node)
     end
     types = list_question_types(node)
     slot = get_slot!(program.names, name, types)
+    for method in find_possible_methods(program, slot)
+        if has_unchecked_type(program.names, method)
+            set_obstacle!(checker, method, node)
+            return NAME_BOOL
+        end
+    end
     if is_run_question(program, node)
         for member in node.children[2].children
             if member.kind == NODE_NAME && is_union_type(program.names, member.name)
@@ -2405,7 +2411,10 @@ end
 function add_missing_function!(checker::FunctionChecker, node::Node, slot::Int)
     name = get_text(checker.program.names, node.name)
     methods = list_methods(checker.program, node.name)
-    if length(methods) == 0 && is_type_name(ask_tree(checker.program, node.name))
+    refused = find_method_with_type_name(checker.program, methods)
+    if refused != 0
+        set_obstacle!(checker, refused, node)
+    elseif length(methods) == 0 && is_type_name(ask_tree(checker.program, node.name))
         set_obstacle!(checker, node.name, node)
     elseif length(methods) == 0 && is_thing_number(name) && has_thing(checker.program, node.name) && !is_constant(checker.program, node.name)
         add_check_error!(checker, node, combine_texts([name, " has no method"]))

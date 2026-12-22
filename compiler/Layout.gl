@@ -83,6 +83,8 @@ function check_supertype!(program::Program, layout::Layout, tree::Node, name::In
     other = ask_tree(program, supertype)
     if is_struct(other)
         add_layout_error!(layout, node, combine_texts([get_text(program.names, supertype), " is a struct, so it can not be a supertype"]))
+    elseif is_type_name(other)
+        layout.obstacle = supertype
     elseif other.kind != NODE_ABSTRACT_TYPE
         add_layout_error!(layout, node, describe_missing_thing(program, supertype, "there is no abstract type ", "type"))
     elseif supertype == name || has_number(find_supertypes(program, supertype), name)

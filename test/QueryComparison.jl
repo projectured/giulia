@@ -12,22 +12,45 @@ is_number(name::Symbol) = startswith(string(name), '~')
 
 """
 The uses in the content of a definition, which Julia reads: pairs of a name and whether it is the one of a field. A name is the number of a thing, or a text that
-has no thing. The name of the definition, of its fields and of its variables is no use.
+has no thing. The name of the definition, of its fields, of its variables and of its type parameters is no use.
 """
 function find_written_uses(text)
     uses = Set{Tuple{String,Bool}}()
     add(name, is_field = false) = (push!(uses, (string(name), is_field)); nothing)
-    add_type(type) = type isa Symbol ? add(type) : foreach(add_type, type.args[2:end])
+    parameters = Set{Symbol}()
+    # A type names the type before its braces, and those in them. A symbol, as in `Val{:dark}`, and a number are no names.
+    add_type(_) = nothing
+    add_type(type::Symbol) = type in parameters || add(type)
+    add_type(type::Expr) = foreach(add_type, type.args)
+    # The type parameters, each one with the limit that it can have.
+    function add_parameters(written)
+        foreach(parameter -> push!(parameters, parameter isa Symbol ? parameter : parameter.args[1]), written)
+        foreach(parameter -> parameter isa Expr && add_type(parameter.args[2]), written)
+    end
+    # The head of a struct and of an abstract type: `Name{T} <: Supertype{T}`.
+    function add_head(head)
+        name = Meta.isexpr(head, :<:) ? head.args[1] : head
+        name isa Expr && add_parameters(name.args[2:end])
+        Meta.isexpr(head, :<:) && add_type(head.args[2])
+    end
     # An argument of the type `Any` has no `::` in the text.
     get_argument_name(argument) = argument isa Symbol ? argument : argument.args[1]
     definition = Meta.parse(text)
     if definition.head === :struct
-        # A struct names its supertype after `<:`.
-        Meta.isexpr(definition.args[2], :<:) && add_type(definition.args[2].args[2])
+        add_head(definition.args[2])
         foreach(field -> add_type(field.args[2]), filter(field -> field isa Expr, definition.args[3].args))
+    elseif definition.head === :abstract
+        add_head(definition.args[1])
+    elseif definition.head === :const
+        # A name for a type.
+        add_type(definition.args[1].args[2])
     elseif definition.head === :function && length(definition.args) == 2
         call, body = definition.args
-        variables = Set{Symbol}(get_argument_name(argument) for argument in call.args[2:end])
+        if call.head === :where
+            add_parameters(call.args[2:end])
+            call = call.args[1]
+        end
+        variables = union!(Set{Symbol}(get_argument_name(argument) for argument in call.args[2:end]), parameters)
         find_variables(_) = nothing
         find_variables(code::Expr) = (code.head === :(=) && code.args[1] isa Symbol && push!(variables, code.args[1]); foreach(find_variables, code.args))
         find_variables(body)

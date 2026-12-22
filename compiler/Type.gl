@@ -212,6 +212,11 @@ function has_braces(names::TextTable, type::Int)
     return ncodeunits(text) > 2 && get_byte(text, ncodeunits(text)) == 125 && (type < FIRST_TYPE || type > LAST_SIGN)
 end
 
+# Whether a name of the language takes one type or value in braces, and stands without braces for each type with this name, such as each `Vector{T}`.
+function is_family_name(name::Int)
+    return name == NAME_VECTOR || name == NAME_TYPE_TYPE || name == NAME_VAL
+end
+
 # The name before the braces of a type: `Box` of `Box{Int}`.
 function get_type_family(names::TextTable, type::Int)
     text = get_text(names, type)

@@ -433,19 +433,18 @@ end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
 function check_supertype!(reading::Reading, node::Node)
-    supertype = get_supertype(node)
-    if supertype == NAME_ANY
-        if length(node.children) > 0 && node.children[1].kind == NODE_SUPERTYPE
-            children = Node[]
-            for index in 2:length(node.children)
-                push!(children, node.children[index])
-            end
-            node.children = children
-        end
+    if length(node.children) == 0 || node.children[1].kind != NODE_SUPERTYPE
         return
     end
     type = node.children[1]
-    if supertype >= FIRST_TYPE && supertype <= LAST_C_TYPE || has_number(reading.type_parameters, supertype)
+    supertype = type.name
+    if supertype == NAME_ANY && length(type.children) == 0
+        children = Node[]
+        for index in 2:length(node.children)
+            push!(children, node.children[index])
+        end
+        node.children = children
+    elseif supertype >= FIRST_TYPE && supertype <= LAST_C_TYPE && supertype != NAME_ANY || has_number(reading.type_parameters, supertype)
         message = combine_texts([get_text(reading.names, supertype), " is no abstract type, so it can not be a supertype"])
         add_error!(reading, type.line, message)
     elseif length(type.children) > 0
@@ -632,9 +631,9 @@ function check_type!(reading::Reading, node::Node)
     node.children = Node[]
 end
 
-# Whether a name without braces can be a type. `Vector`, `Type` and `Val` hold each type with their name, such as each `Vector{T}`.
+# Whether a name without braces can be a type.
 function can_be_type_name(name::Int)
-    return name < NAME_VECTOR || name > LAST_TYPE || name == NAME_VECTOR || name == NAME_TYPE_TYPE || name == NAME_VAL
+    return name < NAME_VECTOR || name > LAST_TYPE || is_family_name(name)
 end
 
 # The message about a node that is no type, no argument and no field: the one of the parser when it is about a type parameter, or else `message`.
@@ -1131,7 +1130,7 @@ function read_call_keywords!(reading::Reading, node::Node)
         if child.kind == NODE_KEYWORD
             if child.name == 0
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
-            elseif is_language_name(node.name)
+            elseif is_language_name(node.name) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
