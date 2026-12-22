@@ -30,9 +30,10 @@ end
 
 """
 A random definition for a program. It mostly uses definitions that exist, so most functions are valid,
-and an edit gives new types, new circles of calls, and names that are missing.
+and an edit gives new types, new circles of calls, and names that are missing. `operation_chance` is the chance that a function is an own method of an
+operator or of a function of the language, and that a value is a comparison of two structs. Without a chance, it draws no number.
 """
-function make_random_definition(random, program)
+function make_random_definition(random, program; operation_chance = 0.0)
     definitions = [program.definitions[slot] for slot in sort!(collect(keys(program.definitions)))]
     structs, functions = filter(is_struct, definitions), filter(!is_struct, definitions)
     type() = isempty(structs) || rand(random) < 0.7 ? rand(random, ("Int", "Int", "Int", "Bool")) : rand(random, ("A", "B", "C"))
@@ -40,24 +41,27 @@ function make_random_definition(random, program)
         # In some programs a struct and a function have the same name, which is an error.
         return "struct $(rand(random) < 0.05 ? "f" : rand(random, ("A", "B", "C")))\n" * join(" x$i::$(type())\n" for i in 1:rand(random, 0:2)) * "end"
     end
-    arguments = [type() for _ in 1:rand(random, 0:1)]
+    is_operation = operation_chance > 0 && rand(random) < operation_chance
+    arguments = is_operation ? [rand(random, ("A", "B", "C")), rand(random) < 0.7 ? rand(random, ("A", "B", "C")) : type()] : [type() for _ in 1:rand(random, 0:1)]
     make_values(names, depth) = join((make_value(name.type, depth - 1) for name in names), ", ")
     function make_value(type, depth)
-        type in arguments && return "a1"
+        type in arguments && return "a$(findfirst(==(type), arguments))"
         type == "Int" && return string(rand(random, 0:9))
         type == "Bool" && return rand(random, ("true", "1 < 2"))
         position = findfirst(definition -> definition.name == type, structs)
         return position === nothing || depth < 0 ? "1" : "$type($(make_values(structs[position].fields, depth)))"
     end
     function make_any_value()
+        operation_chance > 0 && rand(random) < operation_chance &&
+            return write_call(rand(random, COMPARISON_NAMES), [make_value(rand(random, ("A", "B", "C")), 2) for _ in 1:2])
         choice = rand(random)
         if choice < 0.6 && !isempty(functions)
             callee = rand(random, functions)
-            return "$(callee.name)($(make_values(callee.arguments, 2)))" * (rand(random) < 0.1 ? ".x1" : "")
+            return write_call(callee.name, [make_value(argument.type, 1) for argument in callee.arguments]) * (rand(random) < 0.1 ? ".x1" : "")
         end
         return choice < 0.97 ? make_value(type(), 2) : "missing(1)"
     end
-    name = rand(random, ("f", "g", "h", "i", "j", "k"))
+    name = is_operation ? write_method_name(rand(random, ("==", "==", "!=", "<", "isless", "+", "getindex"))) : rand(random, ("f", "g", "h", "i", "j", "k"))
     written = rand(random) < 0.2 ? "::$(type())" : ""
     value = make_any_value()
     block = rand(random) < 0.7 ? "" : " if 1 < 2\n  return $(rand(random, (value, make_any_value())))\n end\n"
@@ -67,8 +71,8 @@ end
 is_struct(definition) = definition isa StructDefinition
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
-function make_tested_program(random; condition_chance = 0.0)
-    program = make_program(make_random_program(random; function_count = 12, condition_chance))
+function make_tested_program(random; condition_chance = 0.0, operation_chance = 0.0)
+    program = make_program(make_random_program(random; function_count = 12, condition_chance, operation_chance))
     julia_module = load_in_julia(program)
     parts = [definition.text for (_, definition) in sort!(collect(program.definitions); by = first)]
     # A condition makes the checker add the type `String` of its reason, which is no function of the program.
@@ -88,7 +92,7 @@ function make_test(random, program, julia_module, name, slot, type)
         return "$type($(join((make_value(field.type) for field in program.definitions[type].fields), ", ")))"
     end
     definition = program.definitions[slot]
-    call = "$(definition.name)($(join((make_value(argument.type) for argument in definition.arguments), ", ")))"
+    call = write_call(definition.name, [make_value(argument.type) for argument in definition.arguments])
     while !(type in ("Int", "Bool"))
         fields = program.definitions[type].fields
         isempty(fields) && return nothing

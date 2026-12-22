@@ -9,6 +9,9 @@ function get_exact_name(bound::BoundProgram, index::Int)::String
         return combine_texts([get_exact_name(bound, thing.owner), write_names(bound, get_text_part(slot, find_byte(slot, 40), ncodeunits(slot)))])
     end
     name = get_thing_name(bound, index)
+    if is_language_thing(thing)
+        return name
+    end
     size = ncodeunits(name)
     if is_group_name(name)
         size = size - 3

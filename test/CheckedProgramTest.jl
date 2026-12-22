@@ -22,7 +22,7 @@ function compare_edits(random, edit_count)
             if rand(random) < 0.15 && !isempty(definitions)
                 delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
             else
-                definition = only(read_definitions(make_random_definition(random, checked.program)))
+                definition = only(read_definitions(make_random_definition(random, checked.program; operation_chance = 0.2)))
                 definitions[get_slot(definition)] = definition
             end
         end

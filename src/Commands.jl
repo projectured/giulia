@@ -445,10 +445,9 @@ end
 function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Bool = false)
     (; program, checks) = checked
     is_group(program, thing) && return (; group = only(show_names(checked, [thing])), text = show_text(checked, thing, has_numbers))
-    methods, users = use_things(checked) do bound
-        (; kind, members, owner, users) = bound.things[get_index(bound, thing)]
-        show(indices) = [get_text(bound, bound.things[index].number) for index in indices]
-        show(kind == Compiler.NODE_FUNCTION_NAME ? members : Int[]), show(kind == Compiler.NODE_FUNCTION ? bound.things[owner].users : users)
+    methods = use_things(checked) do bound
+        (; kind, members) = bound.things[get_index(bound, thing)]
+        [get_text(bound, bound.things[index].number) for index in members if kind == Compiler.NODE_FUNCTION_NAME]
     end
     # A function with one method is this method.
     length(methods) == 1 && !startswith(show_text(checked, thing), '#') && (thing = only(methods); methods = String[])
@@ -457,10 +456,7 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     check = checks[slot]
     errors = [(; error.line, error.message) for error in describe_errors(checked, slot)]
     check isa StructCheck && return show_names(checked, (; slot, group, text, errors, check.blocked_by))
-    # A struct with an error can name a function in the place of a type.
-    is_caller(user) = (user_check = get(checks, user, nothing); user_check isa FunctionCheck && slot in user_check.called_slots)
-    callers = filter(is_caller, [get_thing_slot(program, user) for user in users])
-    sort_by_names!(checked, callers)
+    callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
     return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, check.blocked_by))
 end
 

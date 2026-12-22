@@ -128,6 +128,45 @@ end
         end
     end
 
+    @testset "where a method of a function of the language is used" begin
+        with_shop() do ask
+            @test !contains(ask("set", "main", "shop.gl"; input = """
+                function Base.:(==)(a::Order, b::Order)
+                    return a.count == b.count
+                end
+
+                function Base.length(shop::Shop)
+                    return length(shop.orders)
+                end
+
+                function Base.getindex(shop::Shop, place::Int)
+                    return shop.orders[place]
+                end
+
+                function has_two_equal_orders(shop::Shop)
+                    # No name of the method stands in the text.
+                    for place in 2:length(shop)
+                        if shop[place] == shop[place - 1]
+                            return true
+                        end
+                    end
+                    return false
+                end
+
+                function is_other(a::Order, b::Order)
+                    return a != b
+                end
+                """), "message")
+            @test ask("uses", "main", "==(Order, Order)") == string(
+                """{"uses": [{"thing": "==(Order, Order)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["if shop[place] == shop[place - 1]"]}, """,
+                """{"slot": "is_other(Order, Order)", "lines": ["return a != b"]}]}]}""")
+            @test ask("uses", "main", "length", "getindex(Shop, Int)") == string(
+                """{"uses": [{"thing": "length(Shop)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["for place in 2:length(shop)"]}]}, """,
+                """{"thing": "getindex(Shop, Int)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["if shop[place] == shop[place - 1]"]}]}]}""")
+            @test ask("uses", "main", "length(Shop)", "--in", "test.gl") == """{"uses": [{"thing": "length(Shop)", "definitions": []}]}"""
+        end
+    end
+
     @testset "what a program holds" begin
         with_shop() do ask
             @test ask("list", "main") == """{"groups": [{"group": "shop.gl", "definitions": 7, "comment": "A shop."}, {"group": "test.gl", "definitions": 3}]}"""

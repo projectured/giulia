@@ -2,7 +2,7 @@
 
 using Giulia: EditException, edit_program, get_files, show_names
 
-load_helpers("NamedProgram")
+load_helpers("NamedProgram", "RandomOperation")
 
 """
 The uses in a text, in their order: the number of a thing, the mark of an argument in a condition, or a name that has none. A name behind a `.` is the name of a
@@ -21,11 +21,13 @@ has_same_definition(program, other, thing) = Giulia.get_hash(get(program.content
 
 # The names of random things. Each kind has some of its own, so that most texts are not refused, and it can have one of another kind.
 const RANDOM_NAMES = Dict("struct" => ["A", "B", "C"], "function" => ["f", "g", "h", "i"], "constant" => ["k", "l", "m"], "field" => ["a", "b", "c"])
+# The functions of the language that get own methods, with the numbers of their arguments.
+const OWN_METHODS = ["==" => 2, "==" => 2, "!=" => 2, "<" => 2, "isless" => 2, "-" => 1, "length" => 1, "getindex" => 2]
 choose_name(random, kind) = rand(random, RANDOM_NAMES[rand(random) < 0.03 ? rand(random, sort!(collect(keys(RANDOM_NAMES)))) : kind])
 
 """
 Make a random definition, where the same few names come again and again. A name can have the number of a thing. Sometimes this is a thing with another name: a
-definition then gives it a new name, and a use is refused.
+definition then gives it a new name, and a use is refused. Some definitions are own methods of an operator or of a function of the language.
 """
 function make_random_text(random, checked)
     function make_name(kind, other_share = 0.005)
@@ -37,11 +39,15 @@ function make_random_text(random, checked)
     end
     type() = rand(random) < 0.5 ? "Int" : make_name("struct")
     function make_value(depth)
-        choice = rand(random, 1:(depth == 0 ? 3 : 6))
+        choice = rand(random, 1:(depth == 0 ? 3 : 7))
         choice == 1 && return string(rand(random, 0:9))
         choice == 2 && return make_name("constant")
         choice == 3 && return "x.$(choose_name(random, "field"))"
         choice == 4 && return "x"
+        if choice == 5
+            name, count = rand(random, OWN_METHODS)
+            return write_call(name, ["x"; [make_value(depth - 1) for _ in 2:count]])
+        end
         return "$(make_name("function"))($(join((make_value(depth - 1) for _ in 1:rand(random, 0:2)), ", ")))"
     end
     # A comment belongs to the definition below it. A function without a method can have one too.
@@ -75,7 +81,13 @@ function make_random_text(random, checked)
     end
     # An argument or a variable can have the name of a thing.
     argument, variable = rand(random) < 0.7 ? "x" : choose_name(random, "function"), choose_name(random, "constant")
-    return "function $(make_name("function", 0.1))($argument::$(type()))\n" * make_condition("requires") * make_condition("provides") * make_declaration() *
+    head = "$(make_name("function", 0.1))($argument::$(type()))"
+    if rand(random) < 0.15
+        (name, count), first_type = rand(random, OWN_METHODS), make_name("struct")
+        other = count == 1 ? "" : ", y::$(rand(random) < 0.7 ? first_type : type())"
+        head = "$(write_method_name(name, first.(OWN_METHODS)))($argument::$first_type$other)"
+    end
+    return "function $head\n" * make_condition("requires") * make_condition("provides") * make_declaration() *
            " $variable = $(make_value(1))\n return $(make_value(2))\nend"
 end
 
@@ -108,6 +120,8 @@ function choose_random_edit(random, checked)
     # Two `~` ask for the name with its number. A method has the names and the numbers of its function and of its types.
     slots = Set(Giulia.get_thing_slot(program, thing) for thing in Iterators.flatten((keys(program.contents), keys(program.names))))
     references = sort!(show_names(checked, [replace(slot, "~" => "~~") for slot in slots]))
+    # The name of a function of the language means its methods.
+    isempty(references) || append!(references, unique!(first.(OWN_METHODS)))
     choice = rand(random)
     (choice < 0.5 || isempty(references)) && return ["set"], join((make_random_text(random, checked) for _ in 1:rand(random, 1:3)), "\n")
     choice < 0.65 && return ["rename", rand(random, references), choose_name(random, rand(random, ["struct", "function", "constant", "field"]))], ""

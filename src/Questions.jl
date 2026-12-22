@@ -217,7 +217,7 @@ end
 function find_made_obstacle(questions::Questions, slot::String)
     (; program) = questions
     number = Compiler.get_number!(program.names, slot)
-    (Compiler.find_made_method(program, number) == 0 && !startswith(slot, Compiler.LANGUAGE_SLOT_START) || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
+    (!Compiler.has_made_tree(program.names, number) || Compiler.is_function_valid(read_answer(questions, slot))) && return nothing
     method = Compiler.find_blocking_method(program, number)
     return method == 0 ? nothing : program.names.texts[method]
 end

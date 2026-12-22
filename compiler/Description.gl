@@ -52,11 +52,15 @@ function has_made_code(names::TextTable, slot::Int)
     return is_c_slot(names, slot) || is_type_slot(names, slot) || is_selection_slot(names, slot) || has_slot_start(names, slot, NEW_SLOT_START)
 end
 
-# Whether a slot has no definition: one with made code, a method of default values, a slot with keywords, whose tree the compiler makes from
-# the definition of its method, or a method of the language.
+# Whether the compiler makes the tree of a slot: a method of the language, and a method of default values or a slot with keywords, whose trees come from
+# the definition of its method.
+function has_made_tree(names::TextTable, slot::Int)
+    return has_slot_start(names, slot, LANGUAGE_SLOT_START) || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_keyword_part(names, slot)
+end
+
+# Whether a slot has no definition, because the compiler makes its code or its tree.
 function is_made_slot(names::TextTable, slot::Int)
-    return has_made_code(names, slot) || has_slot_start(names, slot, DEFAULT_SLOT_START) || has_slot_start(names, slot, LANGUAGE_SLOT_START) ||
-           has_keyword_part(names, slot)
+    return has_made_code(names, slot) || has_made_tree(names, slot)
 end
 
 # The type of a slot such as `type State`.

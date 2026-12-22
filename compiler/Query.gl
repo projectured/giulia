@@ -54,6 +54,9 @@ function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_li
     slot = 0
     if load_thing!(bound, index).kind == NODE_FUNCTION
         used = load_thing!(bound, index).owner
+        if is_language_thing(load_thing!(bound, used))
+            return find_method_uses(bound, index, groups, size_limit)
+        end
         # A struct has its default constructor beside its methods.
         if length(load_members!(bound, used)) > 1 || is_struct_thing(load_thing!(bound, used))
             slot = load_thing!(bound, index).slot
@@ -62,6 +65,57 @@ function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_li
     thing = load_thing!(bound, used)
     searched = SearchedName(thing.number, is_used_as_field(bound, used), slot)
     return find_name_uses(bound, load_users!(bound, used), searched, groups, size_limit)
+end
+
+# The definitions that call a method of a function of the language. A content does not name such a method, as in `a + b`, so the answers of the compiler
+# about the callers find them. A definition can also call it through a slot that the compiler makes, as `a != b` calls `==`.
+function find_method_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
+    program = bound.program
+    slots = [load_thing!(bound, index).slot]
+    users = Int[]
+    place = 1
+    while place <= length(slots)
+        for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slots[place]))
+            name = program.questions[reader].name
+            if program.questions[reader].kind != ASK_BODY
+                continue
+            elseif is_made_slot(program.names, name)
+                add_number!(slots, name)
+            elseif find_slot_thing(bound, name) != 0
+                add_number!(users, find_slot_thing(bound, name))
+            end
+        end
+        place = place + 1
+    end
+    found = make_found_texts(size_limit)
+    for user in sort_by_groups(bound, users, groups)
+        nodes = find_calling_nodes(bound, user, slots)
+        if length(nodes) > 0 && is_full(found)
+            add_found_text!(found, user, String[])
+        elseif length(nodes) > 0
+            add_found_text!(found, user, find_node_lines(bound, user, nodes))
+        end
+    end
+    return found.texts
+end
+
+# The nodes of a method that call one of some slots, in the order of the text.
+function find_calling_nodes(bound::BoundProgram, index::Int, slots::Vector{Int})
+    slot = load_thing!(bound, index).slot
+    tree = ask_tree(bound.program, slot)
+    checker = check_function(bound.program, slot, tree)
+    nodes = Int[]
+    add_calling_nodes!(nodes, checker, slots, tree)
+    return nodes
+end
+
+function add_calling_nodes!(nodes::Vector{Int}, checker::FunctionChecker, slots::Vector{Int}, node::Node)
+    if calls_method(node) && has_number(slots, checker.called_slots[node.target])
+        push!(nodes, node.number)
+    end
+    for child in node.children
+        add_calling_nodes!(nodes, checker, slots, child)
+    end
 end
 
 # The definitions with a name that has no thing yet. `State.speed` asks for a field, and the use of it can mean a field of another struct.

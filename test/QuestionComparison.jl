@@ -59,7 +59,7 @@ const COMPILER_CHANGES = [
     "write_less!(LlvmWriter, Node)" => ("lt " => "lt  "),
     "write_plus!(LlvmWriter, Node)" => ("add " => "add  "),
     "write_if!(LlvmWriter, Node)" => ("then" => "yes"),
-    "find_equality_type!(FunctionChecker, Node)" => ("it gets" => "but it gets"),
+    "find_equality_type!(FunctionChecker, Node, Int, Int)" => ("it gets" => "but it gets"),
     "add_missing_function!(FunctionChecker, Node, Int)" => ("there is no" => "the program has no"),
     "compute_layout(Program, Int)" => ("\"{ \"" => "\"{  \""),
     "compute_copy(Program, Int)" => ("limit + 1" => "limit + 9"),
@@ -216,7 +216,7 @@ function compare_questions(random, edit_count)
                         delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
                     else
                         known = filter(((_, definition),) -> !(definition isa Union{Giulia.ConstantDefinition,Giulia.AbstractTypeDefinition}), definitions)
-                        definition = only(read_definitions(make_random_definition(random, Giulia.Program(known))))
+                        definition = only(read_definitions(make_random_definition(random, Giulia.Program(known); operation_chance = 0.2)))
                         definitions[get_slot(definition)] = definition
                     end
                 end

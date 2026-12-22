@@ -1,0 +1,123 @@
+# Own methods of the functions and operators of the language, such as `==(Color, Color)`, in the store: what an edit of them compiles, which tests it
+# runs again, and how each command names them. The server in the language and the server in Julia give the same answers.
+
+load_helpers("Example", "NamedProgram", "NewServerUse", "ServerUse")
+
+const OPERATION_PROGRAM = """
+    struct Color
+        red::Int
+        blue::Int
+    end
+
+    struct Order
+        color::Color
+    end
+
+    struct Stack
+        items::Vector{Int}
+    end
+
+    function make_color(red::Int)
+        return Color(red, 1)
+    end
+
+    function test_same()
+        return make_color(1) == Color(1, 1)
+    end
+
+    function test_red()
+        return make_color(3).red == 3
+    end
+
+    function test_number()
+        return 1 + 1 == 2
+    end
+
+    function test_other()
+        return [make_color(1)] != [make_color(2)]
+    end
+    """
+
+"Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal, and returns the answer."
+function with_both_servers(action)
+    with_server(; draw_seed = () -> UInt64(7)) do server
+        with_new_server(mktempdir(); seed = 7) do send
+            function ask(command, arguments...; input = "")
+                expected = ask_server(server, command, "main", arguments...; input)
+                code, text = send(command, "main", arguments...; input)
+                @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
+                return text
+            end
+            action(ask)
+        end
+    end
+end
+
+"How many functions an edit compiled and how many tests it ran."
+find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), \"ran_count\": (\d+)", answer).captures))
+
+@testset "own operations in the store" begin
+    @testset "an edit of an own operation runs only the tests that use it" begin
+        with_both_servers() do ask
+            set(input) = ask("set"; input)
+            @test contains(set(OPERATION_PROGRAM), "\"passed\": 4")
+            # No test uses the length of a `Stack`, and the length of an array stays the one of the language.
+            @test find_edit_counts(set("function Base.length(stack::Stack)\n    return length(stack.items)\nend")) == (0, 0)
+            # The first own `==` of two colors is the one of `test_same`, and `!=` of two arrays in `test_other` calls it too.
+            answer = set("function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend")
+            @test contains(answer, "\"passed\": 4") && find_edit_counts(answer) == (3, 2)
+            answer = set("function Base.:(==)(a::Color, b::Color)\n    return a.blue == b.blue\nend")
+            @test contains(answer, "\"test\": \"test_other()\", \"outcome\": \"failed\"") && last(find_edit_counts(answer)) == 2
+            # A test through the fallback of `<` reads the own `isless`.
+            answer = set("function Base.isless(a::Color, b::Color)\n    return a.red < b.red\nend\nfunction test_before()\n    return make_color(1) < make_color(2)\nend")
+            @test last(find_edit_counts(answer)) == 1
+            @test last(find_edit_counts(set("function Base.isless(a::Color, b::Color)\n    return a.red > b.red\nend"))) == 1
+        end
+    end
+
+    @testset "an error in an own operation blocks its callers, and names its definition" begin
+        with_both_servers() do ask
+            ask("set"; input = OPERATION_PROGRAM)
+            answer = ask("set"; input = "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.green\nend")
+            @test contains(answer, "\"blocked\": [{\"test\": \"test_other()\", \"error_in\": \"==(Color, Color)\"}, {\"test\": \"test_same()\", \"error_in\": \"==(Color, Color)\"}]")
+            @test contains(ask("set"; input = "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend"), "\"passed\": 4")
+            # The error of a method that the program does not have is in the caller.
+            ask("set"; input = "function Base.isless(a::Color, b::Color)\n    return a.red < b.red\nend\nfunction is_first(a::Color, b::Color)\n    return a < b || a >= b\nend\nfunction test_first()\n    return is_first(make_color(1), make_color(2))\nend")
+            @test contains(ask("delete", "isless"), "\"test\": \"test_first()\", \"error_in\": \"is_first(Color, Color)\"")
+            @test contains(ask("show", "is_first"), "isless(Color, Color)")
+        end
+    end
+
+    @testset "each command names an own operation" begin
+        with_both_servers() do ask
+            ask("set"; input = OPERATION_PROGRAM * """
+                function Base.:(==)(a::Color, b::Color)
+                    return a.red == b.red
+                end
+                function Base.length(stack::Stack)
+                    return length(stack.items)
+                end
+                function Base.length(order::Order)
+                    return 1
+                end
+                """)
+            @test contains(ask("show", "==(Color, Color)"), "function Base.:(==)(a::Color, b::Color)")
+            @test contains(ask("show", "=="), "function Base.:(==)(a::Color, b::Color)")
+            # A function of the language is no thing of the program, so its name means its methods, and an answer about one thing lists them.
+            @test contains(ask("show", "length"), "more than one thing has the name length: length(Order), length(Stack)\"")
+            @test contains(ask("move", "length", "stack.gl"), "length(Order), length(Stack); write its types too\"")
+            uses = ask("uses", "==(Color, Color)")
+            @test contains(uses, "test_same()") && contains(uses, "test_other()") && !contains(uses, "test_red()")
+            foreach(words -> ask(words...), (["show"], ["list"], ["move", "length(Stack)", "stack.gl"], ["show", "stack.gl"], ["delete", "length(Order)"]))
+            @test count("function Base.length(", ask("show", "length")) == 1
+            # A new name of the struct is the new name in its methods.
+            ask("rename", "Color", "Paint")
+            @test contains(ask("show", "==(Paint, Paint)"), "function Base.:(==)(a::Paint, b::Paint)")
+            ask("delete", "==(Paint, Paint)")
+            @test contains(ask("test"), "\"passed\": 4")
+            # An operation of the language has no definition that an edit can change.
+            ask("delete", "+")
+            ask("rename", "length", "size")
+        end
+    end
+end

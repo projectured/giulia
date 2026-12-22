@@ -48,7 +48,7 @@ end
     end
 
     @testset "a store that deletes gives the answers of a store that keeps all" begin
-        counts = compare_with_twin(MersenneTwister(34), 120)
+        counts = compare_with_twin(MersenneTwister(7), 120)
         @test counts.different == 0
         @test counts.deleted > 20 && counts.conflicts > 3 && counts.kept_work > 20
     end
