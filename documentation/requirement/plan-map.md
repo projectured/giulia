@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 11:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 11:17. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 20 open plans in [plan/pending/](../../plan/pending/) have 126 steps: 33 are done and on `main`, and 93 are open. The port of the editor is a
+The 20 open plans in [plan/pending/](../../plan/pending/) have 126 steps: 34 are done and on `main`, and 92 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -134,7 +134,6 @@ those of `main`.
 | `addresses` | Window 2 | Started: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. |
 | `changed-struct` | Update 1 | The probe is in work: the time and the memory of the conversion of old values, and 50 real changes of structs. |
 | `live-copy` | Live copy 1 | The probe is in work: a copy that lives for hours, its files and connections, and a window in a copy. |
-| `store-copy` | Copy 1 | The probe is in work: the name of a version, and two stores that merge the same two versions. |
 
 ## How to change the map
 
