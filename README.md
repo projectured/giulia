@@ -197,6 +197,7 @@ No plan covers these yet:
 | [src/](src/) | a Julia package: it runs the compiler for the first time, and it has a second server, which serves only the tests and the comparisons |
 | [compiler/](compiler/) | the compiler, written in the language itself |
 | [server/](server/) | the server that is written in the language |
+| [library/](library/) | the library: a program of the language with functions of Julia, which each program can take ([library.md](documentation/package/library/library.md)) |
 | [seed/](seed/) | the machine code of this server, from which a clone starts |
 | [runtime/](runtime/) | the command `giulia` in C, which is also the process that runs the code |
 | [test/](test/) | the tests: `julia --project test/runtests.jl` |
