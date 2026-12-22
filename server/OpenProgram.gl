@@ -176,6 +176,10 @@ function check_again!(bound::BoundProgram)
     link.is_checked = false
     count = load_things!(bound)
     give_all_methods!(bound, count)
+    # The structs of an open use of a field are an input too, which a compiler from before these uses did not give.
+    for index in copy(load_open_field_users!(bound))
+        give_open_field_structs!(bound, index)
+    end
     for index in 1:count
         find_thing_answers!(bound, index)
     end

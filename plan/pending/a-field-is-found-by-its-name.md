@@ -326,5 +326,11 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
 - [x] **Part 3: the record of a test.** *(done 2026-12-22)* A row holds the name and the struct. Its key is the answer of the question of part 1, with the number and the type of the field. Both servers keep and compare it.
   - The name of a row is `found size(Item)`. A write adds a row `type Item` for each description that it reads, because a new abstract type above a struct can change what the write does.
   - `rename` still runs no test, and its answer says nothing about them. The next `giulia test` repeats the tests that found the field by its name. Step 5 puts the open uses into the answer.
-- [ ] **Part 4: each other run.** The names reach a traced run, `giulia run`, an instance with its updates, an executable and a seed. In a traced run, the old and the new program have names of their own.
+- [x] **Part 4: each other run.** *(done 2026-12-22)* The names reach a traced run, `giulia run`, an instance with its updates, an executable and a seed. In a traced run, the old and the new program have names of their own.
+  - A variable of an instance can hold a value whose struct a later request does not name. So a request with an open use gets the description and the names of each struct that a run of
+    the store had.
+  - A new name of a field changes no code, also not the code of a function that holds a copy of the one with the use. So the report of a failed test asks two things: does the normal code
+    of a function, with its copies, find another field, and does its own code. The first one gives the function its traced code, and the second one makes it a changed call. The same
+    holds for a copy of a function that asks `hasmethod`, for which the report had no first difference before.
+  - The structs with a field are an input of the compiler, which a compiler from before this step did not give. So a check of a stored program by another compiler gives them again.
 - [ ] **Part 5: the proof of the step.** The rows of section 9 without names as values come from the real server. Random edits compare the kept results with those of an empty store. The documents are up to date.

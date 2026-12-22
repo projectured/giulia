@@ -251,6 +251,17 @@ function give_field_structs!(bound::BoundProgram, name::Int)
     set_input!(bound.program, ASK_FIELD_STRUCTS, name, join_texts(texts, "\n"))
 end
 
+# Give them for the name of each open use of a field in a thing.
+function give_open_field_structs!(bound::BoundProgram, index::Int)
+    names = bound.program.names
+    for use in collect_uses(names, read_content(bound, index).tree)
+        name = get_used_name(names, use)
+        if use.role == USE_FIELD && !is_thing_number(get_text(names, name))
+            give_field_structs!(bound, name)
+        end
+    end
+end
+
 # Give them again after a field changed that has the name or had it. A name that no open use ever had has no such input, and needs none.
 function update_field_structs!(bound::BoundProgram, name::Int)
     question = bound.program.questions[get_question!(bound.program, ASK_FIELD_STRUCTS, name)]

@@ -85,11 +85,11 @@ struct SlotNames
 end
 
 # The names of the types and of the fields among some slots. The name of a type holds the long numbers of the things, as the store does, so the server
-# that shows a text of the run shows the names of now. Only a run with a slot `field X` gets the names of the fields.
-function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int})
+# that shows a text of the run shows the names of now. `finds_fields` says whether the run can come to a slot `field X`, and only then it gets the names
+# of the fields.
+function make_run_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int}, finds_fields::Bool)
     numbers = Int[]
     texts = String[]
-    finds_fields = has_field_slot(program.names, reached)
     for index in 1:length(reached)
         if is_type_slot(program.names, reached[index])
             type = get_slot_type(program.names, reached[index])
@@ -111,7 +111,7 @@ end
 # for the person itself, such as the run of a program or an executable.
 function make_shown_names(bound::BoundProgram, reached::Vector{Int}, slot_numbers::Vector{Int})
     program = bound.program
-    names = make_run_names(program, reached, slot_numbers)
+    names = make_run_names(program, reached, slot_numbers, has_field_slot(program.names, reached))
     for index in 1:length(reached)
         if has_slot_start(program.names, reached[index], METHODS_SLOT_START)
             push!(names.numbers, slot_numbers[index])

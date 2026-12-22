@@ -111,6 +111,9 @@ fields of the type, the slot of the use, and the description of the type. New na
 A type without the field gives a `FieldError`. A mark before a name says that only Julia has the field, such as `size` of an array: the run then stops, and no `catch` takes this end.
 The same is so for a write into a struct that can not change, and for a value that does not have the type of the field.
 
+Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
+of an executable do not change.
+
 The record of a test gets each new row, with the slot of the use and the type. A write also reads two descriptions: that of the struct, to know if it can change, and that of the
 type of the new value, for the abstract types above it. So the record gets a row for each of these types.
 

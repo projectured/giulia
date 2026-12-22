@@ -123,11 +123,49 @@ const ADDRESS_PROGRAM = """
     end
     """
 
+# `get_size` finds a field by its name, and `put_item!` writes one.
+const NAMED_FIELD_PROGRAM = """
+    struct Box
+        size::Int
+        weight::Int
+    end
+    struct Ring
+        size::Int
+    end
+    mutable struct Holder
+        item::Any
+    end
+    function get_size(value)
+        return value.size
+    end
+    function put_item!(holder, item)
+        holder.item = item
+        return 0
+    end
+    function test_sizes()
+        return get_size(Ring(5)) + get_size(Box(1, 2)) == 6
+    end
+    function test_put()
+        holder = Holder(1)
+        put_item!(holder, Box(3, 4))
+        return holder.item === Box(3, 4)
+    end
+    function corner(ring::Ring)
+        return ring.size
+    end
+    function has_corner(value)
+        return hasmethod(corner, Tuple{typeof(value)})
+    end
+    function test_corner()
+        return has_corner(Ring(5)) && !has_corner(Box(1, 2))
+    end
+    """
+
 change_shapes(edit) = (SHAPE_PROGRAM, replace(SHAPE_PROGRAM, edit))
 
 """
 For each test: the test, its programs, and the first difference that the report gives: the call, the place, and the value before and now, as they
-stand in the answer. A program is a text, or a command with a name, such as `"delete" => "area(Ring)"`.
+stand in the answer. A program is a text, or a command with one or more names, such as `"delete" => "area(Ring)"`.
 """
 const OPEN_VALUE_CASES = [
     # A changed method that a call selects.
@@ -151,10 +189,18 @@ const OPEN_VALUE_CASES = [
     # A new method that changes the answer of `hasmethod` in the run.
     ("test_corners()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function corner(box::Box)\n    return 4\nend\n"),
      ("count_corners([Box(2), Ring(1)])", "result", "1", "2")),
+    # The same in a function whose copy the test holds.
+    ("test_corner()", (NAMED_FIELD_PROGRAM, "function corner(box::Box)\n    return 4\nend"), ("has_corner(Box(1, 2))", "result", "false", "true")),
     ("test_total()", (replace(SHAPE_PROGRAM_WITHOUT_RING, "== 7" => "== 9"), replace(SHAPE_PROGRAM, "== 7" => "== 9")), ("area(Ring(1))", "result", "5", "3")),
     # An address as an argument, and in a field of a result.
     ("test_place()", (ADDRESS_PROGRAM, replace(ADDRESS_PROGRAM, "8 * count" => "4 * count")),
      ("find_place(Ptr{Nothing}(0x0000000000000000), 2)", "result.next", "Ptr{Pair}(0x0000000000000010)", "Ptr{Pair}(0x0000000000000008)")),
+    # A new name of a field changes no code, and the test holds a copy of the function that finds the field by its name.
+    ("test_sizes()", (NAMED_FIELD_PROGRAM, "rename" => ["Box.size", "width"]), ("get_size(Box(1, 2))", nothing, "1", "a value of Box has no field size")),
+    ("test_sizes()", (NAMED_FIELD_PROGRAM, "rename" => ["Box.size", "width"], "rename" => ["Box.weight", "size"]), ("get_size(Box(1, 2))", "result", "1", "2")),
+    # A write into a field that the run finds by its name.
+    ("test_put()", (NAMED_FIELD_PROGRAM, replace(NAMED_FIELD_PROGRAM, "holder.item = item" => "holder.item = item.size")),
+     ("put_item!(Holder(1), Box(3, 4))", "holder.item", "Box(3, 4)", "3")),
     # A new method changes the call that selects, and the method that it selects calls a changed function.
     ("test_total()", (TRIPLE_PROGRAM, replace(TRIPLE_PROGRAM, "3 * number" => "4 * number") * "function area(dot::Dot)\n    return 0\nend\n"),
      ("triple(1)", "result", "3", "4")),
@@ -231,3 +277,46 @@ function send_tested_edit(send, arguments, input)
     count_matches(list) = length(collect(eachmatch(r"\"[^\"]*\"", list)))
     return read_count("compiled"), read_count("ran"), [found[1] for found in eachmatch(r"\"test\": \"([^\"]*)\"", answer)]
 end
+
+# Each step adds what the name `size` finds in a `Step`.
+const FOUND_FIELD_RUN = """
+    struct State
+        position::Int
+    end
+    struct Step
+        size::Int
+        count::Int
+    end
+    struct Jump
+        size::Int
+    end
+    function get_size(value)
+        return value.size
+    end
+    function make_state()
+        return State(0)
+    end
+    function advance(state::State)
+        return State(state.position + get_size(Step(1, 100)))
+    end
+    """
+
+"""
+Edit `FOUND_FIELD_RUN` while a process runs it, and return what the process says: how far a step goes, then the message of a new order of the fields and how
+far a step goes after it, and then the message of a new name of the field and the fault of the next step.
+"""
+function edit_found_field_run(send, process)
+    read_message() = (while is_state((line = readline(process);)) end; line)
+    read_position() = parse(Int, match(r"\"position\": (\d+)", readline(process))[1])
+    read_step() = (position = read_position(); read_position() - position)
+    startswith(readline(process), "{\"program\": 2") || error("the program does not run")
+    first_step = read_step()
+    send("set", "main"; input = "struct Step\n    count::Int\n    size::Int\nend")
+    message = read_message()
+    second_step = read_step()
+    send("rename", "main", "Step.size", "width")
+    return first_step, message, second_step, read_message(), replace(read_message(), r"\"step\": \d+" => "\"step\": n")
+end
+
+const FOUND_FIELD_RUN_LINES = (1, "{\"program\": 3, \"changed\": []}", 100, "{\"program\": 4, \"changed\": []}",
+                               "{\"step\": n, \"fault\": \"stopped\", \"reason\": \"a value of Step has no field size\"}")

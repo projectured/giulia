@@ -48,6 +48,7 @@ typedef struct {
 
 // What one of the two programs is, as the request says it. The arrays have a place for each slot.
 typedef struct {
+    Program program;                    // the names of the types and of the fields; its table is empty
     int64_t *normal_offsets, *traced_offsets;      // -1 for a slot without code
     bool *is_changed;
     Type *types;

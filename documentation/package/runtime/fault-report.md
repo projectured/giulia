@@ -74,6 +74,8 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   arguments starts with `argument 1`, such as `argument 1.item`, because the arguments of a call that selects have no names.
 - **A new method that changes the answer of `hasmethod`** changes the block `has f(T)`. A function that asks `hasmethod` in the run and reads
   this block is then a changed call.
+- **A function that finds a field by its name** is a changed call when the name finds another field in one of the types that both runs can have, although its
+  code is the same. Each of the two programs has names of its own for its types and fields, because a field can have another name in each.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
 - **The types that the server sends** are those that the code that ran reaches, with each type that they hold. A value can only have a type
   whose number this code writes.

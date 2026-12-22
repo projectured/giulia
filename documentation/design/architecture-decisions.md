@@ -800,7 +800,7 @@ mean it.
   field `size` repeats no test.
 - **Rejected:** each use must know its struct, which needs a change in about 15,000 places. **Rejected:** all fields with one name are one thing. A new name then changes structs that
   nobody meant.
-- **How the run gets the names:** [decision 153](#153-a-run-gets-the-names-of-the-fields-beside-its-table).
+- **How the run gets the names:** [decision 158](#158-a-run-gets-the-names-of-the-fields-beside-its-table).
 - **Shown by:** [count-open-fields.jl](../../probe/count-open-fields.jl), and [field-read-costs.c](../../probe/field-read-costs.c) for the speed: such a read needs 2 to 10 ns, less than in Julia.
 
 ## 54. A field as a value is its name
@@ -3076,7 +3076,7 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
 
-## 153. A run gets the names of the fields beside its table
+## 158. A run gets the names of the fields beside its table
 
 **Built in [OpenField.gl](../../compiler/OpenField.gl), [Code.gl](../../server/Code.gl) and [Machine.c](../../runtime/Machine.c)** by step 2 of
 [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md). **The owner agreed to it on 2026-12-22.** An open use of a field
@@ -3086,6 +3086,8 @@ block of code and no description of a type holds the name of a field.
 - **Why:** a new name of a field then compiles nothing, as for each other new name.
 - **Only a run whose code has an open use gets the names.** Each other run costs nothing more.
 - **Rejected: the names in the description of the type.** A new name then changes the block of the type, and each block of code that has the description.
+- **A request of an instance with an open use gets the names and the descriptions of each struct that a run of the store had,** because a variable can hold a value whose struct the
+  code of the request does not name. **Rejected: the names of each struct with each update.** Most requests have no open use, and would send them for nothing.
 - **A use with the number of a field whose object gets an open type has an error,** and the compiler does not put the name back. **Rejected: the name comes back.** The use can
   then mean the field of another struct, which nobody wrote. The other way is safe: an open use gets its number when the compiler knows the struct.
 - **`x.size` with `x::Union{Nothing,Label}` holds the number,** when the union has one struct and no other member has fields. A new name of the field then reaches this use too.

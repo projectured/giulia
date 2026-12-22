@@ -694,6 +694,21 @@ end
         end
     end
 
+    @testset "a program that runs finds a field by its name of now" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = FOUND_FIELD_RUN)
+                process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 1`); stderr = devnull))
+                try
+                    @test edit_found_field_run(send, process) == FOUND_FIELD_RUN_LINES
+                finally
+                    kill(process, Base.SIGKILL)
+                    wait(process)
+                end
+            end
+        end
+    end
+
     @testset "a program runs, takes each new program of its branch, and refuses another state" begin
         mktempdir() do folder
             errors = IOBuffer()
@@ -1785,7 +1800,7 @@ end
         # Each case has a server of its own, because the cases differ in their programs.
         function explain_case(ask, test, programs)
             for program in programs
-                program isa Pair ? ask(first(program), "main", last(program)) : ask("set", "main"; input = program)
+                program isa Pair ? ask(first(program), "main", vcat(last(program))...) : ask("set", "main"; input = program)
                 ask("test", "main")
             end
             return ask("explain", "main", test)
@@ -1945,6 +1960,38 @@ end
                     kill(process, Base.SIGKILL)
                     wait(process)
                 end
+            end
+        end
+    end
+
+    # The structs that have a field with a name are an input too. A compiler from before the open uses of fields did not give it.
+    @testset "a check by another compiler finds the structs of an open use of a field again" begin
+        program = """
+            struct Box
+                size::Int
+            end
+            function get_size(value)
+                return value.size
+            end
+            function test_size()
+                return get_size(Box(2)) == 2
+            end
+            """
+        mktempdir() do folder
+            with_new_server(send -> (@test first(send("set", "main"; input = program)) == 0), folder)
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            try
+                run_query!(database, "DELETE FROM states WHERE question % 64 = ?", Giulia.CompilerInJulia.ASK_FIELD_STRUCTS)
+            finally
+                Giulia.close_database!(database)
+            end
+            process = start_new_server(folder; seed = 1, settings = "copy limit=0")
+            try
+                answer = last(send_command(folder, "set", "main"; input = "function other()\n    return 1\nend"))
+                @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 1, \"problems\": [], \"blocked\": []")
+            finally
+                kill(process, Base.SIGKILL)
+                wait(process)
             end
         end
     end

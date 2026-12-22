@@ -871,6 +871,57 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    # The code of these requests names no type, so the instance has the names of the fields from another request or because the store knows the struct.
+    @testset "a request finds a field by its name in a value that an earlier request made, with the names of now" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+                weight::Int
+            end
+            struct Label
+                text::String
+                size::Float64
+            end
+            mutable struct Holder
+                item::Shape
+            end
+            mutable struct Basket
+                item::Any
+            end
+            function make_value(kind::Int)::Any
+                if kind == 1
+                    return Box(2, 3)
+                elseif kind == 2
+                    return Label("a", 1.5)
+                elseif kind == 3
+                    return [1, 2]
+                elseif kind == 4
+                    return Holder(Box(4, 5))
+                end
+                return 7
+            end
+            """
+        with_instance_server(; program) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            describe(answer) = get(answer, "value", get(answer, "reason", answer))
+            evaluate(codes...) = [describe(ask_json(send, "evaluate", "a", code)) for code in codes]
+            evaluate(("value$kind = make_value($kind)" for kind in 1:5)...)
+            sizes = ["value1.size", "value2.size", "value3.size", "value4.size", "value5.size", "value1.size === 2"]
+            @test evaluate(sizes...) == ["2", "1.5", "the language does not have the field size of Vector{Int64}", "a value of Holder has no field size",
+                                         "a value of Int64 has no field size", "true"]
+            @test evaluate("value4.item = value1\nvalue4.item.weight", "value4.item = value2", "value4") ==
+                  ["3", "the field item of Holder is Shape, and the new value is Label; the language does not convert it", "Holder(Box(2, 3))"]
+            # The new name reaches the value that the instance has, and so does a new abstract type above its struct.
+            @test ask_json(send, "rename", "main", "Box.size", "width")["code"] == 0
+            @test first(send("set", "main"; input = "struct Label <: Shape\n    text::String\n    size::Float64\nend")) == 0
+            @test evaluate("value1.size") == ["2"]
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test evaluate("value1.size", "value2.size", "value1.width", "value4.item.width", "value4.item = value2\nvalue4.item") ==
+                  ["a value of Box has no field size", "1.5", "2", "2", "Label(\"a\", 1.5)"]
+        end
+    end
+
     @testset "a broken `provides` in a request names the struct of its value as the program names it now" begin
         program = """
             struct Mark
