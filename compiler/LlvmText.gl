@@ -104,6 +104,7 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
         # The record lies in the start block, so the frame has it one time.
         writer.measure_record = add_value!(writer, ["alloca ", MEASURE_RECORD_TYPE])
     end
+    write_loop_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
     mark_volatile_variables!(writer, checker.tree.children[3], false)
     types = String[]
@@ -424,12 +425,12 @@ function write_measure_start!(writer::LlvmWriter)
     is_smaller = add_value!(writer, ["icmp slt i64 ", measure, ", ", found])
     add_line!(writer, ["br i1 ", is_smaller, ", label %measure_compared", number, ", label %measure_same", number])
     add_label!(writer, "measure_same", number)
-    write_condition_stop!(writer, FAULT_DECLARES, FACT_ENDS + DECLARATION_ARGUMENT_UNIT * MEASURE_NOT_SMALLER, "0")
+    write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(0, MEASURE_NOT_SMALLER), "0")
     add_label!(writer, "measure_compared", number)
     is_negative = add_value!(writer, ["icmp slt i64 ", measure, ", 0"])
     add_line!(writer, ["br i1 ", is_negative, ", label %measure_negative", number, ", label %measure_kept", number])
     add_label!(writer, "measure_negative", number)
-    write_condition_stop!(writer, FAULT_DECLARES, FACT_ENDS + DECLARATION_ARGUMENT_UNIT * MEASURE_NEGATIVE, "0")
+    write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(0, MEASURE_NEGATIVE), "0")
     add_label!(writer, "measure_kept", number)
     add_line!(writer, ["store i64 \$0, ptr ", writer.measure_record])
     measure_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", writer.measure_record, ", i32 0, i32 1"])
@@ -437,6 +438,63 @@ function write_measure_start!(writer::LlvmWriter)
     outer_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", writer.measure_record, ", i32 0, i32 2"])
     add_line!(writer, ["store ptr ", writer.outer_measure, ", ptr ", outer_place])
     add_line!(writer, ["store ptr ", writer.measure_record, ", ptr ", writer.measure_address])
+end
+
+# The loops whose measure the run checks: at the safety level 2, each loop with a measure.
+function list_checked_loops(program::Program, tree::Node)
+    loops = list_measured_loops(tree)
+    if length(loops) == 0 || get_safety_level(program) == 2
+        return loops
+    end
+    return Node[]
+end
+
+# The memory for the limit of each loop whose measure the run checks. It lies in the start block, so the frame has it one time.
+function write_loop_memory!(writer::LlvmWriter)
+    for loop in list_checked_loops(writer.checker.program, writer.checker.tree)
+        add_line!(writer, [get_loop_limit(loop), " = alloca i64"])
+    end
+end
+
+# The memory for the largest value that the next measure of a loop can have.
+function get_loop_limit(loop::Node)
+    return combine_texts(["%limit", make_number_text(loop.number)])
+end
+
+# The place of a loop among the loops whose measure the run checks, or 0. A request has no facts and no slot that a fault can name, so its run
+# checks no measure of its own loops.
+function find_checked_loop(writer::LlvmWriter, loop::Node)
+    if writer.checker.is_request || !has_loop_measure(loop)
+        return 0
+    end
+    loops = list_checked_loops(writer.checker.program, writer.checker.tree)
+    for index in 1:length(loops)
+        if loops[index].number == loop.number
+            return index
+        end
+    end
+    return 0
+end
+
+# Check the measure of a loop at the start of a pass, after its condition. The limit is the largest `Int` before the first pass, and then the
+# measure of the pass before minus 1. The run ends when the measure is above the limit, and when it is less than 0.
+function write_loop_measure!(writer::LlvmWriter, loop::Node, place::Int)
+    measure = write_value!(writer, get_loop_measure(loop))
+    note_node!(writer, loop.children[2].children[1])
+    number = make_label_number!(writer)
+    limit = add_value!(writer, ["load i64, ptr ", get_loop_limit(loop)])
+    is_smaller = add_value!(writer, ["icmp sle i64 ", measure, ", ", limit])
+    add_line!(writer, ["br i1 ", is_smaller, ", label %measure_compared", number, ", label %measure_same", number])
+    add_label!(writer, "measure_same", number)
+    write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(place, MEASURE_NOT_SMALLER), "0")
+    add_label!(writer, "measure_compared", number)
+    is_negative = add_value!(writer, ["icmp slt i64 ", measure, ", 0"])
+    add_line!(writer, ["br i1 ", is_negative, ", label %measure_negative", number, ", label %measure_kept", number])
+    add_label!(writer, "measure_negative", number)
+    write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(place, MEASURE_NEGATIVE), "0")
+    add_label!(writer, "measure_kept", number)
+    next = add_value!(writer, ["sub i64 ", measure, ", 1"])
+    add_line!(writer, ["store i64 ", next, ", ptr ", get_loop_limit(loop)])
 end
 
 # Whether the run checks what the method of a tree declares to change: at the safety level 2, for a method that declares `reads_only` or `writes`.
@@ -994,6 +1052,10 @@ end
 function write_while!(writer::LlvmWriter, node::Node)::Bool
     number = make_label_number!(writer)
     next = make_value_name!(writer)
+    place = find_checked_loop(writer, node)
+    if place != 0
+        add_line!(writer, ["store i64 9223372036854775807, ptr ", get_loop_limit(node)])
+    end
     add_line!(writer, ["br label %block", number])
     add_label!(writer, "block", number)
     add_line!(writer, ["br label %loop", number])
@@ -1003,6 +1065,9 @@ function write_while!(writer::LlvmWriter, node::Node)::Bool
         condition = write_value!(writer, node.children[1])
         add_line!(writer, ["br i1 ", condition, ", label %body", number, ", label %end", number])
         add_label!(writer, "body", number)
+    end
+    if place != 0
+        write_loop_measure!(writer, node, place)
     end
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)

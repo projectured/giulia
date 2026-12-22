@@ -1359,3 +1359,34 @@ end
 ```
 
 Until this part, a `while` is unknown, and the way out is a `for` over a range with a `break`. The "done when" of step 4 holds without it.
+
+**The design of the measure of a `while`.** Each point is a proposal of the assistant.
+
+- **The text** is `declares(ends, measure = <expression>)` as the first statement of the body of a `while`. It names only `ends`, and a `while` takes one.
+  A `for` takes none: one over a range has a last pass, and one over an array has the elements as its measure.
+- **It is part of the content of the method,** because the loop has no thing of its own in the store. So the part `declares` of the method stays as it is,
+  and a merge of the content merges the loop with its measure. **Rejected:** a statement `declares` of the method that names the loop. A loop has no
+  name, and a place would change with each edit of the body.
+- **The meaning:** at the start of each pass, after the condition of the `while` is true, the measure is at least 0, and it is smaller than at the start of the
+  pass before. The number of the passes is then at most the first measure plus 1.
+- **The rule of the measure** is that of a condition: it only reads, it has no effect outside, and it ends. It can read each variable that has a value
+  at the start of the body. **It can call a method of the cycle of calls of its method,** other than the measure of a method: the run computes it inside of
+  a call whose own measure is compared already. Its calls are steps of the local facts, `STEP_SIDE_CALL`.
+- **The fact:** a `while` with a measure does not make the fact unknown. The method then ends "by the declaration", with this `while` as the cause.
+  `explain --facts` gives `"from": "the measure of a loop"`.
+- **The check at level 2 needs no word of the machine.** One loop has one frame. The frame holds the largest value that the next measure can have: at first the
+  largest `Int`, and after each check the measure minus 1. So a loop inside a call of the same method has a limit of its own, and an exception
+  that leaves the loop leaves nothing behind. **Rejected:** the records of the methods, because each start of a loop would write one.
+- **The fault** is `FAULT_DECLARES` with the number of the fact. Its number for the kind now also names the loop: 2 times the place of the loop among those
+  with a measure in the text of the method, plus the kind, and the place 0 is the measure of the method. The reasons:
+
+  ```
+  `search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high - low` is less than 0
+  `search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before
+  ```
+
+- **The copy limit** does not count the nodes of the statement where it has no code, as for the statements at the start of a method. So a measure changes no
+  code at the levels 0 and 1.
+- **Stock Julia** makes the same check from the text ([ConditionChecks.jl](../../src/ConditionChecks.jl)).
+- **Done when:** the comparisons `questions` and `conditions` have loops with a right and with a wrong measure, and 8 rounds show no difference; measure 3 has
+  a program with a loop; and a condition can call a method with such a loop.

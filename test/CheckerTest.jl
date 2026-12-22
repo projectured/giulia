@@ -514,6 +514,30 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(through(measure, "")) == find_check_errors(through("", measure)) == Dict()
     end
 
+    @testset "a `while` declares that it ends, with a measure that reads the variables" begin
+        errors(messages...) = (; errors = collect(messages), warnings = [])
+        search(declaration) = "function search(values::Vector{Int}, value::Int)\n low = 1\n high = length(values)\n while low < high\n  declares($declaration)\n" *
+                              "  middle = div(low + high, 2)\n  if values[middle] < value\n   low = middle + 1\n  else\n   high = middle\n  end\n end\n return low\nend\n"
+        find_messages(declaration, others = "") = find_check_messages(others * search(declaration), "search(Vector{Int}, Int)")
+        takes = "a `while` declares only `ends` with a measure, as in `declares(ends, measure = count)`"
+        @test find_messages("ends, measure = high - low") == NO_MESSAGES
+        for declaration in ("ends", "ends, high - low", "ends, limit = high", "ends, measure = low, limit = high", "no_outside_effect", "writes, values", "bound, measure = low")
+            @test find_messages(declaration) == errors((5, takes))
+        end
+        @test find_messages("ends, measure = low < high") == errors((5, "the measure needs Int, the value gives Bool"))
+        # The measure follows the rule of a condition, and an error names the variables.
+        @test find_messages("ends, measure = pop!(values)") == errors((5, "a measure only reads, `pop!` changes values"))
+        @test find_messages("ends, measure = wait(high)", "function wait(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n") ==
+              errors((5, "a measure ends, and the compiler can not say that wait(Int) ends"))
+        @test find_check_messages("function take(count::Int)\n items = [count]\n while length(items) > 0\n  declares(ends, measure = pop!(items))\n end\n return 0\nend", "take(Int)") ==
+              errors((4, "a measure only reads, `pop!` changes items"))
+        # A condition can call a method with such a loop. A `declares` of the method stays apart from that of its loop.
+        @test find_check_errors(search("ends, measure = high - low") * "function use(values::Vector{Int})\n requires(search(values, 1) > 0)\n return 1\nend") == Dict()
+        both = "function walk(count::Int)::Int\n declares(ends, measure = count)\n while count > 5\n  declares(ends, measure = count)\n  count = count - 1\n end\n" *
+               " if count == 0\n  return 0\n end\n return walk(count - 1)\nend"
+        @test find_check_messages(both, "walk(Int)") == NO_MESSAGES
+    end
+
     @testset "a condition only reads" begin
         values, lists = "values::Vector{Int}", "lists::Vector{Vector{Int}}"
         add_zero = "function add_zero!(values::Vector{Int})\n push!(values, 0)\n return true\nend\n"

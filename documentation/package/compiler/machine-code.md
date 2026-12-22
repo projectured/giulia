@@ -227,6 +227,21 @@ another method of its group between two calls of the same method. With one word 
 that runs inside of 1 to 1,000 calls of another one made its program 120 times slower at the level 2, and with the groups 1.4 times. `start_run`
 gives each run words of 0, and `start_call` of a traced run gives the inner machine the words of the outer one.
 
+### The measure of a loop
+
+At the safety level 2, the run also checks the measure of each `while` whose body starts with a `declares`
+([decision 129](../../design/architecture-decisions.md#129-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). The check needs no word of the
+machine: the frame has one number for each such loop, the largest value that its next measure can have.
+
+| Code | What it does |
+| --- | --- |
+| the start of the loop | The limit gets the largest `Int`, so the loop of each call and each new start of an inner loop has a limit of its own. |
+| the start of a pass, after the condition | `write_loop_measure!` computes the measure. The run ends with the fault `FAULT_DECLARES` when the measure is above the limit, and when it is less than 0. Then the limit is the measure minus 1. |
+
+The place of the fault is that of `get_measure_place`: the number of the fact, and 2 times the place of the loop among the loops with a measure in the
+text of the method plus the kind, `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`, times `DECLARATION_ARGUMENT_UNIT`. The place 0 is the measure of the method. The reason
+reads the text of the measure at this place.
+
 ## Floats
 
 Each operation with floats is an instruction of LLVM without a flag that lets LLVM join or reorder two of them. So a

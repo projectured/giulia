@@ -56,7 +56,8 @@ exception too.
 
 The declaration `ends` has the check of level 2 too. The measure of the method is computed before its first `requires`. A measure that is not
 smaller than the measure of the nearest call of the same method that did not end yet is an `ErrorException` with the reason of the language, and
-so is a measure that is less than 0. Each other `declares` has no check, so it goes away. Stock Julia runs a program of the language with
+so is a measure that is less than 0. The measure of a `while` has such a check at the start of each pass, against the pass before. Each other
+`declares` has no check, so it goes away. Stock Julia runs a program of the language with
 these checks, and `CompilerInJulia` runs the source of the compiler with them.
 """
 function add_condition_checks(expression)
@@ -71,7 +72,8 @@ function add_method_checks(definition::Expr)
     head, body = definition.args
     place = findfirst(statement -> !(statement isa LineNumberNode || is_side_call(statement)), body.args)
     place = something(place, length(body.args) + 1)
-    rest = Expr(:block, map(add_condition_checks, body.args[place:end])...)
+    method = describe_method(head)
+    rest = Expr(:block, map(statement -> add_condition_checks(add_loop_checks(statement, method)), body.args[place:end])...)
     side_statements = body.args[1:place-1]
     start = describe_active_declaration(head, side_statements)
     head, checked = add_writes_check(head, side_statements, add_measure_check(head, side_statements, add_checks_of_conditions(head, side_statements, rest)))
@@ -183,6 +185,33 @@ function add_measure_check(head, side_statements, body::Expr)
     check = :($measures = $(GlobalRef(@__MODULE__, :check_measure))($(describe_method(head)), $(value.args[2])))
     scope = :($(GlobalRef(@__MODULE__, :ACTIVE_MEASURES)) => $measures)
     return Expr(:block, check, Expr(:macrocall, GlobalRef(Base.ScopedValues, Symbol("@with")), nothing, scope, body))
+end
+
+"""
+An expression of the body of a method with the check of the measure of each `while` in it. A `while` has a measure when its body starts with a
+`declares`. The limit is the largest value that the next measure can have: the largest `Int` before the first pass, and then the measure of
+the pass before minus 1.
+"""
+function add_loop_checks(expression, method::String)
+    expression isa Expr || return expression
+    parts = Any[add_loop_checks(part, method) for part in expression.args]
+    expression.head === :while || return Expr(expression.head, parts...)
+    statements = parts[2].args
+    place = findfirst(statement -> !(statement isa LineNumberNode), statements)
+    place !== nothing && is_side_call(statements[place]) || return Expr(:while, parts...)
+    measure = statements[place].args[3].args[2]
+    limit = gensym(:limit)
+    text = sprint(Base.show_unquoted, measure)
+    check = :($limit = $(GlobalRef(@__MODULE__, :check_loop_measure))($method, $text, $measure, $limit))
+    return Expr(:block, :($limit = typemax(Int)), Expr(:while, parts[1], Expr(:block, statements[1:place-1]..., check, statements[place+1:end]...)))
+end
+
+"The limit of the next measure of a loop. The run ends when the measure is above its limit, and when it is less than 0."
+function check_loop_measure(method::String, text::String, measure::Int, limit::Int)
+    start = "`$method` declares `ends` for a `while`, and its measure `$text` is"
+    measure <= limit || error("$start not smaller than at the pass before")
+    measure >= 0 || error("$start less than 0")
+    return measure - 1
 end
 
 "The measures that are active in a call of a method with a measure. The run ends when the measure breaks the declaration `ends` of the method."

@@ -2573,8 +2573,8 @@ end
   a call that selects its method when the program runs has no check. **Rejected:** a measure for each method of a cycle. The largest cycle of the
   compiler has 278 methods. **Rejected:** a condition that can call a method that is not known to end, with a limit of the time. The outcome then
   depends on the load of the machine.
-- **A limit:** a method with a `while` is unknown, and no declaration changes that. The way out is a `for` over a range with a `break`. A `while`
-  gets a measure of its own in its body as a later part of the plan. **A second limit:** the fact of a call that selects its method when the program
+- **A limit:** the measure of a method says nothing about a `while` in it. A `while` takes a measure of its own
+  ([decision 129](#129-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). **A second limit:** the fact of a call that selects its method when the program
   runs is unknown, so a condition calls no method with such a call. **A third limit:** all objects that a method made are one object for the
   compiler. So a `for` over an array that the method made is unknown when its body changes another array that the method made.
 - **Cost:** of the 1,334 methods of the compiler, 389 are known to end. The rule refuses none of the conditions of the compiler and of the
@@ -2591,6 +2591,50 @@ end
   [ConditionComparison.jl](../../test/ConditionComparison.jl) edits the measure of a cycle of calls, with right and with wrong measures: 8 rounds end 1,416
   runs at a measure, with the outcome of stock Julia and of an empty store. The comparison `questions` compares the fact for random cycles, loops and measures:
   8 rounds give no difference in 6,468,806 answers.
+
+## 129. A `while` has a measure of its own, at the start of its body
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [LlvmText.gl](../../compiler/LlvmText.gl)** by
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), as a part after its step 4. **That a `while` can have a
+measure of its own: the owner, 2026-12-22, "yes, allow the loop measure". The rest is a proposal.** The compiler can not say that a `while` has a
+last pass. The measure says why it has one:
+
+```julia
+function search(values::Vector{Int}, value::Int)
+    low = 1
+    high = length(values)
+    while low < high
+        declares(ends, measure = high - low)   # at the start of each pass: at least 0, and smaller than at the pass before
+        middle = div(low + high, 2)
+        if values[middle] < value
+            low = middle + 1
+        else
+            high = middle
+        end
+    end
+    return low
+end
+```
+
+- **The text** is the statement of [decision 128](#128-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end), as the first
+  statement of the body. It names only `ends`. The measure reads the variables, which a measure of the method can not do. A `for` takes none.
+- **It is a part of the content of the method,** because a loop is no thing of its own in the store. So a merge of the content merges the loop with
+  its measure. **Rejected:** a `declares` of the method that names the loop. A loop has no name, and its place changes with an edit of the body.
+- **The fact:** the method ends "by the declaration", as far as this loop goes, and a caller of the method ends too. So a condition can call the method. A
+  method with two loops needs two measures.
+- **The measure follows the rule of a condition.** It can call a method of the cycle of calls of its method, which the measure of a method can not: the
+  run computes it inside of a call of the method, whose own measure the run compared already. Such a call counts as a call of the method.
+- **The run checks the measure at the safety level 2** at the start of each pass, after the condition. The limit of the next measure is a number in the
+  frame ([machine-code.md](../package/compiler/machine-code.md#the-measure-of-a-loop)), so the machine has no part in it. The reason has the text of the measure, because
+  a method can have more than one loop: "`search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high + low` is not smaller than at the pass
+  before". The levels 1 and 0 have none of this code.
+- **Stock Julia has the same check,** made from the text of the loop.
+- **A limit:** a request has no facts and no slot that a fault can name, so its run does not check the measure of a loop in its own text.
+- **Shown by:** "the measure of a `while` makes it end, and a call in it is a call of the method" in [QuestionTest.jl](../../test/QuestionTest.jl); "a `while` declares
+  that it ends, with a measure that reads the variables" in [CheckerTest.jl](../../test/CheckerTest.jl); "a run at level 2 ends when the measure of a loop is not
+  smaller than at the pass before" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, two loops in one method, a loop in a call inside of a call, and
+  an exception that leaves a loop; and "an executable checks the measure of a loop at the safety level 2, with the text of the measure" in
+  [BuildTest.jl](../../test/BuildTest.jl). The comparisons `questions` and `conditions` have loops with right and with wrong measures.
 
 ## Open decisions
 

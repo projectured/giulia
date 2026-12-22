@@ -438,6 +438,42 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable checks the measure of a loop at the safety level 2, with the text of the measure" begin
+        # The first loop has a right measure. The measure of the second one stays the same for one argument of the command line, and is below 0 for two.
+        program = """
+            function count_loops(first::Int, second::Int, step::Int)
+                count = 0
+                while first > 0
+                    declares(ends, measure = first)
+                    first = first - 1
+                    count = count + 1
+                end
+                while count < 6
+                    declares(ends, measure = second * step)
+                    second = second - 1
+                    count = count + 1
+                end
+                return count
+            end
+            function show_loops(arguments::Vector{String})::Int
+                return count_loops(3, 2, 1 - length(arguments))
+            end
+            """
+        start = "`count_loops(Int, Int, Int)` declares `ends` for a `while`, and its measure `second * step` is"
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                for level in ("2", "1")
+                    path = joinpath(folder, "loops-$level")
+                    @test first(send("build", "main", "show_loops(Vector{String})", path, "--safety", level)) == 0
+                    @test run_file(`$path`) == (6, "", "")
+                    @test run_file(`$path x`) == (level == "2" ? (1, "", "loops-2: $start not smaller than at the pass before\nloops-2: made from program 2 of main\n") : (6, "", ""))
+                    @test run_file(`$path x y`) == (level == "2" ? (1, "", "loops-2: $start less than 0\nloops-2: made from program 2 of main\n") : (6, "", ""))
+                end
+            end
+        end
+    end
+
     @testset "an executable runs in a container that has only the C library" begin
         if !can_make_container()
             @test_skip "bwrap can not make a container here"

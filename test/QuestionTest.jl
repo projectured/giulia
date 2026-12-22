@@ -881,6 +881,77 @@ end
     @test read_end("check(Int)") == read_end("is_valid(Int)") == declared
 end
 
+@testset "the measure of a `while` makes it end, and a call in it is a call of the method" begin
+    count_down(declaration) = "function count_down(count::Int)\n while count > 0\n$declaration  count = count - 1\n end\n return count\nend"
+    measure = "  declares(ends, measure = count)\n"
+    source = """
+        $(count_down(measure))
+        function use_down(count::Int)
+            return count_down(count)
+        end
+        function wait_twice(count::Int)
+            while count > 10
+                declares(ends, measure = count)
+                count = count - 1
+            end
+            while count > 0
+                count = count - 1
+            end
+            return count
+        end
+        function wait_even(number::Int)::Bool
+            declares(ends, measure = number)
+            while number > 10
+                declares(ends, measure = number)
+                number = number - 1
+            end
+            if number == 0
+                return true
+            end
+            return wait_even(number - 1)
+        end
+        function get_size(number::Int)::Int
+            if number <= 0
+                return 0
+            end
+            return wait_size(number - 1)
+        end
+        function wait_size(number::Int)::Int
+            while number > 3
+                declares(ends, measure = get_size(number) + number)
+                number = number - 1
+            end
+            return number
+        end
+        """
+    program = ask_about(source)
+    yes, unknown, declared = Compiler.FACT_YES, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES
+    read_end(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_ENDS, slot))
+    function read_cause(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_ENDS])
+        return (cause.kind, Compiler.is_call_step(cause.kind) ? program.names.texts[cause.name] : "")
+    end
+    function edit(slot, text)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+    end
+    # The method ends by the measure of its loop, which is the cause, and its caller ends.
+    @test (read_end("count_down(Int)"), read_cause("count_down(Int)")) == (declared, (Compiler.STEP_WHILE, ""))
+    @test read_end("use_down(Int)") == yes
+    # Each `while` needs a measure, and the measure of the method does not count for a loop.
+    @test (read_end("wait_twice(Int)"), read_cause("wait_twice(Int)")) == (unknown, (Compiler.STEP_WHILE, ""))
+    @test read_end("wait_even(Int)") == declared
+    # The measure of the loop calls `get_size`, which calls `wait_size`. So the two methods are in a cycle of calls without a measure.
+    @test (read_end("wait_size(Int)"), read_cause("wait_size(Int)")) == (unknown, (Compiler.STEP_SIDE_CALL, "get_size(Int)"))
+    @test (read_end("get_size(Int)"), read_cause("get_size(Int)")) == (unknown, (Compiler.STEP_CALL, "wait_size(Int)"))
+    # An edit that takes the measure away reaches the caller, and an edit that brings it back does too.
+    edit("count_down(Int)", count_down(""))
+    @test read_end("count_down(Int)") == read_end("use_down(Int)") == unknown
+    edit("count_down(Int)", count_down(measure))
+    @test (read_end("count_down(Int)"), read_end("use_down(Int)")) == (declared, yes)
+end
+
 # An update answers one layer of questions after the other.
 "Check that no question of a program reads one of a later layer, and return the pairs of the kinds of a question and of its read."
 function check_layers(program)

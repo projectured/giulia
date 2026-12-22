@@ -148,10 +148,10 @@ the fields of a struct, and have an effect outside of the program. An edit of su
 functions without an error, so a fact of a cycle is also a yes or a no. The function can make a call that selects its method when the program
 runs. It can declare that it has an effect outside of the program, or that it has none, and it can declare what it changes: nothing, or some of
 its arguments and of the fields. So a declaration counts in some functions, is not needed in others, and is an error against what the compiler
-finds. The function can have a loop: a `for` over its array, with a body that changes the array or not, or a `while`. So a function in no
-cycle of calls ends, or is not known to end. The function can declare that it ends, with a measure, so the measures cut a cycle of calls or
-not, and the declaration counts, is not needed, or does not show that the function ends. And it can have a `requires` that calls a plain
-function. One definition in four is a plain function.
+finds. The function can have a loop: a `for` over its array, with a body that changes the array or not, or a `while` with a measure or without
+one. So a function in no cycle of calls ends, ends by the measure of its loop, or is not known to end. The function can declare that it ends, with
+a measure, so the measures cut a cycle of calls or not, and the declaration counts, is not needed, or does not show that the function ends. And it
+can have a `requires` that calls a plain function. One definition in four is a plain function.
 """
 function make_ring_definition(random)
     rand(random) < 0.25 && return make_plain_definition(random)
@@ -178,11 +178,18 @@ function make_ring_definition(random)
     chance = rand(random)
     loop = chance < 0.15 ? " for value in values\n  count = count + value\n end\n" :
            chance < 0.3 && !isempty(write) ? " for value in values\n  push!(values, value)\n end\n" :
-           chance < 0.4 ? " while count > 3\n  count = count - 1\n end\n" : ""
+           chance < 0.45 ? make_count_loop(random) : ""
     measure = rand(random) < 0.25 ? " declares(ends, measure = count)\n" : ""
     condition = rand(random) < 0.15 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
     return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure if count <= 0\n" *
            "  return 0\n end\n$loop$write$field_write$effect$selection return $value\nend"
+end
+
+"A `while` that counts down. It can have a measure, which can call a plain function: this call can make a cycle of calls."
+function make_count_loop(random)
+    chance = rand(random)
+    measure = chance < 0.4 ? "  declares(ends, measure = count)\n" : chance < 0.55 ? "  declares(ends, measure = count + $(make_plain_call(random, "0")))\n" : ""
+    return " while count > 3\n$measure  count = count - 1\n end\n"
 end
 
 "A call of a random plain function with a count."
@@ -190,7 +197,7 @@ make_plain_call(random, count) = "p$(rand(random, 1:PLAIN_SIZE))(values, tally, 
 
 """
 A plain function `p1` to `p3`: it only reads, has no effect outside of the program, and calls up to two plain functions. So a condition can
-call it when it ends. It ends when it has no `while` and is in no cycle of calls, or when the measures cut each cycle of calls that it is in.
+call it when it ends. It ends when each `while` in it has a measure, and when the measures cut each cycle of calls that it is in.
 Its own `requires` can call a plain function, so a cycle of calls can go through a condition. Its measure can call a plain function too, which
 is an error when the two are in one cycle of calls.
 """
@@ -201,7 +208,7 @@ function make_plain_definition(random)
               chance < 0.55 ? " declares(ends, measure = $(make_plain_call(random, "0")))\n" : ""
     condition = rand(random) < 0.3 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
     chance = rand(random)
-    loop = chance < 0.2 ? " for value in values\n  count = count + value\n end\n" : chance < 0.3 ? " while count > 3\n  count = count - 1\n end\n" : ""
+    loop = chance < 0.2 ? " for value in values\n  count = count + value\n end\n" : chance < 0.4 ? make_count_loop(random) : ""
     value = isempty(callees) ? "count" : join(callees, " + ")
     return "function p$(rand(random, 1:PLAIN_SIZE))(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$measure if count <= 0\n" *
            "  return 0\n end\n$loop return $value\nend"

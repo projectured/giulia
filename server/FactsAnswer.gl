@@ -54,7 +54,9 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         write_key!(writer, get_fact_name(fact))
         open_object!(writer)
         write_text_field!(writer, "value", get_fact_value_name(value))
-        if is_declared_value(value) && fact == FACT_ENDS
+        if is_declared_value(value) && fact == FACT_ENDS && find_cause_step(program, slot, summary.causes[fact]).kind == STEP_WHILE
+            write_text_field!(writer, "from", "the measure of a loop")
+        elseif is_declared_value(value) && fact == FACT_ENDS
             write_text_field!(writer, "from", "the measures of the cycle of calls")
         elseif is_declared_value(value)
             write_text_field!(writer, "from", "the declaration")
@@ -158,7 +160,11 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
                 write_number_field!(writer, "line", line)
             end
             is_cycle_call = fact == FACT_ENDS && is_call_step(cause.kind) && is_in_cycle_of(program, current, cause.name)
-            write_text_field!(writer, "step", describe_cause_step(program, cause, fact, is_cycle_call))
+            if cause.kind == STEP_WHILE && is_declared_value(found)
+                write_text_field!(writer, "step", "a `while` ends by its measure")
+            else
+                write_text_field!(writer, "step", describe_cause_step(program, cause, fact, is_cycle_call))
+            end
             if is_call_step(cause.kind) && !is_cycle_call
                 next = cause.name
             end

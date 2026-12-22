@@ -73,10 +73,12 @@ function make_random_text(random, checked)
         values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["bound", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
         return "$note declares($(make_word(fact))$places$values)\n"
     end
+    # A `while` can start with a `declares`, which is a part of the body. Its names of values are no names of things.
+    make_loop() = rand(random) < 0.8 ? "" : " while $(make_value(1)) > 0\n  declares(ends, $(make_word("measure")) = $(make_value(1)))\n  break\n end\n"
     # An argument or a variable can have the name of a thing.
     argument, variable = rand(random) < 0.7 ? "x" : choose_name(random, "function"), choose_name(random, "constant")
     return "function $(make_name("function", 0.1))($argument::$(type()))\n" * make_condition("requires") * make_condition("provides") * make_declaration() *
-           " $variable = $(make_value(1))\n return $(make_value(2))\nend"
+           " $variable = $(make_value(1))\n$(make_loop()) return $(make_value(2))\nend"
 end
 
 """

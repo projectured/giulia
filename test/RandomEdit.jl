@@ -113,13 +113,16 @@ Whether the message of an error in stock Julia is the reason of a run that broke
 `no_outside_effect` was active, it changed what a declaration `reads_only` or `writes` keeps, or the measure of a declaration `ends` was
 below 0 or did not get smaller.
 """
-is_broken_declaration(message) = occursin(", and its run called the C function `", message) || is_broken_writes(message) || is_broken_measure(message)
+is_broken_declaration(message) = occursin(", and its run called the C function `", message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message)
 
 "Whether the message of an error in stock Julia is the reason of a run that changed what a declaration `reads_only` or `writes` keeps."
 is_broken_writes(message) = occursin("`, and its run changed the ", message)
 
 "Whether the message of an error in stock Julia is the reason of a run with a measure below 0, or with a measure that did not get smaller."
 is_broken_measure(message) = occursin("` declares `ends`, and its measure is ", message)
+
+"Whether the message of an error in stock Julia is the reason of a run with such a measure of a loop."
+is_broken_loop(message) = occursin("` declares `ends` for a `while`, and its measure `", message)
 
 "Change a number, a `Bool` or an operator in a definition."
 function make_edit(random, definition)

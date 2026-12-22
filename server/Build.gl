@@ -180,10 +180,15 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
                 append_text!(bytes, reason)
             end
         end
+        # The place 0 is the measure of the method, and each other place is that of a loop.
+        first_loop = 1
         if tree.kind == NODE_FUNCTION && has_active_measure(program, tree)
+            first_loop = 0
+        end
+        for loop in first_loop:length(list_checked_loops(program, tree))
             definition = show_definition(bound, find_slot_thing(bound, slot))
             for kind in [MEASURE_NEGATIVE, MEASURE_NOT_SMALLER]
-                place = FACT_ENDS + DECLARATION_ARGUMENT_UNIT * kind
+                place = get_measure_place(loop, kind)
                 reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, slot), place, ""))
                 for word in [FAULT_DECLARES, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
                     append_word!(bytes, word)

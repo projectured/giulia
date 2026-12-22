@@ -13,7 +13,7 @@ const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"e
 # field `total` of the tally, the number 2 changes the field `calls`, the number 3 changes the memory of the run, and each other number only
 # reads. An edit gives `use_tally` a declaration of what it changes. `step_down` and `step_other` are a cycle of calls: a call with a step above
 # 0 ends, and a call with another step and a number above 0 does not end. An edit gives `step_down` a measure, which is right for some calls
-# and wrong for others, or no measure.
+# and wrong for others, or no measure. `step_loop` has a loop that always ends, and an edit gives the loop such a measure.
 const OUTSIDE_PROGRAM = """
     const LIBC = "libc.so.6"
     abstract type Source end
@@ -81,9 +81,18 @@ const OUTSIDE_PROGRAM = """
         end
         return step_down(number - step, step) + 1
     end
+    function step_loop(number::Int, step::Int)
+        count = 0
+        while number > 0 && count < 20
+            declares(ends, measure = 20 - count)
+            number = number - step
+            count = count + 1
+        end
+        return count
+    end
     """
 const OUTSIDE_NAMES = ("LIBC", "Source", "Fixed", "Parent", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
-                       "use_tally", "step_down", "step_other")
+                       "use_tally", "step_down", "step_other", "step_loop")
 # What `use_tally` can declare about its changes. The compiler can not say what the method changes, so each declaration counts.
 const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(reads_only)\n", "    declares(writes, tally)\n",
                             "    declares(writes, Tally.total)\n", "    declares(writes, Tally.calls)\n")
@@ -93,7 +102,11 @@ const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(read
 const MEASURE_DECLARATIONS = ("", "", "    declares(ends, measure = number)\n", "    declares(ends, measure = number)\n",
                               "    declares(ends, measure = number + 2)\n", "    declares(ends, measure = number * step)\n",
                               "    declares(ends, measure = 100 - number)\n")
-# The arguments of a call of `step_down` that an edit adds.
+# What the loop of `step_loop` can declare. The measure `20 - count` is right for each call, and the others are as those of `step_down`.
+const LOOP_DECLARATIONS = ("", "", "        declares(ends, measure = 20 - count)\n", "        declares(ends, measure = number)\n",
+                           "        declares(ends, measure = number * step)\n", "        declares(ends, measure = 100 - number)\n",
+                           "        declares(ends, measure = number - 2)\n")
+# The arguments of a call of `step_down` or of `step_loop` that an edit adds.
 const STEP_NUMBERS = (3, 3, 4, 5, 0, -1)
 const STEP_SIZES = (1, 1, 1, 2, 0, -1)
 
@@ -118,7 +131,7 @@ Return what happened.
 """
 function compare_conditions(random, edit_count)
     counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared,
-                                        :writes_declared, :measure_declared, :no_end, :pairs, :levels_differ))
+                                        :writes_declared, :measure_declared, :loop_declared, :no_end, :pairs, :levels_differ))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -203,9 +216,9 @@ function check_branch!(counts, send, twin_folder, branch, check)
     check(again == number, "the text of `show` made the program $again from $number:\n$text")
     counts[:outcomes] += length(outcomes[2])
     # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A declaration of what a method
-    # changes has a count of its own, and so has a measure.
+    # changes has a count of its own, and so have a measure of a method and a measure of a loop.
     count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_writes(outcome) ? :writes_declared :
-                                 is_broken_measure(outcome) ? :measure_declared : :declared
+                                 is_broken_measure(outcome) ? :measure_declared : is_broken_loop(outcome) ? :loop_declared : :declared
     count_outcome(outcome) = is_broken_condition(outcome) ? :stopped : is_broken_declaration(outcome) ? count_declaration(outcome) :
                              outcome == "no end" ? :no_end : Symbol(outcome)
     foreach(outcome -> counts[count_outcome(outcome)] += 1, values(outcomes[2]))
@@ -344,12 +357,13 @@ end
 The text of a method or of a test with other declarations, or with one call more at the start of its body. The call `read_first(1)` reaches a C
 function, and the compiler can not say so; `read_first(2)` does not reach it; and the compiler finds the effect of `read_parent()`. A call of
 `use_tally` changes a field of its tally or the memory of the run, or only reads, and the compiler can not say which. A call of `step_down`
-ends or not, and the measure of `step_down` is right for it or not. A method can get the call of `step_down` in a `requires` too.
+ends or not, and the measure of `step_down` is right for it or not. A call of `step_loop` ends, and the measure of its loop is right for it or
+not. A method can get one of these two calls in a `requires` too.
 """
 function change_declaration(random, text; can_require = false)
     head, side_statements, body = split_conditions(text)
     choice = rand(random)
-    step_call = "step_down($(rand(random, STEP_NUMBERS)), $(rand(random, STEP_SIZES)))"
+    step_call = "$(rand(random, ("step_down", "step_loop")))($(rand(random, STEP_NUMBERS)), $(rand(random, STEP_SIZES)))"
     if choice < 0.42
         filter!(statement -> get_side_order(statement) < 3, side_statements)
         word = rand(random, ("no_outside_effect", "no_outside_effect", "outside_effect", ""))
@@ -370,7 +384,8 @@ end
 
 """
 The input and the arguments of a random edit of a declaration in a branch, or `nothing` for the arguments. One edit in six gives `use_tally`
-another declaration of what it changes, and one in ten gives `step_down` another measure. Of the others, two in three are of a method.
+another declaration of what it changes, and two in ten give `step_down` or the loop of `step_loop` another measure. Of the others, two in three
+are of a method.
 """
 function make_declaration_edit(random, branch, program)
     choice = rand(random)
@@ -379,6 +394,9 @@ function make_declaration_edit(random, branch, program)
     elseif choice < 0.27
         return "function step_down(number::Int, step::Int)::Int\n$(rand(random, MEASURE_DECLARATIONS))    if number <= 0\n        return 0\n" *
                "    end\n    return step_other(number - step, step) + 1\nend", ["set", branch]
+    elseif choice < 0.37
+        return "function step_loop(number::Int, step::Int)\n    count = 0\n    while number > 0 && count < 20\n$(rand(random, LOOP_DECLARATIONS))" *
+               "        number = number - step\n        count = count + 1\n    end\n    return count\nend", ["set", branch]
     end
     found = choose_method(random, program; is_test_usable = rand(random) < 0.33)
     found === nothing && return "", nothing

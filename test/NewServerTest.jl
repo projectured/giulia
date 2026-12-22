@@ -1336,6 +1336,103 @@ end
         end
     end
 
+    @testset "a run at level 2 ends when the measure of a loop is not smaller than at the pass before" begin
+        # A loop in a loop starts with a new limit at each pass of the outer one, and so does the loop of a call inside of a call. An exception
+        # that leaves a loop leaves nothing behind.
+        search(measure) = "function search(values::Vector{Int}, value::Int)\n    low = 1\n    high = length(values)\n    while low < high\n" *
+                          "        declares(ends, measure = $measure)\n        middle = div(low + high, 2)\n        if values[middle] < value\n" *
+                          "            low = middle + 1\n        else\n            high = middle\n        end\n    end\n    return low\nend"
+        count_pairs(measure) = "function count_pairs(size::Int)\n    count = 0\n    outer = size\n    while outer > 0\n        declares(ends, measure = outer)\n" *
+                               "        inner = outer\n        while true\n            declares(ends, measure = $measure)\n            if inner == 0\n                break\n" *
+                               "            end\n            inner = inner - 1\n            count = count + 1\n        end\n        outer = outer - 1\n    end\n    return count\nend"
+        program = """
+            $(search("high - low"))
+            $(count_pairs("inner"))
+            function count_calls(depth::Int)::Int
+                declares(ends, measure = depth)
+                count = 1
+                rest = depth
+                while rest > 0
+                    declares(ends, measure = rest)
+                    rest = rest - 1
+                    count = count + count_calls(rest)
+                end
+                return count
+            end
+            function skip_faults(values::Vector{Int})
+                place = 0
+                count = 0
+                while place < length(values)
+                    declares(ends, measure = length(values) - place)
+                    place = place + 1
+                    try
+                        while true
+                            declares(ends, measure = 10 - values[place])
+                            values[place] = values[place] + div(6, values[place])
+                        end
+                    catch
+                        count = count + 1
+                        continue
+                    end
+                end
+                return count
+            end
+            function count_named(start::Int; step::Int = 1)
+                count = 0
+                while start > 0
+                    declares(ends, measure = start)
+                    start = start - step
+                    count = count + 1
+                end
+                return count
+            end
+            function test_loops()
+                return search([1, 3, 5, 7], 5) == 3 && count_pairs(3) == 6 && count_calls(4) == 16 && skip_faults([0, 0]) == 2 && count_named(3) == 3
+            end
+            """
+        text(method, measure, rest) = "`$method` declares `ends` for a `while`, and its measure `$measure` is $rest"
+        not_smaller, negative = "not smaller than at the pass before", "less than 0"
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        named_test(step) = "function test_loops()\n    return count_named(3; step = $step) == 3\nend"
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = search("high + low")), ask("test", "main"),
+                               ask("explain", "main", "test_loops()"), ask("set", "main"; input = search("high - low") * "\n" * count_pairs("inner - 1")), ask("test", "main"),
+                               ask("set", "main"; input = named_test(0)), ask("test", "main"), ask("explain", "main", "search", "--facts"),
+                               ask("show", "main", "search")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 1, \"problems\": []")
+        # The measure `high + low` gets larger when the search goes to the right. The compiler does not show that a measure gets smaller.
+        @test contains(julia_answers[3], "\"errors\": []")
+        reason = text("search(Vector{Int}, Int)", "high + low", not_smaller)
+        @test list_reasons(julia_answers[4]) == Dict("test_loops()" => reason)
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$reason\"") && contains(julia_answers[5], "\"expression\": \"declares(ends, measure = high + low)\"")
+        # The second loop with a measure of the method is the inner one.
+        @test list_reasons(julia_answers[7]) == Dict("test_loops()" => text("count_pairs(Int)", "inner - 1", negative))
+        # The loop of a method with a keyword.
+        @test only(values(list_reasons(julia_answers[9]))) == text("count_named(Int; step::Int)", "start", not_smaller)
+        @test contains(julia_answers[10], "\"ends\": {\"value\": \"yes\", \"from\": \"the measure of a loop\", \"cause\": [{\"method\": \"search(Vector{Int}, Int)\", " *
+                                          "\"line\": 4, \"step\": \"a `while` ends by its measure\"}]}")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:9] == julia_answers[2:9]
+                @test answers[10:11] == julia_answers[10:11]
+                # The levels 1 and 0 have no check.
+                send("set", "main"; input = search("high + low") * "\nfunction test_loops()\n    return search([1, 3, 5, 7], 5) == 3\nend")
+                @test contains(last(send("test", "main")), "\"reason\": \"$reason\"")
+                @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 1, \"problems\": []")
+                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 1, \"problems\": []")
+                send("set", "main"; input = named_test(1))
+                @test contains(last(send("test", "main")), "\"passed\": 1, \"problems\": []")
+                # A request has no facts, so its run checks no measure of its own loops, and it checks that of a method.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first"; input = "count = 3\nwhile count > 0\n    declares(ends, measure = 5)\n    count = count - 1\nend\ncount")), "\"value\": \"0\"")
+                @test contains(last(send("evaluate", "first", "search([1, 3, 5, 7], 7)")), "\"outcome\": \"stopped\", \"reason\": \"$reason\"")
+                @test contains(last(send("evaluate", "first", "count_calls(3)")), "\"outcome\": \"passed\", \"value\": \"8\"")
+                send("stop", "first")
+            end
+        end
+    end
+
     @testset "the measures of more methods than the machine has groups stay apart" begin
         # 70 methods in one cycle of calls, each with a measure. The machine has 64 words for the records of the measures, so some of the
         # methods share a word, and the walk to the record of a method passes the records of the others.

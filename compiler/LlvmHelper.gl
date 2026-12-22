@@ -96,7 +96,7 @@ const FAULT_METHOD = 22                      # a call that selects its method an
 const CONDITION_PLACE_UNIT = 4294967296
 
 # A run that changed an argument which its method declares to keep adds the place of the argument times this number to the number of the fact.
-# A run that broke a measure adds `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER` times this number.
+# A run that broke a measure adds a number for the loop and for the kind, times this number (`get_measure_place`).
 const DECLARATION_ARGUMENT_UNIT = 256
 
 # The places of the words `active_declaration` and `active_writes_declaration` among the entries of the machine.
@@ -108,10 +108,11 @@ const ACTIVE_MEASURE_PLACE = 35
 const MEASURE_GROUP_COUNT = 64
 const MEASURE_RECORD_TYPE = "{ i64, i64, ptr }"
 
-# How a run broke the declaration `ends` of a method. The place of the fault is the number of the fact, and `DECLARATION_ARGUMENT_UNIT` times
-# one of these numbers.
+# How a run broke the declaration `ends` of a method or of a loop.
 const MEASURE_NEGATIVE = 1                   # the measure is less than 0
-const MEASURE_NOT_SMALLER = 2                # the measure is not smaller than that of the nearest call of the same method that did not end yet
+const MEASURE_NOT_SMALLER = 2                # the measure is not smaller than that of the nearest call of the same method that did not end yet, or
+                                             # than that of the pass before
+const MEASURE_KIND_COUNT = 2
 
 const HELPER_STOP = 1
 const HELPER_CHECK = 2
