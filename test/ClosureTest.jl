@@ -792,3 +792,186 @@ end
         @test find_differences(CLOSURE_TEXT, calls; copy_limit) == []
     end
 end
+
+@testset "a run at level 2 ends when a function that a method calls breaks the declaration of the method" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        struct NotFound <: Exception
+            place::Int
+        end
+        struct Cell
+            compute::Function
+        end
+        # Each number gives a function with another way out: a number, a fault of the language, a value of the program, a text, and no method for the call.
+        function make_action(way::Int)
+            actions = [value -> 7, value -> div(1, way - 1), value -> throw(NotFound(way)), value -> "text", () -> 7]
+            return actions[way + 1]
+        end
+        function call_quietly(action::Function, way::Int)
+            declares(throws_nothing)
+            return action(way)
+        end
+        function call_known(cell::Cell, way::Int)
+            declares(throws, NotFound, TypeError)
+            return cell.compute(way)::Int
+        end
+        function run_quietly(text::String)
+            way = ncodeunits(text)
+            try
+                if call_quietly(make_action(way), way) isa Int
+                    return "a number"
+                end
+                return "another value"
+            catch
+                return "caught"
+            end
+        end
+        function run_known(text::String)
+            way = ncodeunits(text)
+            try
+                return make_number_text(call_known(Cell(make_action(way)), way))
+            catch
+                return "caught"
+            end
+        end
+        # A closure throws through a method that declares, and a closure around a call of a method that declares.
+        function run_around(text::String)
+            way = ncodeunits(text)
+            around = value -> begin
+                try
+                    return call_known(Cell(make_action(way)), way)
+                catch exception
+                    return exception isa NotFound
+                end
+            end
+            if call_quietly(around, way) === true
+                return "taken"
+            end
+            return "another value"
+        end
+        # The number of a value that can change, that of a closure which holds one, and a C function.
+        function ask_same(cell::Cell)
+            declares(same_result)
+            return cell.compute()
+        end
+        function ask_inside(cell::Cell)
+            declares(no_outside_effect)
+            return cell.compute()
+        end
+        function make_question(way::Int)
+            values = [way]
+            read = () -> values
+            give = () -> way
+            actions = [() -> objectid(way), () -> objectid(give), () -> objectid(values), () -> objectid(read), () -> ccall((:getppid, LIBC), Int32, ())]
+            return Cell(actions[way + 1])
+        end
+        function run_same(text::String)
+            ask_same(make_question(ncodeunits(text)))
+            return "the same"
+        end
+        function run_inside(text::String)
+            ask_inside(make_question(ncodeunits(text)))
+            return "inside"
+        end
+        # The array that a closure holds is a part of the closure, and so is the box of a shared variable.
+        function call_reader(action::Function)
+            declares(reads_only)
+            return action()
+        end
+        function run_reader(text::String)
+            way = ncodeunits(text)
+            values = [way]
+            count = 0
+            add = () -> begin
+                push!(values, 1)
+                return length(values)
+            end
+            step = () -> begin
+                count = count + 1
+                return count
+            end
+            make = () -> begin
+                made = [way]
+                push!(made, 1)
+                return length(made)
+            end
+            actions = [() -> length(values), make, add, step]
+            call_reader(actions[way + 1])
+            return make_number_text(count + length(values))
+        end
+        # A cycle of calls through a function has the measure of the method in it.
+        function walk(depth::Int, next::Function)::Int
+            declares(ends, measure = depth)
+            if depth == 0
+                return 0
+            end
+            return 1 + next(depth)::Int
+        end
+        function run_walk(text::String)
+            function next(depth::Int)::Int
+                return walk(depth - ncodeunits(text), next)
+            end
+            return make_number_text(walk(3, next))
+        end
+        # The loops with a measure of a closure are not those of its method. The first number breaks the measure of the second loop of the inner closure.
+        function run_loops(text::String)
+            size = ncodeunits(text)
+            rest = 2
+            while rest > 0
+                declares(ends, measure = rest)
+                rest = rest - 1
+            end
+            count = 3
+            outer = (step::Int) -> begin
+                passes = 0
+                inner = (other::Int) -> begin
+                    while other > 0
+                        declares(ends, measure = other)
+                        other = other - 1
+                    end
+                    while count > 0
+                        declares(ends, measure = count)
+                        count = count - step
+                        passes = passes + 1
+                    end
+                    return passes
+                end
+                found = inner(2)
+                while passes > 0
+                    declares(ends, measure = passes - step)
+                    passes = passes - 1
+                end
+                return found
+            end
+            try
+                return make_number_text(outer(size))
+            catch
+                return "caught"
+            end
+        end
+        function count_named(start::Int; step::Int = 1)
+            down = () -> begin
+                while start > 0
+                    declares(ends, measure = start)
+                    start = start - step
+                end
+                return start
+            end
+            return down()
+        end
+        function run_named(text::String)
+            return make_number_text(count_named(3; step = ncodeunits(text)))
+        end
+        """
+    calls = ["run_$name" => "a"^count for name in ("quietly", "known", "around", "same", "inside", "reader", "walk", "loops", "named") for count in 0:(name == "reader" ? 3 : 4)]
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
+        @test find_differences(text, calls; copy_limit, safety_level = 2) == []
+    end
+    results = Dict(call => result.text for (call, result) in zip(calls, run_calls(compile_program(text; safety_level = 2), calls)))
+    list_results(name) = [results["run_$name" => "a"^count] for count in 0:4 if haskey(results, "run_$name" => "a"^count)]
+    threw(method, words, name) = "`$method` declares `$words`, and its run threw `$name`"
+    quietly(name) = threw("call_quietly(Function, Int)", "throws_nothing", name)
+    known(name) = threw("call_known(Cell, Int)", "throws, NotFound, TypeError", name)
+    @test list_results("quietly") == ["a number", quietly("DivideError"), quietly("NotFound"), "another value", quietly("MethodError")]
+    @test list_results("known") == ["7", known("DivideError"), "caught", "caught", known("MethodError")]
+end

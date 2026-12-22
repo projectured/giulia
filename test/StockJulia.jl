@@ -1,6 +1,6 @@
 # The functions and the type of the language that stock Julia does not have. Each module of a program gets them, so that the program runs in stock Julia too.
 
-using Giulia: ConditionError, add_condition_checks
+using Giulia: ConditionError, DeclarationError, add_condition_checks
 
 """
 Give a module of a program the type `ConditionError`, and `fix_address!` and `free_address!` with a list of its own. Julia does not move a value, so a fix only keeps the value

@@ -17,6 +17,7 @@ end
 
 "A call in Julia calls too deep or too often."
 struct NoEndException <: Exception end
+Giulia.is_run_limit(::NoEndException) = true
 
 const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 

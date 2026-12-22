@@ -399,13 +399,14 @@ end
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
-function ended before its first call and before its first operation that can end the run.
+function ended before its first call and before its first operation that can end the run, and when the compiler makes its code.
 """
 function get_expression(program::TracedProgram, call::TracedCall)
     call.node <= 0 && return nothing
     text = @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
-        Compiler.find_shown_expression(questions.bound, Compiler.get_number!(questions.program.names, call.slot), call.node)
+        slot = Compiler.get_number!(questions.program.names, call.slot)
+        Compiler.find_code_thing(questions.bound, slot) == 0 ? "" : Compiler.find_shown_expression(questions.bound, slot, call.node)
     end
     text == "" && return nothing
     line = replace(text, r"\s+" => " ")
@@ -444,14 +445,16 @@ end
 "What the call that differs gave in the new program. It is empty when the run ended there at a broken condition."
 describe_new_value(report::RunReport) = isempty(report.new_value) ? describe_run_fault(report.new_program.checked, report.fault) : report.new_value
 
-"The reason of the end of a run at a call. A fault in a condition names this condition. A closure has no conditions."
+"The reason of the end of a run at a call. A fault in a condition names this condition."
 function describe_end_of_run(program::TracedProgram, fault::RunFault, call::TracedCall)
     reason = describe_run_fault(program.checked, fault)
-    (Compiler.is_condition_fault(fault.kind) || call.node <= 0 || is_closure_slot(call.slot)) && return reason
+    (Compiler.is_condition_fault(fault.kind) || call.node <= 0) && return reason
     return @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         (; bound) = questions
-        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, call.slot)))
+        thing = Compiler.find_code_thing(bound, Compiler.get_number!(questions.program.names, call.slot))
+        thing == 0 && return reason
+        definition = Compiler.show_definition(bound, thing)
         Compiler.describe_fault_at_node(Compiler.read_shown_tree(bound, definition), definition, call.slot, call.node, reason)
     end
 end

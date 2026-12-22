@@ -76,6 +76,12 @@ mutable struct LlvmWriter
     handler_catches::Vector{Int}             # and how many `catch` blocks are around it
     catches::Vector{String}                  # for each `catch` block around a statement, the memory of its exception
     volatile::Vector{Bool}                   # for each variable, whether a `try` can change it, so that it stays in memory
+    measure_record::String                   # when the run checks the measure of the method: the address of its record in the frame, else ""
+    measure_address::String                  # the address of the word of the machine for the measures of the group of the method
+    outer_measure::String                    # and the value that the word had at the start of the method
+    throws_record::String                    # when the run checks which exceptions leave the method: the address of its record in the frame, else ""
+    throws_address::String                   # when the body runs: the address of the word of the machine for these records, else ""
+    outer_throws::String                     # and the value that the word had at the start of the body
 end
 
 function make_writes_check()
@@ -84,7 +90,7 @@ end
 
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
     writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", Int[], false, "", "",
-                        make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[])
+                        make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "", "", "", "")
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
     if is_traced
@@ -94,6 +100,14 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     add_line!(writer, ["store i8 1, ptr ", mark])
     write_variable_memory!(writer)
     write_question_memory!(writer)
+    if has_active_measure(checker.program, checker.tree)
+        # The record lies in the start block, so the frame has it one time.
+        writer.measure_record = add_value!(writer, ["alloca ", MEASURE_RECORD_TYPE])
+    end
+    if has_active_throws(checker.program, checker.tree)
+        writer.throws_record = add_value!(writer, ["alloca ", THROWS_RECORD_TYPE])
+    end
+    write_loop_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
     mark_volatile_variables!(writer, checker.tree.children[3], false)
     write_boxes!(writer, 0)
@@ -105,7 +119,9 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     write_start_check!(writer, checker.tree.children[3])
     write_declaration_start!(writer)
     write_writes_start!(writer)
+    write_measure_start!(writer)
     write_conditions!(writer, checker.tree.children[3])
+    write_throws_start!(writer)
     if write_statements!(writer, checker.tree.children[3])
         write_end!(writer, NAME_NOTHING, "")
     end
@@ -161,7 +177,7 @@ end
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
     writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", Int[], false, "", "",
-                        make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[])
+                        make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "", "", "", "")
     append_text!(writer.bytes, "{\nstart:\n")
     write_variable_memory!(writer)
     for index in 1:length(layout.results)
@@ -346,6 +362,12 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
     if writer.declaration_address != ""
         add_line!(writer, ["store i64 ", writer.outer_declaration, ", ptr ", writer.declaration_address])
     end
+    if writer.measure_address != ""
+        add_line!(writer, ["store ptr ", writer.outer_measure, ", ptr ", writer.measure_address])
+    end
+    if writer.throws_address != ""
+        add_line!(writer, ["store ptr ", writer.outer_throws, ", ptr ", writer.throws_address])
+    end
     has_value = has_data(writer.checker, type)
     if writer.is_traced
         if has_value
@@ -360,36 +382,238 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
     end
 end
 
-# Whether the run checks the declaration `no_outside_effect` of the method of a tree in a slot: at the safety level 2, for a method that declares
-# it, and for a test that does not declare `outside_effect`. The answer comes from the text of the method and from the role of its name. It does
-# not come from the facts of the method, because the facts read the calls of this code.
-function has_active_declaration(program::Program, slot::Int, tree::Node)
+# The fact whose declaration the run checks for the method of a tree in a slot, or 0. This is only at the safety level 2: `FACT_SAME_RESULT` for a
+# method that declares `same_result`, and `FACT_NO_OUTSIDE_EFFECT` for a method that declares only `no_outside_effect` and for a test that does not
+# declare `outside_effect`. The answer comes from the text of the method and from the role of its name. It does not come from the facts of the
+# method, because the facts read the calls of this code.
+function find_active_declaration(program::Program, slot::Int, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
-    declared = find_declared_value(program.names, tree.children[3], FACT_NO_OUTSIDE_EFFECT)
-    if declared == FACT_NO
-        return false
-    elseif declared == 0 && !is_test_method(program, slot, tree)
-        return false
+    if get_safety_level(program) != 2
+        return 0
+    elseif find_declared_value(program.names, tree.children[3], FACT_SAME_RESULT) == FACT_YES
+        return FACT_SAME_RESULT
     end
-    return get_safety_level(program) == 2
+    declared = find_declared_value(program.names, tree.children[3], FACT_NO_OUTSIDE_EFFECT)
+    if declared == FACT_YES || declared == 0 && is_test_method(program, slot, tree)
+        return FACT_NO_OUTSIDE_EFFECT
+    end
+    return 0
 end
 
-# Tell the run that the declaration `no_outside_effect` of the method is active: the word of the machine gets the slot of the method with the number
-# of the fact. Each end of the function writes back the value that the word had, so the declaration of a method that called this one is active
-# again. The code of a C function without the pure declaration reads the word.
+# Tell the run that the declaration `no_outside_effect` or `same_result` of the method is active: the word of the machine gets the slot of the method
+# with the number of the fact. Each end of the function writes back the value that the word had, so the declaration of a method that called this one is
+# active again. The code of a C function without the pure declaration reads the word, and so does `objectid` of a value that can change, which only
+# `same_result` forbids. So the word keeps a `same_result` of a method that called this one, because it is the stronger declaration.
 function write_declaration_start!(writer::LlvmWriter)
-    if !has_active_declaration(writer.checker.program, writer.checker.slot, writer.checker.tree)
+    fact = find_active_declaration(writer.checker.program, writer.checker.slot, writer.checker.tree)
+    if fact == 0
         return
     end
     machine = add_value!(writer, ["load ptr, ptr %table"])
     writer.declaration_address = add_value!(writer, ["getelementptr i64, ptr ", machine, ", i64 ", make_number_text(ACTIVE_DECLARATION_PLACE - 1)])
     writer.outer_declaration = add_value!(writer, ["load i64, ptr ", writer.declaration_address])
-    own = add_value!(writer, ["add i64 \$0, ", make_number_text(FACT_NO_OUTSIDE_EFFECT * CONDITION_PLACE_UNIT)])
+    own = add_value!(writer, ["add i64 \$0, ", make_number_text(fact * CONDITION_PLACE_UNIT)])
+    if fact == FACT_NO_OUTSIDE_EFFECT
+        is_stronger = add_value!(writer, ["icmp sge i64 ", writer.outer_declaration, ", ", make_number_text(FACT_SAME_RESULT * CONDITION_PLACE_UNIT)])
+        own = add_value!(writer, ["select i1 ", is_stronger, ", i64 ", writer.outer_declaration, ", i64 ", own])
+    end
     add_line!(writer, ["store i64 ", own, ", ptr ", writer.declaration_address])
 end
 
+# Whether the run checks the measure of the method of a tree: at the safety level 2, for a method that declares `ends`. The answer comes from
+# the text of the method, as that of `find_active_declaration`.
+function has_active_measure(program::Program, tree::Node)
+    requires(tree.kind == NODE_FUNCTION)
+    return find_declared_value(program.names, tree.children[3], FACT_ENDS) != 0 && get_safety_level(program) == 2
+end
+
+# The `declares` of a body that has the measure.
+function get_measure_statement(names::TextTable, body::Node)::Node
+    requires(find_declared_value(names, body, FACT_ENDS) != 0)
+    for statement in body.children
+        if statement.kind == NODE_DECLARES && get_text(names, statement.name) == ENDS_WORD
+            return statement
+        end
+    end
+    return body
+end
+
+# Check the measure of a method that declares `ends`, before its conditions and its body. The method has a record in its frame: its slot, its
+# measure, and the address of the record before it. The machine has a word for each of `MEASURE_GROUP_COUNT` groups of methods, with the address
+# of the newest record of the group, and a method is in the group of its slot modulo this count. The code walks from the newest record of its
+# group to the nearest one of the same method, so it passes only the records of the other methods of the group. The run ends when the measure
+# is not smaller than the measure there, and when it is less than 0. Then the record of this call is the newest one of the group. Each end of
+# the function writes back the value that the word had. So the calls of one method inside each other have measures that get smaller and are
+# at least 0, which gives them a limit.
+function write_measure_start!(writer::LlvmWriter)
+    if writer.measure_record == ""
+        return
+    end
+    checker = writer.checker
+    statement = get_measure_statement(checker.program.names, checker.tree.children[3])
+    measure = write_value!(writer, get_argument(statement.children[1]))
+    note_node!(writer, statement)
+    machine = add_value!(writer, ["load ptr, ptr %table"])
+    group = add_value!(writer, ["and i64 \$0, ", make_number_text(MEASURE_GROUP_COUNT - 1)])
+    place = add_value!(writer, ["add i64 ", group, ", ", make_number_text(ACTIVE_MEASURE_PLACE - 1)])
+    writer.measure_address = add_value!(writer, ["getelementptr i64, ptr ", machine, ", i64 ", place])
+    writer.outer_measure = add_value!(writer, ["load ptr, ptr ", writer.measure_address])
+    number = make_label_number!(writer)
+    before = writer.label
+    add_line!(writer, ["br label %measure_search", number])
+    add_label!(writer, "measure_search", number)
+    record = add_value!(writer, ["phi ptr [ ", writer.outer_measure, ", %", before, " ], [ %measure_next", number, ", %measure_step", number, " ]"])
+    is_last = add_value!(writer, ["icmp eq ptr ", record, ", null"])
+    add_line!(writer, ["br i1 ", is_last, ", label %measure_compared", number, ", label %measure_read", number])
+    add_label!(writer, "measure_read", number)
+    slot = add_value!(writer, ["load i64, ptr ", record])
+    is_same = add_value!(writer, ["icmp eq i64 ", slot, ", \$0"])
+    add_line!(writer, ["br i1 ", is_same, ", label %measure_found", number, ", label %measure_step", number])
+    add_label!(writer, "measure_step", number)
+    next_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", record, ", i32 0, i32 2"])
+    add_line!(writer, ["%measure_next", number, " = load ptr, ptr ", next_place])
+    add_line!(writer, ["br label %measure_search", number])
+    add_label!(writer, "measure_found", number)
+    found_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", record, ", i32 0, i32 1"])
+    found = add_value!(writer, ["load i64, ptr ", found_place])
+    is_smaller = add_value!(writer, ["icmp slt i64 ", measure, ", ", found])
+    add_line!(writer, ["br i1 ", is_smaller, ", label %measure_compared", number, ", label %measure_same", number])
+    add_label!(writer, "measure_same", number)
+    write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(0, MEASURE_NOT_SMALLER), "0")
+    add_label!(writer, "measure_compared", number)
+    is_negative = add_value!(writer, ["icmp slt i64 ", measure, ", 0"])
+    add_line!(writer, ["br i1 ", is_negative, ", label %measure_negative", number, ", label %measure_kept", number])
+    add_label!(writer, "measure_negative", number)
+    write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(0, MEASURE_NEGATIVE), "0")
+    add_label!(writer, "measure_kept", number)
+    add_line!(writer, ["store i64 \$0, ptr ", writer.measure_record])
+    measure_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", writer.measure_record, ", i32 0, i32 1"])
+    add_line!(writer, ["store i64 ", measure, ", ptr ", measure_place])
+    outer_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", writer.measure_record, ", i32 0, i32 2"])
+    add_line!(writer, ["store ptr ", writer.outer_measure, ", ptr ", outer_place])
+    add_line!(writer, ["store ptr ", writer.measure_record, ", ptr ", writer.measure_address])
+end
+
+# Whether the run checks which exceptions leave the method of a tree: at the safety level 2, for a method that declares `throws_nothing` or
+# `throws`. Each exception can leave a method that declares `throws, Any`. The answer comes from the text of the method, as that of
+# `find_active_declaration`.
+function has_active_throws(program::Program, tree::Node)
+    requires(tree.kind == NODE_FUNCTION)
+    body = tree.children[3]
+    return find_declared_value(program.names, body, FACT_THROWS_NOTHING) != 0 && get_safety_level(program) == 2 &&
+           !has_number(list_declared_exceptions(program.names, body), NAME_ANY)
+end
+
+# Tell the run which exceptions can leave the method, after its measure and each `requires`, whose exceptions are a fault of the caller. The method
+# has a record in its frame: the address of a constant with its declaration, and the address of the record before it. Each end of the function
+# writes back the value that the word of the machine had. The machine reads the records only when something throws.
+function write_throws_start!(writer::LlvmWriter)
+    if writer.throws_record == ""
+        return
+    end
+    write_throws_declaration!(writer)
+    writer.throws_address = get_machine_entry!(writer, ACTIVE_THROWS_PLACE)
+    writer.outer_throws = add_value!(writer, ["load ptr, ptr ", writer.throws_address])
+    add_line!(writer, ["store ptr @t\$0, ptr ", writer.throws_record])
+    outer_place = add_value!(writer, ["getelementptr ", THROWS_RECORD_TYPE, ", ptr ", writer.throws_record, ", i32 0, i32 1"])
+    add_line!(writer, ["store ptr ", writer.outer_throws, ", ptr ", outer_place])
+    add_line!(writer, ["store ptr ", writer.throws_record, ", ptr ", writer.throws_address])
+end
+
+# The constant with the declaration of the method, `ThrowsDeclaration` of `runtime/Runtime.h`: the slot, a bit for each kind of fault whose exception
+# can leave the method, and the numbers of the declared types. A declaration says nothing about a full stack, so its bit is always there.
+function write_throws_declaration!(writer::LlvmWriter)
+    checker = writer.checker
+    program = checker.program
+    types = Int[]
+    for type in list_declared_exceptions(program.names, checker.tree.children[3])
+        if is_union_type(program.names, type)
+            for member in get_member_types(program.names, type)
+                push!(types, member)
+            end
+        else
+            push!(types, type)
+        end
+    end
+    kinds = 0
+    for kind in 1:FAULT_KIND_COUNT
+        exception = get_exception_type(kind)
+        if kind == FAULT_STACK || exception != 0 && is_under_one_of(program, exception, types)
+            kinds = kinds + (1 << kind)
+        end
+    end
+    numbers = String[]
+    for type in types
+        push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
+    end
+    list_type = combine_texts(["[", make_number_text(length(numbers)), " x i64]"])
+    append_text!(writer.constants, combine_texts(["@t\$0 = private unnamed_addr constant { i64, i64, i64, ", list_type, " } { i64 \$0, i64 ",
+        make_number_text(kinds), ", i64 ", make_number_text(length(numbers)), ", ", list_type, " [", join_texts(numbers, ", "), "] }, align 8\n"]))
+end
+
+# The loops whose measure the run checks: at the safety level 2, each loop with a measure. The text of a request is in no store, so no fault can name a loop
+# of a closure in it.
+function list_checked_loops(program::Program, tree::Node)
+    if tree.kind == NODE_FUNCTION && is_closure_type(program.names, tree.name) && is_request_method(program.names, get_closure_method(program.names, tree.name))
+        return Node[]
+    end
+    loops = list_measured_loops(tree)
+    if length(loops) == 0 || get_safety_level(program) == 2
+        return loops
+    end
+    return Node[]
+end
+
+# The memory for the limit of each loop whose measure the run checks. It lies in the start block, so the frame has it one time.
+function write_loop_memory!(writer::LlvmWriter)
+    for loop in list_checked_loops(writer.checker.program, writer.checker.tree)
+        add_line!(writer, [get_loop_limit(loop), " = alloca i64"])
+    end
+end
+
+# The memory for the largest value that the next measure of a loop can have.
+function get_loop_limit(loop::Node)
+    return combine_texts(["%limit", make_number_text(loop.number)])
+end
+
+# The place of a loop among the loops whose measure the run checks, or 0. A request has no facts and no slot that a fault can name, so its run
+# checks no measure of its own loops.
+function find_checked_loop(writer::LlvmWriter, loop::Node)
+    if writer.checker.is_request || !has_loop_measure(loop)
+        return 0
+    end
+    loops = list_checked_loops(writer.checker.program, writer.checker.tree)
+    for index in 1:length(loops)
+        if loops[index].number == loop.number
+            return index
+        end
+    end
+    return 0
+end
+
+# Check the measure of a loop at the start of a pass, after its condition. The limit is the largest `Int` before the first pass, and then the
+# measure of the pass before minus 1. The run ends when the measure is above the limit, and when it is less than 0.
+function write_loop_measure!(writer::LlvmWriter, loop::Node, place::Int)
+    measure = write_value!(writer, get_loop_measure(loop))
+    note_node!(writer, loop.children[2].children[1])
+    number = make_label_number!(writer)
+    limit = add_value!(writer, ["load i64, ptr ", get_loop_limit(loop)])
+    is_smaller = add_value!(writer, ["icmp sle i64 ", measure, ", ", limit])
+    add_line!(writer, ["br i1 ", is_smaller, ", label %measure_compared", number, ", label %measure_same", number])
+    add_label!(writer, "measure_same", number)
+    write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(place, MEASURE_NOT_SMALLER), "0")
+    add_label!(writer, "measure_compared", number)
+    is_negative = add_value!(writer, ["icmp slt i64 ", measure, ", 0"])
+    add_line!(writer, ["br i1 ", is_negative, ", label %measure_negative", number, ", label %measure_kept", number])
+    add_label!(writer, "measure_negative", number)
+    write_condition_stop!(writer, FAULT_DECLARES, get_measure_place(place, MEASURE_NEGATIVE), "0")
+    add_label!(writer, "measure_kept", number)
+    next = add_value!(writer, ["sub i64 ", measure, ", 1"])
+    add_line!(writer, ["store i64 ", next, ", ptr ", get_loop_limit(loop)])
+end
+
 # Whether the run checks what the method of a tree declares to change: at the safety level 2, for a method that declares `reads_only` or `writes`.
-# The answer comes from the text of the method, as that of `has_active_declaration`.
+# The answer comes from the text of the method, as that of `find_active_declaration`.
 function has_active_writes_declaration(program::Program, tree::Node)
     requires(tree.kind == NODE_FUNCTION)
     return get_safety_level(program) == 2 && find_declared_value(program.names, tree.children[3], FACT_READS_ONLY) != 0
@@ -982,6 +1206,10 @@ end
 function write_while!(writer::LlvmWriter, node::Node)::Bool
     number = make_label_number!(writer)
     next = make_value_name!(writer)
+    place = find_checked_loop(writer, node)
+    if place != 0
+        add_line!(writer, ["store i64 9223372036854775807, ptr ", get_loop_limit(node)])
+    end
     add_line!(writer, ["br label %block", number])
     add_label!(writer, "block", number)
     add_line!(writer, ["br label %loop", number])
@@ -993,6 +1221,9 @@ function write_while!(writer::LlvmWriter, node::Node)::Bool
         add_label!(writer, "body", number)
     end
     write_boxes!(writer, node.number)
+    if place != 0
+        write_loop_measure!(writer, node, place)
+    end
     write_loop_body!(writer, node.children[2], combine_texts(["end", number]), combine_texts(["step", number]))
     add_label!(writer, "step", number)
     add_line!(writer, [next, " = sub i64 ", left, ", 1"])

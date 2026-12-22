@@ -162,16 +162,14 @@ end
 # many lines, such as a call with a `do` block, ends after the first line of the closure with ` …`.
 function find_shown_expression(bound::BoundProgram, slot::Int, node::Int)
     program = bound.program
-    method = slot
     number = node
     if is_closure_slot(program.names, slot)
-        method = get_closure_method(program.names, find_function_name(program, slot))
         number = find_method_node(program, slot, node)
         if number == 0
             return ""
         end
     end
-    text = show_definition(bound, find_slot_thing(bound, method))
+    text = show_definition(bound, find_code_thing(bound, slot))
     found = find_node(read_shown_tree(bound, text), number)
     line_end = find_closure_line_end(text, found)
     if line_end != 0
@@ -225,6 +223,16 @@ function find_slot_thing(bound::BoundProgram, slot::Int)
         end
     end
     return 0
+end
+
+# The thing whose text has the code of a slot, or 0 when the compiler makes the code. The slot that names each keyword of a method has the code of
+# its body.
+function find_code_thing(bound::BoundProgram, slot::Int)
+    definition = find_code_definition(bound.program, slot)
+    if definition == 0
+        return 0
+    end
+    return find_slot_thing(bound, definition)
 end
 
 # Whether the text of a group has a thing. The line of a function without a comment says nothing that its methods do not say.

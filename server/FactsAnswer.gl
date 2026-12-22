@@ -54,7 +54,11 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         write_key!(writer, get_fact_name(fact))
         open_object!(writer)
         write_text_field!(writer, "value", get_fact_value_name(value))
-        if is_declared_value(value)
+        if is_declared_value(value) && fact == FACT_ENDS && find_cause_step(program, slot, summary.causes[fact]).kind == STEP_WHILE
+            write_text_field!(writer, "from", "the measure of a loop")
+        elseif is_declared_value(value) && fact == FACT_ENDS
+            write_text_field!(writer, "from", "the measures of the cycle of calls")
+        elseif is_declared_value(value)
             write_text_field!(writer, "from", "the declaration")
         end
         if fact == FACT_READS_ONLY && (value == FACT_NO || value == FACT_DECLARED_NO)
@@ -66,6 +70,9 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
             if length(summary.fields) > 0
                 write_texts_field!(writer, "fields", summary.fields)
             end
+        end
+        if fact == FACT_THROWS_NOTHING && length(summary.thrown) > 0
+            write_texts_field!(writer, "types", summary.thrown)
         end
         if value != FACT_YES
             write_cause!(writer, bound, slot, fact, value)
@@ -80,6 +87,12 @@ function get_fact_name(fact::Int)
     requires(fact >= 1 && fact <= FACT_COUNT)
     if fact == FACT_READS_ONLY
         return "reads_only"
+    elseif fact == FACT_ENDS
+        return "ends"
+    elseif fact == FACT_SAME_RESULT
+        return "same_result"
+    elseif fact == FACT_THROWS_NOTHING
+        return "throws_nothing"
     end
     return "no_outside_effect"
 end
@@ -146,15 +159,25 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
         open_object!(writer)
         write_text_field!(writer, "method", get_text(names, current))
         if current != slot && is_declared_value(found)
-            write_text_field!(writer, "step", describe_declared_value(fact, found))
+            write_text_field!(writer, "step", describe_declared_value(program, current, fact, found))
         elseif (found == followed || current == slot) && summary.causes[fact] != 0
             cause = find_cause_step(program, current, summary.causes[fact])
             line = find_cause_line(bound, cause)
             if line != 0
                 write_number_field!(writer, "line", line)
             end
-            write_text_field!(writer, "step", describe_cause_step(program, cause))
-            if cause.kind == STEP_CALL && !is_open_call(names, cause)
+            is_cycle_call = fact == FACT_ENDS && is_call_step(cause.kind) && is_in_cycle_of(program, current, cause.name)
+            is_start_call = fact == FACT_THROWS_NOTHING && is_call_step(cause.kind) && !is_open_call(names, cause) && length(find_summary!(program, cause.name).thrown) == 0
+            if cause.kind == STEP_WHILE && is_declared_value(found)
+                write_text_field!(writer, "step", "a `while` ends by its measure")
+            elseif is_open_call(names, cause)
+                write_text_field!(writer, "step", "calls a value, whose code the run finds")
+            elseif is_start_call
+                write_text_field!(writer, "step", combine_texts(["calls ", get_text(names, cause.name), ", which can throw before its body, as for a broken `requires`"]))
+            else
+                write_text_field!(writer, "step", describe_cause_step(program, cause, fact, is_cycle_call))
+            end
+            if is_call_step(cause.kind) && !is_cycle_call && !is_start_call && !is_open_call(names, cause)
                 next = cause.name
             end
         else
@@ -166,11 +189,19 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
     close_list!(writer)
 end
 
-# What a method declares about a fact, for a person.
-function describe_declared_value(fact::Int, value::Int)
+# What the method in a slot declares about a fact, for a person. The word `same_result` says a yes about two facts, and `outside_effect` a no.
+function describe_declared_value(program::Program, slot::Int, fact::Int, value::Int)
     requires(is_declared_value(value))
     word = NO_OUTSIDE_EFFECT_WORD
-    if fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
+    if fact == FACT_SAME_RESULT && value == FACT_DECLARED_YES || fact == FACT_NO_OUTSIDE_EFFECT && has_only_same_result(program, slot)
+        word = SAME_RESULT_WORD
+    elseif fact == FACT_ENDS
+        word = ENDS_WORD
+    elseif fact == FACT_THROWS_NOTHING && value == FACT_DECLARED_NO
+        word = THROWS_WORD
+    elseif fact == FACT_THROWS_NOTHING
+        word = THROWS_NOTHING_WORD
+    elseif fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
         word = WRITES_WORD
     elseif fact == FACT_READS_ONLY
         word = READS_ONLY_WORD
@@ -178,6 +209,12 @@ function describe_declared_value(fact::Int, value::Int)
         word = OUTSIDE_EFFECT_WORD
     end
     return combine_texts(["declares `", word, "`"])
+end
+
+# Whether a method declares `same_result`, and says nothing more about its effects outside of the program.
+function has_only_same_result(program::Program, slot::Int)
+    body = ask_tree(program, slot).children[3]
+    return find_declared_value(program.names, body, FACT_SAME_RESULT) != 0 && find_declared_value(program.names, body, FACT_NO_OUTSIDE_EFFECT) == 0
 end
 
 # The line of a step in the text of its definition that an agent reads, or 0 when the compiler makes the code of the method.
@@ -197,15 +234,32 @@ function is_open_call(names::TextTable, cause::CauseStep)
     return cause.kind == STEP_CALL && get_text(names, cause.name) == OPEN_CALL_SLOT
 end
 
-# What a step that is a cause does, for a person.
-function describe_cause_step(program::Program, cause::CauseStep)
+# Whether a method is in the cycle of calls of the method in a slot.
+function is_in_cycle_of(program::Program, slot::Int, other::Int)
+    find_answer!(program, get_question!(program, ASK_CYCLE, slot))
+    return find_member_place(ask(program, ASK_CYCLE, slot), get_text(program.names, other)) != 0
+end
+
+# What a step that is the cause of a value of a fact does, for a person. A call of a method of the same cycle of calls is the cause itself,
+# when the fact is that the method ends.
+function describe_cause_step(program::Program, cause::CauseStep, fact::Int, is_cycle_call::Bool)
     names = program.names
-    if is_open_call(names, cause)
-        return "calls a value, whose code the run finds"
-    elseif cause.kind == STEP_CALL
+    if is_cycle_call
+        return combine_texts(["calls ", get_text(names, cause.name), ", which is in the same cycle of calls"])
+    elseif is_call_step(cause.kind)
         return combine_texts(["calls ", get_text(names, cause.name)])
-    elseif cause.kind == STEP_EFFECT && (cause.name == NAME_CCALL || is_c_slot(names, cause.name))
-        return combine_texts(["`", get_text(names, cause.name), "` has an effect outside of the program"])
+    elseif cause.kind == STEP_WHILE
+        return "a `while` has no known last pass"
+    elseif cause.kind == STEP_FOR
+        return "the body of a `for` can change the array of the loop"
+    elseif cause.kind == STEP_EFFECT && fact == FACT_ENDS
+        return combine_texts(["`", get_text(names, cause.name), "` can wait for the outside"])
+    elseif cause.kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
+        return describe_no_step(names, cause.name, fact)
+    elseif cause.kind == STEP_THROW
+        return combine_texts(["can throw `", get_text(names, cause.name), "`"])
+    elseif cause.kind == STEP_RETHROW
+        return "`rethrow()` throws an exception of its `try` again"
     elseif cause.kind == STEP_EFFECT
         return combine_texts(["`", get_text(names, cause.name), "` changes ", RUN_MEMORY])
     elseif cause.kind == STEP_STORE && cause.name != 0

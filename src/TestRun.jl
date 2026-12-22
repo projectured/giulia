@@ -39,15 +39,18 @@ end
 
 """
 Why a run stopped, with the long numbers of things that `show_names` turns into names. A broken condition has the text of the condition, and a
-broken declaration names the method that declares.
+broken declaration names the method that declares. The body of a method with keywords has a slot of its own, and the reason names the method.
 """
 function describe_run_fault(checked::CheckedProgram, fault::RunFault)
     Compiler.has_fault_method(fault.kind) || return fault.text
     return @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound) = questions
-        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, fault.slot)))
-        Compiler.describe_method_fault(questions.program, definition, fault.slot, fault.kind, fault.place, fault.text)
+        (; names) = questions.program
+        code_slot = Compiler.get_number!(names, fault.slot)
+        slot = Compiler.get_positional_slot(names, code_slot)
+        definition = Compiler.show_definition(bound, Compiler.find_code_thing(bound, code_slot))
+        Compiler.describe_method_fault(questions.program, definition, names.texts[slot], fault.kind, fault.place, fault.text)
     end
 end
 

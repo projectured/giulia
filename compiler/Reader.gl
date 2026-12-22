@@ -501,7 +501,8 @@ function describe_condition_place(name::Int)
     if name == NAME_REQUIRES
         return "a `requires` stands only at the start of the body of a method, before each other statement"
     elseif name == NAME_DECLARES
-        return "a `declares` stands only at the start of the body of a method, after each condition and before each other statement"
+        return combine_texts(["a `declares` stands only at the start of the body of a method, after each condition and before each other statement, ",
+                              "and as the first statement of a `while`"])
     end
     return "a `provides` stands only at the start of the body of a method, after each `requires` and before each other statement"
 end
@@ -725,16 +726,24 @@ function check_conditions!(reader::PathReader, block::Node, assigned::Vector{Boo
     while place <= length(block.children) && is_side_statement(block.children[place])
         statement = block.children[place]
         if statement.kind == NODE_DECLARES
-            for value in statement.children
-                check_expression!(reader, get_argument(value), assigned)
-            end
-            check_no_closure!(reader, statement)
+            check_declared_values!(reader, statement, assigned)
         else
             add_code_error!(reader.reading, statement, "each condition stands before each `declares`")
         end
         place = place + 1
     end
     return place
+end
+
+function check_declared_values!(reader::PathReader, statement::Node, assigned::Vector{Bool})
+    for value in statement.children
+        if value.kind != NODE_KEYWORD && get_text(reader.reading.names, statement.name) == THROWS_WORD
+            check_inner_type!(reader, value)
+        else
+            check_expression!(reader, get_argument(value), assigned)
+        end
+    end
+    check_no_closure!(reader, statement)
 end
 
 # A merge gives the arguments in the conditions the names of the other side, and the arguments of a closure could then hide them.
@@ -907,8 +916,14 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
         end
         body_assigned[give_value!(reader, node.name, node)] = true
     end
+    first = 1
+    if has_loop_measure(node)
+        # The measure reads the variables that have a value at the start of each pass.
+        check_declared_values!(reader, node.children[2].children[1], body_assigned)
+        first = 2
+    end
     reader.loops = reader.loops + 1
-    check_block!(reader, node.children[2], body_assigned)
+    check_statements_from!(reader, node.children[2], first, body_assigned)
     reader.loops = reader.loops - 1
 end
 

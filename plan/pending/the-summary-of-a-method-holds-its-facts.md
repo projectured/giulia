@@ -175,8 +175,8 @@ the exceptions of [the program gets its memory back](the-program-gets-its-memory
 
 **Fact 4: the same result each time.** The result and the changes depend only on the values of the arguments. A C function without the pure
 declaration of [decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition), and `objectid` of a value that can change,
-make it `no`. *Declaration:* yes, for a call that selects its method when the program runs. *Level 2:* in a test, a second call with copies of the
-arguments gives an equal result and equal changes. *Proof:* no path reaches a source of another result. *Use:* a call that the
+make it `no`. *Declaration:* yes, for a call that selects its method when the program runs. *Level 2:* the run ends at the first step of the call that can give another
+result (the owner, 2026-12-22, [section 19](#19-step-5-the-design-in-the-work)). *Proof:* no path reaches a source of another result. *Use:* a call that the
 compiler evaluates, which gets a plan of its own. The store does not use this fact for a kept result: the record of the run decides that, as today. The fact is `unknown`
 behind each call that selects its method, and it is a `no` for a test that reads a file, but the results of both can be kept
 ([decision 62](../../documentation/design/architecture-decisions.md#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
@@ -240,12 +240,16 @@ plan comes last.
   [section 17](#17-step-3-the-design-in-the-work).* Step 4 has the arguments; the fields are new. Value: safe edits, and facts 1, 8 and 9 need
   it. Measure 3 does not hold for this fact, and part 4 has a proposal of another limit.
   *Done when* each form of a write gives its argument or its field, and level 2 finds a write that the declaration does not have.
-- [ ] **Step 4: fact 1, terminates.** Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
+- [x] **Step 4: fact 1, terminates.** *Done 2026-12-22 on the branch `facts`, with the four parts of
+  [section 18](#18-step-4-the-design-in-the-work).* The measure of a `while` is a part of its own, and it is done too. Measure 3 does not hold for this
+  fact, and part 4 has a proposal of another limit. Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
   *Done when* a condition that calls a method with a `while` or a cycle without a measure gets an error, and level 2 ends a run whose measure does not
   get smaller.
-- [ ] **Step 5: fact 4, the same result each time.** Value: a call that the compiler evaluates. Cost: small, after facts 2 and 5.
-  *Done when* `explain` shows the fact, the rule for a kept result did not change, and the second call of level 2 finds a declared method that differs.
-- [ ] **Step 6: fact 3, faults.** Value: grows with stage 4. Cost: each fault site.
+- [x] **Step 5: fact 4, the same result each time.** *Done 2026-12-22 on the branch `facts`, with the four parts of
+  [section 19](#19-step-5-the-design-in-the-work).* Value: a call that the compiler evaluates. Cost: small, after facts 2 and 5.
+  *Done when* `explain` shows the fact, the rule for a kept result did not change, and level 2 ends the call of a declared method that reaches another result.
+- [x] **Step 6: fact 3, faults.** *Done 2026-12-22 on the branch `facts`, with the four parts of
+  [section 20](#20-step-6-the-design-in-the-work).* The kinds of faults are types of exceptions. Measure 3 does not hold for the smallest method. Value: grows with stage 4. Cost: each fault site.
   *Done when* each kind of fault has a test, and level 2 names the declaration of a method that gave a fault that it declared away.
 - [ ] **Step 7: fact 6, allocation and references.** Value: fact 11 needs it. Cost: small, from the summary of step 4.
   *Done when* each form that makes a value gives "allocates", and each way to keep an object gives "keeps a reference".
@@ -272,7 +276,7 @@ compiler: 2.5 to 2.9 s and 1.6 GB of the memory of the compiler, against 0.43 to
 |---|---|---|
 | 1 | the facts of each method of the compiler, against one check of the program | 3 times the time and 2 times the memory |
 | 2 | an edit of one body of the compiler: the summaries that solve again | only those of the methods that reach it |
-| 3 | a call of a method with a declaration at level 2, against level 0 | 2 times, except the second call of fact 4 in a test |
+| 3 | a call of a method with a declaration at level 2, against level 0 | 2 times |
 | 4 | the machine code of a program without declarations | equal to the code before this plan, but at level 2 the code of a test and of a C function without the pure declaration, which has the check of step 2 |
 
 Measure 1 did not hold before step 1: the facts took 7 times the time of one check, because each summary solved each method that it reaches. With
@@ -1090,3 +1094,541 @@ words; measure 1 and measure 3; a new seed; and the documents with one decision 
   `declares`.
 - **A new seed:** 2,156 functions and 1,712,187 bytes of code. A clone that starts from it has the same files after its second round.
 - **Checked:** all 39 test files pass, with 70,998 checks, and the four test files of the seed pass with the new seed.
+
+## 18. Step 4: the design in the work
+
+Fact 1 says that each call of a method ends. Step 4 has four parts, as the steps before it. Each point below is a proposal of the assistant,
+unless it names the owner.
+
+```julia
+function count_nodes(node::Node)           # in a cycle of calls: it calls itself
+    declares(ends, measure = node.depth)   # the measure is at least 0, and smaller at each call inside of a call
+    count = 1
+    for child in node.children             # a `for` over an array that its body does not change: it ends
+        count = count + count_nodes(child)
+    end
+    return count
+end
+
+function find_root(numbers::Vector{Int}, place::Int)
+    while numbers[place] != place          # a `while`: the compiler can not say that it ends
+        place = numbers[place]
+    end
+    return place
+end
+```
+
+- **The words** are `declares(ends, measure = <expression>)`. The example of section 5 has `terminates` and `decreases`. `ends` and `measure`
+  are the plain words of this plan, and `bound` stays free for fact 7.
+- **The fact has a yes and an unknown.** The compiler finds no method that never ends: it can not say that a loop has no last pass. A no can
+  come later from a declaration, when a use needs it.
+
+**Part 1: the data of fact 1.** Done 2026-12-21.
+
+- **Two new steps of the local facts.** `STEP_FOR` is a `for` over an array: it has the value of the array, and the last step of its body.
+  `STEP_WHILE` is a `while`. A `for` over a range has no step, because it ends.
+- **A `for` over an array ends when no step of its body changes the array.** The steps of the body are those after the step of the loop, to
+  its last step. A write of an array among them counts when it can change an object that the array can be, and so does a call whose summary
+  has such a write. This reads `array_changed` of step 3. **Less exact, and never wrong:** an assignment to an element counts as a write of
+  the array, and all objects that the method made are one object. So a loop over an array that the method made is unknown when its body
+  puts an element into another array that the method made. Fact 11 can make this exact later. Part 1 counts these loops in the compiler.
+- **Two arrays from outside of the method can be one array.** Found in the work: the first form of the rule compared only the objects, and
+  each argument has an object of its own. So it said that `add_all!` ends, which is wrong for the call `add_all!(items, items)`:
+
+  ```julia
+  function add_all!(target::Vector{Int}, items::Vector{Int})
+      for item in items
+          push!(target, item)            # a new element of `items` at each pass, when the caller gives one array two times
+      end
+  end
+  ```
+
+  The rule as built (`can_change_array`): the body can change the array of the loop when both the array and a written array can be an
+  object that the method made, or when both can be an object from outside of the method, which is an argument or a part of an argument. An
+  array that the method made is never an object from outside, so `copy_items`, which reads an argument and fills a new array, ends. The
+  facts 2 and 5 do not have this fault: a caller reads the changes of an argument of the called method as changes of the value that it
+  gives, so one array for two arguments changes nothing for them.
+- **A `while` is unknown,** with the `while` as the cause.
+- **A call** of a method whose fact is not a yes makes the fact unknown, with the call as the cause.
+- **A C function with the pure declaration ends.** A C function without it is unknown, because it can wait for the outside. **Rejected:** each
+  C function is unknown. A condition could then call no method that reaches a pure C function. **Rejected:** each C function ends. A read
+  of a pipe can wait without end.
+- **A fault ends the run.** So a method that stops with a fault ends.
+- **A method in a cycle of calls is unknown,** and the cause is its first call of a method of the cycle. As built: the summary at the start
+  of the solution of a cycle says "not known to end" (`make_first_summary`), so each method of the cycle stays unknown through its call of
+  another one. The solver needs no knowledge of the cycle. In `explain --facts` the way of the causes ends at this call: "calls
+  step(Vector{Int}, Int), which is in the same cycle of calls".
+- **The question `ASK_ENDS`** gives the value. `explain --facts` shows the fact with its cause, and the comparison `questions` compares it.
+- **A limit for the tasks of the language.** The rule of a `for` reads only the steps of the body. When a body can stop and another task
+  runs, that task can change the array. The plan of the tasks must then count a step that can stop as a write of each array from outside.
+
+**The results of part 1.**
+
+- **The compiler on its own source** ([fact-costs.jl](../../probe/fact-costs.jl), part 2): 354 of its 1,212 methods end, and 858 are not
+  known to end. The first step of its own code that is the cause: a call of a method that is not known to end in 482 methods, a call in the
+  same cycle of calls in 236, a `while` in 89, and a `for` in 51. The step at the end of the calls from the method: a `while` for 515
+  methods, a call in a cycle for 270, and a `for` for 73. So the measure of a `while` and the measure of a cycle decide what the fact is
+  worth for the compiler.
+- **The loops of the compiler:** 171 `while` loops and 323 `for` loops over an array. The body can change the array in 249 of the 323: in
+  129 both arrays are objects that the method made, in 93 the written array can be the same object from outside, such as another array of
+  the same argument, and in 27 the two arrays are two objects from outside. So 74 loops over an array are known to end. **This is the cost
+  of the objects of step 4 of the conditions plan:** an argument, its parts and the made objects are three kinds of objects, and two arrays
+  of one kind are not apart. Step 8 decides if fact 11 needs an object for each place that makes a value.
+- **Measure 1:** the check of each definition of the compiler takes 0.459 s, the local facts 0.137 s and the summaries 0.109 s, the median
+  of 3 rounds. The facts take 0.54 times the check, as before the step. The limit is 3 times.
+- **The checks:** all 39 test files pass with 71,042 checks. 8 rounds of each of the comparisons `questions`, `servers`, `store` and
+  `conditions` show no difference. `questions` compared 5,592,878 answers: 29,595 summaries of a method that ends, and 139,760 of a method
+  that is not known to end. A ring function of its random programs can have a `for` that reads, a `for` that fills an array, or a `while`.
+  The answer of the compiler for each method of its own source is equal to the solution of the probe in three orders (`answers_differ 0`).
+- **The seed** is new: 2,161 functions and 1,714,107 bytes of code. A second clone gives the same seed.
+
+**Part 2: the measure, and the rule of a condition.** Done 2026-12-21.
+
+- **The measure** is an expression of the arguments that gives an `Int`. It follows the rule of a condition: it only reads, it has no effect
+  outside, and it ends. `ends` takes this one value, with the name `measure`.
+- **The measure calls no method of the cycle of calls of its method.** The run computes the measure before it compares it. So a measure that
+  calls a method of the cycle starts the same call again, and no check stops it. The error: "a measure can not call count_nodes(Int), which
+  is in the cycle of calls of the method".
+- **The measures count when they cut each cycle of calls.** A cycle of calls of the compiler is a set of methods that reach each other, and
+  it can hold many cycles. When each cycle among the methods has a method that declares a measure, each method of the set starts as one that
+  ends. A yes at the end of the solution is then a "yes by the declaration", with the first call of a method of the set as its cause. A
+  method with a step of its own that is unknown stays unknown, and each method of the set with it, because each one reaches it. So a measure
+  does not count for an unknown that comes from a `while`, from a `for`, or from a call of a method outside of the set: the run can not
+  check these. **Changed in the work, rejected:** "each method of the set declares a measure". The largest set of the compiler has 259
+  methods. With the new rule, one measure is enough for `is_even` and `is_odd`:
+
+  ```julia
+  function is_even(number::Int)::Bool
+      declares(ends, measure = number)       # each cycle through `is_odd` comes back to this method
+      if number == 0
+          return true
+      end
+      return is_odd(number - 1)
+  end
+  ```
+
+  `find_method_without_measure` finds a cycle without a measure: a method without a measure goes away when it calls no method that is
+  left, and a walk through the methods that are left comes to one of them two times.
+- **A call of a condition is a call of the method.** Found in the work: a condition added no step to the local facts, because it only
+  reads. A cycle of calls through a `requires` then looked like no cycle, and both methods got a yes:
+
+  ```julia
+  function check(number::Int)::Bool
+      requires(is_valid(number))             # `is_valid` calls `check`: at level 1 and 2 this is a cycle of calls
+      return true
+  end
+  ```
+
+  Each call of a method in a condition and in a measure is now a step of the local facts, `STEP_SIDE_CALL`, after the steps of the body. It
+  changes nothing, and only the fact that the method ends reads it. A measure of `check` or of `is_valid` cuts the cycle.
+- **The rule of a declaration reads only what the compiler finds.** The compiler does not show that the measure gets smaller: this is the
+  proof of stage 4. A measure of a method in no cycle gets the warning "the method is in no cycle of calls, so this `declares` is not
+  needed". A measure in a set whose measures do not cut each cycle gets the warning "the measure does not show that the method ends:
+  first(Int) is in a cycle of calls without a measure".
+- **The rule of a condition:** a condition that calls a method whose fact is not a yes has the error "a `requires` ends, and the compiler
+  can not say that walk!(Vector{Int}, Int) ends". The error names the method, and `explain --facts` gives the cause. This is the use of the
+  owner.
+
+**The results of part 2.**
+
+- **What the rule of a condition refuses.** None of the 91 conditions of the source of the compiler and of the server: each of the 15
+  methods that they call ends. In the programs of the 39 test files it refuses two conditions. One calls a method of a cycle of calls that
+  only reads; a measure makes it valid. The other one is the case of the open question below. In the random programs of the comparison
+  `conditions` the rule takes outcomes away: 12,043 in 8 rounds, against 13,711 before. Part 4 gives these programs measures.
+- **The checks:** all 39 test files pass with 71,072 checks, with a new seed of 2,172 functions and 1,723,899 bytes of code. 8 rounds of
+  each of the comparisons `questions`, `servers`, `store` and `conditions` show no difference. The probe gives `answers_differ 0`, and
+  measure 1 is 0.53 times the check.
+
+**A call that selects its method when the program runs stays unknown for now: way A. The owner, 2026-12-22:** "leave run-time calls for now". The
+plan of [the restrictions](a-function-keeps-a-set-of-restrictions.md) gives such a call facts in its step 2, from the declaration of the function.
+The question was this. Such a call is unknown for each fact. For the
+facts 2 and 5, the method with the call declares the fact, and level 2 checks it. Step 3 gave a condition this way:
+
+```julia
+function get_total(shapes::Vector{Shape}, counter::Counter)
+    declares(reads_only)
+    declares(no_outside_effect)
+    return count_shape!(shapes[1], counter)    # the type of `shapes[1]` is open: the run selects the method
+end
+function use(shapes::Vector{Shape}, counter::Counter)
+    requires(get_total(shapes, counter) > 0)   # valid after step 3; an error after this part: `get_total` is not known to end
+    ...
+end
+```
+
+No declaration of step 4 covers this: a measure counts only for a cycle, and the run can not check that the selected method ends. The ways:
+
+- *Way A, as built:* no way out. A condition calls no method that reaches such a call. This is never wrong, and it takes the use of the two
+  declarations of the steps 2 and 3 for a condition away.
+- *Way B: the facts of such a call come from the methods that it can select.* The compiler makes the code of the call from this list
+  already, and computes it again when a method comes or goes. The facts get exact, and the declarations of the steps 2 and 3 lose their
+  main use. A new method can then give an error to a condition far from it.
+- *Way C: the declarations of a method bind each more exact method.* A call with the type `Shape` reads the facts of the method that fits
+  `Shape`, such as `count_shape!(shape::Shape, counter::Counter)`. Each method for a subtype must keep what this method declares, and the
+  compiler checks this at the definition of the new method. So the error stands at the new method, and the run needs no check for it.
+
+The assistant recommended way C. It stays possible later.
+
+**Part 3: the check at level 2.** Done 2026-12-21.
+
+- **What the run checks:** at the start of a method that declares a measure, the measure is at least 0, and it is smaller than the measure
+  of the nearest call of the same method that did not end yet. So the calls of one method inside each other have a limit. Each cycle of
+  calls with a declared yes has a method with this limit, and each call makes a finite number of calls, so the run ends.
+- **Why the same method, and not the calling method:** the code of a method then comes from its text alone, as in the steps 2 and 3. It
+  needs no knowledge of the cycle. Stock Julia makes the same check from the text. And the check also holds when a call selects its method
+  when the program runs. **Rejected:** "smaller than the measure of the method that calls". The code of a call then depends on the cycle of
+  its target, and two methods of a cycle with the same measure have a fault at their first call.
+- **The mechanism, as built:** a record in the frame of each call of a method that declares: the slot of the method, the measure, and the
+  address of the record before it. One new word of the machine has the address of the newest record. Part 4 made 64 words of it. The
+  code walks from there to the nearest record of the same method (`write_measure_start!`), and each end of the method writes the old address
+  back. The walk takes one step for a method that calls itself. **Rejected:** a word for each method. The code of a method has no memory of
+  its own in the process. **Rejected:** a list in the machine, which needs memory that grows and a function of the machine for each call.
+- **The measure runs before the conditions,** so a condition that calls a method of the cycle makes its call inside of a call with a
+  measure. This is what part 2 needs for a cycle through a `requires`.
+- **The fault** is `FAULT_DECLARES` with the number of the fact and one of two kinds. The reasons, the same in the run process, in an
+  executable and in stock Julia:
+
+  ```
+  `count_up(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_up(Int, Int)` that it runs in
+  `count_up(Int, Int)` declares `ends`, and its measure is less than 0
+  ```
+
+- **Stock Julia** keeps the measure of the nearest call of each method in a scoped value (`ACTIVE_MEASURES`, `check_measure` in
+  [ConditionChecks.jl](../../src/ConditionChecks.jl)).
+- **A traced run** gives the inner machine the word of the outer one, as for the two other words. `start_run` gives each run the word 0, so
+  a run that a fault ended leaves no record for the next request of an instance.
+- **A limit for the exceptions of the language:** a method that an exception leaves must write the old address back, as for the two other
+  words. Part 4 does this.
+
+**The results of part 3.** All 39 test files pass with 71,094 checks, with a new seed of 2,176 functions and 1,734,267 bytes of code. The
+new tests: "a run at level 2 ends when the measure of a method is not smaller in a call inside of a call" in
+[NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a report, an instance, the levels 1 and 0, and a new name; and "an
+executable checks the measure of a method at the safety level 2, with the names of its build" in [BuildTest.jl](../../test/BuildTest.jl).
+8 rounds of each of the comparisons `questions`, `servers`, `store`, `conditions`, `executables` and `builds` show no difference.
+
+**Part 4: the proof of step 4.** Done 2026-12-22, with
+[decision 138](../../documentation/design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end).
+The comparisons `questions` and `conditions` have cycles of calls with measures and loops.
+
+- **64 words in place of one.** Measure 3 found the fault: with one word for all methods, the walk to the nearest record of the same method
+  passes each call of another method with a measure. The program `ends-far` runs a method with a measure inside of 1 to 1,000 calls of another
+  one, and it was 120 times slower at level 2 than at level 0. Now the methods are in 64 groups by their slots, and the machine has a word for
+  each group: 1.41 times. The entries 35 to 98 of the machine are these words. **A limit:** two methods of one group still pass each other.
+  **Rejected:** a word for each method, because the code of a method has no memory of its own in the process.
+- **The exceptions came to `main` during the work.** A throw jumps over the ends of the methods that it leaves, and each of them would write the
+  old address of its group back. So the throw takes these records away (`leave_measures` in [Machine.c](../../runtime/Machine.c)): each record that
+  lies below the stack pointer of the handler is in the frame of a call that the throw leaves. A fault that a `catch` takes does the same, because
+  both continue at the handler through one function. A `try` has no work for this. **Rejected:** each
+  handler keeps the words of the groups, as it keeps the two words of the facts 2 and 5. Each `try` at level 2 then copies 64 words two times.
+  **A limit for the tasks of the language:** the rule compares addresses of one stack, so each task needs words of its own.
+- **The steps of a `catch`.** The exceptions gave the local facts the step `STEP_CATCH`. The fact `ends` does not read it: a `catch` runs one time.
+
+**The results of part 4.**
+
+- **The compiler on its own source,** which has more functions now: 389 of its 1,334 methods end, and 945 are not known to end. The step at the
+  end of the calls from the method: a `while` for 545 methods, a call in a cycle for 316, and a `for` for 84. It has 184 `while` loops, and 355 `for`
+  loops over an array, of which 82 are known to end. `answers_differ 0` in three orders.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.589 s, the local facts 0.151 s and the summaries 0.157 s, the median of
+  3 rounds. The facts take 0.52 times the check, against the limit of 3 times, and 0.31 times its memory, against 2.
+- **Measure 3 does not hold for a small method in a cycle:**
+
+  | Program | Level 2 | Level 0 | Level 2 against level 0 | Each call with a measure |
+  | --- | --- | --- | --- | --- |
+  | `ends-self`: a method that calls itself two times, 57,000,000 calls | 0.093 s | 0.039 s | 2.38 times | 0.9 ns more |
+  | `ends-pair`: two methods that call each other, one with a measure, 90,000,000 calls of it | 0.162 s | 0.062 s | 2.61 times | 1.1 ns more |
+  | `ends-far`: a method inside of 1 to 1,000 calls of another one, 200,000,000 calls | 0.452 s | 0.321 s | 1.41 times | 0.7 ns more |
+
+  **A proposal, not a decision of the owner:** the limit for fact 1 is a cost, as part 4 of step 3 proposes for fact 2: at most 2 ns for each call
+  of a method with a measure whose nearest call is the newest record of its group. The reason: these methods do almost no work, so each check
+  is a large part of their time. The code of the levels 1 and 0 has no check.
+- **The checks:** all 41 test files pass, with 28,825 checks and 97.9 % of their budget, on the merge with `main` b1cddcc, where each fault is an
+  exception. 8 rounds of each of the comparisons `questions`, `conditions`, `servers`, `store`, `executables`, `builds` and `language` show no
+  difference. `questions` compared 6,468,806 answers: 33,494 summaries of a method that ends, 1,961 of a method that ends by a measure, and 148,550 of a
+  method that is not known to end. `conditions` compared 11,154 runs of a test, and 1,416 of them ended at a measure.
+- **A changed check:** the small round of `QuestionTest` has the start number 77, and it needs 5 answers with a declared `writes` in place of 15. The random
+  programs have more kinds of functions now, and no start number from 1 to 130 gave each of the 13 counts its old limit.
+- **The seed** is new: 2,296 functions and 1,812,347 bytes of code. A second clone gives the same seed.
+
+**A `while` gets a measure of its own: way B. The owner, 2026-12-22:** "yes, allow the loop measure". It is a small part of its own, and it
+comes to `main` together with step 4. The question was this. Section 8 gives a `while` the measure of its method, checked at each pass. This measure
+is an expression of the arguments, so it can get smaller only when the loop changes an object of an argument, such as a `pop!`. A loop that moves
+a variable has no such measure. With way B, a statement at the start of the body of the `while` can read the variables:
+
+```julia
+while low < high
+    declares(ends, measure = high - low)   # checked at each pass at level 2. The text is a proposal, and its design comes with the part
+    middle = div(low + high, 2)
+    ...
+end
+```
+
+Without a measure, a `while` is unknown. A `for` over a range with a `break` ends without a measure. The "done when" of step 4 holds without this part.
+
+**The design of the measure of a `while`.** Each point is a proposal of the assistant.
+
+- **The text** is `declares(ends, measure = <expression>)` as the first statement of the body of a `while`. It names only `ends`, and a `while` takes one.
+  A `for` takes none: one over a range has a last pass, and one over an array has the elements as its measure.
+- **It is part of the content of the method,** because the loop has no thing of its own in the store. So the part `declares` of the method stays as it is,
+  and a merge of the content merges the loop with its measure. **Rejected:** a statement `declares` of the method that names the loop. A loop has no
+  name, and a place would change with each edit of the body.
+- **The meaning:** at the start of each pass, after the condition of the `while` is true, the measure is at least 0, and it is smaller than at the start of the
+  pass before. The number of the passes is then at most the first measure plus 1.
+- **The rule of the measure** is that of a condition: it only reads, it has no effect outside, and it ends. It can read each variable that has a value
+  at the start of the body. **It can call a method of the cycle of calls of its method,** other than the measure of a method: the run computes it inside of
+  a call whose own measure is compared already. Its calls are steps of the local facts, `STEP_SIDE_CALL`.
+- **The fact:** a `while` with a measure does not make the fact unknown. The method then ends "by the declaration", with this `while` as the cause.
+  `explain --facts` gives `"from": "the measure of a loop"`.
+- **The check at level 2 needs no word of the machine.** One loop has one frame. The frame holds the largest value that the next measure can have: at first the
+  largest `Int`, and after each check the measure minus 1. So a loop inside a call of the same method has a limit of its own, and an exception
+  that leaves the loop leaves nothing behind. **Rejected:** the records of the methods, because each start of a loop would write one.
+- **The fault** is `FAULT_DECLARES` with the number of the fact. Its number for the kind now also names the loop: 2 times the place of the loop among those
+  with a measure in the text of the method, plus the kind, and the place 0 is the measure of the method. The reasons:
+
+  ```
+  `search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high - low` is less than 0
+  `search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before
+  ```
+
+- **The copy limit** does not count the nodes of the statement where it has no code, as for the statements at the start of a method. So a measure changes no
+  code at the levels 0 and 1.
+- **Stock Julia** makes the same check from the text ([ConditionChecks.jl](../../src/ConditionChecks.jl)).
+- **Done when:** the comparisons `questions` and `conditions` have loops with a right and with a wrong measure, and 8 rounds show no difference; measure 3 has
+  a program with a loop; and a condition can call a method with such a loop.
+
+**The results of the measure of a `while`.** Built 2026-12-22 on the branch `loop-measure`, with
+[decision 139](../../documentation/design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body).
+
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.600 s, the local facts 0.153 s and the summaries 0.166 s, the median of 3
+  rounds. The facts take 0.53 times the check, against the limit of 3 times, and 0.31 times its memory, against 2. `answers_differ 0` in three orders.
+- **Measure 3:** the check at level 2 costs less than the walk of a method, because it reads only the frame.
+
+  | Program | Level 2 | Level 0 | Level 2 against level 0 | Each pass |
+  | --- | --- | --- | --- | --- |
+  | `loop-search`: a binary search in 1,024 numbers, 4,000,000 calls with about 10 passes | 0.072 s | 0.043 s | 1.66 times | 0.7 ns more |
+  | `loop-sum`: the sum of 1,000 numbers, 300,000 calls | 0.143 s | 0.134 s | 1.07 times | 0.03 ns more |
+
+- **The checks:** all 43 test files pass on the merge with `main` 82d7cc2, with 29,280 checks and about 98 % of their budget. Two tests give room for the new ones.
+  `LanguageTest` searched for free memory at each check of a call that fills the stack: the call reached its time limit of 10 s, and a call that
+  reaches a limit is not compared, so it cost 3 % of the budget and checked nothing. `ExplanationTest` changes one of 8 functions of the compiler in place of
+  one of 4.
+- **The comparisons:** 8 rounds of each of `questions`, `conditions`, `servers`, `store`, `executables`, `builds`, `language` and `binder` show no difference.
+  `questions` compared 6,497,936 answers, with 2,833 summaries of a method that ends by a measure, and 689 of them by the measure of a loop. `conditions` compared
+  12,443 runs of a test, and 271 of them ended at the measure of a loop.
+- **A limit of the check:** the run of a request does not check the loops of its own text, because a request has no slot that a fault can name.
+- **Found in the work: `explain` failed for a run that ends in a method with keywords,** with "a fault in the server: the index 0 is outside". The body of such a
+  method has a slot of its own, `count_named(Int; step::Int)`, and no thing of the store has this slot. Now the reader of a slot goes to the method whose text has the
+  code (`find_code_thing` in [ShownText.gl](../../compiler/ShownText.gl)), and a reason names the method. An executable had no reason for such a fault, and has one
+  now. **A limit:** the call shows all arguments in the order of the body, `count_named(3, 0)`, and the server in Julia shows none of them.
+- **A changed check:** a function of the random programs with a declaration of an effect or of the writes has a call that selects its method in the run
+  more often, 60 % in place of 25 %. Such a declaration counts only behind such a call, so the small round of `QuestionTest` reaches its limits with
+  more start numbers. The round now has the start number 1. The random texts of `BinderTest` and `WholeTextTest` can have a loop with a measure, so these rounds
+  have other start numbers too, and keep their limits. The round of `BinderTest` has 1,300 edits in place of 1,800, because it reaches each limit with them.
+- **The seed** is new: 2,387 functions and 1,876,987 bytes of code, on the merge with `main` 82d7cc2. A second round of its build gives the same bytes.
+
+## 19. Step 5: the design in the work
+
+Fact 4 says that the result of a method, and what it changes in its arguments, depend only on the values of the arguments. The design below is **a proposal** of
+the assistant, inside section 8. The check at level 2 in part 3 is a decision of the owner. Step 5 has four parts.
+
+```julia
+function get_key(shape::Shape)                       # fact 4: unknown by the compiler, because the call selects its method when the program runs
+    declares(same_result)                            # yes by the declaration
+    return compute_key(shape)
+end
+
+function compute_key(box::Box)                       # fact 4: no, because `objectid` of a value that can change gives a number of the run
+    return objectid(box)                             # at level 2, `get_key(Box())` ends the run here
+end
+```
+
+**Part 1: the data of fact 4.** Done 2026-12-22.
+
+- **Two steps make the fact a no:** a C function without the pure declaration, and `objectid` of a value that can change, because its number comes from the run
+  at the first ask. The other functions of the memory of the run make no other result: `GC.gc()`, `fix_address!` and `free_address!` give no value.
+- **The fact is `FACT_SAME_RESULT`, with a question `ASK_SAME_RESULT` and an unknown of its own,** as fact 5 has. A step that shows a no is stronger than a call
+  about which nothing is known. `explain --facts` shows the step.
+- **Fact 4 is stronger than fact 5:** each method with the same result each time has no effect outside of the program, and `objectid` shows that the other
+  way does not hold. When step 3 of [plan E](a-program-has-tasks-files-and-processes.md) gives the language files and a clock whose values the system records, they
+  make fact 4 a no and not fact 5, and the rule above stays.
+
+**Part 2: the declaration.** Done 2026-12-22.
+
+- **One word,** `declares(same_result)`, without a value. It says a yes. No use needs a declared no.
+- **The word gives fact 5 a yes too,** because fact 4 is stronger. So a method does not write both words. For the same reason `outside_effect` gives fact 4 a no.
+  `same_result` beside `outside_effect` is an error.
+- **The rule of a declaration is that of fact 5:** a computed no against the word is an error at the step that is the cause, and a computed yes gives the warning
+  that the compiler does not need the word.
+- **A test declares nothing about fact 4 without a statement.** Each run of a test starts with the same memory, so `objectid` gives a test the same numbers.
+
+**Part 3: the check at level 2.** Done 2026-12-22, with
+[decision 140](../../documentation/design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one).
+
+- **Rejected: a second call.** In a test, level 2 calls the method again with copies of the arguments, and compares both results and both changes. This check
+  has three faults:
+  - It misses a source that gives the same value two times in one run, such as the C function `getppid`, or a clock with seconds.
+  - Declared methods that call each other double the time at each level: 10 of them in one chain make 1,024 calls of the last one.
+  - It needs a copy and a comparison of each value with all that it holds, which the language does not have.
+- **The owner, 2026-12-22: a stop at the first use.** The word `active_declaration` of the machine holds the declaration, as for fact 5. While a method that declares `same_result` runs, each step that makes the fact
+  a no ends the run: a C function without the pure declaration, and `objectid` of a value that can change. The reason names the declaration and the step. So the
+  check finds each source at its first use, and not only a value that differed.
+- **One word is enough for both facts.** A method that declares `no_outside_effect` keeps the word of an active `same_result`, because this one is stronger. A
+  method that declares `same_result` always writes its own. `objectid` reads the number of the fact in the word.
+- **The cost** is that of fact 5, 1.02 times for a call of a declared method, and one load for an `objectid` of a value that can change. The code of the levels
+  1 and 0 has no check. `objectid` runs in the machine, which reads the word at each level, as it does for `reads_only`.
+- **What this check gives up:** the run also ends when a method uses a source and its result does not depend on it. The compiler gives such a method a no in the
+  same way, so the check and the compiler have one rule.
+
+- **What the work changed in this design:** the comparison `questions` counted functions with a no of fact 5 and an unknown of fact 4, behind a call of a method
+  that declares `outside_effect`. So this word now says a no about both facts, and the comparison checks the order of the two facts for each function.
+- **The solution of the facts is more general:** one way keeps the step that makes a fact a no and the call that makes it unknown, for the facts 4 and 5.
+
+**Part 4: the proof of step 5.** The comparison `questions` compares the fact and its declaration; `conditions` has a method that declares `same_result` and
+reaches `getppid` and `objectid` through a call that selects its method, against stock Julia at level 2; measure 1 and measure 3; a new seed; the documents with
+one decision; and a test that the rule for a kept result did not change.
+
+**The results of step 5.** Built 2026-12-22 on the branch `facts`, on top of `loop-measure`.
+
+- **The comparisons:** `questions` shows no difference in 4 rounds with 3,532,710 answers: 4,510 summaries have another result, 41 have the yes from `same_result`,
+  and the order of the two facts holds for each function. `conditions` shows no difference in 8 rounds with 14,663 outcomes, in Giulia at three levels and in
+  stock Julia: 203 runs ended at a `same_result`.
+- **A gap that is closed:** in the first 8 rounds of `conditions`, no run ended at the `no_outside_effect` of a method. This needed two random edits of one method,
+  and a round has only 7 edits now. So each round starts with a declaration and a test of each method that an edit gives another declaration. In 12 rounds, 89
+  runs ended at `no_outside_effect`, 35 at `same_result`, 177 at the writes, 39 at the measure of a method and 35 at that of a loop, with no difference in
+  3,646 outcomes.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.644 s, the local facts 0.171 s and the summaries 0.173 s, which is 0.53 times, and the
+  memory is 0.31 times. `answers_differ 0` in three orders.
+- **Measure 3 holds:**
+
+  | Program | Level 2 | Level 0 | Level 2 against level 0 |
+  | --- | --- | --- | --- |
+  | `selects`: 100,000,000 calls of a method with `no_outside_effect`, which now looks at the word of its caller too | 1.644 s | 1.596 s | 1.03 times |
+  | `same-nested`: the same calls inside of a method with `same_result` | 2.446 s | 2.314 s | 1.06 times |
+  | `number`: 200,000,000 calls of `objectid` with a struct that can change, no declaration | 0.301 s | 0.303 s | 0.99 times |
+
+- **The kept results have the same rule:** no code that decides about a kept result reads this fact.
+- **Checked:** `CheckerTest`, `QuestionTest`, `LanguageTest`, `NewServerTest`, `BuildTest` and `DocumentationTest` pass, with 6,223 checks.
+- **The merge with the full stack as an exception,** which came to `main` on 2026-12-22: a full stack jumps to its handler from the handler of a signal, and not
+  by `jump_to_handler`, so it left the records of the measures. The next call of the method then ended the run with a wrong fault. `take_full_stack_handler` now
+  takes the records away too, and a test in `LanguageTest` has this case. **A limit of the fact:** it says nothing about a full stack, as decision 140 says.
+- **The budget of the test files:** with the facts, the test files needed 3.5 points of the budget more, and with the open types too they were at 107 %. So the
+  tests of a measure of a method and of a loop share one server and one executable, and the test with 70 methods needs no server. The random round of
+  `QuestionTest` has 50 edits in place of 100. For this, each random program of `questions` has the functions of the ring from its start, so also a short round
+  has declarations of each kind.
+- **The exact measures** compare the branch with the records of `main`. The compiler has 4 % more source with the steps 4 and 5 and the measure of a `while`, so
+  each row about the compiler as a program is 4 to 7 % worse: its first build, its file, and the compile of its own source. The row with the fixed source of
+  2bb1785 shows no change, so the compiler does not work more for the same program. One row had another cause: a build without an edit needed 14.5 % more,
+  because the table of the conditions parsed the text of each method two times. It parses it one time now.
+- **Found in the work of step 6, two faults of the facts since step 1:** a call of a struct that selects a method of the struct, such as `Holder(number)`, counted as a new value
+  from its fields, so the facts missed all that this method does. And the value of `new(...)` counted as one that holds no object, so a write into an array that
+  it holds was no write of the argument. Now the first one is a call, and the second one a new value that holds its fields.
+- **Found in the work of step 6, a fault of the measures:** a caller holds a copy of a small method, and then the record of the measure lies in the frame of the caller. An
+  exception that a `catch` of this caller takes did not take the record away, so the next call ended the run with a wrong fault. A method with a
+  record has no copies now, which changes only the code of level 2. `LanguageTest` has this case.
+- **The checks before the land** are those of step 6, because the steps 4, 5 and 6 land together.
+
+## 20. Step 6: the design in the work
+
+Fact 3 says which exceptions can leave a call of a method. Since 2026-12-22 each fault of a program is an exception with a type, and a `catch` takes it
+([the exceptions](the-program-gets-its-memory-back.md#17-the-design-of-step-3)). So the kinds of faults of section 8 are types of exceptions. The design below is
+**a proposal** of the assistant, inside section 8. It changes section 8 in one place: a full stack and full memory are no part of the fact (part 1). Step 6 has four parts.
+*The four parts are done (2026-12-22), on the branch `fault-facts`.* In the language tests, each exception that ends a run must be in the list that the compiler
+finds. This check found two faults of the facts since step 1, and the branch of step 4 has their correction: a call that selects a method of a struct counted as a
+plain new value, and the value of `new(...)` counted as a value that holds nothing.
+
+```julia
+function get_part(values::Vector{Int}, index::Int, count::Int)     # fact 3, by the compiler: can throw `BoundsError` and `DivideError`
+    return div(values[index], count)
+end
+
+function find_part(values::Vector{Int}, index::Int, count::Int)    # can throw nothing: the `catch` takes each exception of its `try`
+    try
+        return get_part(values, index, count)
+    catch
+        return 0
+    end
+end
+
+function get_half(values::Vector{Int}, index::Int)
+    requires(index >= 1 && index <= length(values))
+    declares(throws_nothing)                                       # a yes by the declaration; the caller gets only the `ConditionError` of the `requires`
+    return get_part(values, index, 2)                              # at level 2, an exception that leaves `get_half` ends the run with the declaration as the reason
+end
+```
+
+**Part 1: the data of fact 3.**
+
+- **The data are the types of the exceptions, by their names and in order.** The fact is a yes when the list is empty. Else it is unknown and has the list. The
+  compiler gives no "no", because it can not say that the run comes to a step, as for the fact "ends". A `throw` of a value with an abstract type gives this
+  type. A `throw` of an `Any` gives `Any`, and so does a call about which nothing is known, so `Any` is the largest list and needs no rule of its own.
+- **A new step, `STEP_THROW`,** has the type of the exception. Each operation that can throw makes one: an index, `pop!`, a division, a conversion of a number, `sqrt`, `^`,
+  `Char`, `Symbol`, the code point of a character, `throw`, `error`, and a call of a C function, which can be missing. A type has one step in a method, at the
+  first place that throws it, so a method with 100 indexes has one step more and not 100.
+- **A `try` with a `catch` is a step, `STEP_TRY`,** with the last step of its body, as a `for` has. The exceptions of these steps do not leave the method. `rethrow()`
+  is a step, `STEP_RETHROW`, with the step of its `try`, and it throws the exceptions of this body again. A `finally` takes no exception.
+- **The start of a call has a list of its own.** A caller that breaks a `requires` gets a `ConditionError`, and this is the fault of the caller, not of the method. So
+  the exceptions of the conditions `requires` and of the measure, which run before the body, are a second list of the summary. The fact of the method does not have them. The fact
+  of a caller has both lists. So a proof of stage 4 that a caller keeps the `requires` takes only the second list away. A broken `provides` is a fault of the method, in the
+  first list. **Rejected:** one list with both. Then no method with a `requires` can declare that it throws nothing.
+- **The list does not depend on the safety level.** It has the `ConditionError` of a condition at each level, because a fact is data of the program, and the level is a setting of a run.
+- **A full stack and full memory are no part of the fact.** They depend on the calls before this one and on the machine: each method, also one with no call, can meet a
+  full stack. So with them no method has a yes. Fact 7 has the depth of the calls and the memory. Decision 140 says the same for fact 4. The two limits of the
+  language that end the run and that no `catch` takes, an exponent of a float outside of its range and `free_address!` of a value without a fix, are no
+  exceptions, so the fact does not have them either.
+
+**Part 2: the declaration.**
+
+- **Two words:** `declares(throws_nothing)` says a yes. `declares(throws, BoundsError, NotFound)` says a no with the types that remain. A type stands for each type under it, so
+  `throws, Exception` is right for each exception of the language. The two words are to each other as `reads_only` and `writes`.
+- **The declaration takes types away.** Where the compiler finds a type that the declaration does not have, the callers get the list of the declaration. Where each type that the compiler
+  finds is under a declared one, the callers get the list of the compiler, and the word gives the warning that the compiler does not need it.
+- **No step is an error.** `declares(throws_nothing)` beside an `error("...")` says that the run never comes there, which the compiler can not say. Level 2 checks it.
+- **A type in a declaration is a use of the type,** so a new name of the type changes only the text that an agent sees.
+
+**Part 3: the check at level 2.**
+
+- **A record in the frame of the call,** as the check of a measure has: the slot of the method, the address of a constant with the declared types, and the record before it. The machine has
+  one word more, the newest record. The code writes its record after the conditions and before the body, and takes it away at each end of the method.
+- **The machine reads the records only when something throws.** The exception leaves each call whose frame is below its handler, or each call when no `try` waits. When one of these calls
+  declares and its types do not have the exception, the run ends there with `FAULT_DECLARES`, the slot of the method, the number of the fact and the name of the type. So the run
+  ends at the place of the throw, and the calls that wait are still there for the reason. A `try` in a declared method that takes the exception is no fault.
+- **Rejected: a hidden `try` around the body,** which tests the type and throws the exception again. It needs no new word of the machine, but each call pays for a handler, and the run ends after the throw,
+  where the place of the exception is lost.
+- **A full stack** goes by each record without a check, as part 1 says.
+- **As built:** the constant of the code has the slot, a bit for each kind of fault of the language, and the numbers of the declared types. A fault has no value at its throw, so its
+  kind is enough. The record has only the address of this constant and the address of the record before it. A method with a record has no copies in its callers, as a
+  method with a measure. `declares(throws, Any)` has no check.
+- **Stock Julia has the same check:** a `try` around the body and each `provides`. A broken declaration has an exception type of its own there, `DeclarationError`, and each `catch` of the program
+  throws it again, because no `catch` of the language takes a broken declaration.
+
+**Part 4: the proof of step 6.** The comparison `questions` compares the fact and its declaration. The comparison `conditions` gets the proof that the list is complete: each exception that ends a test
+must be under a type of the list of this test. It also gets methods that declare `throws` and `throws_nothing`, against stock Julia at level 2. Then measures 1, 3 and 4, a new seed, and the documents with one decision.
+
+**The results of step 6.** Built 2026-12-22 on the branch `fault-facts`, on top of `facts`.
+
+- **The comparisons show no difference:** `questions` in 2 rounds with 698,509 answers; `conditions` in 14 rounds, of which the last 10 have 2,626 outcomes, in
+  Giulia at three levels and in stock Julia, with 49 runs that ended at a `throws` or a `throws_nothing`; and `language` in 9 rounds. In `language` and in `conditions`, each exception that ends
+  a run is in the list of its method. A compiler without the rule about copies makes `LanguageTest` and the first round of `conditions` fail, so the proof can fail.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.607 s, the local facts 0.159 s and the summaries 0.206 s, the median of 3 rounds. This is 0.60 times the time of
+  the check, against 0.53 times after step 5, and 0.33 times its memory. `answers_differ 0` in three orders. On the 1,415 functions of the compiler, 180 throw
+  nothing. A `BoundsError` can leave 1,212, a `ConditionError` 892, an `InexactError` 838, an `ArgumentError` 700, an `ErrorException` 434 and a `DivideError` 377.
+- **Measure 3 holds for a method with work of its own, and does not hold for the smallest method:**
+
+  | Program | Level 2 | Level 0 | Level 2 against level 0 |
+  | --- | --- | --- | --- |
+  | `throws-small`: 200,000,000 calls of a method with `throws_nothing` that reads one number of an array | 0.322 s | 0.123 s | 2.63 times, 1.0 ns more for each call |
+  | `throws-open`: 100,000,000 calls of a method with `throws_nothing` whose call selects its method | 1.722 s | 1.493 s | 1.15 times, 2.3 ns more for each call |
+  | `throws-catch`: 4,000,000 calls of a method with `throws, BoundsError`, of which each second one throws, and its caller catches | 0.091 s | 0.083 s | 1.10 times |
+
+  At level 0 the loop holds a copy of the smallest method. **A proposal, not a decision of the owner:** the limit for this fact is a cost, as for the facts 1 and 2: at most 3 ns for
+  each call, because a ratio against a call of 0.6 ns says little.
+- **Measure 4 holds:** the machine code of the 210 functions of the language tests, which declare nothing, is the same text on `facts` and on this branch at each
+  level. `LanguageTest` compares the code of a program with these declarations at the levels 1 and 0 with that of the program without them.
+- **The documents** have the fact, its two words and the check: [decision 152](../../documentation/design/architecture-decisions.md#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown).
+- **The checks before the land,** with the merge of `main` 439408b and a new seed of 2,475 functions in 2,135,037 bytes, which makes itself again: all
+  45 test files pass, in two runs with 100.9 % and 97.6 % of the budget. The ten short comparisons `questions`, `conditions`, `servers`, `store`, `builds`,
+  `executables`, `language`, `again`, `small-merges` and `proof` give no difference.
+- **The exact measures:** the compiler as a file needs the same work as that of `main` for the same source: 0.1 % more for the source of `main`, 0.2 % less
+  for the source of 2bb1785. Its own source has 5.7 % more text, and it needs 10.9 % more instructions for it. The larger source passes a step
+  of 256 MB of made values, so a run does 6 searches for free memory in place of 5, and one search is 4.3 % of the work. The other 6.6 % is the source. The
+  `load` of 10,000 functions needs 0.8 % more than on `main`, an edit of 100 definitions 0.2 %, and `giulia` has one more page of 4,096 bytes for the checks
+  of level 2.

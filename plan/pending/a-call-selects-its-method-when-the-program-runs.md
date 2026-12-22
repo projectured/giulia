@@ -1670,6 +1670,14 @@ These points are decisions of the assistant. They change or complete the design 
 - **A call in a closure is a call of its method.** So `callers` names the method, and the answer about the body of a method has the slots that its closures call.
 - **A method that has a function as a value can reach all its methods.** So it can not run while one of them has an error, as it can not when it calls it.
 - **The cause of an unknown fact** ends at the step "calls a value, whose code the run finds".
+- **The facts of the plan [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md)** came to `main` before the closures: a method ends, it gives the same result
+  each time, and the types of the exceptions that can leave it. Each of them holds for closures too. [QuestionTest.jl](../../test/QuestionTest.jl) has a table with 32 methods: a method that
+  only makes a closure, one that calls it, one that calls a function in a field, a cycle of calls through a closure, and a loop whose array a closure changes.
+  [ClosureTest.jl](../../test/ClosureTest.jl) runs each declaration at the safety level 2 with closures, with stock Julia. `value::Type` adds a `TypeError` to the exceptions.
+- **The merge with these facts had five faults**, which the new tests found:
+  a closure did not take a variable that only the measure of a loop uses; the check of such a measure read the list of the calls of the method in place of that of the closure;
+  the error of a declaration could be at a wrong line in a method with a shared variable; a declaration of `throws` did not know the `TypeError`; and the reason of a broken measure in a closure
+  looked for its loop in the method.
 - **`explain`** compares the calls of closures too. The text of an expression in a closure is missing until part 4.
 - **`explain` follows the call of a value.** The first form followed only the calls that the text of a function names. So the callers of a closure left out a function such as `apply(cell, 2)`,
   a write in the code of a value was no difference of the changed function that called it, and `last_calls` had no call of a value. Both servers had this fault, so their comparison did not

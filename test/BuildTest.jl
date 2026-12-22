@@ -436,6 +436,40 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 end
                 return sum
             end
+            mutable struct Counted <: Source
+                number::Int
+            end
+            function read_source(source::Counted)
+                return Int(objectid(source) & UInt64(0)) + source.number
+            end
+            function count_source(source::Source)
+                declares(same_result)
+                return read_source(source)
+            end
+            struct Refused <: Exception
+                count::Int
+            end
+            function refuse(count::Int)
+                declares(throws, DivideError)
+                if count == 2
+                    throw(Refused(count))
+                end
+                return div(6, count)
+            end
+            function show_division(arguments::Vector{String})::Int
+                try
+                    return refuse(length(arguments))
+                catch
+                    return 9
+                end
+            end
+            function show_count(arguments::Vector{String})::Int
+                sources = Source[]
+                push!(sources, Fixed(3))
+                push!(sources, Counted(4))
+                push!(sources, Parent(5))
+                return count_source(sources[length(arguments) + 1])
+            end
             function show_sum(arguments::Vector{String})::Int
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -456,6 +490,19 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     # Only the level 2 has the check. The other levels run the C function.
                     @test run_file(`$path x`) == (level == "2" ? (1, "", "sum-2: $broken\nsum-2: made from program 2 of main\n") : (7, "", ""))
                 end
+                # `same_result` is broken by a C function and by the number of a value that can change.
+                path = joinpath(folder, "count-2")
+                @test first(send("build", "main", "show_count(Vector{String})", path)) == 0
+                @test run_file(`$path`) == (3, "", "")
+                for (arguments, name) in ((`x`, "objectid"), (`x x`, "getppid"))
+                    @test run_file(`$path $arguments`) ==
+                          (1, "", "count-2: `count_source(Source)` declares `same_result`, and its run called the function `$name`\ncount-2: made from program 2 of main\n")
+                end
+                # A `catch` takes the exception that the declaration names, and the other one ends the run.
+                path = joinpath(folder, "division-2")
+                @test first(send("build", "main", "show_division(Vector{String})", path)) == 0
+                @test (run_file(`$path`), run_file(`$path x`)) == ((9, "", ""), (6, "", ""))
+                @test run_file(`$path x x`) == (1, "", "division-2: `refuse(Int)` declares `throws, DivideError`, and its run threw `Refused`\ndivision-2: made from program 2 of main\n")
                 # The file has the names of the program of its build.
                 send("rename", "main", "--from", "2", "sum_sources", "add_sources")
                 @test run_file(`$(joinpath(folder, "sum-2")) x`)[3] == "sum-2: $broken\nsum-2: made from program 2 of main\n"
@@ -522,6 +569,79 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # The file has the names of the program of its build.
                 send("rename", "main", "--from", "2", "sum_sources", "add_sources")
                 @test run_file(`$(joinpath(folder, "sum-2")) x`)[3] == "sum-2: $changed\nsum-2: made from program 2 of main\n"
+            end
+        end
+    end
+
+    @testset "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" begin
+        # The number of the arguments of the command line selects the call. The measure of `count_down` gets smaller, stays the same, or is below 0. In
+        # `count_loops` the first loop has a right measure, and that of the second one stays the same or is below 0. Its code is in the slot of the body,
+        # because the method has a keyword. The loop of `count_inside` is in a closure, whose code has a slot of its own.
+        program = """
+            function count_down(number::Int, step::Int)::Int
+                declares(ends, measure = number * step)
+                if number == 0
+                    return 0
+                end
+                return 1 + count_down(number - 1, step)
+            end
+            function count_loops(first::Int, second::Int; step::Int = 1)
+                count = 0
+                while first > 0
+                    declares(ends, measure = first)
+                    first = first - 1
+                    count = count + 1
+                end
+                while count < 6
+                    declares(ends, measure = second * step)
+                    second = second - 1
+                    count = count + 1
+                end
+                return count
+            end
+            function count_inside(count::Int, step::Int)
+                passes = 0
+                down = (limit::Int) -> begin
+                    while passes < limit
+                        declares(ends, measure = count)
+                        count = count - step
+                        passes = passes + 1
+                    end
+                    return passes
+                end
+                return down(3)
+            end
+            function show_count(arguments::Vector{String})::Int
+                count = length(arguments)
+                if count < 3
+                    return count_down(3, 1 - count)
+                elseif count > 5
+                    return count_inside(3, 7 - count)
+                end
+                return count_loops(3, 2; step = 4 - count)
+            end
+            """
+        method = "`count_down(Int, Int)` declares `ends`, and its measure is "
+        not_smaller = method * "not smaller than the measure of the call of `count_down(Int, Int)` that it runs in"
+        loop = "`count_loops(Int, Int)` declares `ends` for a `while`, and its measure `second * step` is "
+        inside = "`count_inside(Int, Int)` declares `ends` for a `while`, and its measure `count` is "
+        reasons = ["", not_smaller, method * "less than 0", "", loop * "not smaller than at the pass before", loop * "less than 0",
+                   "", inside * "not smaller than at the pass before", inside * "not smaller than at the pass before"]
+        run_with(path, count) = run_file(`$path $(fill("x", count))`)
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                for level in ("2", "1")
+                    path = joinpath(folder, "count-$level")
+                    @test first(send("build", "main", "show_count(Vector{String})", path, "--safety", level)) == 0
+                    # Only the level 2 has the check. At the other levels each run ends too.
+                    @test [run_with(path, count) for count in 0:8] ==
+                          [level == "2" && reason != "" ? (1, "", "count-2: $reason\ncount-2: made from program 2 of main\n") : (3 <= count <= 5 ? 6 : 3, "", "")
+                           for (count, reason) in zip(0:8, reasons)]
+                end
+                # The file has the names of the program of its build.
+                send("rename", "main", "--from", "2", "count_down", "count_to_zero")
+                @test run_with(joinpath(folder, "count-2"), 1)[3] == "count-2: $not_smaller\ncount-2: made from program 2 of main\n"
             end
         end
     end

@@ -99,7 +99,8 @@ function compile_program(text::String; settings...)
 end
 
 """
-Call functions of a program that get a text and give a text. `calls` holds names of functions with their arguments.
+Call functions of a program that get a text and give a text. `calls` holds names of functions with their arguments. An exception that ends a call
+must be one of those that the compiler finds for the function: this is the proof of the fact "throws nothing".
 """
 function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30)
     request = IOBuffer()
@@ -125,14 +126,32 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
     end
     answer = IOBuffer(read(pipeline(`$(get_runtime_path()) run-functions $(program.code_path)`; stdin = IOBuffer(take!(request)))))
     slots = Dict(number => slot for (slot, number) in program.slot_numbers)
-    return map(calls) do _
+    # Only a run at level 2 checks a declaration, so the list that comes from one is not complete for a run at another level.
+    is_complete = Compiler.get_safety_level(program.questions) == 2 ||
+                  !any(slot -> occursin("declares(throws", get_answer(program.questions, Compiler.ASK_SOURCE, slot)), get_slots(program.questions))
+    return map(calls) do (name, argument)
         outcome = Giulia.TestOutcome(read(answer, Int64))
         signal = read(answer, Int64)
         used_slots = Set(slots[read(answer, Int64)] for _ in 1:read(answer, Int64))
         kind, first, _ = read(answer, Int64), read(answer, Int64), read(answer, Int64)
         text = describe_fault(program, slots, kind, first, String(read(answer, read(answer, Int64))))
+        exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0)
+        !is_complete || exception in ("", "StackOverflowError") || can_throw(program.questions, "$name(String)", exception) ||
+            error("$name($(repr(argument))) throws $exception, and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
         CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first), used_slots)
     end
+end
+
+"The types of the exceptions that can leave a call of a function, also before its body, as the compiler finds them."
+function find_thrown_types(program, slot)
+    summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    return [summary.thrown; summary.start_thrown]
+end
+
+"Whether an exception of a type can leave a call of a function, as the compiler says."
+function can_throw(program, slot, exception)
+    type = Compiler.get_number!(program.names, exception)
+    return any(other -> other == exception || Compiler.is_subtype(program, type, Compiler.get_number!(program.names, other)), find_thrown_types(program, slot))
 end
 
 """
@@ -142,18 +161,21 @@ declares. `slots` has the slot of each number.
 function describe_fault(program::CompiledProgram, slots, kind, first, text)
     Compiler.has_fault_method(kind) || return text
     slot = slots[mod(first, Compiler.CONDITION_PLACE_UNIT)]
-    definition = get_answer(program.questions, Compiler.ASK_SOURCE, slot)
+    # The text of a closure is a part of the text of its method.
+    method = Compiler.find_code_definition(program.questions, Compiler.get_number!(program.questions.names, slot))
+    definition = get_answer(program.questions, Compiler.ASK_SOURCE, program.questions.names.texts[method])
     return Compiler.describe_method_fault(program.questions, definition, slot, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
 end
 
 """
-The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses `error` for a fault that is no exception: a broken
-declaration, and `free_address!` of a value that is not fixed.
+The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses exceptions for the two faults that are no exceptions: a
+`DeclarationError` for a broken declaration, and `error` for `free_address!` of a value that is not fixed.
 """
 function find_exception_name(program::CompiledProgram, slots, kind, first)
     kind == 0 && return ""
     (; names) = program.questions
     kind == Compiler.FAULT_THROWN && return Compiler.get_julia_type_name(program.questions, Compiler.get_slot_type(names, Compiler.get_number!(names, slots[first])))
+    kind == Compiler.FAULT_DECLARES && return "DeclarationError"
     exception = Compiler.get_exception_name(names, kind, 0)
     return isempty(exception) ? "ErrorException" : exception
 end
@@ -172,7 +194,7 @@ end
 "The start of the reason that the language gives for an exception of stock Julia."
 function describe_in_julia(exception, program_module::Module)
     exception isa ErrorException && return exception.msg
-    exception isa ConditionError && return exception.reason
+    exception isa Union{ConditionError,DeclarationError} && return exception.reason
     exception isa BoundsError && return "the index "
     exception isa StringIndexError && return "the byte "
     exception isa Base.CodePointError && return "the code point "

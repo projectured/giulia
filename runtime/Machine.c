@@ -90,13 +90,67 @@ static bool is_exception(int64_t kind) {
     }
 }
 
+// Whether the frame of a call is below the stack pointer of a handler, so that an exception which the handler takes leaves the call. Without a
+// handler, an exception leaves each call.
+static bool is_left(const void *record, const Handler *handler) { return !handler || (uintptr_t)record < (uintptr_t)handler->registers[2]; }
+
+// Takes away the records of the measures of the calls that an exception leaves. A record lies in the frame of its call, and each frame that the
+// exception leaves is below the stack pointer of the handler.
+static void leave_measures(Machine *machine, const Handler *handler) {
+    for (int64_t group = 0; group < MEASURE_GROUP_COUNT; group++)
+        while (machine->active_measures[group] && is_left(machine->active_measures[group], handler))
+            machine->active_measures[group] = machine->active_measures[group]->outer;
+}
+
 // Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the frame pointer of its first word, the
 // stack pointer of its third word, and at the place of its second word.
 _Noreturn static void jump_to_handler(Machine *machine) {
     Handler *handler = machine->handler;
     machine->handler = handler->before;
+    leave_measures(machine, handler);
     __asm__ volatile("movq 8(%0), %%rcx\n\tmovq (%0), %%rbp\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
     __builtin_unreachable();
+}
+
+// The name of the type of the exception of a fault, as `get_exception_type` of `compiler/Condition.gl` gives it.
+static const char *get_exception_name(int64_t kind) {
+    switch ((enum FaultKind)kind) {
+    case FAULT_ERROR: case FAULT_C_FUNCTION: return "ErrorException";
+    case FAULT_INDEX: case FAULT_TEXT_BOUNDS: return "BoundsError";
+    case FAULT_TEXT_INDEX: return "StringIndexError";
+    case FAULT_DIVISION: return "DivideError";
+    case FAULT_NUMBER: case FAULT_FLOAT: return "InexactError";
+    case FAULT_SQRT: case FAULT_EXPONENT: return "DomainError";
+    case FAULT_EMPTY_ARRAY: case FAULT_SYMBOL: return "ArgumentError";
+    case FAULT_CODE_POINT: return "Base.CodePointError{UInt32}";
+    case FAULT_CHARACTER: return "Base.InvalidCharError{Char}";
+    case FAULT_METHOD: return "MethodError";
+    case FAULT_TYPE: return "TypeError";
+    case FAULT_STACK: return "StackOverflowError";
+    case FAULT_REQUIRES: case FAULT_PROVIDES: return "ConditionError";
+    default: return "";
+    }
+}
+
+_Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second);
+static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count);
+
+// Takes away the records of the calls that an exception leaves and that declare which exceptions can leave them. The run ends at the first one whose
+// declaration does not name the type of the exception. `exception` is the value of a `throw`, or NULL for the exception of a fault.
+static void leave_throws(char **table, int64_t kind, const char *exception) {
+    Machine *machine = get_machine(table);
+    while (machine->active_throws && is_left(machine->active_throws, machine->handler)) {
+        const ThrowsDeclaration *declaration = machine->active_throws->declaration;
+        machine->active_throws = machine->active_throws->outer;
+        if (!exception && declaration->kinds >> kind & 1) continue;
+        const char *name = get_exception_name(kind);
+        if (exception) {
+            int64_t type = *(const int32_t *)(exception - HEADER_SIZE);
+            if (is_accepted(table, type, declaration->types, declaration->count)) continue;
+            name = machine->names[type] ? machine->names[type]->bytes : "";
+        }
+        stop(table, FAULT_DECLARES, declaration->slot + FACT_THROWS_NOTHING * CONDITION_PLACE_UNIT, (int64_t)name);
+    }
 }
 
 // Makes a full stack the fault that ended the run.
@@ -131,7 +185,8 @@ static void write_call_reason(char **table, int64_t called, int64_t count) {
 // Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends. The fault then keeps the numbers that
 // its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
 // the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
-// the number of the fact, and its text is the name of the function that the run called, or "" when the run changed an argument.
+// the number of the fact, and its text is the name of the function that the run called or of the type of the exception that left the method, or ""
+// when the run changed an argument.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
     if (kind == FAULT_CALL) {
@@ -139,6 +194,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         kind = FAULT_METHOD;
         first = second = 0;
     }
+    if (is_exception(kind)) leave_throws(table, kind, NULL);
     if (machine->handler && is_exception(kind)) {
         thrown.kind = kind;
         thrown.first = first;
@@ -264,6 +320,9 @@ const Handler *take_full_stack_handler(const Program *program) {
     memcpy(full_stack_exception.header, &slot, sizeof slot);
     machine.exception = full_stack_exception.data;
     machine.handler = handler->before;
+    leave_measures(&machine, handler);
+    // A declaration says nothing about a full stack.
+    while (machine.active_throws && is_left(machine.active_throws, handler)) machine.active_throws = machine.active_throws->outer;
     return handler;
 }
 
@@ -369,6 +428,10 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
 // Continues the run at the handler of the last `try` that waits, or ends the run without one.
 _Noreturn static void throw_exception(char **table, char *exception) {
     Machine *machine = get_machine(table);
+    if (exception == full_stack_exception.data)
+        leave_throws(table, FAULT_STACK, NULL);
+    else
+        leave_throws(table, FAULT_THROWN, exception);
     machine->exception = exception;
     if (machine->handler) jump_to_handler(machine);
     stop_at_exception(table, exception);
@@ -686,6 +749,13 @@ static void check_memory_change(char **table, const char *function_name) {
     if (declaration) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
 }
 
+// A method that declares `same_result` gives no value of this run. So `objectid` of a value that can change ends the run while such a declaration is
+// active.
+static void check_same_result(char **table, const char *function_name) {
+    int64_t declaration = get_machine(table)->active_declaration;
+    if (declaration / CONDITION_PLACE_UNIT == FACT_SAME_RESULT) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
 static void fix_address(char **table, char *value) {
     check_memory_change(table, "fix_address!");
     for (int64_t index = 0; index < fixed_count; index++) {
@@ -736,6 +806,7 @@ static void free_address(char **table, char *value) {
 // compares the values too.
 static int64_t compute_object_number(char **table, char *value) {
     check_memory_change(table, "objectid");
+    check_same_result(table, "objectid");
     uint32_t *flags = get_flags(value);
     if (!(*flags & ~C_ADDRESS_BIT)) {
         Machine *run = get_machine(table);
@@ -2032,6 +2103,8 @@ void start_run(Program *program, const char *stack_end) {
     machine.active_writes_declaration = 0;
     machine.handler = NULL;
     machine.exception = NULL;
+    memset(machine.active_measures, 0, sizeof machine.active_measures);
+    machine.active_throws = NULL;
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;
@@ -2119,6 +2192,9 @@ const char *get_fault_reason(int64_t *size) {
     else if (fault.kind == FAULT_DECLARES && place >= DECLARATION_ARGUMENT_UNIT)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run changed its argument %" PRId64,
                          slot, place % DECLARATION_ARGUMENT_UNIT, place / DECLARATION_ARGUMENT_UNIT);
+    else if (fault.kind == FAULT_DECLARES && place == FACT_THROWS_NOTHING)
+        count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run threw `%.*s`",
+                         slot, place, (int)fault.size, fault.text);
     else if (fault.kind == FAULT_DECLARES)
         count = snprintf(reason, sizeof reason, "the function in the slot %" PRId64 " declares the fact %" PRId64 ", and its run called the function `%.*s`",
                          slot, place, (int)fault.size, fault.text);

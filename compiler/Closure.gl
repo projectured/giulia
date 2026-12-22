@@ -223,7 +223,7 @@ function scan_node!(scan::ClosureScan, node::Node)
     elseif node.kind == NODE_CLOSURE
         scan_closure!(scan, node)
         return
-    elseif node.kind == NODE_EMPTY_ARRAY || is_condition(node) || node.kind == NODE_DECLARES
+    elseif node.kind == NODE_EMPTY_ARRAY || is_condition(node)
         return
     elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA
         # The second child is a type.
@@ -377,7 +377,7 @@ function find_method_node(program::Program, slot::Int, number::Int)
     type = find_function_name(program, slot)
     method = get_closure_method(program.names, type)
     code = ask_tree(program, slot)
-    if code.kind != NODE_FUNCTION || is_made_slot(program.names, method) || is_request_method(program.names, method)
+    if code.kind != NODE_FUNCTION || find_code_definition(program, method) == 0
         return 0
     end
     uses = scan_closures(program.names, ask_tree(program, method)).uses

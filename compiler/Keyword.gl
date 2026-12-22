@@ -298,18 +298,27 @@ function has_each_keyword(names::TextTable, slot::Int, keywords::Vector{Node})
 end
 
 # The definition whose text has each node of the code of a slot: the slot of a method without keywords, and for the slot that names each
-# keyword of a method, the definition of the method. It is 0 when the compiler makes the code, as for a small code.
-function find_code_definition(program::Program, slot::Int)
+# keyword of a method, the definition of the method. A closure is in the text of its method. It is 0 when the compiler makes the code, as for a small
+# code.
+function find_code_definition(program::Program, slot::Int)::Int
     names = program.names
+    if is_closure_slot(names, slot)
+        return find_code_definition(program, get_closure_method(names, find_function_name(program, slot)))
+    end
     call = get_positional_slot(names, slot)
     if ask(program, ASK_SOURCE, call) == ""
         return 0
     end
-    keywords = list_keywords(ask_tree(program, call))
-    if has_keyword_part(names, slot) == (length(keywords) > 0) && has_each_keyword(names, slot, keywords)
+    if has_body_code(names, slot, ask_tree(program, call))
         return call
     end
     return 0
+end
+
+# Whether the slot of a method, or one that names some of its keywords, has the code of the body of the method in `tree`.
+function has_body_code(names::TextTable, slot::Int, tree::Node)
+    keywords = list_keywords(tree)
+    return has_keyword_part(names, slot) == (length(keywords) > 0) && has_each_keyword(names, slot, keywords)
 end
 
 # The tree of a small code: the arguments before the `;` and the keywords that a call gives, an assignment of each other keyword with its default
