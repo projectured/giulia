@@ -1129,6 +1129,10 @@ The branch `open-types-proof` brought the correction to `main` on 2026-12-22, in
 **The random programs that call the library have open types too.** A call in them can stop because two methods fit and neither wins, where Julia finds a winner. The comparison `library` counts such a call as a
 `no_winner`, as the comparison `language` does, and not as a difference.
 
+**The checks before the land, 2026-12-22, on the merge with `main` 81749ef.** Three runs of all 45 test files passed each check. They needed 110.1 %, 100.2 % and 99.8 % of the budget. The first run also built
+machine code again, and other test jobs ran beside the second and the third one. `LibraryFunctionTest` needs 1.9 %. The short comparisons `library` (1,080,000 calls), `language`, `memory`, `printer`, `executables`
+and `instances` gave no difference, and each rule of the exact measures holds.
+
 **A small merge brings a function without what it calls today.** `giulia merge library main --only startswith` brings `startswith` alone, and the errors name what is missing. This section showed the command as if it brought all.
 [Step 3 of the small merge](a-merge-brings-single-definitions.md#4-the-steps) gives the option for it.
 
