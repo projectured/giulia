@@ -44,7 +44,7 @@ function start_run!(store::Store, branch::String, number::Int, checked::CheckedP
     name = basename(store.code_path)
     write(start, pause, round(Int, time_limit * 1_000_000), compute_layout(structs, state_type).size, length(places), text.size, ncodeunits(name), places,
           take!(text), name)
-    names = show_type_names(store, checked, code.offsets)
+    names = show_slot_names(store, checked, code.offsets)
     write_message(start, store, code.offsets, names, (; program = number, changed = list_changed(checked, code.offsets)))
     return ProgramRun(branch, state_type, compute_key(advance_signature), take!(start), [code], Channel{Nothing}(1), Base.Event(true), number)
 end
@@ -62,8 +62,8 @@ function make_update!(store::Store, run::ProgramRun, checked::CheckedProgram)
         code = use_code!(store, checked, find_reached_slots(checked.checks, [advance_slot]), [signature])
         old_offsets = last(run.uses).offsets
         changed = filter(((slot, offset),) -> get(old_offsets, slot, nothing) != offset, code.offsets)
-        # A rename changes the name of a type and keeps its code, so each message gives the names of all the types that the run reaches.
-        names = show_type_names(store, checked, code.offsets)
+        # A rename changes the name of a type and keeps its code, so each message gives the names of all the types and blocks that the run reaches.
+        names = show_slot_names(store, checked, code.offsets)
         message = make_message(store, changed, names, (; program = run.number, changed = list_changed(checked, changed)))
         push!(run.uses, code)
         return message
@@ -76,9 +76,17 @@ end
 make_refusal(store::Store, run::ProgramRun, reason::String) =
     make_message(store, Dict{String,Int}(), Pair{Int,String}[], (; program = run.number, refused = reason))
 
-"The names of the types that a run reaches, as the program shows them, because the process of a run prints for the person itself."
-function show_type_names(store::Store, checked::CheckedProgram, offsets::Dict{String,Int})
+"""
+The names of the types and of the blocks `methods f(T)` that a run reaches, as the program shows them, because the process of a run prints for the
+person itself. The name of a block holds the names of the call and of its methods, for the text of a selection that stops.
+"""
+function show_slot_names(store::Store, checked::CheckedProgram, offsets::Dict{String,Int})
     names = collect(find_type_names(keys(offsets)))
+    blocks = filter(slot -> startswith(slot, Compiler.METHODS_SLOT_START), collect(keys(offsets)))
+    isempty(blocks) || @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        append!(names, [slot => Compiler.make_methods_names(program, Compiler.get_number!(program.names, slot)) for slot in blocks])
+    end
     shown = isempty(names) ? String[] : show_names(checked, last.(names))
     numbers = @lock store.lock [get_slot_number!(store, slot) for slot in first.(names)]
     return Pair{Int,String}[numbers[index] => shown[index] for index in eachindex(names)]
@@ -130,7 +138,7 @@ function write_message(io::IO, store::Store, entries::Dict{String,Int}, names::V
     # The code file stays the same, so a message names no new one, and no code that calls `advance` in it.
     write(io, maximum(slot_numbers; init = 0), length(entries), ncodeunits(text), 0, 0)
     foreach((number, offset) -> write(io, number, offset), slot_numbers, values(entries))
-    write_type_names(io, names)
+    write_slot_names(io, names)
     write(io, text)
 end
 

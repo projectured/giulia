@@ -228,7 +228,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    append_type_names!(bytes, make_type_names(program, reached, use.numbers))
+    append_slot_names!(bytes, make_type_names(program, reached, use.numbers))
     for test in tests
         append_word!(bytes, find_value(numbers, test))
     end

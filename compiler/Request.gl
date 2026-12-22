@@ -13,7 +13,6 @@ mutable struct RequestReading
     reading::Reading
     tree::Node                               # a `NODE_FUNCTION` when the reading has no error
     arguments::Vector{Int}                   # the place of each argument in the list of the variables of the instance
-    reaches_end::Bool                        # whether a path reaches the end of the code
 end
 
 # The answer about a request. It has errors, or all other fields.
@@ -166,7 +165,7 @@ end
 
 function read_request(code::String, names::TextTable, variables::Vector{Int}, types::Vector{Int})
     reading = Reading(code, names, "", Definition[], Int[], String[], Int[])
-    request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[], false)
+    request = RequestReading(reading, make_node(NODE_NONE, 0, Node[]), Int[])
     lexer = read_tokens(code, names)
     parser = make_parser(code, names, lexer.tokens)
     block = parse_block!(parser)
@@ -187,7 +186,7 @@ function read_request(code::String, names::TextTable, variables::Vector{Int}, ty
         push!(arguments, make_node(NODE_TYPED_NAME, variables[index], [make_node(NODE_NAME, types[index], Node[])]))
     end
     request.tree = make_node(NODE_FUNCTION, get_number!(names, REQUEST_NAME), [make_node(NODE_LIST, 0, arguments), make_node(NODE_NONE, 0, Node[]), block])
-    request.reaches_end = check_request_paths!(reading, request.tree)
+    check_request_paths!(reading, request.tree)
     number_nodes!(request.tree, 1)
     return request
 end
@@ -245,7 +244,7 @@ function find_number_place(numbers::Vector{Int}, number::Int)
     return 0
 end
 
-# Check the paths through a request, as for a function. The last statement can be a value. Return whether a path reaches the end.
+# Check the paths through a request, as for a function. The last statement can be a value.
 function check_request_paths!(reading::Reading, tree::Node)
     reader = make_path_reader(reading, has_result(tree.children[3]))
     assigned = Bool[]
@@ -263,10 +262,9 @@ function check_request_paths!(reading::Reading, tree::Node)
             if index < count
                 add_code_error!(reading, block.children[index + 1], "this can never run, because no path before it continues")
             end
-            return false
+            return
         end
     end
-    return true
 end
 
 # Whether a statement is a value, which only the last statement of a request can be.
@@ -284,10 +282,11 @@ end
 # while the whole type of a variable grew after a read of it.
 function check_request(program::Program, request::RequestReading)
     checker = check_request_once(program, request, Int[])
-    count = 1
-    while count < CHECK_LIMIT && has_grown_type(checker)
+    while has_grown_type(checker)
         checker = check_request_once(program, request, checker.variable_types)
-        count = count + 1
+    end
+    if checker.has_dead_code
+        cut_block!(checker, request.tree.children[3])
     end
     return checker
 end
@@ -300,13 +299,20 @@ function check_request_once(program::Program, request::RequestReading, known_typ
     end
     block = tree.children[3]
     count = length(block.children)
+    reaches_last = true
     for index in 1:(count - 1)
-        check_statement_types!(checker, block.children[index])
+        if reaches_last
+            reaches_last = check_statement_types!(checker, block.children[index])
+        else
+            skip_code!(checker, block.children[index])
+        end
     end
     last = block.children[count]
-    if is_request_value(last)
+    if !reaches_last
+        skip_code!(checker, last)
+    elseif is_request_value(last)
         add_last_value!(checker, last, find_value_type!(checker, last))
-    elseif last.kind == NODE_CALL && !leaves_statement(last)
+    elseif last.kind == NODE_CALL && !ends_path(last)
         last.type = find_call_type!(checker, last)
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_C_CALL
@@ -315,11 +321,8 @@ function check_request_once(program::Program, request::RequestReading, known_typ
     elseif last.kind == NODE_ASSIGNMENT
         check_assignment!(checker, last)
         add_last_value!(checker, last, last.children[2].type)
-    else
-        check_statement_types!(checker, last)
-        if request.reaches_end
-            add_request_value!(checker, last, NAME_NOTHING)
-        end
+    elseif check_statement_types!(checker, last)
+        add_request_value!(checker, last, NAME_NOTHING)
     end
     # Each path can end with `error`.
     if checker.result_type == 0 && length(checker.error_nodes) == 0

@@ -5,6 +5,7 @@
 #   julia --project test/run-comparisons.jl questions 40               40 rounds, with the seeds 1000 to 1039
 #   julia --project test/run-comparisons.jl questions 1 --seed 1007    one of these rounds
 #   julia --project test/run-comparisons.jl questions --night          the rounds of a night on GitHub, about 30 minutes there
+#   julia test/run-comparisons.jl kinds                                the kinds as a list in JSON, for the workflow of the night
 #
 #   kind       one round
 #   proof      60 edits: the server, an empty store and stock Julia give the same outcome of each test
@@ -13,7 +14,8 @@
 #   collect    300 commands: a server that deletes gives the answers of a server that keeps all
 #   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
-#   language   20 programs that use the whole language give the results of stock Julia
+#   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
+#              of stock Julia gives
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
 #   questions  150 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
@@ -131,6 +133,8 @@ end
 
 if IS_PROCESS
     foreach(seed -> run_round(COMPARISONS[ARGS[2]].compare, parse(Int, seed)), ARGS[3:end])
+elseif ARGS == ["kinds"]
+    println("[", join(repr.(sort!(collect(keys(COMPARISONS)))), ", "), "]")
 else
     # A test that fills the memory has 4 GB before the run process stops it.
     options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 6000))

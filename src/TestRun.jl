@@ -97,7 +97,7 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
     entries = [number for (slot, offset) in offsets for number in (slot_numbers[slot], offset)]
     request = IOBuffer()
     write(request, header, entries)
-    write_type_names(request, Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(offsets))])
+    write_slot_names(request, Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(offsets))])
     write(request, [slot_numbers[test] for test in tests])
     answer = run_process(`$runtime_path run-tests $(store.code_path)`, take!(request))
     numbers = collect(reinterpret(Int, answer))
