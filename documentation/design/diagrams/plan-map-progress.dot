@@ -121,7 +121,7 @@ digraph plan_map_progress {
   T7 [label="7 · comparison\nwith agents\n(on a branch)", group=T];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
   B3 [label="3 · closures\n4 of 5 parts done\n(5, the proof, later)", group=B];
-  C3 [label="3 · exceptions\n3 of 6 parts done\n(part 4 on a branch)", group=C];
+  C3 [label="3 · exceptions\n4 of 6 parts done\n(the proof, later)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
 
   B4 [label="4 · type\nparameters\n(part 1 on a branch)", group=B];

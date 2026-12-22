@@ -697,8 +697,8 @@
 <title>C3</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M488.4,-1447.2C488.4,-1447.2 408,-1447.2 408,-1447.2 402,-1447.2 396,-1441.2 396,-1435.2 396,-1435.2 396,-1416 396,-1416 396,-1410 402,-1404 408,-1404 408,-1404 488.4,-1404 488.4,-1404 494.4,-1404 500.4,-1410 500.4,-1416 500.4,-1416 500.4,-1435.2 500.4,-1435.2 500.4,-1441.2 494.4,-1447.2 488.4,-1447.2"/>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-1435.22" font-family="Helvetica,sans-Serif" font-size="10.00">3 · exceptions</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1422.47" font-family="Helvetica,sans-Serif" font-size="10.00">3 of 6 parts done</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1409.72" font-family="Helvetica,sans-Serif" font-size="10.00">(part 4 on a branch)</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1422.47" font-family="Helvetica,sans-Serif" font-size="10.00">4 of 6 parts done</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1409.72" font-family="Helvetica,sans-Serif" font-size="10.00">(the proof, later)</text>
 </g>
 <!-- C2&#45;&gt;C3 -->
 <g id="edge37" class="edge">
