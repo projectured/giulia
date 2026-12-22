@@ -312,6 +312,10 @@ of the owner.
   - `CloneTest` has one clone now (decision 5), and needs 8.1 % with 3 rounds. The start of the clone checks that the compiler gives its own code
     again. The test compares the three files of the store with those that `write-seed` writes, and starts the same store a second time. No test
     starts a clone from the written seed: a fault there shows when a commit puts a new seed into git, because the test then starts from it.
+  - **A race of `HolderTest`, which `main` has too.** One of 5 runs beside other work did not pass: after an edit, the test took the old holder for
+    the new one. The next holder is a copy of the process of the request, and has the name `request` until it runs. A loop on one core for 6
+    processes found the wrong holder 6 times of 80 with the wait of the test, and 0 times of 80 with a wait that also asks for no process with
+    the name `request`. The test has this wait now.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.

@@ -9,6 +9,15 @@ tryreadlink(path) = try readlink(path) catch; nothing end
 list_holders(server) = [process.id for process in list_process_tree(getpid(server)) if process.name == "holder"]
 
 """
+Whether a server has one holder and no next one. The next holder is a copy of the process of the request that made it, and it has the name `request` until
+it runs. So a server with a process of this name can still get another holder.
+"""
+function has_one_holder(server)
+    names = [process.name for process in list_process_tree(getpid(server))]
+    return count(==("holder"), names) == 1 && !("request" in names)
+end
+
+"""
 Call a function with a function that sends a command to a new server, the process of the server and the folder of its store. `holders` and `pause` are
 the settings `GIULIA_HOLDERS` and `GIULIA_HOLDER_PAUSE` of the server, and `nothing` leaves a setting out.
 """
@@ -72,12 +81,12 @@ end
     @testset "a read keeps the holder, and an edit makes the next one" begin
         with_holders() do send, server, folder
             send("set", "main"; input = EXAMPLE)
-            @test wait_until(() -> length(list_holders(server)) == 1)
+            @test wait_until(() -> has_one_holder(server))
             first_holder = only(list_holders(server))
             @test startswith(last(send("show", "main")), "# program 2") && first(send("list", "main")) == 0
             @test list_holders(server) == [first_holder]
             @test first(send("set", "main"; input = replace(EXAMPLE, "< 100" => "< 50"))) == 0
-            @test wait_until(() -> length(list_holders(server)) == 1 && only(list_holders(server)) != first_holder)
+            @test wait_until(() -> has_one_holder(server) && list_holders(server) != [first_holder])
             @test wait_until(() -> !isdir("/proc/$first_holder"))
             @test startswith(last(send("show", "main")), "# program 3") && contains(last(send("show", "main", "wrap")), "< 50")
         end
@@ -88,10 +97,10 @@ end
             list_files(holder) = [something(tryreadlink("/proc/$holder/fd/$file"), "") for file in readdir("/proc/$holder/fd")]
             set_limit(limit) = @test first(send("set", "main"; input = replace(EXAMPLE, "< 100" => "< $limit"))) == 0
             send("set", "main"; input = EXAMPLE), set_limit(50)
-            @test wait_until(() -> length(list_holders(server)) == 1)
+            @test wait_until(() -> has_one_holder(server))
             files = list_files(only(list_holders(server)))
             foreach(set_limit, 51:60)
-            @test wait_until(() -> length(list_holders(server)) == 1)
+            @test wait_until(() -> has_one_holder(server))
             @test length(list_files(only(list_holders(server)))) == length(files)
             @test !any(file -> contains(file, "store.sqlite"), files)
         end
@@ -123,7 +132,7 @@ end
             @test all(edit -> first(fetch(edit)) == 0, edits)
             text = last(send("show", "main"))
             @test startswith(text, "# program 4") && contains(text, "first_new()") && contains(text, "second_new()")
-            @test wait_until(() -> length(list_holders(server)) == 1)
+            @test wait_until(() -> has_one_holder(server))
             @test first(send("set", "main"; input = "function third_new()\n    return 1\nend\n")) == 0
             @test contains(last(send("show", "main")), "first_new()")
         end
@@ -138,7 +147,7 @@ end
                     send_other("set", "main"; input = EXAMPLE), send_other("save", "main", files), commit_folder(files)
                     send("load", files, "main")
                     @test startswith(last(send("show", "main")), "# program 2")
-                    @test wait_until(() -> length(list_holders(server)) == 1)
+                    @test wait_until(() -> has_one_holder(server))
                     old = only(list_holders(server))
                     send_other("set", "main"; input = replace(EXAMPLE, "< 100" => "< 50")), send_other("save", "main", files), commit_folder(files)
                     # A copy of the server answers `load`, and the holder of main has the old program.
@@ -170,7 +179,7 @@ end
     @testset "the holder that waited longest ends when a new one would be holder N + 1" begin
         with_holders(; holders = "2") do send, server, folder
             send("set", "main"; input = EXAMPLE), send("branch", "agent-a", "main"), send("branch", "agent-b", "main")
-            @test wait_until(() -> length(list_holders(server)) == 1)
+            @test wait_until(() -> has_one_holder(server))
             holder_of_main = only(list_holders(server))
             send("show", "agent-a")
             @test wait_until(() -> length(list_holders(server)) == 2)
