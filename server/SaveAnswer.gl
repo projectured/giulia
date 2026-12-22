@@ -141,7 +141,7 @@ function read_folder(folder::String, start::String, files::FolderFiles)::FolderF
 end
 
 # Refuse a save that would destroy the work of a person: when the folder has files that no save wrote, or that changed after the save. After a merge of git that
-# stopped, the file `hash` has the marks of the conflict, and git has both versions of each file.
+# stopped, the file `hash` has the marks of the conflict, and git has both versions of each file. It is empty after a save that ended while it wrote this file.
 function check_folder(store::Store, folder::String, found::FolderFiles)
     place = find_text_place(found.names, HASH_FILE)
     others = FolderFiles(String[], String[])
@@ -158,7 +158,7 @@ function check_folder(store::Store, folder::String, found::FolderFiles)
         refuse_request(store, combine_texts(["no `giulia save` wrote the files in ", folder, ": ", list_file_names(others.names), "; use a folder without such files"]))
     end
     hash = remove_line_end(found.texts[place])
-    if found.texts[place] == UNFINISHED_HASH || starts_with(hash, "<<<<<<<") || hash == compute_files_hash(others)
+    if ncodeunits(hash) == 0 || found.texts[place] == UNFINISHED_HASH || starts_with(hash, "<<<<<<<") || hash == compute_files_hash(others)
         return
     end
     changed = String[]

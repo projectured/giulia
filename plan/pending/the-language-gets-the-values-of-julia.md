@@ -6,7 +6,7 @@
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Since 2026-12-22, the plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) wait only for step 2 of plan B.
 > Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5). Part 4.1 needs nothing that is open.
-> Part 5.1, the library with the functions for texts and numbers, is done on the branch `library-text-and-number`, with [what it found](#what-part-51-found).
+> Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
 
 ## 1. The goal
 
@@ -333,7 +333,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   [Another plan](a-program-prints-values-and-reads-numbers.md) brings a part of these rows earlier: `"$name"`, `string`, `print` and `println` for plain values, and `parse`.
   *Done when* each row has a test that compares with stock Julia. The regular expressions, `f.(items)` and the matrices are part 4.5, after the JSON editor.
 - [ ] **Step 5: the library.** The branch `library` with each function that the thin chain of the port needs, so the 157 names that it uses. [Section 15](#15-the-design-of-steps-4-and-5) has its design and its three
-  parts. Part 5.1 is done on 2026-12-22 on the branch `library-text-and-number` ([what it found](#what-part-51-found)).
+  parts. Part 5.1 is done on 2026-12-22 ([what it found](#what-part-51-found)).
   *Done when* the converter finds no missing function in the methods of the cells and of the thin chain, and each function has its two comparisons.
 - [ ] **Step 6: the proof and the measures.** Section 10, with a report in this plan.
 
@@ -1060,7 +1060,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 **Step 4: the language**
 
 - [ ] **Part 4.1: the small forms, and the types above the types of the language.** *Done when* each form and each type has a test that compares with stock Julia, and both readers read each form in the same way. *Needs* nothing
-  that is open. It changes the types in `Checker.gl`, as `open-types-proof` does, so it starts from this branch or after its land.
+  that is open.
 - [ ] **Part 4.2: ranges, parts of a text, and `AbstractVector{T}`.** *Done when* each rule has a test that compares with stock Julia. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
 - [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
@@ -1124,7 +1124,10 @@ function draw(size::Int = large(1))
 end
 ```
 
-The branch `open-types-proof` has the correction in `finish_module!` and `add_function!`. With it, the same rounds have no difference. So this part lands after that branch, and it changes nothing in the compiler.
+The branch `open-types-proof` brought the correction to `main` on 2026-12-22, in `finish_module!` and `add_function!`. With it, the same rounds have no difference. This part changes nothing in the compiler.
+
+**The random programs that call the library have open types too.** A call in them can stop because two methods fit and neither wins, where Julia finds a winner. The comparison `library` counts such a call as a
+`no_winner`, as the comparison `language` does, and not as a difference.
 
 **A small merge brings a function without what it calls today.** `giulia merge library main --only startswith` brings `startswith` alone, and the errors name what is missing. This section showed the command as if it brought all.
 [Step 3 of the small merge](a-merge-brings-single-definitions.md#4-the-steps) gives the option for it.

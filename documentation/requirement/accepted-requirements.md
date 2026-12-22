@@ -24,6 +24,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | built |
 | [GR-AGENT-TOOLS](#gr-agent-tools) | An agent needs few commands, and has the same functions in code | in part |
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | in part |
+| [GR-BOUNDED-TESTS](#gr-bounded-tests) | The tests of the system have a budget, and an agent does not wait for more | in part |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
 | [GR-MEMORY-BACK](#gr-memory-back) | A program that runs for days keeps its memory near its live data | in part |
@@ -88,6 +89,14 @@ The compiler and the server are programs of Giulia, so that each gain of the cyc
 the system itself. Today the compiler and the server that agents use are programs of Giulia, and a clone starts this server from a seed, without Julia.
 An agent that changes the compiler with `giulia set` is step 7 of
 [the plan of the compiler](../../plan/pending/the-compiler-compiles-itself.md).
+
+### GR-BOUNDED-TESTS
+
+The tests of the system stay short while the system grows. An agent waits at most 60 s for all test files and at most 30 s for the random
+comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files after each push, and the heavy random work
+each night. This requirement comes from the owner, 2026-12-20: "guards to protect against the test framework becoming so big and slow that the
+development cycle becomes slow". The runs of the night are open
+([the plan of the short tests](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md)).
 
 ## Many agents on one machine
 

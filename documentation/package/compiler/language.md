@@ -76,7 +76,8 @@ such a call can fit two methods without a winner, the answer of an edit has a wa
 `===` compares two values of open types as Julia does
 ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). The checker knows the type of a
 variable behind a test: `isa`, `=== nothing`, `!`, `&&`, `||`, and a guard such as `x isa Label || return 0`
-([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)).
+([decision 102](../../design/architecture-decisions.md#102-the-checker-knows-the-type-of-a-variable-behind-a-test)). A branch whose test can
+never hold for the types of the values, such as `x isa Label` for `x::Int`, never runs. As in Julia, it gives no error, no result type and no code.
 
 A variable that gets values of two types has the wider of the two types, or a union with `Nothing`, as in `best = nothing` and later
 `best = label`. Two other types are an error.
@@ -241,6 +242,7 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``the default value makes a second method f(Int)`` | a default value that gives a method with the types of another method of the function |
 | ``draw(String) has no keyword weight`` | a keyword of a call that the method does not have |
 | ``the keyword size of draw(String) needs Int, the call gives Float64`` | a value of a keyword that does not fit the type of the keyword |
+| ``visit(Vector{Int}, Shape) gives no value; a method that can fit has no `return` with a value`` | a use of the result of a call with a value of an open type, when one of the methods that can fit comes back without a value |
 | ``draw(String) needs the keyword size`` | a call that gives no value for a keyword without a default value |
 | ``the keyword size needs Int, color gives Float64`` | a default value of a keyword that does not fit the type of the keyword |
 | ``a call with keywords needs a value of an exact type, shape gives Shape; test it with `isa` first`` | a value of an open type before the `;` of a call with keywords |

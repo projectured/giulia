@@ -145,6 +145,38 @@ function is_calling(program::Program, answer::Int, slot::Int)
     return has_number(function_answer.called_slots, slot)
 end
 
+# The slots of the functions that can reach the method in a slot when they run: each caller, and each function that calls `select f(T)` for a call
+# that the method can fit, because the block `methods f(T)` behind the call holds the entries of the method. The made slots between them have no
+# questions that lead back to the function.
+function list_reaching_callers(bound::BoundProgram, slot::Int)
+    program = bound.program
+    callers = list_callers(bound, slot)
+    for read in list_call_questions!(program, slot)
+        for reader in load_readers!(program, read)
+            question = program.questions[reader]
+            if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && !has_number(callers, question.name) &&
+               is_selecting(program, question.answer, slot)
+                push!(callers, question.name)
+            end
+        end
+    end
+    return callers
+end
+
+# Whether a function calls `select f(T)` for a call that the method in a slot can fit.
+function is_selecting(program::Program, answer::Int, slot::Int)
+    text = get_answer_text!(program, answer)
+    if text == ""
+        return false
+    end
+    for called in read_function_answer(program, text).called_slots
+        if has_slot_start(program.names, called, SELECT_SLOT_START) && has_number(find_possible_methods(program, get_inner_slot(program.names, called)), slot)
+            return true
+        end
+    end
+    return false
+end
+
 # A definition with an error, or one that needs such a definition.
 struct Fault
     slot::Int
@@ -201,8 +233,10 @@ function list_errors(bound::BoundProgram, slot::Int, is_function::Bool)
         messages = layout.error_messages
     end
     errors = ShownError[]
-    if length(nodes) > 0
-        lines = find_shown_lines(bound, find_slot_thing(bound, slot), nodes)
+    thing = find_slot_thing(bound, slot)
+    # A made slot, such as a call with keywords, has the errors of its method, which the method names.
+    if length(nodes) > 0 && thing != 0
+        lines = find_shown_lines(bound, thing, nodes)
         for index in 1:length(nodes)
             push!(errors, ShownError(show_name(bound, slot), lines[index], show_names(bound, messages[index])))
         end
@@ -253,7 +287,7 @@ function find_obstacles(bound::BoundProgram, faults::Vector{Fault})
         error_slot = find_value(obstacles.error_slots, obstacles.slots[index])
         waiting = [obstacles.slots[index]]
         while length(waiting) > 0
-            for caller in list_callers(bound, pop!(waiting))
+            for caller in list_reaching_callers(bound, pop!(waiting))
                 if find_value(obstacles.error_slots, caller) == 0
                     set_value!(obstacles.error_slots, caller, error_slot)
                     push!(obstacles.slots, caller)
@@ -313,9 +347,11 @@ function write_warnings!(writer::JsonWriter, bound::BoundProgram)
         slot = load_name!(program, div(item, KIND_ROOM))
         number = load_stored_question!(program, item)
         question = program.questions[number]
-        if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question)
+        thing = find_slot_thing(bound, slot)
+        # A made slot, such as a call with keywords, has the warnings of its method, which the method names.
+        if question.answer != 0 && get_question_state(program, number) == STATE_VALID && has_warning(program, question) && thing != 0
             answer = ask_function_answer(bound, slot)
-            lines = find_shown_lines(bound, find_slot_thing(bound, slot), answer.warning_nodes)
+            lines = find_shown_lines(bound, thing, answer.warning_nodes)
             for index in 1:length(lines)
                 warning = ShownError(show_name(bound, slot), lines[index], show_names(bound, answer.warning_messages[index]))
                 push!(warnings, warning)

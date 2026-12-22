@@ -238,7 +238,7 @@ end
     end
 
     @testset "random edits give the same with copies" begin
-        counts = with_store(store -> compare_three_systems(MersenneTwister(31), 40; known_store = store))
+        counts = with_store(store -> compare_three_systems(MersenneTwister(31), 10; known_store = store))
         @test counts[:different] == counts[:crashed] == 0
         counts = compare_runs(MersenneTwister(32), 1, 20)
         @test counts[:different] == 0

@@ -8,8 +8,8 @@
 // The server sends 64-bit numbers and texts:
 //   at the start: the header, the place of each value in a state, the text of a state, and the name of the code file
 //   then for each program: the message header, the name of a new code file or none, a slot and an offset for each entry
-//   that changes, the names of the types that the run reaches (their count, and the slot and the text of each one), and the
-//   line to print
+//   that changes, the names of the types and of the blocks of methods that the run reaches (their count, and the slot and the
+//   text of each one), and the line to print
 //
 // A message with a new code file has an entry for each slot that the run can call, because each block has another
 // offset in the new file.

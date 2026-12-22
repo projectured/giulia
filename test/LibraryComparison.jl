@@ -2,7 +2,7 @@
 # ways: in Giulia with the code of the library, in stock Julia with the same code, and in stock Julia with its own functions. The three results
 # must be equal, also the type of an exception. Random programs of the whole language also call the functions of the library.
 
-load_helpers("LanguageRun", "LanguageText", "RandomLanguageProgram")
+load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "RandomLanguageProgram")
 
 const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
 
@@ -379,22 +379,32 @@ const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [
 const KNOWN_LIBRARY_TEXT = TEXT_FUNCTIONS * "\n" * LIBRARY_TEXT
 const KNOWN_LIBRARY_MODULE = define_in_julia(KNOWN_LIBRARY_TEXT)
 
-"Run `count` random programs of the whole language that call the functions of the library, and compare each call with stock Julia."
+"""
+Run `count` random programs of the whole language that call the functions of the library, and compare each call with stock Julia. A call that stops
+for two methods without a winner where Julia finds one counts apart, as in the comparison `language`.
+"""
 function compare_library_programs(random, count)
-    calls = different = 0
+    calls = different = no_winner = 0
     for _ in 1:count
         text, runs = make_language_program(random; functions = LIBRARY_FUNCTIONS)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
         differences = find_differences(text, program_calls; known_text = KNOWN_LIBRARY_TEXT, known = KNOWN_LIBRARY_MODULE, is_interpreted = true, time_limit = 0.02)
         calls += length(program_calls)
+        if !isempty(differences)
+            program_module = define_in_julia(text; known = KNOWN_LIBRARY_MODULE, is_interpreted = true)
+            limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
+            no_winner += length(limits)
+            differences = setdiff(differences, limits)
+        end
         different += length(differences)
         isempty(differences) || println("These calls differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
     end
-    return (; calls, different)
+    return (; calls, different, no_winner)
 end
 
 "A round of the comparison `library`."
 function compare_library(random, call_count, program_count)
     direct, programs = compare_library_calls(random, call_count), compare_library_programs(random, program_count)
-    return (; direct.calls, direct.thrown, direct.other_nan_bits, program_calls = programs.calls, different = direct.different + programs.different)
+    return (; direct.calls, direct.thrown, direct.other_nan_bits, program_calls = programs.calls, programs.no_winner,
+            different = direct.different + programs.different)
 end

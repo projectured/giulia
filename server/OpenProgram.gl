@@ -220,9 +220,11 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
             end
         end
     end
-    if thing.kind == NODE_FUNCTION_NAME
+    # A function and a struct have methods.
+    if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
         get_question!(program, ASK_METHODS, thing.number)
-    elseif thing.kind == NODE_CONSTANT
+    end
+    if thing.kind == NODE_CONSTANT
         get_question!(program, ASK_CONSTANTS, thing.name)
     elseif thing.kind == NODE_FUNCTION
         find_answer!(program, get_question!(program, ASK_FUNCTION, thing.slot))
