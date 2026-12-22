@@ -415,7 +415,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   Section 17 has the design of this step and its six parts.
 - [ ] **Step 3: closures.** Section 8.
   *Done when* the rows of section 10 with closures hold, and each rule of section 8 has a test that compares with stock Julia.
-  [Section 18](#18-the-design-of-step-3) has the design of this step and its five parts.
+  [Section 18](#18-the-design-of-step-3) has the design of this step and its five parts. Parts 1 to 4 are done (2026-12-22). Part 5, the proof and the measures, comes after the
+  JSON editor.
 - [ ] **Step 4: type parameters.** The last rows of section 4, the general code, and the exact codes that the text names.
   *Done when* each test gives the same result with exact codes and with only general codes, and the report has the new rows
   of section 10.
@@ -1806,6 +1807,29 @@ The three parts land together, after the own methods of the operations (decision
 - **The memory of the tests.** The compiler as a program holds 1.9 GB in a test process, and this grows with the compiler. `QuestionTest.jl` was 2 MB below its limit of 3,500 MB. So the comparison of the kept
   answers has the file [KeptAnswerTest.jl](../../test/KeptAnswerTest.jl), and the edits of the compiler are in [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which needs no machine code of the compiler for them. The three files pass with a
   limit of 3,300 MB.
+
+### The land of parts 2 to 4
+
+**The owner, 2026-12-22,** approved one land for the three parts, and the records below ("yes, accept the records, land and push").
+
+**The checks,** on the branch with `live-copy` merged. All 48 test files pass, with 30,950 checks and 103.3 % of the budget; the bound of the owner for this land is 110 %. The seed has 2,688 functions, and a clone
+writes the same seed again. All 27 kinds of the short comparisons ran. `texts` (seed 1127) and `reader` (seed 1005, a `-` at the end of a line in `[ ]`) show one difference each, and `main` without this
+branch gives the same two. The other kinds have no difference.
+
+**The cost of the feature is the size of the compiler.** The source has 8.5 % more text, and a build of the compiler has 110 functions more:
+
+| The compiler as the program | More than before |
+|---|---|
+| its file | 9.9 % |
+| its first build, instructions | 10.7 % |
+| a build after an edit of one function, instructions | 9.3 % |
+| a build without an edit, instructions | 10.4 % |
+| it compiles its own source, instructions | 14.5 % |
+| the largest memory of this work | 3.0 % |
+| the seed in git | 6.4 % |
+
+A probe separated the causes of the largest row. The new compiler needs 0.9 % more instructions than the old one for the source without closures. For its own source it needs 13.5 % more than for this older one: the
+text is longer, and the work has 7 searches for free memory in place of 6. In a program of 10,000 functions, the measured requests need at most 1.8 % more.
 
 ### The type of a value
 
