@@ -1051,6 +1051,12 @@ call that it leaves. An exception that only one of the two runs has is a differe
       larger. **Open for the step of the library that brings `showerror`.** Until then, the value in an executable has no calls.
     - **Measure 5 did not measure 10 calls before.** Its function added 1 to its own result, and LLVM made a loop of it. The function now subtracts its result, so 10 frames wait. With the list, a
       throw that a `catch` 10 calls up takes needs 51 and 109 ns in two runs, and the limit is 1 µs. A `try` needs 2.3 ns, and its limit is 5 ns.
+    - **The first run of the exact measures on 9ca69e3 had 34 rows that were worse than their record. Two corrections took away 17 of them.** The code for a traced run had a table that nobody reads, because
+      the list in a report comes from the normal run: without it, a report of a failed test needs 0.1 to 0.3 % more instructions, and not 5.5 to 5.9 %. And each executable had the code that reads
+      the tables, one page of 4,096 bytes: `open_program` of the code file of a store now names this code, so the linker leaves it out of an executable.
+    - **The 17 other rows have two reasons.** LLVM works 4 % more in each compile, as measured in step 1: an edit needs 1.0 to 2.5 % more instructions, `evaluate` with a new expression 1.2 to 1.5 %, and
+      the code file of a store with 10,000 small functions is 12.5 % larger. And the compiler has more source: `giulia` and the seed are 2.7 % larger, and the compiler compiles its own
+      source with 4.5 % more instructions. For the fixed source of 2bb1785 it needs 0.3 % fewer than the record.
 - [ ] **Part 5: the report of a fault compares exceptions.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). *Done when* a random fault that throws in one of two runs gives a report that names the changed function or
   one that calls it, 100 of 100 times.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). Random programs with `try`, `catch`, `finally` and `throw` in the comparisons with stock Julia, and measures 4, 5, 6 and 10.
