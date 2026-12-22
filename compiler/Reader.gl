@@ -668,7 +668,8 @@ function check_address_target!(reading::Reading, node::Node)
     check_type!(reading, node)
     names = reading.names
     type = node.name
-    if is_plain_type(type) && !is_number_type(type) && type != NAME_NOTHING_TYPE && type != NAME_POINTER || is_vector_type(names, type) || is_union_type(names, type)
+    if is_plain_type(type) && !is_number_type(type) && type != NAME_NOTHING_TYPE && type != NAME_POINTER || is_vector_type(names, type) || is_union_type(names, type) ||
+       is_tuple_type(names, type)
         add_code_error!(reading, node, ADDRESSES_ARE)
         node.name = NAME_NOTHING_TYPE
     end

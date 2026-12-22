@@ -70,21 +70,22 @@ function add_part_type!(program::Program, layout::Layout, type::Int)::String
     names = program.names
     if is_tuple_type(names, type)
         part = ask_tuple_layout(program, type)
+        if layout.obstacle == 0
+            layout.obstacle = part.obstacle
+        end
     elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_open_type(program, type)
         layout.has_data = layout.has_data || type != NAME_NOTHING_TYPE
         return ask_llvm_type(program, type)
-    elseif ask_tree(program, type).kind == NODE_MUTABLE_STRUCT
+    elseif !is_function_type(names, type) && ask_tree(program, type).kind == NODE_MUTABLE_STRUCT
         layout.has_data = true
         return "ptr"
     else
         part = ask_layout(program, type)
+        if layout.obstacle == 0 && !is_layout_valid(part)
+            layout.obstacle = type
+        end
     end
     layout.has_data = layout.has_data || part.has_data
-    if layout.obstacle == 0 && part.obstacle != 0
-        layout.obstacle = part.obstacle
-    elseif layout.obstacle == 0 && !is_layout_valid(part)
-        layout.obstacle = type
-    end
     return part.fields_type
 end
 
@@ -98,18 +99,55 @@ function is_tuple_subtype(program::Program, type::Int, other::Int)::Bool
         return false
     end
     for index in 1:length(parts)
-        if !is_part_subtype(program, parts[index], other_parts[index])
+        if !is_subtype(program, parts[index], other_parts[index])
             return false
         end
     end
     return true
 end
 
-function is_part_subtype(program::Program, type::Int, other::Int)::Bool
-    if is_tuple_type(program.names, type) && is_tuple_type(program.names, other)
-        return is_tuple_subtype(program, type, other)
+# Whether a value can have both of two tuple types.
+function can_tuples_meet(program::Program, type::Int, other::Int)::Bool
+    parts = get_part_types(program.names, type)
+    other_parts = get_part_types(program.names, other)
+    if length(parts) != length(other_parts)
+        return false
     end
-    return is_subtype(program, type, other)
+    for index in 1:length(parts)
+        if !can_meet(program, parts[index], other_parts[index])
+            return false
+        end
+    end
+    return true
+end
+
+# The tuple type of the values that have both of two tuple types which can meet.
+function narrow_tuple_type(program::Program, type::Int, test::Int)::Int
+    parts = get_part_types(program.names, type)
+    tests = get_part_types(program.names, test)
+    narrowed = Int[]
+    for index in 1:length(parts)
+        push!(narrowed, narrow_type(program, parts[index], tests[index]))
+    end
+    return make_tuple_type(program.names, narrowed)
+end
+
+# The type of a variable that gets values of two tuple types, or 0 when it can have no type: the counts differ, or two parts at one place do not join.
+function join_tuple_types(program::Program, type::Int, other::Int)::Int
+    parts = get_part_types(program.names, type)
+    other_parts = get_part_types(program.names, other)
+    if length(parts) != length(other_parts)
+        return 0
+    end
+    joined = Int[]
+    for index in 1:length(parts)
+        part = join_types(program, parts[index], other_parts[index])
+        if part == 0
+            return 0
+        end
+        push!(joined, part)
+    end
+    return make_tuple_type(program.names, joined)
 end
 
 # Whether the compiler knows the type of each value of a type, so `typeof` of the value is a constant.
@@ -136,7 +174,7 @@ function get_julia_tuple_name(program::Program, type::Int)::String
     while tail < count && parts[count - tail] == parts[count]
         tail = tail + 1
     end
-    last = get_julia_part_name(program, parts[count])
+    last = get_julia_type_name(program, parts[count])
     if tail == count && tail > 3
         return combine_texts(["NTuple{", make_number_text(count), ", ", last, "}"])
     end
@@ -146,17 +184,10 @@ function get_julia_tuple_name(program::Program, type::Int)::String
         shown = count - tail
     end
     for index in 1:shown
-        push!(texts, get_julia_part_name(program, parts[index]))
+        push!(texts, get_julia_type_name(program, parts[index]))
     end
     if tail > 3
         push!(texts, combine_texts(["Vararg{", last, ", ", make_number_text(tail), "}"]))
     end
     return combine_texts([TUPLE_TYPE_START, join_texts(texts, ", "), "}"])
-end
-
-function get_julia_part_name(program::Program, type::Int)::String
-    if is_tuple_type(program.names, type)
-        return get_julia_tuple_name(program, type)
-    end
-    return get_julia_type_name(program, type)
 end

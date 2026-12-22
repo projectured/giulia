@@ -115,20 +115,30 @@ end
 
 # `==` of two floats is false for `NaN`, and true for `0.0` and `-0.0`, as in Julia.
 function write_equal!(writer::LlvmWriter, node::Node)
-    if is_float_type(node.children[1].type)
-        return write_operation!(writer, node, "fcmp oeq ")
-    elseif node.children[1].type != NAME_STRING
-        return write_operation!(writer, node, "icmp eq ")
-    end
     left = write_value!(writer, node.children[1])
     right = write_value!(writer, node.children[2])
-    return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_EQUAL_TEXTS), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
+    if is_tuple_type(writer.checker.program.names, node.children[1].type)
+        return write_equal_tuples!(writer, left, right, node.children[1].type, node.children[2].type)
+    end
+    return write_equal_values!(writer, left, right, node.children[1].type)
+end
+
+# `==` of two values of a type which is no tuple.
+function write_equal_values!(writer::LlvmWriter, left::String, right::String, type::Int)
+    if type == NAME_STRING
+        return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_EQUAL_TEXTS), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
+    end
+    instruction = "icmp eq "
+    if is_float_type(type)
+        instruction = "fcmp oeq "
+    end
+    return add_value!(writer, [instruction, get_llvm_type!(writer.checker, type), " ", left, ", ", right])
 end
 
 function write_not_equal!(writer::LlvmWriter, node::Node)
     if is_float_type(node.children[1].type)
         return write_operation!(writer, node, "fcmp une ")
-    elseif node.children[1].type != NAME_STRING
+    elseif node.children[1].type != NAME_STRING && !is_tuple_type(writer.checker.program.names, node.children[1].type)
         return write_operation!(writer, node, "icmp ne ")
     end
     return add_value!(writer, ["xor i1 ", write_equal!(writer, node), ", true"])
@@ -144,13 +154,14 @@ function write_operation!(writer::LlvmWriter, node::Node, instruction::String)
     return add_value!(writer, [instruction, get_value_type(writer, node.children[1]), " ", left, ", ", right])
 end
 
-# `x isa T`. The compiler knows the answer when `x` has an exact type. Otherwise the code reads the number of the type before the value.
+# `x isa T`. The compiler knows the answer when `x` has an exact type. Otherwise the code reads the number of the type before the value, or before a
+# part of a tuple.
 function write_isa!(writer::LlvmWriter, node::Node)
     program = writer.checker.program
     value_node = node.children[1]
     value = write_value!(writer, value_node)
     if !is_open_type(program, value_node.type)
-        return get_flag_text(is_subtype(program, value_node.type, node.children[2].name))
+        return write_known_type_test!(writer, value, value_node.type, node.children[2].name)
     end
     return write_type_test!(writer, value, node.children[2].name)
 end
@@ -168,7 +179,18 @@ function write_type_test!(writer::LlvmWriter, value::String, test::Int)::String
         return result
     end
     number = write_value_type_number!(writer, value)
-    if is_abstract_type(program, test)
+    if is_tuple_type(program.names, test)
+        return write_open_tuple_test!(writer, number, value, test)
+    end
+    return write_number_test!(writer, number, test)
+end
+
+# Whether the number of a type is that of a type which is no union and no tuple, or of a type below it.
+function write_number_test!(writer::LlvmWriter, number::String, test::Int)
+    program = writer.checker.program
+    if test == NAME_ANY
+        return "true"
+    elseif is_abstract_type(program, test)
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_HAS_SUPERTYPE), "(ptr %table, i64 ", number, ", i64 ", get_type_number!(writer, test), ")"])
     end
     return add_value!(writer, ["icmp eq i64 ", number, ", ", get_type_number!(writer, test)])
@@ -185,12 +207,16 @@ end
 # a struct that can change by its address, and a struct that can not change by its fields. A value of an open type is the same as a value of
 # the type `T` when it is a `T` with the same contents. The run process compares two values of open types by the descriptions of their types.
 function write_identity!(writer::LlvmWriter, node::Node)::String
-    program = writer.checker.program
     left = write_value!(writer, node.children[1])
     right = write_value!(writer, node.children[2])
-    left_type = node.children[1].type
-    right_type = node.children[2].type
-    if is_open_type(program, left_type) && is_open_type(program, right_type)
+    return write_pair_identity!(writer, left, right, node.children[1].type, node.children[2].type)
+end
+
+function write_pair_identity!(writer::LlvmWriter, left::String, right::String, left_type::Int, right_type::Int)::String
+    program = writer.checker.program
+    if is_tuple_type(program.names, left_type) && is_tuple_type(program.names, right_type)
+        return write_identical_tuples!(writer, left, right, left_type, right_type)
+    elseif is_open_type(program, left_type) && is_open_type(program, right_type)
         return add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_IS_SAME_VALUE), "(ptr %table, ptr ", left, ", ptr ", right, ")"])
     elseif is_open_type(program, right_type)
         return write_open_identity!(writer, right, left, left_type)
@@ -214,7 +240,7 @@ function write_open_identity!(writer::LlvmWriter, open_value::String, value::Str
     test_label = writer.label
     add_line!(writer, ["br i1 ", test, ", label %same_type", number, ", label %identity_end", number])
     add_label!(writer, "same_type", number)
-    is_same = write_exact_identity!(writer, write_unbox!(writer, open_value, type), value, type)
+    is_same = write_pair_identity!(writer, write_unbox!(writer, open_value, type), value, type, type)
     same_label = writer.label
     add_line!(writer, ["br label %identity_end", number])
     add_label!(writer, "identity_end", number)
@@ -448,6 +474,11 @@ end
 function write_error!(writer::LlvmWriter, node::Node)
     text = write_value!(writer, node.children[1])
     note_node!(writer, node)
+    write_error_throw!(writer, text)
+end
+
+# Throw an `ErrorException` with a text of the language.
+function write_error_throw!(writer::LlvmWriter, text::String)
     fields = add_value!(writer, ["insertvalue { ptr } undef, ptr ", text, ", 0"])
     write_throw!(writer, write_box!(writer, fields, NAME_ERROR_EXCEPTION))
 end
@@ -459,7 +490,11 @@ function write_language_call!(writer::LlvmWriter, node::Node)
     elseif node.name == NAME_DIV || node.name == NAME_REM
         return write_division!(writer, node)
     elseif node.name == NAME_LENGTH
-        return write_length!(writer, write_value!(writer, node.children[1]))
+        value = write_value!(writer, node.children[1])
+        if is_tuple_type(writer.checker.program.names, node.children[1].type)
+            return make_number_text(length(get_part_types(writer.checker.program.names, node.children[1].type)))
+        end
+        return write_length!(writer, value)
     elseif node.name == NAME_PUSH
         return write_push!(writer, node)
     elseif node.name == NAME_POP
@@ -525,21 +560,33 @@ function write_question!(writer::LlvmWriter, node::Node)::String
         make_number_text(length(types)), ")"])
 end
 
-# The type of a value is the address of its description. A value of an open type has the number of its type before it.
+# The type of a value is the address of its description. A value of an open type has the number of its type before it. A tuple of an open type has a type
+# that no description names, so it stops the run.
 function write_typeof!(writer::LlvmWriter, node::Node)::String
     value_node = node.children[1]
     value = write_value!(writer, value_node)
     if !is_open_type(writer.checker.program, value_node.type)
         return write_type_value!(writer, value_node.type)
     end
-    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", write_value_type_number!(writer, value)])
+    type = write_value_type_number!(writer, value)
+    if value_node.type == NAME_ANY || names_tuple(writer.checker.program.names, value_node.type)
+        number = make_label_number!(writer)
+        is_tuple = add_value!(writer, ["icmp eq i64 ", type, ", ", get_type_number!(writer, NAME_TUPLE)])
+        add_line!(writer, ["br i1 ", is_tuple, ", label %is_tuple", number, ", label %no_tuple", number])
+        add_label!(writer, "is_tuple", number)
+        note_node!(writer, node)
+        write_error_throw!(writer, write_constant_text!(writer, TUPLE_TYPE_ERROR))
+        add_label!(writer, "no_tuple", number)
+    end
+    entry = add_value!(writer, ["getelementptr ptr, ptr %table, i64 ", type])
     return add_value!(writer, ["load ptr, ptr ", entry])
 end
 
 # `objectid` as in Julia. A text gets its number from its bytes, an array and a struct that can change get the next number of the run at
 # the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type: `nothing` has no bits, and
 # a type is the address of its description. A struct that can not change mixes the numbers of its fields into the type number of its type, so
-# two such structs with the same shown fields have the same number. The run process gives the number of a value of an open type from the description
+# two such structs with the same shown fields have the same number. Each tuple starts from the number of `type Tuple`, because `Tuple{Int,Any}` and
+# `Tuple{Int,Int}` can be the type of one value. The run process gives the number of a value of an open type from the description
 # of the type of the value, as this code does.
 function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     checker = writer.checker
@@ -576,7 +623,7 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", make_number_text(type), ")"])
     end
     layout = get_layout!(checker, type)
-    id = get_type_number!(writer, type)
+    id = get_part_number!(writer, type)
     for index in 1:count_shown_fields(type, length(layout.field_types))
         field = add_value!(writer, ["extractvalue ", layout.fields_type, " ", value, ", ", make_number_text(index - 1)])
         field_id = write_object_id!(writer, field, layout.field_types[index])

@@ -196,10 +196,26 @@ A tuple has a known number of parts, and each part has its own type
 | a loop that takes each element apart | `for (a, b) in pairs` |
 | an argument of a closure that is taken apart | `((a, b),) -> a + b`, `((a, _)::Tuple{Int,Any}, c) -> a + c`, `do (a, b), c` … `end` |
 
-- **`((a, b)) -> a` has two arguments,** as in Julia, and `((a, b),) -> a` has one. `function ((a, b))` … `end` has one, as in Julia too.
+| a part | `pair[2]`, `pair[place]`, `length(pair)`, and `for part in (1, "a")` |
+| a comparison | `==`, `!=`, `===`, `!==`, `value isa Tuple{Int,Any}`, `typeof(pair)`, `objectid(pair)` |
+
+- **`Tuple{Int,Any}` accepts `(1, "a")`,** because each part fits, as in Julia. So `Tuple{Int,String}` is below `Tuple{Int,Any}`, and two types with different counts never fit.
+- **A written index names the part,** so `pair[2]` has the type of this part, and `pair[3]` of a pair is an error of the edit. `pair[place]` has the type that all parts have, or `Any`. So has the
+  variable of a loop over a tuple.
+- **`a, b = value` takes a tuple or an array.** The parts that are too many are lost, as in Julia. A tuple with too few parts is an error of the edit, and an array with too few elements throws a
+  `BoundsError`. A value of an open type needs `isa` first, and so does each element of a loop.
+- **The order of `a, b = value` is that of Julia.** With the values in the text, as in `x[i], i = 2, 9`, the code computes all values and then writes each place from left to right. With another
+  value, each variable gets its part when the code reads it, and the fields and the elements get theirs after the last part.
+- **`==` compares the parts** by the rules of `==` for their types, and two tuples with different counts are not equal. `===` compares them by the rules of `===`.
+- **A part can not change.** `pair[1] = 5` is an error of the edit.
+- **In the place of a value of an open type,** a tuple keeps the types of its parts. `value isa Tuple{Int,String}` tests them, and then `value` is a tuple with these types.
+- **`((a, b)) -> a` has two arguments,** as in Julia, and `((a, b),) -> a` has one. `function ((a, b))` … `end` has one, as in Julia too. An argument that is taken apart needs its type.
 - **One printed form.** The printer writes `a, b = b, a` and `a, b = f()` without parentheses, and each other tuple with them, such as `return (a, b)`. One place alone has parentheses: `(a,) = f()`.
 - **Not in the language yet:** `...` in a tuple or on the left side of `=`, a tuple with names such as `(width = 3, height = 4)`, the type `Tuple` without braces, names in names on the left side,
-  and an argument of a method that is taken apart.
+  and an argument of a method that is taken apart. A call selects no method by the types in a tuple that only the run knows: `use(value)` with `value::Any` is refused when a method of `use` has a
+  tuple type at this place. `typeof` of such a tuple is refused too, and `typeof` of a value of an open type stops the run when the value is a tuple.
+- **Three small differences from Julia.** `a, b = "xy"` is refused, and Julia gives the two characters. A loop over `()` is refused, because it never runs. `Tuple{Union{Int,Nothing}}` is not below
+  `Union{Tuple{Int},Tuple{Nothing}}`.
 
 ## The cases where the result of Julia needs care
 
@@ -339,6 +355,13 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``a tuple with names is not in the language yet; …`` | `(width = 3, height = 4)`, `(; width)`, and `(; width, height) = size` |
 | ``each part of a tuple goes to a variable, a field or an element, …`` | another form on the left side, such as `a, (b, c) = value` |
 | ``write the number of the parts as a number from 0 to 100, …`` | `NTuple{Int}`, `NTuple{101,Int}` |
+| ``get_pair() gives Tuple{Int,String}, which has no part 3`` | a written index outside of a tuple |
+| ``get_pair() gives Tuple{Int,String}, which has fewer than 3 parts`` | `a, b, c = get_pair()` |
+| ``only a tuple or an array gives its parts, value gives Any; …`` | `a, b = value` with another value, and `for (a, b) in values` with other elements |
+| ``an argument in parentheses needs the type of a tuple or of an array, …`` | `((a, b), c) -> a + c` without a type of `(a, b)` |
+| ``only the run knows whether use(Any) fits use(Tuple{Int,Int}), …`` | a call that would select its method by the types in a tuple |
+| ``use has methods that differ only in the types of tuples, …`` | such a function as a value |
+| ``the parts of a tuple can not change; …`` | `pair[1] = 5` |
 | ``no space stands between an operator and the values of its call, …`` | `- (a, b)`, which Julia does not read either |
 | ``write a call of C as `ccall((:name, LIBRARY), …)`, …`` | another form of `ccall` |
 | ``write `hasmethod(f, Tuple{T...})` with the name of a function …`` | another form of `hasmethod` |
@@ -388,7 +411,7 @@ Each of them has a plan:
 | a variable that a closure changes, local functions, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| tuples, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| tuples with names or of each length, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | a read and a write of the memory of C, `Ref` | [a-program-opens-a-window.md](../../../plan/pending/a-program-opens-a-window.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | weak references, the text of an exception (`showerror`), `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |

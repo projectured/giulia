@@ -345,12 +345,14 @@ function make_small_code_tree(names::TextTable, tree::Node, given::Vector{Int})
     return make_made_function(tree, arguments, statements, make_node(NODE_CALL, tree.name, values))
 end
 
+const ARGUMENT_NAME_START = "argument "
+
 # The name of an argument in a made tree. An argument without a name gets the name `argument 1`, with its place, which no text can have.
 function get_argument_name(names::TextTable, argument::Node, place::Int)
     if argument.name != 0
         return argument.name
     end
-    return get_number!(names, combine_texts(["argument ", make_number_text(place)]))
+    return get_number!(names, combine_texts([ARGUMENT_NAME_START, make_number_text(place)]))
 end
 
 # A made function with the arguments and statements of a made tree, which ends with a call of the method `tree`: `return` when the text of the

@@ -102,6 +102,44 @@ function list_given_places(node::Node)
     return [node.children[1]]
 end
 
+# The names of the variables that an assignment gives a value. A name such as `_` in a tuple is no variable.
+function list_given_names(names::TextTable, node::Node)
+    found = Int[]
+    is_apart = node.children[1].kind == NODE_TUPLE
+    for place in list_given_places(node)
+        if place.kind == NODE_NAME && !(is_apart && is_unused_name(names, place.name))
+            push!(found, place.name)
+        end
+    end
+    return found
+end
+
+# The variables that an assignment gives a value, or a `try` its exception, as the checker found them.
+function list_given_variables(node::Node)
+    variables = Int[]
+    if node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_TUPLE
+        for place in node.children[1].children
+            if place.kind == NODE_NAME && place.target != 0
+                push!(variables, place.target)
+            end
+        end
+    elseif (node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME || node.kind == NODE_TRY) && node.target != 0
+        push!(variables, node.target)
+    end
+    return variables
+end
+
+# The names of the variables in the parentheses of a loop or of an argument of a closure.
+function list_part_names(names::TextTable, tuple::Node)
+    found = Int[]
+    for place in tuple.children
+        if !is_unused_name(names, place.name)
+            push!(found, place.name)
+        end
+    end
+    return found
+end
+
 # Number a node and all that is in it, from `number` on. Return the next number.
 function number_nodes!(node::Node, number::Int)::Int
     node.number = number

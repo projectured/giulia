@@ -20,9 +20,11 @@ compiler/Keyword.gl
 compiler/Closure.gl
 compiler/Checker.gl
 compiler/ClosureCheck.gl
+compiler/TupleCheck.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/LlvmOperation.gl
+compiler/LlvmTuple.gl
 compiler/CFunction.gl
 compiler/Description.gl
 compiler/SelectionCode.gl

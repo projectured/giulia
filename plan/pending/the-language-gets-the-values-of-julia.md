@@ -707,9 +707,18 @@ Written on 2026-12-22 by the assistant, inside the approved design. Each point i
   not whether it is open.
 - **One slot, `type Tuple`, is the type number before each form in a place of an open type.** The description of this slot has a kind of its own, because the size and the pointers are in the value and not in the
   description. No type of a program has this name, so a process has one such description for all lists of types.
-- **The run process makes the form and reads it.** The code gives it the parts and the number of the tuple type. The run process walks the part for Julia of this description, takes the value of each open part out of its box, and
-  writes the types of the values. So `(1, x)` with an `x::Any` that holds 5 has the same form as `(1, 5)`. The way back tests the count and each part, and it makes a box for a part that is a number in the form and a pointer
-  in the type.
+- **The code makes the form when it knows the type of each part, and else the run process makes it.** With known types, the code stores the count, the types and the values at places that LLVM computes. With an
+  open part, it gives the run process each part as a value of an open type, where a number lies on the stack. The run process reads the type before each value. So `(1, x)` with an `x::Any` that holds 5 has the
+  same form as `(1, 5)`.
+- **The code reads a part at a constant place while the types before it are exact.** After an open part, it asks the run process for the place. A part that is a number in the form and a pointer in the type gets a box.
+- **One walk over the parts in the run process.** `find_next_part` in `Machine.c` gives each part with its type and its place. The search, the move, `===`, `objectid`, the number of the content, the print and the reason of a
+  fault use it. The alignment of a part comes from the sizes in the description of its type, so no description got a new field.
+- **An argument of a closure that is taken apart needs its type,** as in `((a, b)::Tuple{Int,Int},) -> a + b`. Without a type, its value is open, and `a, b = value` takes no value of an open type. The same is true for
+  `for (a, b) in values` with a `Vector{Any}`.
+- **The call of a function as a value** tests the types in a tuple when the function has one method for the count of the values. A function with two such methods that differ in a tuple type is refused as a value.
+- **A loop over `()` is refused,** because its variable has no type and the loop never runs.
+- **The loops convert each element.** A loop whose body gives its variable `nothing` keeps a variable of the type `Union{Nothing,Int}`. Before this part, the code stored the number of the element in the place of
+  this pointer, and the run crashed. The new code of the loops repairs this fault of `main`, and `run_changed_variables` of `TupleTest.jl` tests it.
 - **Two tuple types join and meet part by part.** `Tuple{Int,Nothing}` and `Tuple{Int,String}` join to `Tuple{Int,Union{Nothing,String}}`. Two counts do not join.
 - **Refused until part 6.2, with a message:** a call with a value of an open type when a method that can fit has a tuple type at this place. `typeof` of a value of an open type stops the run when the value is a
   tuple.
@@ -731,9 +740,11 @@ The steps of part 6.1:
 
 - [x] The rules of the types, compared with stock Julia. The list of the files of the compiler gets the file with the next step.
 - [x] The text: the parser, the reader, the printer, and the uses of a type. The reader agrees with the parser of Julia on a program with each form, and on 80 new pieces of text in each place of a program.
-- [ ] The checker.
-- [ ] The code for a tuple with a known number of parts.
-- [ ] The form in a place of an open type: the search, `===`, `objectid`, `isa`, the print, and the comparison of two runs.
+- [x] The checker: 21 bodies with the type that it finds, and 28 with their messages.
+- [x] The code for a tuple with a known number of parts, compared with stock Julia.
+- [x] The form in a place of an open type: the search, `===`, `objectid`, `isa`, the print and the calls of values, compared with stock Julia. The results stay the same when a search starts after each value and at each
+  check of the code.
+- [ ] The comparison of two runs, and the values of an instance after an edit of a struct.
 - [ ] Both servers, the random programs, and the measure of the memory with 100 and with 10,000 lists of types.
 
 ### Part 7: the proof of the step
