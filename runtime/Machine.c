@@ -607,7 +607,10 @@ static char **find_next_pointer(char **table, TuplePart *part) {
     return (char **)(part->value + place);
 }
 
-static int64_t get_tuple_size(char **table, const char *tuple) {
+// A search for free memory reads millions of values, and few are tuples. So its loops call the code for a tuple, and do not hold it.
+#define RARE __attribute__((noinline, cold))
+
+static RARE int64_t get_tuple_size(char **table, const char *tuple) {
     TuplePart part = {.tuple = (const Tuple *)tuple, .end = sizeof(Tuple)};
     while (find_next_part(table, &part)) {
     }
@@ -1714,9 +1717,15 @@ static void add_fixed_values(char **table) {
     }
 }
 
-static void add_followed_value(char *value, bool is_fixed) {
+static inline void add_followed_value(char *value, bool is_fixed) {
     if (is_fixed) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
     add_work(value);
+}
+
+static RARE void follow_tuple(char **table, const char *tuple, bool is_shared) {
+    TuplePart part = {.tuple = (const Tuple *)tuple};
+    for (char **place; (place = find_next_pointer(table, &part));)
+        if (is_value_in_pages(*place)) add_followed_value(*place, is_shared);
 }
 
 // Follows each pointer of each value in the work, and marks each value that it reaches.
@@ -1742,9 +1751,7 @@ static void follow_values(char **table) {
             char *elements = ((const Array *)value)->elements;
             if (is_value_in_pages(elements - 8)) add_followed_value(elements - 8, is_shared);
         } else if (description->kind == DESCRIPTION_TUPLE) {
-            TuplePart part = {.tuple = (const Tuple *)value};
-            for (char **place; (place = find_next_pointer(table, &part));)
-                if (is_value_in_pages(*place)) add_followed_value(*place, is_shared);
+            follow_tuple(table, value, is_shared);
         }
         for (int64_t element = 0; element < count; element++)
             for (int64_t index = 0; index < description->place_count; index++) {
@@ -1840,15 +1847,20 @@ static bool empty_pages(char **table) {
 }
 
 // The new address of a value that moved, or the same address.
-static char *get_moved(char *pointer) {
+static inline char *get_moved(char *pointer) {
     if (!is_value_in_pages(pointer) || !memory.pages[find_page(pointer - HEADER_SIZE)].is_emptied) return pointer;
     return *(char **)(pointer - HEADER_SIZE);
 }
 
 // A write only where a pointer changes keeps a page that a copy of the process shares equal.
-static void correct_pointer(char **place) {
+static inline void correct_pointer(char **place) {
     char *moved = get_moved(*place);
     if (moved != *place) *place = moved;
+}
+
+static RARE void correct_tuple(char **table, const char *tuple) {
+    TuplePart part = {.tuple = (const Tuple *)tuple};
+    for (char **place; (place = find_next_pointer(table, &part));) correct_pointer(place);
 }
 
 // Corrects each pointer of a marked value to a value that moved.
@@ -1868,8 +1880,7 @@ static void correct_value(char **table, char *value) {
         char *block = get_moved(array->elements - 8);
         if (block != array->elements - 8) array->elements = block + 8;
     } else if (description->kind == DESCRIPTION_TUPLE) {
-        TuplePart part = {.tuple = (const Tuple *)value};
-        for (char **place; (place = find_next_pointer(table, &part));) correct_pointer(place);
+        correct_tuple(table, value);
     }
     for (int64_t element = 0; element < count; element++)
         for (int64_t index = 0; index < description->place_count; index++) correct_pointer((char **)(data + element * step + description->places[index]));

@@ -775,6 +775,10 @@ What the last step showed:
   `test` at each level, `save`, `load`, `collect`, `build`, a new start, and an instance with `update` and a copy. Each answer that both servers give is equal. The merge with the closures needed one more rule: an instance also
   looks for a function in a tuple, so a request gets the code of now for it.
 - **The random edits of `QuestionTest.jl` have a new seed.** With the new generator, the old seed no longer reached each kind of fact.
+- **A program without tuples costs about 1 % more, and not 3 %.** The first form of this part had two avoidable costs. The writer of LLVM copied the body of each function one more time, to put the memory of a tuple at its start. Now it makes
+  this copy only for a function with such memory. And the code for a tuple stood inside the loops of the search for free memory, so the C compiler no longer put the small functions of the loop into it. Now this code has functions of its
+  own, with the mark `RARE`. The compiler on the source of `2bb1785`: 5.279 G instructions with the closures, 5.336 G now, before 5.402 G. A `load` of 10,000 functions: 29.63 G with the closures, 29.76 G now, before 30.04 G. The written code
+  of `2bb1785` is equal byte for byte.
 
 ### Part 7: the proof of the step
 
