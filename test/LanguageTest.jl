@@ -21,6 +21,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_byte" => ["1", "3", "4", "0", "-1"],
     "fail_empty_array" => ["0", "1", "2"],
     "fail_error" => ["", "a reason", "héllo\n"],
+    "run_text_of_values" => ["", "héllo", "\xff \$"],
     "fail_in_order" => string.(1:9),
     "fail_open_call" => ["0", "1", "2"],
     "fail_type_method" => ["0", "1"],
@@ -68,12 +69,58 @@ end
     @test get_ends(each_value) == get_ends(run_calls(program, calls))
 end
 
+# For each type whose values have a text, how 64 random bits give a value. The bits of a smaller number come after a shift, so its text has each size. A character is the first one
+# of a text with random bytes, so it can be no UTF-8.
+const VALUES_OF_BITS = Dict(
+    "Int" => "reinterpret(Int, bits >>> shift)", "UInt64" => "bits >>> shift", "Int32" => "reinterpret(Int32, UInt32(bits >>> 32) >>> (shift & 31))", "UInt32" => "UInt32(bits >>> 32) >>> (shift & 31)",
+    "Int16" => "reinterpret(Int16, UInt16(bits >>> 48))", "UInt16" => "UInt16(bits >>> 48)", "Int8" => "reinterpret(Int8, UInt8(bits >>> 56))", "UInt8" => "UInt8(bits >>> 56)",
+    "Float64" => "reinterpret(Float64, bits)", "Float64 with few digits" => "Float64(reinterpret(Int, bits >>> 1) >>> shift) / 10.0 ^ (shift & 7)",
+    "Float32" => "reinterpret(Float32, UInt32(bits >>> 32))", "Float32 with few digits" => "Float32(shift) / 8.0f0", "Bool" => "bits >>> 63 == UInt64(1)",
+    "Char" => "make_bytes(bits, shift, UInt8(0))[1]", "Symbol" => "Symbol(make_bytes(bits, shift, UInt8(1)))", "String" => "make_bytes(bits, shift, UInt8(0))", "Nothing" => "nothing")
+
+@testset "the text of 10,000 random values of each type is that of stock Julia" begin
+    types = sort!(collect(keys(VALUES_OF_BITS)))
+    program = TEXT_FUNCTIONS * """
+        # One to eight bytes, with `added` for a type that takes no byte 0.
+        function make_bytes(bits::UInt64, shift::Int, added::UInt8)
+            bytes = UInt8[]
+            for index in 0:(shift & 7)
+                push!(bytes, UInt8((bits >>> (8 * index)) & UInt64(255)) | added)
+            end
+            return String(copy(bytes))
+        end
+        """ * join("""
+        function run_$index(text::String)
+            bits = UInt64(88172645463325252)
+            bytes = UInt8[]
+            for index in 1:10000
+                bits = xor(bits, bits << 13)
+                bits = xor(bits, bits >>> 7)
+                bits = xor(bits, bits << 17)
+                shift = Int((bits >>> 20) & UInt64(63))
+                value = $(VALUES_OF_BITS[type])
+                append_text!(bytes, "\$value\n")
+            end
+            return make_text(bytes)
+        end
+        """ for (index, type) in enumerate(types))
+    program_module = define_in_julia(program)
+    for (type, result) in zip(types, run_calls(compile_program(program), ["run_$index" => "" for index in eachindex(types)]))
+        _, expected, _ = run_in_julia(program_module, "run_$(findfirst(==(type), types))", "")
+        @test (type, result.outcome, count(==(UInt8('\n')), codeunits(result.text)) >= 10000) == (type, Giulia.passed, true)
+        # Only the first lines with a difference, because each text has up to 250 KB.
+        @test (type, first([pair for pair in zip(split(result.text, '\n'), split(expected, '\n')) if !isequal(pair...)], 3)) == (type, [])
+        @test result.text == expected
+    end
+end
+
 # Stock Julia warns that a full stack can damage its own state, so these programs run only here. Each way calls another function of the run process
 # in each call, near the end of the stack too.
 const WAYS_TO_FULL_STACK = Dict(
     "code" => "depth",
     "array" => "length([depth])",
     "text" => "ncodeunits(String(copy(way.bytes)))",
+    "join" => "ncodeunits(\"\$depth \$(way.size) \$(way.name)\")",
     "push" => "push_number(way.numbers, depth)",
     "power" => "way.count^rem(depth, 60)",
     "float" => "round(Int, way.size^rem(depth, 60))",

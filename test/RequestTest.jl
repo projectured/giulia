@@ -75,7 +75,7 @@ const REQUEST_CODES = ["sum_rows(table)", "total = sum_rows(table)", "total = to
                        "total = point.x\npoint = Point(total, 2)\nflag = true\ntotal", "rows = table.rows\nrows[1]", "name = table.name\nname",
                        "total = 0\nfor row in table.rows\n    total = total + row\nend\ntotal", "flag = total > 3 && true\nflag", "table.rows",
                        "copy(table.rows)", "length(table.rows) + total", "Point(1, 2).y", "[point, point]", "Int[]", "table = make_table(2)\ntable.rows", "typeof(total)",
-                       "x = nothing\nx"]
+                       "x = nothing\nx", "\"\$total: \$(point.x)\"", "text = string(total, 'a')\n\"\$text\$text\""]
 
 @testset "requests" begin
     program = ask_about(REQUEST_PROGRAM)

@@ -86,10 +86,10 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 99 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 100 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
-measures ([The measure of a method](#the-measure-of-a-method)), and the last one is the record of the newest declaration of exceptions
+measures ([The measure of a method](#the-measure-of-a-method)), and the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
@@ -99,6 +99,7 @@ measures ([The measure of a method](#the-measure-of-a-method)), and the last one
 | `allocate` | gives memory when the room is too small, or ends the run |
 | `grow`, `copy` | gives an array room for more elements; gives a new array with the same elements |
 | `make_text` | gives a text with the bytes of an array |
+| `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
 | `compare` | says whether two rows of bytes are equal |
 | `find_c_function` | gives the address of a C function, or ends the run |
 | `start_call`, `end_call`, `note_write` | only in the code for a traced run ([fault-report.md](../runtime/fault-report.md)) |
@@ -321,6 +322,21 @@ as a copy keeps the table, and a traced run holds both programs in one process, 
 gives it to the entry `find_symbol` of the machine at each evaluation. The code keeps no symbol for a later evaluation, because a block has
 no section that the code can write. `Symbol(text)` calls the same function. A text with the byte 0 ends the run. `objectid` of a symbol
 is the hash of its text, so it is the same in each process.
+
+## A text from values
+
+The code of `"$name: $count"` and of `string(name, ": ", count)` is the same. It puts a row of parts into the frame of the function. A part has two words: the kind of the value, and
+its 8 bytes. A text and a symbol have the kind `PART_TEXT` and their address. Then the code calls the entry `join_parts`
+of the machine, which computes the size, takes the memory and writes the bytes.
+
+- **The function reserves the row one time,** at its start, with room for the longest text of the method. A value is computed before its part is written, so a text in the code of another
+  text can use the same row.
+- **A search for free memory in the call** sees the texts of the row, because it reads each word of the stack
+  ([memory.md](../runtime/memory.md)). A symbol has its text at the start of its record, which never moves.
+- **An empty text between two values** gets no part. `string(text)` and `"$text"` of one text are that text itself, because no program can see the
+  difference.
+- **`join_parts` writes the text of a number** into its own frame, and with more than 16 parts into memory of the C library. It uses `write_float_text` of
+  [FloatText.c](../../../runtime/FloatText.c) for a float, as the print of an answer does.
 
 ## Arguments
 

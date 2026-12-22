@@ -504,6 +504,94 @@ static Text *make_text(char **table, const Array *bytes, int64_t type) {
     return text;
 }
 
+static void write_pair(char *bytes, uint32_t pair) {
+    static const char pairs[] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869"
+                                "707172737475767778798081828384858687888990919293949596979899";
+    memcpy(bytes, pairs + 2 * pair, 2);
+}
+
+// Writes a number with decimal digits and returns their count. Each step takes eight digits, and the processor computes the four pairs of a step side by side.
+static int64_t write_digits(char *bytes, uint64_t value) {
+    static const uint64_t powers[20] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000, 100000000000, 1000000000000,
+        10000000000000, 100000000000000, 1000000000000000, 10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000u};
+    // 1233 / 4096 is a little more than the logarithm of 2 for the base 10. So this is the number of digits, or one less.
+    int64_t count = ((64 - __builtin_clzll(value | 1)) * 1233) >> 12;
+    count += (value | 1) >= powers[count];
+    char *end = bytes + count;
+    while (value >= 100000000) {
+        uint32_t part = (uint32_t)(value % 100000000), high = part / 10000, low = part % 10000;
+        value /= 100000000;
+        end -= 8;
+        write_pair(end, high / 100);
+        write_pair(end + 2, high % 100);
+        write_pair(end + 4, low / 100);
+        write_pair(end + 6, low % 100);
+    }
+    uint32_t rest = (uint32_t)value;
+    for (; rest >= 100; rest /= 100) write_pair(end -= 2, rest % 100);
+    if (rest >= 10) {
+        write_pair(end - 2, rest);
+    } else {
+        end[-1] = (char)('0' + rest);
+    }
+    return count;
+}
+
+// Writes the text of a value that is no text, as `string` of Julia gives it, and returns its size. The text has at most `PART_SIZE` bytes.
+enum { PART_SIZE = 32, SMALL_PART_COUNT = 16 };
+static int64_t write_part(char *bytes, const TextPart *part) {
+    int64_t size = 0;
+    if (part->kind == PART_FLOAT64 || part->kind == PART_FLOAT32) {
+        double value;
+        memcpy(&value, &part->word, sizeof value);
+        return write_float_text(bytes, value, part->kind == PART_FLOAT32, false, 'e');
+    } else if (part->kind == PART_BOOL) {
+        size = part->word ? 4 : 5;
+        memcpy(bytes, part->word ? "true" : "false", size);
+        return size;
+    } else if (part->kind == PART_CHARACTER) {
+        // The bytes of a character start at the highest byte of its 32 bits, and the bytes 0 at its end are no part of it.
+        uint32_t bits = (uint32_t)part->word;
+        do bytes[size++] = (char)(bits >> 24); while (bits <<= 8);
+        return size;
+    }
+    uint64_t rest = (uint64_t)part->word;
+    if (part->kind == PART_SIGNED && part->word < 0) {
+        bytes[size++] = '-';
+        rest = -rest;
+    }
+    return size + write_digits(bytes + size, rest);
+}
+
+// Gives one text with the texts of the parts. The parts lie in the frame of the caller, so the search for free memory sees their texts there. A part that
+// is no text becomes the size and the address of its text.
+static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t type) {
+    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE), *next = written;
+    int64_t size = 0;
+    for (TextPart *part = parts; part < parts + count; part++) {
+        if (part->kind == PART_TEXT) {
+            size += ((const Text *)part->word)->count;
+        } else {
+            part->kind = write_part(next, part);
+            part->word = (int64_t)next;
+            next += part->kind;
+            size += part->kind;
+        }
+    }
+    Text *text = (Text *)make_object(table, type, sizeof *text + size + 1);
+    text->count = size;
+    char *bytes = text->bytes;
+    for (const TextPart *part = parts; part < parts + count; part++) {
+        const Text *value = (const Text *)part->word;
+        int64_t part_size = part->kind == PART_TEXT ? value->count : part->kind;
+        memcpy(bytes, part->kind == PART_TEXT ? value->bytes : (const char *)part->word, part_size);
+        bytes += part_size;
+    }
+    *bytes = 0;
+    if (written != small) free(written);
+    return text;
+}
+
 // The address of the C function of a slot, when it is known. `library` is the text with the name of the library in the code of the
 // slot. Another code of the slot, which an edit gave to a program that runs, has its text at another place.
 typedef struct {
@@ -1309,6 +1397,7 @@ MAKE_ENTRY(stop, "");
 MAKE_ENTRY(grow_array, "");
 MAKE_ENTRY(copy_array, "");
 MAKE_ENTRY(make_text, "");
+MAKE_ENTRY(join_parts, "");
 MAKE_ENTRY(find_c_function, "");
 MAKE_ENTRY(fix_address, "");
 MAKE_ENTRY(free_address, "");
@@ -1333,7 +1422,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
     char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     fixed_count = 0;
     return (Machine){.next = region, .end = region + size, .stop = enter_stop, .allocate = allocate_in_region, .grow = enter_grow_array, .copy = enter_copy_array,
-                     .make_text = enter_make_text, .compare = memcmp, .find_c_function = enter_find_c_function, .fix_address = enter_fix_address,
+                     .make_text = enter_make_text, .join_parts = enter_join_parts, .compare = memcmp, .find_c_function = enter_find_c_function, .fix_address = enter_fix_address,
                      .free_address = enter_free_address, .search = enter_search_on_request, .note_c_address = enter_note_c_address,
                      .compute_object_number = enter_compute_object_number, .select_method = enter_select_method, .is_same_value = enter_is_same_value, .has_method = enter_has_method,
                      .compute_float_power = enter_raise_float, .compute_single_power = enter_raise_single, .compute_whole_power = enter_raise_whole, .find_symbol = enter_find_symbol,

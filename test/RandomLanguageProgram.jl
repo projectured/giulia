@@ -681,6 +681,23 @@ end
 make_variable_value(generator, variables, type, depth) =
     is_open(type) ? "as_$(make_tag(type))($(make_value(generator, variables, type, depth)))" : make_value(generator, variables, type, depth)
 
+"A value of a type whose values have a text in the language."
+function make_text_value(generator, make_value_part)
+    type = choose(generator, [NUMBER_TYPES; "Int"; "String"; "String"; "Bool"; "Char"; "Symbol"; FLOAT_TYPES; "Nothing"])
+    return type == "Nothing" ? "nothing" : make_value_part(type)
+end
+
+"A text with one to three values in it. A name of a variable stands with and without parentheses, also before a letter."
+function make_joined_text(generator, make_value_part)
+    text = choose(generator, ("", "a", "é ", "\\\$"))
+    for _ in 1:choose(generator, 1:3)
+        value = make_text_value(generator, make_value_part)
+        is_name = occursin(r"^[a-zA-Z_]\w*$", value) && has_chance(generator, 0.5)
+        text *= is_name ? "\$" * value * choose(generator, ("", " ", ".x", "[1]", "(", "-")) : "\$($value)" * choose(generator, ("", " ", "b", "1", "!", "é", "\\n"))
+    end
+    return "\"$text\""
+end
+
 "The smallest values of a type, for the end of the depth."
 function make_smallest_value(generator, variables, type)
     is_open(type) && return make_smallest_open_value(generator, variables, type)
@@ -753,7 +770,8 @@ function make_value(generator, variables, type, depth)
         append!(choices, list_type_questions(generator, part))
     elseif type == "String"
         push!(choices, () -> make_literal(generator, type), () -> "make_number_text($(part("Int")))", () -> "combine_texts([$(part("String")), $(part("String"))])",
-              () -> "String(copy($(part("Vector{UInt8}"))))")
+              () -> "String(copy($(part("Vector{UInt8}"))))", () -> "string($(join((make_text_value(generator, part) for _ in 1:choose(generator, 0:3)), ", ")))",
+              () -> make_joined_text(generator, part), () -> make_joined_text(generator, part))
     elseif is_array(type)
         element = get_element(type)
         # The language takes the type of an array literal from its values, so an array of an open type starts empty.

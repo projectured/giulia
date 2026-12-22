@@ -886,7 +886,7 @@ end
                  "[Int[]]", "Vector{Int}[]", "[[UInt8(1)]]", "[Int32(1)]", "[UInt64(1)]", "make_wide()", "[make_wide(), make_wide()]", "Empty()",
                  "[Empty(), Empty()]", "Empty[]", "Point(1, -2)", "[Point(1, 2)]", "[[Point(1, 2)]]", "make_table(0)", "make_table(25)",
                  "make_table(25).rows", "make_table(21).rows", "make_table(20).rows", "[make_table(2), make_table(1)]", "make_tree()",
-                 "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "make_code_points(0, 127)", "make_nul_before_digit()",
+                 "[make_tree()]", "\"\"", "\"a\\\$b\\\"c\\\\d\"", "\"\$(1 + 1)a\$(nothing)\"", "x = 1.5f0\n\"\$x\$(x)a\"", "string('a', :b, true)", "make_code_points(0, 127)", "make_nul_before_digit()",
                  "[make_code_points(1, 2), \"\"]", "String[]", "[[\"a\"]]", "Box(2)", "make_shapes()", "make_shapes()[2]",
                  "make_values()", "make_labels()", "[nothing, nothing]", "Nothing[]", "x = nothing\nx", "Row(Box(1), true, nothing)",
                  "Row(Round(1), 2, Label(\"x\"))", "[Row(Box(1), [1], nothing)]", "typeof(Box(1))", "typeof([Box(1)])", "[typeof(Box(1))]",

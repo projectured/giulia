@@ -119,6 +119,7 @@ place of an open type is an address also, and a number there gets a box
 | a field | `value.field` |
 | an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `copy`. `==` and `!=` of two arrays of one type compare the lengths, and then each pair of elements with `==`. `===` asks if they are the same array. |
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
+| a text from values | `"$name of $(count + 1)"` and `string(a, b, …)` ([below](#a-text-from-values)) |
 | an error | `error(text)` throws an `ErrorException` with the text |
 | a call of C | `ccall((:name, LIBRARY), Result, (Type,), value)`, where `LIBRARY` is a constant with the name of the library |
 | an index of a struct | `grid[]`, `grid[row]`, `grid[row, column]`, and the same with `= value` after it, for a struct with methods of `getindex` and `setindex!` |
@@ -135,6 +136,30 @@ that depends on an address reached a C function, and the server keeps no result 
 
 `fix_address!` and `free_address!` are not functions of stock Julia. The file that gives a program to stock Julia defines them there, and
 they only keep the value alive ([decision 93](../../design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
+
+## A text from values
+
+`"$name: $(count + 1)"` is a text with values in it, and `string(name, ": ", count + 1)` gives the same text. `string()` is the empty text. A value is a number, a `Bool`, a
+`Char`, a `String`, a `Symbol` or `nothing`, and its type is exact. Its text is that of `string` in Julia, which is not always the print of an answer:
+
+| Value | Its text | The print of an answer |
+| --- | --- | --- |
+| `UInt8(5)` | `5` | `0x05` |
+| `1.5f0`, `Inf32` | `1.5`, `Inf` | `1.5f0`, `Inf32` |
+| `1e16`, `NaN`, `-0.0`, `true`, `nothing` | `1.0e16`, `NaN`, `-0.0`, `true`, `nothing` | the same |
+| `'a'`, `'\xff'` | the bytes of the character | `'a'`, `'\xff'` |
+| `"a\"b"` | the text itself | `"a\"b"` |
+| `:size`, `Symbol("a b")` | `size`, `a b` | `:size`, `Symbol("a b")` |
+
+- **After `$` stands a name or `(`.** `$name` is the value of a variable or of a constant. `$(…)` holds one value, also one with a text in it, such as
+  `"$(ncodeunits("$name") + 1)"`. So `"$a.b"` is the value of `a` and then the text `.b`.
+- **A `!` belongs to the name,** as in Julia: `"$name!"` reads the variable `name!`. `"$(name)!"` is the value of `name` and then a `!`.
+- **One text has one printed form.** It has `$name` when the next byte can not belong to the name, and `$(name)` else. The code in `$(…)` stays in its line, so a line with a long
+  text can have more than 120 bytes.
+- **The names in a text are uses,** as each other name. So `rename`, `uses`, `move` and a merge know them.
+- A struct, an array, a type and an address have no text yet, because it holds names of the program
+  ([decision 157](../../design/architecture-decisions.md#157-the-run-process-joins-the-values-of-a-text-and-only-plain-values-have-a-text)).
+- The text of a constant has no value in it.
 
 ## The own methods of an operation
 
@@ -312,6 +337,11 @@ default constructor of a struct with an error is blocked by the struct.
 | ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |
 | ``the number does not fit into a `Float64` `` | a float that is too large for its type, such as `1e309`, and the same for `Float32` |
 | ``a character has the form `'a'`, with one letter, or with one of …`` | another form of character, such as `''`, `'ab'`, `'\x41'` or `'\u41'` |
+| ``write `\$` for the sign, or `$name` or `$(value)` for a value`` | a `$` in a text before another sign, such as `"5 $"`, `"$1"` or `"$end"` |
+| ``write `$(name)` when another letter, a digit, …`` | a name in a text with a sign after it that Julia can read as a part of the name, such as `"$nameé"` |
+| ``` `$(…)` holds one value``` | `"$()"`, `"$(a, b)"`, `"$(a; b)"` |
+| ``write the comment outside of the text`` | a comment in the code of a text |
+| ``a text takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, shape gives Shape`` | a struct, an array, a type or an address in a text. For `string(shape)`, the message starts with `string`. |
 | ``a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)` `` | another form of symbol, such as `:end`, `:+`, `:(a)` or `:1` |
 | ``Inf is a value of the language`` | a definition with the name of a value of the language, such as `const NaN = 1.0`, and a variable with such a name |
 | ``` `round` needs 1 or 2 values, …``` | `round` with no value or with more than 2 values |
@@ -417,7 +447,10 @@ Each of them has a plan:
 - A text has no `length`, and a character is no value of a call of C and of `reinterpret`.
 - A symbol is written as `:name` with a name of the language, or as `Symbol(text)`. Julia also reads a keyword, an operator, a number and a
   value in brackets after `:`, such as `:end`, `:+`, `:1` and `:(a)`.
-- Two symbols have no `<`, and a symbol has no `string` and no `hash`. Julia orders two symbols by their texts.
+- Two symbols have no `<`, and a symbol has no `hash`. Julia orders two symbols by their texts.
+- A text takes only plain values with an exact type ([A text from values](#a-text-from-values)). `"$aé"`, `"$a→b"`, `"$in"`, `"$isa"`, `"$where"` and a comment in `$(…)` are
+  refused, and Julia reads them. A program writes `"$(a)é"`.
+- `string` takes no keyword, such as `base`, and a program can write no method of it.
 - An inner method in another group than its struct stands alone in the text of its group. The language reads this text, and Julia does not.
   Only a `move` or a merge puts an inner method there, because a new method of a struct goes into the group of the struct.
 - A method inside a struct that does not call `new` is a method of the struct as one outside of it, so the struct keeps its default constructor.

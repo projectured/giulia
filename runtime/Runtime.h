@@ -125,6 +125,16 @@ typedef struct ThrowsRecord {
     const struct ThrowsRecord *outer;   // the record of the call before it
 } ThrowsRecord;
 
+// A value in a text that the process joins from values: its kind and its 8 bytes. `compiler/LlvmOperation.gl` has the same numbers.
+enum PartKind {
+    PART_TEXT, PART_SIGNED, PART_UNSIGNED,
+    PART_FLOAT64, PART_FLOAT32,         // the bits of a `Float64`, also for a `Float32`
+    PART_CHARACTER, PART_BOOL
+};
+typedef struct {
+    int64_t kind, word;
+} TextPart;
+
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
@@ -195,6 +205,8 @@ typedef struct {
     // the code of such a method writes the address of its record after the check of each `requires`, and writes the old value back at its end.
     // An exception that leaves the call takes the record away, and ends the run when the declaration does not name its type.
     const ThrowsRecord *active_throws;
+    // A text with values in it, `"$a: $b"` or `string(a, b)`, uses this one. It gives the text of the parts, and it changes them.
+    Text *(*join_parts)(char **table, TextPart *parts, int64_t count, int64_t type);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;

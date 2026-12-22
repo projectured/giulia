@@ -30,6 +30,7 @@ mutable struct FunctionChecker
     value_variable::Int                      # in a request, the variable without a name that keeps the value of the last statement, or 0
     value_node::Int                          # the number of this statement
     question_size::Int                       # the most types of a `hasmethod` that the run process answers, or 0
+    text_size::Int                           # the most parts of a text that the run process joins from values, or 0
     warning_nodes::Vector{Int}               # the warnings: a call that can stop the run, which blocks nothing
     warning_messages::Vector{String}
     has_dead_code::Bool                      # the types decide a test, so a part of the tree never runs
@@ -362,7 +363,7 @@ end
 
 function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool, known_types::Vector{Int})
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Layout[], Int[], Int[],
-                           String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, Int[], String[], false)
+                           String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, 0, Int[], String[], false)
 end
 
 # A function is checked again while the whole type of a variable grew after a read of it, so that a read in a loop sees the values of all its
@@ -1631,6 +1632,8 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = NAME_BOOL
     elseif node.kind == NODE_TEXT
         type = NAME_STRING
+    elseif node.kind == NODE_JOINED_TEXT
+        type = find_joined_text_type!(checker, node)
     elseif node.kind == NODE_NAME
         type = find_name_type!(checker, node)
     elseif node.kind == NODE_FIELD
@@ -2399,6 +2402,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return find_question_type!(checker, node)
     elseif node.name == NAME_RETHROW
         return NAME_NOTHING
+    elseif node.name == NAME_STRING_CALL
+        return find_joined_text_type!(checker, node)
     end
     first = node.children[1]
     if node.name == NAME_THROW
@@ -2419,6 +2424,27 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     end
     check_address!(checker, first, user)
     return NAME_NOTHING
+end
+
+# The type of `"$a: $b"` and of `string(a, b)`. The text of a value of another type would hold a name of the program, or the print of its fields.
+function find_joined_text_type!(checker::FunctionChecker, node::Node)
+    user = "`string`"
+    if node.kind == NODE_JOINED_TEXT
+        user = "a text"
+    end
+    for value in node.children
+        type = find_value_type!(checker, value)
+        if type != 0 && is_open_type(checker.program, type)
+            add_open_value_error!(checker, value, type, user)
+        elseif type != 0 && !is_basic_type(type) && type != NAME_NOTHING_TYPE
+            add_check_error!(checker, value, combine_texts([user, " takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, ",
+                describe_value(checker, value), " gives ", get_text(checker.program.names, type)]))
+        end
+    end
+    if length(node.children) > checker.text_size
+        checker.text_size = length(node.children)
+    end
+    return NAME_STRING
 end
 
 # The type of a value that a function needs to be a float.

@@ -53,6 +53,28 @@ const CLOSURE_PROGRAM = """
     end
     """
 
+# Each form of a text with values in it.
+const JOINED_TEXT_PROGRAM = """
+    # Write a line about each box.
+    function write_lines(boxes::Vector{Box}, limit::Int)::String
+        lines = ""
+        for index in 1:length(boxes)
+            box = boxes[index]                   # one box
+            line = "\$index: \$(box.name) has \$(box.size)\$(limit)mm"
+            box.size > limit && (line = "\$line!=\\\$\$limit")
+            lines = "\$lines\$(line)\\n\$(string(' ', "(\$(index + 1))", nothing))"
+        end
+        return lines
+    end
+
+    function write_table(name::String, limit::Int)
+        text = "\$(")") \$("\\"\$name\\"")
+    \$name.size \$(name)[1] \$name(\$(limit * 2 - 1)) \$(f(name, "a", 'b')) \$(limit == 1 || !g(limit))
+    "
+        return string(text, "\$text", string(), 1.5, :size, "\$(limit)é\$(limit)_\$limit\\\\")
+    end
+    """
+
 # The server finds the library by its name, so a program names one that each machine has.
 const C_PROGRAM = """
     const LIBC = "libc.so.6"

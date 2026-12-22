@@ -9,7 +9,7 @@ const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends with
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
 # line, and a value right after a number or a text, which Julia reads as a product. A closure has only plain arguments, and stands in no condition.
 # A condition has one value and its level, and a declaration has the name of a fact and its values.
-const FORM_RULES = r"write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|an element can get a value|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement"
+const FORM_RULES = r"when another letter, a digit|for the sign, or|outside of the text|write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|an element can get a value|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` stands in the line of its value and before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
 # an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator.
@@ -63,7 +63,7 @@ const JULIA_TOKENS = [
     "Vector{Int}[]"; "[1, 2]"; "[x -1]"; "[x - 1]"; "Vector{"; "Ptr{UInt8}"; "Ptr{Cvoid}"; "Ptr{Ptr{State}}(x)"; "C_NULL"; "Cint"; "Cdouble(x)"; "const x ="; "mutable struct"; "xor"; "push!(x, 1)"; "error(\"a\")";
     "x -> x"; "x ->"; "() -> 1"; "(x, y) ->"; "f(x) do y"; "do\n"; "do x, y\n"; "function (x)"; "function g(x)"; "g(x) ="; "x.f(1)"; "f(1)(2)"; "x::Int"; "begin\n";
     ">>>"; "<<"; ">>"; "!="; "!x"; "x:y"; "ccall((:f, L), Int, (Int,), 1)"; "(:f, L)"; "(Int,)"; "end"; "function f()"; "return";
-    "x[]"; "x[1, 2]"; "x[] ="; "x[1, 2] ="; "Base.length"; "Base.:(==)"; "Base.:+"; "function Base.length(x::State)"; "function Base.:(==)(x::State, y::State)"]
+    "\"\$"; "\$("; "\$a"; "\"\$(a)b\""; "\"\$a \$(b + 1)\""; "string("; "x[]"; "x[1, 2]"; "x[] ="; "x[1, 2] ="; "Base.length"; "Base.:(==)"; "Base.:+"; "function Base.length(x::State)"; "function Base.:(==)(x::State, y::State)"]
 
 """
 Read `count` random programs, and ten times as many random changes of texts. Both readers must accept each program.
@@ -71,7 +71,7 @@ Read `count` random programs, and ten times as many random changes of texts. Bot
 function compare_random_texts(random, count)
     programs = compare_readers(make_random_program(random) for _ in 1:count)
     long_definitions = filter(text -> ncodeunits(text) > 200 && !startswith(text, "const"), read_compiler_definitions())
-    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat(split(CLOSURE_PROGRAM, "\n\n"), 10)]]
+    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat([split(CLOSURE_PROGRAM, "\n\n"); split(JOINED_TEXT_PROGRAM, "\n\n")], 10)]]
     (; accepted, rejected, stricter, different) = compare_readers(mutate(random, rand(random, sources); extra_tokens = JULIA_TOKENS) for _ in 1:10count)
     return (; accepted, rejected, stricter, different = different + count - programs.accepted)
 end
@@ -88,16 +88,22 @@ print_text(text) = Compiler.print_definitions(read_text(text))
 # A new line is possible after these tokens.
 const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&", "||", "&", "|", "<<", ">>>"]
 
-"The tokens of a text, and whether each one is a comment."
-split_comments(text) = [(String(codeunits(text)[token.range]), JuliaSyntax.kind(token) == JuliaSyntax.K"Comment") for token in JuliaSyntax.tokenize(text)]
+"The tokens of a text, each with its kind as a text, such as `Comment`, `String`, `(` or `\"`."
+split_kinds(text) = [(String(codeunits(text)[token.range]), string(JuliaSyntax.kind(token))) for token in JuliaSyntax.tokenize(text)]
 
-"The lines of code that are too long and have a place for a new line."
+"The lines of code that are too long and have a place for a new line. The code in a text has none."
 function find_wrong_lines(text)
     wrong_lines, line, has_place, previous = String[], "", false, ""
-    for (token, is_comment) in [split_comments(text); ("\n", false)]
-        is_comment && continue
-        has_place |= previous in BREAK_TOKENS && token == " "
+    open_signs = String[]                    # the quotes and the parentheses around the token
+    for (token, kind) in [split_kinds(text); ("\n", "NewlineWs")]
+        kind == "Comment" && continue
+        has_place |= previous in BREAK_TOKENS && token == " " && !("\"" in open_signs)
         previous = token
+        if kind == "\"" && !isempty(open_signs) && last(open_signs) == "\"" || kind == ")" && !isempty(open_signs)
+            pop!(open_signs)
+        elseif kind in ("\"", "(")
+            push!(open_signs, kind)
+        end
         parts = split(token, '\n')
         line *= parts[1]
         for part in parts[2:end]
@@ -108,7 +114,7 @@ function find_wrong_lines(text)
     return wrong_lines
 end
 
-find_comment_words(text) = sort!([String(word.match) for (token, is_comment) in split_comments(text) if is_comment for word in eachmatch(r"\bc\d+\b", token)])
+find_comment_words(text) = sort!([String(word.match) for (token, kind) in split_kinds(text) if kind == "Comment" for word in eachmatch(r"\bc\d+\b", token)])
 
 "What is wrong with the printed form of a text, or `nothing`. The reader accepts the text."
 function find_printer_fault(text)
@@ -162,7 +168,7 @@ layout. The reader must accept each random program.
 """
 function compare_random_prints(random, count)
     programs = [first(make_language_program(random)) for _ in 1:count]
-    definitions = [read_compiler_definitions(); repeat(split(CLOSURE_PROGRAM, "\n\n"), 20)]
+    definitions = [read_compiler_definitions(); repeat([split(CLOSURE_PROGRAM, "\n\n"); split(JOINED_TEXT_PROGRAM, "\n\n")], 20)]
     changed_texts = [[change_layout(random, program) for program in programs]; [change_layout(random, rand(random, definitions)) for _ in 1:20count]]
     printed, changed = compare_printed(programs), compare_printed(changed_texts)
     return (; changed.accepted, different = printed.different + changed.different + count - printed.accepted)
