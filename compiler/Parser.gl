@@ -16,6 +16,8 @@ const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in val
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
 const TEXT_FORM = "a text has the form `\"…\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"` and `\\\$` as the only signs that start with `\\`"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
+const METHOD_FORM = "write a method of a function of the language as `function Base.length(argument::Type)`, and a method of an operator as `function Base.:(==)(argument::Type, other::Type)`"
+const INDEX_FORM = "write the parts of an index with a `,` between them, as in `table[row, column]`"
 const CLOSURE_FORM = "write a function inside another one as `argument -> value`, as `function (argument)` or as `function name(argument)`, with an `end` for the last two"
 const PRODUCT_FORM = "write `*` between a number or a text and the value after it"
 const NUMBER_FORM = "write a number with decimal digits, such as `16` or `1.5`"
@@ -993,7 +995,8 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int)::Bool
     return is_list
 end
 
-# What follows a value in `[…]`: an index, or nothing after the type of the elements of an empty array.
+# What follows a value in `[…]`: the parts of an index. A name without a part is the empty array `T[]` here, because only the reader knows the
+# variables.
 function parse_index!(parser::Parser, start::Token, object::Node)::Node
     values = Node[]
     was_in_index = parser.is_in_index
@@ -1002,10 +1005,14 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
     parser.is_in_index = was_in_index
     if is_list && length(values) == 0 && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
-    elseif is_list && length(values) == 1
-        return finish_node(parser, start, NODE_INDEX, 0, [object, values[1]])
+    elseif is_list
+        children = [object]
+        for value in values
+            push!(children, value)
+        end
+        return finish_node(parser, start, NODE_INDEX, 0, children)
     end
-    return finish_other(parser, start, "an array has one index, and `T[]` is an empty array")
+    return finish_other(parser, start, INDEX_FORM)
 end
 
 # A call of C, after its name `ccall`.
@@ -1567,10 +1574,11 @@ function get_letter_size(text::String, place::Int, last::Int)
     return size
 end
 
-# A value directly after a number, a text or a bracket is a product in Julia, as in `2x`.
+# A value directly after a number, a text or a bracket is a product in Julia, as in `2x` and `2true`.
 function parse_product!(parser::Parser, start::Token, number::Node)::Node
     token = get_token(parser)
-    if is_adjacent(parser) && (token.kind == TOKEN_NAME || token.kind == TOKEN_TEXT || is_sign(token, NAME_LEFT_PARENTHESIS))
+    if is_adjacent(parser) && (token.kind == TOKEN_NAME || token.kind == TOKEN_TEXT || is_sign(token, NAME_LEFT_PARENTHESIS) ||
+       is_keyword(token, NAME_TRUE) || is_keyword(token, NAME_FALSE))
         parse_typed!(parser)
         return finish_other(parser, start, PRODUCT_FORM)
     end
@@ -1626,14 +1634,30 @@ function parse_function!(parser::Parser)::Node
     skip_new_lines!(parser)
     name = take_token!(parser)
     next = get_token(parser)
-    if name.kind == TOKEN_NAME && is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
+    form = FUNCTION_FORM
+    is_method = name.kind == TOKEN_NAME && is_sign(next, NAME_DOT) && is_adjacent(parser) && get_text(parser.names, name.name) == "Base"
+    function_name = 0
+    if is_method
+        form = METHOD_FORM
+        function_name = parse_language_name!(parser)
+    elseif name.kind == TOKEN_NAME
+        function_name = name.name
+    end
+    if function_name != 0 && is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
         children = parse_signature!(parser)
         if length(children) == 2
             push!(children, parse_block!(parser))
             take_end!(parser, start)
-            return finish_node(parser, start, NODE_FUNCTION, name.name, children)
+            # The tree of a method of a function of the language has the name of this function, so no other definition can have such a name.
+            if is_method && !takes_methods(function_name)
+                return finish_other(parser, start, combine_texts(["`", get_text(parser.names, function_name), "` of Julia takes no method of a program here; ",
+                    LANGUAGE_METHODS_ARE]))
+            elseif !is_method && takes_methods(function_name)
+                return finish_other(parser, start, describe_language_name(parser.names, function_name))
+            end
+            return finish_node(parser, start, NODE_FUNCTION, function_name, children)
         end
-    elseif name.kind == TOKEN_NAME
+    elseif function_name != 0 && !is_method
         skip_new_lines!(parser)
         if is_keyword(get_token(parser), NAME_END)
             take_token!(parser)
@@ -1644,7 +1668,36 @@ function parse_function!(parser::Parser)::Node
         parser.place = place - 1
         skip_block!(parser)
     end
-    return finish_other(parser, start, FUNCTION_FORM)
+    return finish_other(parser, start, form)
+end
+
+# The name after `Base` in `function Base.length(…)` or in `function Base.:(==)(…)`, or 0 for another form.
+function parse_language_name!(parser::Parser)
+    take_token!(parser)
+    token = take_token!(parser)
+    if token.kind == TOKEN_NAME
+        return token.name
+    elseif !is_sign(token, NAME_COLON)
+        return 0
+    end
+    token = take_token!(parser)
+    if !is_sign(token, NAME_LEFT_PARENTHESIS)
+        return get_symbol_name(token)
+    end
+    token = take_token!(parser)
+    if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+        return 0
+    end
+    take_token!(parser)
+    return get_symbol_name(token)
+end
+
+# The name or the operator of a token after a `:`, or 0 for another token.
+function get_symbol_name(token::Token)
+    if token.kind == TOKEN_NAME || token.kind == TOKEN_SIGN && (is_operator(token.name) || token.name == NAME_NOT)
+        return token.name
+    end
+    return 0
 end
 
 # The arguments in the parentheses that start here, as a list, and the result type. The list is empty when the signature goes on.
