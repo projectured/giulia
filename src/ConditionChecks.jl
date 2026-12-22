@@ -80,9 +80,7 @@ function add_condition_checks(expression)
     is_c_call(expression) && return add_c_call_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_memory_call(expression) && return add_memory_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_value_read(expression) && return :($(GlobalRef(@__MODULE__, :read_value))($(add_condition_checks(expression.args[1]))))
-    # The left side of an assignment to a field is no read.
-    is_value_assignment(expression) &&
-        return Expr(expression.head, Expr(:., add_condition_checks(expression.args[1].args[1]), QuoteNode(:value)), add_condition_checks(expression.args[2]))
+    is_assignment(expression) && return Expr(expression.head, add_target_checks(expression.args[1]), add_condition_checks(expression.args[2]))
     Meta.isexpr(expression, :try) && return pass_broken_declaration(Expr(:try, map(add_condition_checks, expression.args)...))
     return Expr(expression.head, map(add_condition_checks, expression.args)...)
 end
@@ -470,7 +468,14 @@ end
 
 "Whether an expression reads a field with the name `value`, which can be that of a `WeakRef`."
 is_value_read(expression) = Meta.isexpr(expression, :., 2) && expression.args[2] == QuoteNode(:value)
-is_value_assignment(expression) = length(expression.args) == 2 && endswith(string(expression.head), "=") && is_value_read(expression.args[1])
+is_assignment(expression) = length(expression.args) == 2 && endswith(string(expression.head), "=")
+
+"The left side of an assignment with its checks. A field that gets a value is no read, also in a tuple of places."
+function add_target_checks(target)
+    is_value_read(target) && return Expr(:., add_condition_checks(target.args[1]), target.args[2])
+    Meta.isexpr(target, :tuple) && return Expr(:tuple, map(add_target_checks, target.args)...)
+    return add_condition_checks(target)
+end
 
 "The field `value` of an object. A search for free memory can make a `WeakRef` empty, so its value breaks an active `same_result`."
 function read_value(object)
