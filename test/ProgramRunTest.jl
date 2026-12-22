@@ -1,6 +1,6 @@
 using Giulia: compute_layout
 
-load_helpers("Example", "JuliaComparison", "RandomProgram", "ServerUse", "SystemComparison")
+load_helpers("AddressState", "Example", "JuliaComparison", "RandomProgram", "ServerUse", "SystemComparison")
 
 read_position(line) = parse(Int, match(r"\"position\": (-?\d+)", line)[1])
 
@@ -287,6 +287,18 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
                                                            """{"step": 2, "state": {"name": ":(==)", "count": 2}}""",
                                                            """{"step": 3, "state": {"name": ":push!", "count": 3}}""",
                                                            """{"step": 4, "state": {"name": ":é", "count": 4}}"""]
+            end
+        end
+    end
+
+    @testset "an address of C in the state is a text of JSON with its repr" begin
+        with_open_server() do server, send
+            send("set", "main"; input = ADDRESS_STATE_PROGRAM)
+            with_run(server, "main") do process
+                @test startswith(readline(process), """{"program": 2""")
+                @test [readline(process) for _ in 1:3] == ADDRESS_STATE_LINES
+                send("set", "main"; input = ADDRESS_STATE_EDIT)
+                @test read_edit_line(process) == """{"program": 3, "changed": []}"""
             end
         end
     end

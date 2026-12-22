@@ -1,4 +1,4 @@
-# Programs with values of open types and calls that select their method, and edits of them, for the report of a test that does not pass.
+# Programs with values of open types, calls that select their method and addresses of C, and edits of them, for the report of a test that does not pass.
 
 const SHAPE_PROGRAM = """
     abstract type Shape end
@@ -109,6 +109,20 @@ const TRIPLE_PROGRAM = replace(SHAPE_PROGRAM, "return 3 * ring.size" => "return 
     end
     """
 
+# Addresses that a program makes from `C_NULL`, so their numbers are the same in each run.
+const ADDRESS_PROGRAM = """
+    struct Pair
+        first::Cint
+        next::Ptr{Pair}
+    end
+    function find_place(start::Ptr{Cvoid}, count::Int)
+        return Pair(Cint(count), Ptr{Pair}(start + 8 * count))
+    end
+    function test_place()
+        return Int(find_place(C_NULL, 2).next) == 16
+    end
+    """
+
 change_shapes(edit) = (SHAPE_PROGRAM, replace(SHAPE_PROGRAM, edit))
 
 """
@@ -138,6 +152,9 @@ const OPEN_VALUE_CASES = [
     ("test_corners()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function corner(box::Box)\n    return 4\nend\n"),
      ("count_corners([Box(2), Ring(1)])", "result", "1", "2")),
     ("test_total()", (replace(SHAPE_PROGRAM_WITHOUT_RING, "== 7" => "== 9"), replace(SHAPE_PROGRAM, "== 7" => "== 9")), ("area(Ring(1))", "result", "5", "3")),
+    # An address as an argument, and in a field of a result.
+    ("test_place()", (ADDRESS_PROGRAM, replace(ADDRESS_PROGRAM, "8 * count" => "4 * count")),
+     ("find_place(Ptr{Nothing}(0x0000000000000000), 2)", "result.next", "Ptr{Pair}(0x0000000000000010)", "Ptr{Pair}(0x0000000000000008)")),
     # A new method changes the call that selects, and the method that it selects calls a changed function.
     ("test_total()", (TRIPLE_PROGRAM, replace(TRIPLE_PROGRAM, "3 * number" => "4 * number") * "function area(dot::Dot)\n    return 0\nend\n"),
      ("triple(1)", "result", "3", "4")),

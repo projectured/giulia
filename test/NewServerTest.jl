@@ -1,4 +1,4 @@
-load_helpers("Example", "GitUse", "NewServerUse", "OpenValueProgram")
+load_helpers("AddressState", "Example", "GitUse", "NewServerUse", "OpenValueProgram")
 
 "The text of an answer of a server in the language."
 ask_text(send, arguments...; input = "") = last(send(arguments...; input))
@@ -541,6 +541,21 @@ end
             wait(other)
             @test other.exitcode == 100
             @test String(take!(errors)) == "the server stopped, so the program stops too\n"
+        end
+    end
+
+    @testset "a symbol and an address of C in the state are texts of JSON with their repr" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = ADDRESS_STATE_PROGRAM)) == 0
+                process = open(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`))
+                @test startswith(readline(process), """{"program": 2""")
+                @test [readline(process) for _ in 1:3] == ADDRESS_STATE_LINES
+                send("set", "main"; input = ADDRESS_STATE_EDIT)
+                @test read_edit_line(process) == """{"program": 3, "changed": []}"""
+                kill(process)
+                wait(process)
+            end
         end
     end
 

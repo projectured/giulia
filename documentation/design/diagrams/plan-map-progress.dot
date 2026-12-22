@@ -12,7 +12,7 @@ digraph plan_map_progress {
   A [label="A · values, library\n1 of 6 done", group=A];
   D [label="D · fields by name\n1 of 6 done", group=D];
   E [label="E · tasks and files\n1 of 7 done", group=E];
-  W [label="Window, C libraries\n1 of 4 done", group=W];
+  W [label="Window, C libraries\n2 of 4 done", group=W];
   P [label="Port of the editor\n0 of 6 done", group=P];
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
@@ -41,6 +41,7 @@ digraph plan_map_progress {
   D1 [label="1 · probe", group=D];
   E1 [label="1 · probe", group=E];
   W1 [label="1 · window\nas a test", group=W];
+  W2 [label="2 · addresses,\nnames of C", group=W];
   M1 [label="1 · probe", group=M];
   O1 [label="1 · probe", group=O];
   Q1 [label="1 · probe", group=Q];
@@ -88,7 +89,6 @@ digraph plan_map_progress {
   B2 [label="2 · abstract types\n5 of 6 parts done\n(in work)", group=B];
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
   C3 [label="3 · exceptions\n2 of 6 parts done\n(part 3 in work)", group=C];
-  W2 [label="2 · addresses,\nnames of C\n(in work)", group=W];
   F4 [label="4 · it ends\nbuilt, not landed\n(in work)", group=F];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
@@ -104,6 +104,7 @@ digraph plan_map_progress {
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
   K6 [label="6 · server\nof the agents\n(can start now)", group=K];
   V3 [label="3 · change\nof places\n(can start now)", group=V];
+  W3 [label="3 · memory of C\n(can start now)", group=W];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
@@ -132,7 +133,6 @@ digraph plan_map_progress {
   E5 [label="5 · threads", group=E];
   E6 [label="6 · instances\nwith tasks", group=E];
   E7 [label="7 · proof", group=E];
-  W3 [label="3 · memory of C", group=W];
   W4 [label="4 · Ref", group=W];
   P2 [label="2 · the plans\nA to E", group=P];
   P3 [label="3 · cells", group=P];

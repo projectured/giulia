@@ -392,7 +392,7 @@ function compute_memory_layout(program::Program, type::Int)::MemoryLayout
         return MemoryLayout(bytes, bytes, Int[])
     elseif type == NAME_NOTHING_TYPE
         return MemoryLayout(0, 1, Int[])
-    elseif is_plain_type(type) || is_vector_type(program.names, type) || is_open_type(program, type)
+    elseif is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_open_type(program, type)
         return MemoryLayout(8, 8, Int[])
     end
     layout = ask_layout(program, type)

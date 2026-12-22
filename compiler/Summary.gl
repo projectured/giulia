@@ -319,7 +319,7 @@ end
 function can_hold_object(program::Program, type::Int)::Bool
     if type == NAME_ANY
         return true
-    elseif type == 0 || type == NAME_NOTHING || is_plain_type(type)
+    elseif type == 0 || type == NAME_NOTHING || is_plain_or_address(program.names, type)
         return false
     elseif is_vector_type(program.names, type) || is_open_type(program, type)
         return true
@@ -489,7 +489,8 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     name = node.name
     if name >= FIRST_FUNCTION && name <= LAST_FUNCTION
         return add_language_call_steps!(facts, checker, node)
-    elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_STRING
+    elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_STRING ||
+           is_address_type(program.names, name)
         for child in node.children
             add_value_steps!(facts, checker, child)
         end
