@@ -1826,9 +1826,9 @@ One function needs about 1 ms in LLVM, and the codes compile at the same time in
 
 The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Part 1: the text.** `{T}` behind the name of a struct and of an abstract type, `where`, `<:` in braces, `Type{T}`, `Val{:dark}`, `Box{Int}(3)`, `new{T}(…)`, and a name for a type. The parser, the reader, the printer, the
+- [x] **Part 1: the text.** `{T}` behind the name of a struct and of an abstract type, `where`, `<:` in braces, `Type{T}`, `Val{:dark}`, `Box{Int}(3)`, `new{T}(…)`, and a name for a type. The parser, the reader, the printer, the
   uses, the merge, and the one slot for two texts. The checker refuses each new form with a message. *Done when* each form comes back from the printer with the same tree, and the
-  comparison of the readers has them. *Needs* `open-types-proof` on `main`.
+  comparison of the readers has them. *Needs* `open-types-proof` on `main`. **Done** on 2026-12-22, [below](#what-part-1-of-step-4-decided).
 - [ ] **Part 2: the exact types and the exact codes.** The rules of the subtypes, the layouts, the selection, the two checks, the warning, and the limit for a deep type. *Done when* each rule of
   "The types" and "The exact codes" has a test that compares with stock Julia, and a warning compiles no caller. *Needs* part 2 of the closures on `main`, because both change the checker and the selection.
 - [ ] **Part 3: the general code,** with the types that only the run makes. *Done when* each test of part 2 gives the same result with only general codes, or stops with the message of an operation that
@@ -1851,6 +1851,61 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 **The plain tuples do not wait for this step.** Part 6.1 of step 2 of plan A needs only `open-types-proof` on `main`.
 
 **The order with the closures.** Part 1 touches the text only, so it can go on beside part 2 of the closures.
+
+### What part 1 of step 4 decided
+
+The owner said on 2026-12-22 to do part 1 only. These points are decisions of the assistant, and
+[decision 150](../../documentation/design/architecture-decisions.md#150-a-type-parameter-is-a-part-of-its-definition-and-a-type-with-braces-is-one-name) has the main ones.
+
+**The tree**
+
+- **The type parameters are the last child of a definition,** as typed names whose type is the limit. A type with braces is one name with the whole type as its text, as `Vector{Int}` was before.
+- **One type has one text.** `Vector{<:Any}` is `Vector`, `Pair{Int,<:Any}` is `Pair{Int}`, `T<:Any` is `T`, and `where {S<:T} where {T}` is `where {T, S<:T}`.
+- **The marks of the side parts.** A `requires`, a `provides` and a `declares` name a type parameter by its place, as `#T1`, and an argument as `#1`. So a merge can put a condition of one branch
+  below the head of the other branch, which has another name for `T`.
+- **A type parameter can have the name of its definition,** as in `struct Box{Box}`. Julia accepts it, and a new name for a struct can make such a text.
+
+**The slot.** The design said that a parameter alone at one argument becomes its limit, and one that stands once in braces becomes `<:` and its limit. A comparison of random signatures with the types
+of stock Julia showed that this is not enough: `f(a::A, b::B) where {A<:Item, B<:A}` accepts the calls of `f(Item, Item)`, and `f(a::A, b::A) where {A<:Item}` does not. The rule is now:
+
+1. A parameter that nothing uses goes away.
+2. When each use is a bound from above, and at most one use is the type of an argument itself, the limit takes the place of the parameter.
+3. A parameter with one use in all, in the braces of the type of an argument, becomes `<:` and its limit.
+4. The first three rules run until none of them changes a type. Each parameter that is left gets a number with its limit at the first use, as `f(#1<:Item, #1)`.
+
+Twelve runs with 1,500 random signatures each gave no slot for two types of Julia. **Some pairs have one type in Julia and two slots,** and part 2 must give an error for them:
+
+- a parameter that must be one exact type and has a limit such as `Vector{S}`, against the limit `Vector`;
+- a parameter at two arguments whose limit is an exact type, as `f(a::A, b::A) where {A<:Int}` against `f(Int, Int)`;
+- `f(a::Box)` against `f(a::Box{T}) where {T<:Item}`, when `Item` is the limit of the struct;
+- two types that only the rules of Julia for unions find equal.
+
+**What the reader refuses, with a message for each one**
+
+- `Ptr` and `Union` without braces, a limit in the braces of `Ptr` and of `Union`, and braces behind another type of the language, such as `Int{T}`. `Vector`, `Type` and `Val` stand alone as in Julia.
+- A value in the braces of another type than `Val`, and a type in those of `Val`.
+- A limit in the braces of a supertype or of a call, and `Vector{Int}(…)`, `Union{…}(…)` and `Type{…}(…)` as calls.
+- A `where` in the type of a value. The editor has one such place, `const Points = Vector{Point{T}} where {T}` in `domain/julia/JuliaModule.jl`.
+- A `where` of a closure and of a local function. Its text can name the type parameters of the method around it.
+- A keyword in a call of `new{T}`.
+
+**What the checker does**
+
+- **Each definition with a new form has one error,** where the form stands, and the other definitions run as before. A name for a type has a check of its own, and each use of it has it as its obstacle.
+- **A refused method is the obstacle of each call with as many values,** when no other method has exactly the types of the call. Else the call could run a method that Julia does not select.
+  One case is not covered: a method whose argument has a name for a type, as `f(cell::Cell)`, blocks no call that another method fits. A method with a type that the program does not have is the same today.
+
+**For the next parts**
+
+- **`function Box{T}(value) where {T}`,** a method of a type in braces, is not in this design. The editor has it in `CellVector`, `PlaceBlocks`, `ImmutableTable`, `ImmutableList`, `ImmutableSet` and `UntrackedCell`.
+  The reader refuses it with a message, and the owner decides whether a part of this step gets it.
+- **`K{Int}`, where `K` is a variable,** is a type in braces for the parser, so part 4 must tell a variable from a type there.
+- **The text of the editor again,** counted for `where` only: `{T}` 66 times, `{K}` 7, `{K,V}` 4 and `{n}` 3 times, and about 11 limits. About 20 constants are a name for a type.
+
+**The checks.** Each form comes back from the printer with the same tree, and 80 rounds of the comparison of the readers, with 10,000 random texts each, had two differences at the end. Both are older forms without a
+type parameter: `"a"(boxes) do box`, and a text directly behind `false`. The random programs of the comparisons of the binder, the
+merges, the queries, the whole texts, the files and both servers have type parameters, types with braces and names for types now. The random comparisons found four faults that the
+fixed tests did not have: the slot above, a text that could not be read again after a rename, a stop of the reader for `where {T, Any}`, and spaces and new lines in braces.
 
 ### Not in step 4
 

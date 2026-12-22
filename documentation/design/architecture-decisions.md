@@ -2866,6 +2866,29 @@ night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **
   so only the machine of the agents checks the budget.
 - **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 to 16 of the plan for the measures.
 
+## 150. A type parameter is a part of its definition, and a type with braces is one name
+
+**Built** in part 1 of step 4 of [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#19-the-design-of-step-4)
+([TypeParameter.gl](../../compiler/TypeParameter.gl)). The owner approved the design of the step on 2026-12-22. **Decisions of the assistant** in this part: the points below.
+
+- **A type parameter is no thing.** `T` stands under its own name in the content of its definition, as an argument does. So a new name for `T` changes only this content, no other definition can
+  use it, and a thing with the name `T` gets its number in the text where a type parameter hides it.
+- **A type with braces is one name whose text is the whole type,** as `Vector{Int}` was before. `Box{<:Item}` holds the numbers of `Box` and of `Item`, so a rename changes no use. Each type has one
+  text: `Vector{<:Any}` is `Vector`, and `where {S<:T} where {T}` is `where {T, S<:T}`.
+- **The slot says which calls a method accepts, and it has no name of a type parameter.** `f(a::A) where {A<:Item}` has the slot `f(Item)`, so it is a new text of the method `f(a::Item)`,
+  and a merge sees one method. A type parameter that no type can replace gets a number: `f(a::A, b::A) where {A<:Item}` has the slot `f(#1<:Item, #1)`.
+- **A type that stands at two arguments is one exact type in Julia.** So `f(a::A, b::A) where {A}` is not `f(Any, Any)`, but `f(a::A, b::B) where {A, B<:A}` is. The limit of a parameter takes its place
+  only when each use is a bound from above, and at most one use is the type of an argument itself.
+- **A definition that the checker does not know yet blocks what could use it.** A call with as many values as a refused method has this method as its obstacle, unless another method has exactly the
+  types of the call. So a call never runs another method than stock Julia does because one is refused.
+- **Rejected:** a number for each type parameter in the store. The number would say nothing that the place does not say, and each merge would compare one table more. A slot with the names of the
+  type parameters: two agents who write the same method with `T` and with `S` would then get two methods. A slot from the rules of Julia for the equality of two types: the compiler does not have
+  them, and it would need them for each edit.
+- **Cost:** some pairs of texts are one method in Julia and get two slots, for example `f(a::A, b::A) where {S, A<:Vector{S}}` and `f(a::A, b::A) where {A<:Vector}`. Part 2 of the step, which knows the
+  subtypes, must give an error for such a pair.
+- **Shown by:** `compare_slots` of [SlotComparison.jl](../../test/SlotComparison.jl), which compares the slots of random methods with the types of stock Julia, and the
+  comparison of the readers, whose random texts have each new form.
+
 ## Open decisions
 
 | Question | Used now |
