@@ -974,3 +974,65 @@ that landed made the exact run. The session that keeps the order of the lands as
 - **The time:** 70 s from its start to its end on 4 cores without a compile of the package, and 44 s on 8 cores with the form before.
 - **The counter chooses the processors by its process number.** With the first ones for each command, all servers of a job with 8 cores would use the same 4.
 - **The gain is the wait:** a session can make the exact run before its turn, beside the checks of the branch that lands.
+
+## 20. What the probes for step 7 found
+
+Made on 2026-12-22, on the commit 5ad9f10b, for the question of the owner which changes can improve the numbers against Julia. Nothing of it is in the
+product. [program-losses.jl](../../probe/program-losses.jl) builds the programs with a changed server, and
+[compare-executables.jl](../../probe/compare-executables.jl) runs the executables in turns with stock Julia.
+[program-losses.patch](../../probe/program-losses.patch) has all changes of the probes for this commit. The least of 3 to 5 runs counts. Other sessions
+loaded the machine, so a time has an error of about 5 %, and the times of Julia for `GrownArray` and `Shapes` moved more. The instructions are exact.
+
+### 20.1 Each change alone
+
+| Change | Gain | Cost and limits |
+|---|---|---|
+| **A call with an open value compares the type numbers in its code** and calls the method. With one method that takes all types, it compares nothing. | `Shapes` 5.5 to 1.9 µs, `GrownArray` 101 to 65 µs, with 77 % and 55 % fewer instructions | 128 more bytes in `Shapes`, and 640 fewer in `GrownArray`. The run process stays the way for each other case. |
+| **Alias notes (TBAA)** for the header of an array, elements, fields, and words of the machine | `Fannkuch` 14 % less time, the others up to 3 % | text for each load and store |
+| **A copy of a small function holds its own copies,** and LLVM decides which ones it puts in place | `Mandelbrot` 15 %, `MatrixProduct` 10 %, `Fannkuch` about 10 % less time | without a limit, only for small programs. The compiler as a program: limit 20 gives 1.7 % fewer instructions and 0.5 % more size, limit 40 gives 5 % and 76 %, limit 80 gives 5 % and 323 % |
+| **One counter of passes for each function,** in place of one for each `while` loop | `Quicksort` 10 % and `Fannkuch` 7 % fewer instructions, 2 to 3 % less time | without any check, `Quicksort` needs 12 % and `Fannkuch` 18 % less time, and both are as fast as Julia |
+| **A search after 64 MB** in place of 256 MB | 67 MB in place of 262 MB, the same times | the compiler as a program needs 31 % more instructions, because many of its values live |
+| **A search after 8 MB** | 10 MB in place of 262 MB, `GrownArray` and `Shapes` 14 to 20 % less time, because the pages stay in the cache | `BinaryTree` 19 % more time |
+| **Code for the processor of this machine** in an executable | `MatrixProduct` 7 %, the others 0 to 3 % less time | the executable runs only on such a processor. Stock Julia has this advantage in each comparison |
+
+A limit that follows the memory in use solves the problem of the compiler: a search after 32 times the bytes that live, at least 8 MB and at most 256 MB.
+The compiler then keeps its numbers, and `BinaryTree` needs 85 MB and 3.3 % more instructions. With at least 64 MB, no small program needs more than about
+2 % more instructions.
+
+### 20.2 All changes together
+
+Without the code for this processor, and with a search after 64 MB. The columns with Julia divide by the time of stock Julia in the same minutes.
+
+| Program | Now, µs | With the changes, µs | Now / Julia | With the changes / Julia |
+|---|---|---|---|---|
+| `Fibonacci` | 18.6 | 17.8 | 0.69 | 0.66 |
+| `BinaryTree` | 410 | 438 | 0.36 | 0.38 |
+| `TextWork` | 31.7 | 31.5 | 0.35 | 0.34 |
+| `Bodies` | 19.4 | 19.3 | 1.04 | 1.03 |
+| `Quicksort` | 268 | 279 | 1.18 | 1.23 |
+| `MatrixProduct` | 22.2 | 20.7 | 1.18 | 1.10 |
+| `Mandelbrot` | 128 | 109 | 1.26 | 1.06 |
+| `Fannkuch` | 87.4 | 66.4 | 1.46 | 1.11 |
+| `GrownArray` | 101 | 70.5 | 2.07 | 1.44 |
+| `Shapes` | 5.5 | 1.9 | 2.83 | 0.99 |
+
+With a search after 8 MB, `GrownArray` is at 1.16 and `Shapes` at 0.79. All variants gave the same results as the executables of now.
+
+### 20.3 What did not help
+
+- **A larger limit for the copies alone.** With 40 nodes in place of 20, `Mandelbrot` needs two times the time: the copy of a larger function calls its own
+  small functions through the table.
+- **The pass IRCE of LLVM after the others.** `MatrixProduct` needs 26 % fewer instructions, but 30 % more time.
+- **The compiler as a program** gains almost nothing from the changes of the code: between 1 % more and 5 % fewer instructions. In a profile, the search
+  and the correction of the pointers after a move are about 20 % of its time, the copies of memory 7 %, and the clear of pages 7 %.
+
+### 20.4 The order that these numbers suggest
+
+1. The direct calls. They have the largest gain, and also a program of an agent with abstract types gets it.
+2. The limit of the search that follows the memory in use.
+3. The alias notes.
+4. The copies that hold copies, with the limit of now.
+5. A cheaper check in a `while` loop. It needs a new idea, because one counter for each function gives only a small part of the possible gain.
+
+Each one is a land of its own with the exact run. The direct calls change what `select f(T)` depends on: its code then names the methods, so an edit that
+adds a method makes this code again. The probe did not measure this cost for an edit.
