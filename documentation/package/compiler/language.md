@@ -57,6 +57,8 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | the name of a struct | a struct of the program |
 | `Nothing` | the type of the value `nothing` |
 | `DataType` | the type of a type, such as the value of `typeof(value)` |
+| `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
+| `ErrorException` | the exception of `error(text)`, with the field `msg::String` |
 | the name of an abstract type | each value of a struct below it |
 | `Any` | each value |
 | `Union{A,B}` | each value of one of the types |
@@ -90,6 +92,8 @@ place of an open type is an address also, and a number there gets a box
 | a loop | `for name in first:last`, `for name in values`, `for character in text`, `while condition` |
 | the end of a pass or of a loop | `continue`, `break` |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value |
+| an exception | `try` … `catch exception` … `finally` … `end`, with `catch` or `finally` or both. The name after `catch` is optional, and its type is `Any`. A `try` is a statement and gives no value. |
+| a throw | `throw(value)` with a value of each type, `rethrow()` in a `catch`, `error(text)` |
 | a call | each call can be a statement, such as `push!(values, 1)` |
 | a side statement of a method | `requires(part <= whole)`, then `provides(share -> share <= 100)`, then `declares(no_outside_effect)`, at the start of the body. Each one is a part of the method beside its content ([program.md](program.md#things-names-and-places)). No variable and no function can have one of the three names. A `declares` names a fact of the method: `no_outside_effect` says that the method has no effect outside of the program, and `outside_effect` says that it has one. A test declares `no_outside_effect` without a statement. At the safety level 2, the run ends when a method or a test with this declaration reaches a C function without the pure declaration, with the reason ``… declares `no_outside_effect`, and its run called the C function `getppid` `` ([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). `reads_only` says that the method changes no object of its arguments, and `writes` names all that it can change, as in `declares(writes, counter, Shape.size)`: an argument, which is its object with each part, and a field of a `mutable struct`, which is this field in each object that the method reaches. The values of a `declares` follow its word: first each value without a name, then each value with a name. At the safety level 2, the run ends when a method with one of these two words changed an argument that its declaration keeps, with the reason ``… declares `reads_only`, and its run changed the argument `shapes` ``, or ``… declares `writes`, and its run changed the argument `shapes` at a place that the declaration does not name``. It also ends at `GC.gc`, `fix_address!`, `free_address!`, and `objectid` of a value that can change, with ``… changed the memory of the run with `GC.gc` ``. A declaration counts where the compiler can not say what the method changes ([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)). |
 
@@ -109,7 +113,7 @@ place of an open type is an address also, and a number there gets a box
 | a field | `value.field` |
 | an array | `T[]`, `[a, b]`, `values[index]`, `length`, `push!`, `pop!`, `copy` |
 | a text | `codeunit`, `ncodeunits`, `==`, `String(copy(bytes))`, `text[index]`, which gives the character that starts at the byte `index`, and `for character in text` |
-| an error | `error(text)` ends the run |
+| an error | `error(text)` throws an `ErrorException` with the text |
 | a call of C | `ccall((:name, LIBRARY), Result, (Type,), value)`, where `LIBRARY` is a constant with the name of the library |
 | the memory | `GC.gc()`, `objectid(value)`, `fix_address!(value)`, `free_address!(value)` ([memory.md](../runtime/memory.md)) |
 
@@ -120,7 +124,16 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 
 ## The cases where the result of Julia needs care
 
-- An index outside an array, a division by zero, a number that does not fit and a `pop!` of an empty array end the run in both systems.
+- A throw that no `catch` takes ends the run in both systems. The reason is the text of an `ErrorException`, and the print of another value,
+  such as `NotFound("the key")`.
+- An index outside an array, a division by zero, a number that does not fit and a `pop!` of an empty array end the run in both systems. Today
+  they end the run also inside a `try`, while Julia throws an exception that a `catch` can take. Part 2 of step 3 of
+  [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) gives each of them its exception.
+- A variable that gets its first value inside a `try`, a `catch` or a `finally` has no value after the `try`, as in Julia. A `catch exception`
+  with the name of a variable of the function gives the exception to this variable, as in Julia.
+- A throw that leaves a method skips the check of its `provides` and of what it declares to change, because the method gives no result.
+- A `return`, `break` or `continue` that leaves the block of a `finally` is an error, because it hides the exception that the `finally`
+  throws again. Julia permits it.
 - `/` of two whole numbers gives a `Float64`. So does `x ^ -2` of a whole number `x`, where the exponent is a written negative number, as
   `literal_pow` of Julia does. A negative exponent in a variable ends the run, but for the base 1 or -1.
 - `sqrt` of a negative number ends the run in both systems.
@@ -194,6 +207,13 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``write a struct as `struct Name` or `struct Name <: Supertype`, …`` | another form of struct |
 | ``write an abstract type as `abstract type Name end` or …`` | another form of abstract type |
 | ``an `if` is a statement and gives no value`` | an `if` in the place of a value |
+| ``a `try` is a statement and gives no value`` | a `try` in the place of a value |
+| ``a `try` needs a `catch` or a `finally` `` | a `try` with neither, which Julia does not read either |
+| ``an `else` of a `try` is not in the language`` | `try` … `catch` … `else` … `end` |
+| ``a `finally` block runs to its end, so that it does not hide an exception`` | a `return`, `break` or `continue` that leaves the block of a `finally` |
+| ``` `rethrow()` is only in a `catch` block``` | `rethrow()` outside of a `catch` |
+| ``` `rethrow` takes no value; write `throw(exception)` for a new exception``` | `rethrow(value)` |
+| ``ErrorException is a type of the language`` | a definition with the name `Exception` or `ErrorException` |
 | ``the operators are `+`, `-`, …`` | another operator |
 | ``write a constant as `const NAME = value`, …`` | a constant with a computed value |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
@@ -215,7 +235,7 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state, no closures, no type parameters of the program, no `try`, no tasks and no `Dict`.
+The language has no macros, no global state, no closures, no type parameters of the program, no tasks and no `Dict`.
 Each of them has a plan:
 
 | Not in the language | Plan |
@@ -223,9 +243,9 @@ Each of them has a plan:
 | closures, type parameters, a function as a value | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| tuples, dictionaries, exceptions, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| tuples, dictionaries, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
-| weak references | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
+| weak references, the exceptions of the faults of the language, a full stack as an exception, `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
 [delivery-roadmap.md](../../requirement/delivery-roadmap.md) gives the state of each plan.
 

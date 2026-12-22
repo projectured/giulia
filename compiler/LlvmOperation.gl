@@ -415,12 +415,12 @@ function write_check!(writer::LlvmWriter, condition::Vector{String}, fault::Int,
         ", i64 ", second, ")"])
 end
 
+# `error(text)` throws an `ErrorException` with the text. Without a `catch`, the text is the reason.
 function write_error!(writer::LlvmWriter, node::Node)
     text = write_value!(writer, node.children[1])
     note_node!(writer, node)
-    address = add_value!(writer, ["ptrtoint ptr ", text, " to i64"])
-    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_ERROR), ", i64 ", address, ", i64 0)"])
-    add_line!(writer, ["unreachable"])
+    fields = add_value!(writer, ["insertvalue { ptr } undef, ptr ", text, ", 0"])
+    write_throw!(writer, write_box!(writer, fields, NAME_ERROR_EXCEPTION))
 end
 
 # A call of a function of the language.

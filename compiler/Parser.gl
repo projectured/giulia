@@ -4,6 +4,7 @@
 
 const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
+const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
 const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `||`, `!`, `&`, `|`, `<<` and `>>>`"
 const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `function` and `const`"
 const STRUCT_FORM = "write a struct as `struct Name` or `struct Name <: Supertype`, with one field in each line"
@@ -261,6 +262,8 @@ function parse_statement!(parser::Parser)::Node
             return parse_while!(parser)
         elseif start.name == NAME_FOR
             return parse_for!(parser)
+        elseif start.name == NAME_TRY
+            return parse_try!(parser)
         elseif start.name == NAME_BREAK
             return parse_jump!(parser, NODE_BREAK)
         elseif start.name == NAME_CONTINUE
@@ -499,6 +502,40 @@ function parse_while!(parser::Parser)::Node
     block = parse_body!(parser)
     take_end!(parser, start)
     return finish_node(parser, start, NODE_WHILE, 0, [condition, block])
+end
+
+# The variable of a `catch` is a name in the line of the `catch`.
+function parse_try!(parser::Parser)::Node
+    start = take_token!(parser)
+    body = parse_body!(parser)
+    variable = 0
+    catch_block = make_node(NODE_NONE, 0, Node[])
+    finally_block = make_node(NODE_NONE, 0, Node[])
+    if is_keyword(get_token(parser), NAME_CATCH)
+        take_token!(parser)
+        token = parser.tokens[parser.place]
+        if token.kind == TOKEN_NAME
+            variable = token.name
+            take_token!(parser)
+        end
+        catch_block = parse_block!(parser)
+    end
+    has_else = is_keyword(get_token(parser), NAME_ELSE)
+    if has_else
+        take_token!(parser)
+        parse_block!(parser)
+    end
+    if is_keyword(get_token(parser), NAME_FINALLY)
+        take_token!(parser)
+        finally_block = parse_block!(parser)
+    elseif catch_block.kind == NODE_NONE
+        return fail!(parser, "a `try` needs a `catch` or a `finally`")
+    end
+    take_end!(parser, start)
+    if has_else
+        return finish_other(parser, start, "an `else` of a `try` is not in the language")
+    end
+    return finish_node(parser, start, NODE_TRY, variable, [body, catch_block, finally_block])
 end
 
 function parse_for!(parser::Parser)::Node
@@ -1036,6 +1073,8 @@ function parse_keyword_value!(parser::Parser)::Node
         skip_block!(parser)
         if start.name == NAME_IF
             return finish_other(parser, start, IF_GIVES_NO_VALUE)
+        elseif start.name == NAME_TRY
+            return finish_other(parser, start, TRY_GIVES_NO_VALUE)
         end
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     end

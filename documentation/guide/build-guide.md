@@ -39,6 +39,10 @@ not compile the server. Such a change needs two commits:
 2. Start a clone of this commit with the old seed. Run `giulia write-seed server seed` with its command.
 3. Make a second commit in which the server uses the new part. Put the new seed into this commit.
 
+When a change gives a new store other slot numbers, such as a type that a function of the language uses, a clone with the old seed numbers the
+slots in another order. Start a clone with the old seed, and run `giulia write-seed server <folder>`. Start a second clone with this seed, run
+`giulia write-seed server seed` with its command, and put this seed into the commit of the change.
+
 When a change gives the files of the seed a new form, the run process of the commit can not read the old seed. Then start a clone with the seed of
 the build, in `build/seed/`, and run `giulia write-seed server seed` with its command. Put the new seed into the commit of the change.
 

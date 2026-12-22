@@ -159,7 +159,8 @@ function run_in_julia(program_module::Module, name, argument)
         # The message reads the functions of the program, which are newer than the world of a test set.
         exception isa MethodError && return Giulia.stopped, occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
         exception isa StackOverflowError && return Giulia.stack_full, ""
-        rethrow()
+        # Another exception is a value of the program, and the reason is its print.
+        return Giulia.stopped, repr(exception; context = :module => program_module)
     end
 end
 

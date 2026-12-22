@@ -106,3 +106,7 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   right. An object counts as another one when only its identity differs.
 - `collect` deletes programs, so the report can find only an older program where the test passed, or none.
 - A traced run has no search for free memory, so a test that needs the search to stay below 4 GB ends as `stopped` in the report.
+- A throw that a `catch` takes jumps over the end of each traced call between the throw and the `catch`. So the report of a test that catches
+  an exception can name a wrong call. The machine for the changed functions has handlers of its own, so a throw in a changed function does not
+  find the `try` of a function that did not change, and the traced run then ends with this exception. Part 5 of step 3 of [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md)
+  ends each call that a throw leaves.
