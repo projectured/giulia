@@ -245,7 +245,8 @@ A tuple has a known number of parts, and each part has its own type
   `BoundsError`. A value of an open type needs `isa` first, and so does each element of a loop.
 - **The order of `a, b = value` is that of Julia.** With the values in the text, as in `x[i], i = 2, 9`, the code computes all values and then writes each place from left to right. With another
   value, each variable gets its part when the code reads it, and the fields and the elements get theirs after the last part.
-- **`==` compares the parts** by the rules of `==` for their types, and two tuples with different counts are not equal. `===` compares them by the rules of `===`.
+- **`==` compares the parts** by the rules of `==` for their types, and two tuples with different counts are not equal. So a part that is an array is compared element by element, and a method of
+  `==` of the program decides about a part that is a struct. `===` compares the parts by the rules of `===`.
 - **A part can not change.** `pair[1] = 5` is an error of the edit.
 - **In the place of a value of an open type,** a tuple keeps the types of its parts. `value isa Tuple{Int,String}` tests them, and then `value` is a tuple with these types.
 - **`((a, b)) -> a` has two arguments,** as in Julia, and `((a, b),) -> a` has one. `function ((a, b))` … `end` has one, as in Julia too. An argument that is taken apart needs its type.

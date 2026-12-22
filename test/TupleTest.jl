@@ -352,6 +352,228 @@ make_calls(program::String) = [String(m.captures[1]) => argument for m in eachma
     end
 end
 
+# Tuples together with the own methods of the operations, and with the variables that closures share.
+const TUPLES_AND_OTHERS = TUPLE_FUNCTIONS * """
+    struct Color
+        red::Int
+        name::String
+    end
+    function Base.:(==)(a::Color, b::Color)
+        return a.red == b.red
+    end
+    mutable struct Grid
+        numbers::Vector{Int}
+        count::Int
+    end
+    function Base.getindex(grid::Grid, row::Int, column::Int)
+        return grid.numbers[2 * row + column - 2]
+    end
+    function Base.setindex!(grid::Grid, number::Int, row::Int, column::Int)
+        grid.numbers[2 * row + column - 2] = number
+        grid.count = grid.count + 1
+    end
+    function Base.getindex(grid::Grid)
+        return grid.count
+    end
+    function Base.setindex!(grid::Grid, count::Int)
+        grid.count = count
+    end
+    function make_grid()
+        return Grid([1, 2, 3, 4], 0)
+    end
+    function show_grid(grid::Grid)
+        shown = Any[]
+        push!(shown, grid[1, 1])
+        push!(shown, grid[1, 2])
+        push!(shown, grid[2, 1])
+        push!(shown, grid[2, 2])
+        push!(shown, grid[])
+        return join_shown(shown)
+    end
+    function make_three(number::Int)
+        return (number, number + 1, number + 2)
+    end
+
+    function run_own_equal(text::String)
+        a = Color(ncodeunits(text), "a")
+        b = Color(3, "b")
+        shown = Any[]
+        push!(shown, (a, 1) == (b, 1))
+        push!(shown, (a, 1) != (b, 1))
+        push!(shown, (a, 1) === (b, 1))
+        push!(shown, (1, a) == (2, b))
+        push!(shown, (a,) == (a, b))
+        push!(shown, (a, (2, b)) == (b, (2, a)))
+        push!(shown, ([a, b], "x") == ([b, b], "x"))
+        push!(shown, [(a, 1), (b, 2)] == [(b, 1), (a, 2)])
+        push!(shown, [(a, 1)] != [(b, 1)])
+        return join_shown(shown)
+    end
+    function run_equal_parts(text::String)
+        nan = 0.0 / 0.0
+        count = ncodeunits(text)
+        shown = Any[]
+        push!(shown, ([count], 1.5) == ([3], 1.5))
+        push!(shown, (nan, 1) == (nan, 1))
+        push!(shown, (0.0, count) == (-0.0, 3))
+        push!(shown, (0.0,) === (-0.0,))
+        push!(shown, () == ())
+        push!(shown, () != ())
+        push!(shown, (nothing, text) == (nothing, "abc"))
+        push!(shown, (Point(1, count), true) == (Point(1, 3), true))
+        push!(shown, (count, 1) == [count, 1])
+        return join_shown(shown)
+    end
+    # The next parts are not compared after two that are not equal.
+    function run_equal_order(text::String)
+        long = [Color(1, "a"), Color(ncodeunits(text), "b")]
+        shown = Any[]
+        push!(shown, (1, long, 2) == (2, long, 2))
+        push!(shown, (1, long, 2) == (1, [Color(1, "c"), Color(3, "d")], 2))
+        return join_shown(shown)
+    end
+
+    function run_own_places(text::String)
+        grid = make_grid()
+        cell = Cell(1, (2, "b"), nothing)
+        grid[2, 1], grid[], cell.value = make_three(ncodeunits(text))
+        shown = Any[]
+        push!(shown, show_grid(grid))
+        push!(shown, cell.value)
+        grid[1, 1], grid[2, 2] = grid[2, 2], grid[1, 1]
+        push!(shown, show_grid(grid))
+        grid[], total, grid[1, 2] = [7, 8, 9]
+        push!(shown, total)
+        push!(shown, show_grid(grid))
+        for (row, column) in [(1, 1), (2, 2)]
+            grid[row, column], _ = (row * 10 + column, "no")
+        end
+        push!(shown, show_grid(grid))
+        return join_shown(shown)
+    end
+    function fail_own_place(text::String)
+        grid = make_grid()
+        a, grid[5, 1] = make_three(ncodeunits(text))
+        return show(a)
+    end
+
+    function run_shared_parts(text::String)
+        a, b = ncodeunits(text), 2
+        name = text
+        add = () -> begin
+            a = a + b
+            name = combine_texts([name, "."])
+            return a
+        end
+        shown = Any[]
+        push!(shown, add())
+        push!(shown, a)
+        a, b = b, a
+        GC.gc()
+        push!(shown, add())
+        a, name = (add(), "new")
+        push!(shown, a)
+        push!(shown, name)
+        return join_shown(shown)
+    end
+    function run_shared_texts(text::String)
+        name, number = (text, 1)
+        add = () -> begin
+            name, number = combine_texts([name, "."]), number + ncodeunits(name)
+            return number
+        end
+        shown = Any[]
+        push!(shown, add())
+        push!(shown, add())
+        push!(shown, name)
+        GC.gc()
+        name, number = (combine_texts(["new", text]), 5)
+        GC.gc()
+        push!(shown, add())
+        push!(shown, name)
+        return join_shown(shown)
+    end
+    # Each pass of a loop has its own parts, and the closures of the pass share them.
+    function run_shared_loop(text::String)
+        actions = Function[]
+        for (number, name) in [(1, "a"), (2, text), (3, "ccc")]
+            push!(actions, () -> begin
+                number = number + ncodeunits(name)
+                name = combine_texts([name, "+"])
+                return number
+            end)
+            number = number * 100
+        end
+        GC.gc()
+        shown = Any[]
+        for action in actions
+            push!(shown, action())
+            push!(shown, action())
+        end
+        return join_shown(shown)
+    end
+    function run_shared_argument(text::String)
+        make = ((number, name)::Tuple{Int,String},) -> begin
+            return () -> begin
+                number = number + 1
+                name = combine_texts([name, "!"])
+                return combine_texts([show(number), name])
+            end
+        end
+        first = make((ncodeunits(text), text))
+        second = make((10, "b"))
+        shown = Any[]
+        push!(shown, first())
+        push!(shown, first())
+        push!(shown, second())
+        push!(shown, first())
+        return join_shown(shown)
+    end
+    # A shared variable that holds a tuple, and one that is nothing at first.
+    function run_shared_tuple(text::String)
+        pair = (ncodeunits(text), text)
+        found = nothing
+        change = () -> begin
+            found = pair
+            pair = (pair[1] + 1, combine_texts([pair[2], "."]))
+            return pair[1]
+        end
+        shown = Any[]
+        push!(shown, found === nothing)
+        push!(shown, change())
+        push!(shown, change())
+        push!(shown, pair[2])
+        GC.gc()
+        held = found
+        if held !== nothing
+            push!(shown, held == (4, "abc."))
+        end
+        push!(shown, pair == (5, "abc.."))
+        return join_shown(shown)
+    end
+    function run_local_function(text::String)
+        first, second = 1, ncodeunits(text)
+        function step(count::Int)::Int
+            if count == 0
+                return first
+            end
+            first, second = second, first + second
+            return step(count - 1)
+        end
+        shown = Any[]
+        push!(shown, step(5))
+        push!(shown, first)
+        push!(shown, second)
+        return join_shown(shown)
+    end
+    """
+
+@testset "tuples with own operations and with shared variables" begin
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
+        @test find_differences(TUPLES_AND_OTHERS, make_calls(TUPLES_AND_OTHERS); copy_limit) == []
+    end
+end
+
 # Each use of a tuple whose types the code knows, and two functions that make a value in memory.
 const REGISTER_PROGRAM = """
     struct Point
@@ -841,7 +1063,7 @@ const WRONG_BODIES = [
     "for (a, b) in [1, 2]\nend\nreturn 1" => ["only a tuple or an array gives its parts, each pass of the loop gives Int"],
     "for (a, b, c) in [(1, 2)]\nend\nreturn 1" => ["each pass of the loop gives Tuple{Int,Int}, which has fewer than 3 parts"],
     "for a in ()\nend\nreturn 1" => ["`()` has no part, so this loop never runs"],
-    "return (1, 2) == (1, 2.0)" => ["`==` of two tuples needs two parts that it compares at each place, part 2 is Int and Float64"],
+    "return (1, 2) == (1, 2.0)" => ["`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Int and Float64"],
     "return (Odd(1), 1) === (Odd(1), 1)" => ["`===` compares no struct with a field of an open type, and Odd has one"],
     "return use((x, get_open(1)))" =>
         ["only the run knows whether use(Tuple{Int,Any}) fits use(Tuple{Int,Int}), and a call selects no method by the types in a tuple yet; " *

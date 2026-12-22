@@ -255,6 +255,11 @@ function names_tuple(names::TextTable, type::Int)
     return false
 end
 
+# Whether a value of a type can be a tuple whose type only the run knows. `typeof` gives no type for it.
+function can_be_open_tuple(program::Program, type::Int)
+    return is_open_type(program, type) && (type == NAME_ANY || names_tuple(program.names, type))
+end
+
 # Whether only the run knows if a value of a type fits a method because of the types of the parts of a tuple. The run selects a method by the type number of a
 # value, and all tuples in the place of an open type have one number.
 function needs_tuple_test(program::Program, type::Int, method_type::Int)

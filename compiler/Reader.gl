@@ -1054,6 +1054,9 @@ end
 
 # A field or an element that gets a part of a tuple.
 function check_part_place!(reader::PathReader, place::Node, assigned::Vector{Bool})
+    if place.kind == NODE_EMPTY_ARRAY
+        read_index!(reader, place)
+    end
     if place.kind == NODE_FIELD || place.kind == NODE_INDEX
         check_expression!(reader, place, assigned)
     else

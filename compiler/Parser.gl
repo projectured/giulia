@@ -848,7 +848,7 @@ function parse_prefix!(parser::Parser)::Node
             parser.place = place
             if is_list && is_closure
                 return fail!(parser, "write a closure after an operator in parentheses, as in `!(() -> x)`")
-            elseif is_list && !has_node_of_kind(arguments, NODE_KEYWORD)
+            elseif is_list && !has_kind(arguments, NODE_KEYWORD)
                 return fail!(parser, "no space stands between an operator and the values of its call, as in `-(a, b)`")
             end
         end
@@ -1434,7 +1434,7 @@ function has_arrow_after_bracket(parser::Parser)
     return is_sign(parser.tokens[place], NAME_ARROW)
 end
 
-function has_node_of_kind(nodes::Vector{Node}, kind::Int)
+function has_kind(nodes::Vector{Node}, kind::Int)
     for node in nodes
         if node.kind == kind
             return true
@@ -1469,7 +1469,7 @@ function parse_parentheses!(parser::Parser)::Node
         take_token!(parser)
         if !is_tuple
             node = parts[1]
-        elseif has_node_of_kind(parts, NODE_ASSIGNMENT)
+        elseif has_kind(parts, NODE_ASSIGNMENT)
             node = finish_other(parser, start, NAMED_TUPLE_FORM)
         else
             node = finish_node(parser, start, NODE_TUPLE, 0, parts)

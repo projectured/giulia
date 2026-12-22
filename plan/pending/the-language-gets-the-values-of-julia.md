@@ -742,6 +742,12 @@ Written on 2026-12-22 by the assistant, inside the approved design. Each point i
 - **The state of `giulia run` holds no tuple yet.** The run process refuses it with the message for each other type that a state can not hold.
 - **The check of a call looks at the kind of a type first.** The first form asked for each value of each call whether its type is exact, which read the tree of the struct again. The compiler then needed 15 % more memory
   for its own source. Now it needs 1.3 % more: 1,578 MB against 1,557 MB.
+- **`==` of two tuples is a tree that the compiler makes,** as `==` of two arrays, since the own methods of the operations are there. The first form was code of its own, which could not call an own `==` of a
+  part. The tree of two pairs is `return a[1] == b[1] && a[2] == b[2]`, and that of two tuples with different counts is `return false`. So the message about two parts that have no `==` is the one that these two parts
+  have alone.
+- **Each place on the left side takes each form that it has alone.** In `grid[1, 2], cell[], total = f()`, an own `setindex!` gets its part, and a variable that a closure shares gets it in its box.
+- **What the facts say about tuples:** `pair[2]` throws nothing, and `pair[place]` can throw a `BoundsError`. `a, b = values` can throw it for an array, and not for a tuple. `typeof` of a value of an open type can throw an
+  `ErrorException`, because the value can be a tuple. A loop over a tuple always ends, because no tuple grows.
 
 What stock Julia does, from a run on 2026-12-22, and what the tests compare:
 
