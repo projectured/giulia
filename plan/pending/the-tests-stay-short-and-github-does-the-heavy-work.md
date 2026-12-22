@@ -366,8 +366,8 @@ of the owner.
     exceptions, the short comparison found 2 differences again, and 120 rounds with new seeds found 12. Most are forms that Giulia refuses on purpose, such as
     `requires(x, )`, `32 *==(x)` and an operator as a field. The comparison knows them now. In one text the comparison itself was wrong: the name of a
     keyword in a call can be `Vector`.
-  - **Open:** two faults of the parser that these 120 rounds found, in the head of an `if` or of a `while`. Giulia accepts `if kind"text"` and
-    `if x || abstract type == y`, and Julia refuses both. The seeds 6001, 6010 and 6028 of `reader` showed them on 2026-12-22.
+  - These 120 rounds also found two faults of the parser, in the head of an `if` or of a `while`: Giulia accepted `if kind"text"` and
+    `if x || abstract type == y`, and Julia refuses both. Step 6 corrects them.
   - **Room in the budget.** After the merge with the exceptions, all files needed 94.3 %, and 100.4 % in a run that builds the server again, so such a run did not
     pass. In `ExplanationTest`, one test started a server with the whole compiler, for 5.4 % of the budget: a change without an effect in many functions
     of the compiler is in no report. It is a random comparison of its own now, `harmless`, and each round changes other functions.
@@ -389,6 +389,19 @@ of the owner.
   *Done when* measure 6 holds for each kind.
 - [ ] **Step 6: the night run.** `night.yml` with a job for each kind, the seed of the night, the issue, and the report of the faults. The
   rules of section 8 go into `CLAUDE.md` and into the testing guide.
+  *What changed (2026-12-22):*
+  - `night.yml` starts at 01:17 UTC, and by hand with a kind, a count and a seed. Its first job reads the kinds with the new command
+    `run-comparisons.jl kinds`, so a new kind needs no change of the workflow. Each kind and the faults have a job of their own.
+  - The seed of a night is its date and four zeros, so two nights never do the same work. A round can take 360 s there, because the runner is slower.
+  - The rounds stop after 50 minutes and the job after 60, so a run that takes too long still gives its issue.
+  - `.github/report-night-fault.sh` opens the issue with the label `night`, or adds a comment to the open issue of the kind. Only its step gets the
+    token that can write issues. With a false `gh`, it did the correct thing in three cases: no open issue, an open issue, and a run over the time.
+  - A fault in the compiler that no test finds opens no issue. It is in the summary of the run.
+  - The two open faults of the parser of step 5 are corrected: Giulia refuses `if kind"text"` and `if x || abstract type == y` now, as Julia does. The seeds
+    6001, 6010 and 6028 of `reader` give no difference.
+  - [Decision 130](../../documentation/design/architecture-decisions.md#130-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work) has
+    the budget, the two counts and the night.
+  - GitHub starts a workflow by hand only when its file is on `main`. So measures 7 and 8 come after the land.
   *Done when* measures 7 and 8 hold. Then this plan moves to `plan/done/`.
 
 ## 10. The proof and the measures
