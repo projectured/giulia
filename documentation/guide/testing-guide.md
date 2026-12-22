@@ -149,7 +149,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia | the checker, the machine code |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
-| `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
+| `questions` | 500 edits, of which some make and break cycles of calls: each kept answer is equal to a new one | the questions of the compiler, what an answer reads, the facts of a method |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |
 | `loads` | 200 edits: the files for git give the same program again, whatever program was there before | `save`, `load`, the files of a program |
@@ -232,7 +232,7 @@ or when a measure finds a fault in the work of the server, such as a rename that
 ### Before a land
 
 The exact run is the guard of the numbers before a land, as the test files are the guard of the results
-([decision 121](../design/architecture-decisions.md#121-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
+([decision 122](../design/architecture-decisions.md#122-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
 
 1. Run `julia --project test/run-measures.jl exact` in a job with 8 cores. It takes about 90 s.
 2. If a value is better than its record by more than the step, write the new record: `run-measures.jl record <measure>`. Then the gain stays.

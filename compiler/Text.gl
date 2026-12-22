@@ -111,7 +111,58 @@ function is_before(text::String, other::String)
     return ncodeunits(text) < ncodeunits(other)
 end
 
+const SHORT_LIST_SIZE = 16
+
+# Put texts into the order of their bytes. A long list is sorted by merges of its sorted parts, each two times as long as the ones before, so
+# the count of comparisons grows little faster than the list.
 function sort_texts!(texts::Vector{String})
+    count = length(texts)
+    if count <= SHORT_LIST_SIZE
+        sort_short_list!(texts)
+        return
+    end
+    source = texts
+    target = copy(texts)
+    is_in_texts = true                       # whether `source` is `texts`
+    width = 1
+    while width < count
+        start = 1
+        while start <= count
+            middle = start + width
+            if middle > count + 1
+                middle = count + 1
+            end
+            stop = middle + width
+            if stop > count + 1
+                stop = count + 1
+            end
+            left = start
+            right = middle
+            for place in start:(stop - 1)
+                if left < middle && (right >= stop || !is_before(source[right], source[left]))
+                    target[place] = source[left]
+                    left = left + 1
+                else
+                    target[place] = source[right]
+                    right = right + 1
+                end
+            end
+            start = stop
+        end
+        other = source
+        source = target
+        target = other
+        is_in_texts = !is_in_texts
+        width = width * 2
+    end
+    if !is_in_texts
+        for index in 1:count
+            texts[index] = source[index]
+        end
+    end
+end
+
+function sort_short_list!(texts::Vector{String})
     for index in 2:length(texts)
         text = texts[index]
         place = index

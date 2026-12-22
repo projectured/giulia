@@ -1,7 +1,7 @@
 # The system is as good as Julia, and a guard keeps each gain
 
-> **Status (2026-12-20):** written after a discussion with the owner, who made decisions 1 to 3 of section 2 on 2026-12-20. Approved by the
-> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 and 2 are done (sections 15 and 16). Step 3 waits for its quiet run (section 17). Step 4 waits for the word of the owner about the pauses of the search (section 18). The decisions that section 2 marks as
+> **Status (2026-12-22):** written after a discussion with the owner, who made decisions 1 to 3 of section 2 on 2026-12-20. Approved by the
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 to 3 are done (sections 15 to 17). Steps 4 and 5 are in work (sections 18 and 19). The decisions that section 2 marks as
 > proposals are the assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -231,10 +231,10 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   made rows.
   *Done when* `exact` and `times` give each of these rows a number for the server in the language, and the limits that do not hold have their
   reason. **Done 2026-12-20, section 16.**
-- [ ] **Step 3: the programs.** The ten programs of section 6 and the compiler, with a test that compares the number of each program with
+- [x] **Step 3: the programs.** The ten programs of section 6 and the compiler, with a test that compares the number of each program with
   stock Julia, and their rows.
   *Done when* this plan has the first table of Giulia against stock Julia, for the time and for the memory, from a quiet run.
-  The programs, the test and the rows are done (section 17); the quiet run is open.
+  **Done 2026-12-21, section 17,** with the table of the quiet run in 17.4.
 - [ ] **Step 4: the other measures of section 5:** the compiler, the disk, the start, the pauses of the search, the server without a request,
   the use of the cores, and the work on Giulia itself.
   *Done when* each cell of the table in section 5 has its rows, and no document says "nobody measured" about one of them.
@@ -243,7 +243,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 5: the guard before each land.** The rule in `CLAUDE.md` and in the testing guide, and the proof of section 11.
   *Done when* measures 1 to 3 hold.
   In work (section 19): the counted server of an exact run has fixed addresses, and an exact run runs three groups at a time. The rule is in
-  `CLAUDE.md` and in the testing guide, with decisions 121 and 122 and the requirement `GR-KEPT-GAIN`. The proof of measures 2 and 3 is open.
+  `CLAUDE.md` and in the testing guide, with decisions 122 and 123 and the requirement `GR-KEPT-GAIN`. The proof of measures 2 and 3 is open.
 - [ ] **Step 6: the guard of each day.** The timer, the wait for a quiet machine, the finding and the report.
   *Done when* measures 4 to 6 hold, and the history has five quiet runs.
 - [ ] **Step 7: the rounds to the target.** Rounds by section 9, until each limit holds or has a reason with the word of the owner, and each
@@ -561,6 +561,33 @@ memory of the work, Giulia against Julia:
   3.11, `GrownArray.gl` 1.65, `Fannkuch.gl` 1.73. So a ratio of the processor time is true only from a quiet run, and the wait for it starts
   only after 02:00.
 
+### 17.4 The first table from a quiet run
+
+The run of 2026-12-21 at 02:00 on commit 4485ef2 had a load of 0.3 at its start and 1.3 at its end, and took 479 s on 4 cores. A ratio is
+Giulia against stock Julia, and a memory below 1,024 kB counts as 1,024 kB in it.
+
+| Program | Processor time of a round in Giulia, µs | in Julia, µs | Ratio | Memory of the work in Giulia, kB | in Julia, kB | Ratio |
+|---|---|---|---|---|---|---|
+| `Fibonacci.gl` | 18.81 | 26.55 | 0.709 | 0 | 0 | 1 |
+| `BinaryTree.gl` | 412.8 | 952.8 | 0.433 | 268,400 | 7,480 | 35.88 |
+| `Quicksort.gl` | 264.7 | 228.4 | 1.159 | 0 | 0 | 1 |
+| `Mandelbrot.gl` | 129.3 | 105.9 | 1.221 | 0 | 112 | 1 |
+| `Bodies.gl` | 19.44 | 19.3 | 1.007 | 21,452 | 0 | 20.95 |
+| `Fannkuch.gl` | 87.11 | 60.29 | 1.445 | 2,508 | 3,944 | 0.636 |
+| `MatrixProduct.gl` | 22.19 | 18.41 | 1.205 | 0 | 0 | 1 |
+| `GrownArray.gl` | 102.4 | 36.7 | 2.789 | 266,444 | 20,164 | 13.21 |
+| `TextWork.gl` | 32.61 | 68.72 | 0.474 | 265,936 | 14,300 | 18.6 |
+| `Shapes.gl` | 5.48 | 1.74 | 3.147 | 265,676 | 8,488 | 31.3 |
+| `CompilerRounds.gl` | 357,044 | 622,351 | 0.574 | 311,564 | 37,520 | 8.304 |
+
+- **The time:** 4 of the 11 programs need less processor time than in Julia, and the compiler needs 0.574 times that of Julia. `Bodies.gl` is
+  equal. `Shapes.gl` and `GrownArray.gl` are the slowest, with 3.147 and 2.789, and the other four need 1.16 to 1.45 times the time of Julia.
+- **The memory:** 6 programs are over the limit. In five of them, the first search starts only after 256 MB of pages. `Bodies.gl` needs 21 MB
+  without a search, and its cause is not known.
+- **The check of the rule failed once.** A round of `Shapes.gl` had 116,458 instructions from R to 2R and 118,265 from 2R to 4R, which is
+  1.55 % more. A run of the times has random addresses, and 17.1 says what they do to `Shapes.gl`. So the run ended with exit code 1 without a
+  fault of the system. Step 6 needs the check of the rule with fixed addresses, or each quiet run can give a false finding.
+
 ## 18. What step 4 gave
 
 The table has 205 rows. Each cell of section 5 has its rows, but for the longest pause of a search for free memory (18.4).
@@ -649,9 +676,9 @@ so it waits for the word of the owner. The other rows of step 4 are done.
 - **An exact run runs three groups at a time.** A whole exact run took 173 s on 8 cores at a load of 3 to 8 with one group at a time, and
   91 s at a load of 7 to 9 with three. A run of the times keeps one group at a time.
 - **The rule before a land** is in `CLAUDE.md` and in the section "Before a land" of the testing guide.
-- **The proposals of section 2 became two decisions:** 121 for the table, the kinds, the record, the history and the measures of each plan
-  (P2, P3, P4, P7, P11), and 122 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
-  their decision with steps 6 and 7, which build them. The numbers 117 to 120 are in use on other branches, so the decisions start at 121.
+- **The proposals of section 2 became two decisions:** 122 for the table, the kinds, the record, the history and the measures of each plan
+  (P2, P3, P4, P7, P11), and 123 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
+  their decision with steps 6 and 7, which build them.
 - **The guide of the measures** of section 12 comes with step 6, which adds the findings that it describes.
 
 ### 19.2 The proof, open
@@ -666,3 +693,27 @@ so it waits for the word of the owner. The other rows of step 4 are done.
   an executable; the first search after 320 MB; 8 MB that an executable writes at its start. No run of them started yet.
   [guard-proof-change.py](../../probe/guard-proof-change.py) applies one change, and
   [guard-proof-changes.sh](../../probe/guard-proof-changes.sh) runs the exact run for each one.
+
+### 19.3 The first merge with `main` after the guard
+
+The merge with `main` at 8ff44b4 on 2026-12-22 brought step 1 of
+[the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md). The branch of the measures changes no code of the
+compiler, of the server and of the run process, so the exact run of the merged code measures `main`. It found 28 rows that are worse than their
+record by more than the step, and one that is better: `save` needs 9.7 % fewer instructions. The largest moves:
+
+| Measure, in instructions unless the row says another unit | Record | Merged code | Move |
+|---|---|---|---|
+| an edit that no test reaches, 10,000 functions | 32.2 million | 61.7 million | +91.7 % |
+| the `set` of the edit of one function of the compiler | 16.0 million | 21.9 million | +36.8 % |
+| from the edit to its results, all others reach `wrap` | 89.4 million | 120.7 million | +35.0 % |
+| from the edit to its results, no other reaches `wrap` | 98.5 million | 128.1 million | +30.1 % |
+| `list main position` | 1,963 million | 2,338 million | +19.1 % |
+| `show` of the whole program | 1,123 million | 1,285 million | +14.4 % |
+| a round of the compiler | 5,239 million | 5,738 million | +9.5 % |
+| `load` into an empty store | 28,102 million | 30,599 million | +8.9 % |
+| the compiler compiles its source, largest memory in kB | 303,584 | 325,824 | +7.3 % |
+| the size of the compiler as a file, in bytes | 896,033 | 929,569 | +3.7 % |
+
+- **An edit of a program with 10,000 functions costs about 30 million instructions more,** nearly the same in each kind of edit, and the edit
+  of the small example did not move by more than its step. So this cost grows with the count of functions. Nobody made a profile of it yet.
+- **The new records wait for the word of the owner,** as decision 3 says. The land of the branch waits with them.

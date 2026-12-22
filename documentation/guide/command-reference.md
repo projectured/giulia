@@ -24,6 +24,7 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
 | `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
+| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads its arguments, and whether it has no effect outside of the program, each with its cause; only the server in the language |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
@@ -193,6 +194,7 @@ of an agent.
 | --- | --- |
 | `test`, and the outcomes of a test | [runtime.md](../package/runtime/runtime.md#the-run-of-a-test) |
 | `explain` | [fault-report.md](../package/runtime/fault-report.md) |
+| `explain --facts` | [server.md](../package/server/server.md#the-facts-of-a-method) |
 | `run` | [runtime.md](../package/runtime/runtime.md#a-program-that-runs) |
 | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
 | `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |

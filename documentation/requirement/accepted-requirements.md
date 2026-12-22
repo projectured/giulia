@@ -184,7 +184,7 @@ a condition is data of the store, a field of a thing, and that a method has it.
   broken condition ends the run with a reason that has the names of now
   ([decision 104](../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). A condition only reads: the
   compiler refuses one that can change a value that existed before it, or that can have an effect outside of the program
-  ([decision 105](../design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)).
+  ([decision 105](../design/architecture-decisions.md#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)).
   A run has a safety level from 0 to 2, and each condition has a level of its own: `test`, `explain`, `run`, `start` and `build` take
   `--safety <level>`, and an executable has the texts of its conditions
   ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
@@ -200,15 +200,17 @@ LLVM makes the machine code, and a program is as fast as the same program in Jul
 2026-12-16 as a condition for the compiler in Giulia. The compiler is such a program. When it compiles its own source,
 its code needs 0.6 to 0.7 times the time of Julia; see
 [architecture-decisions.md](../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers).
-The programs of the measure ([decision 122](../design/architecture-decisions.md#122-the-programs-of-the-measure-run-in-giulia-and-in-stock-julia-and-a-round-costs-the-difference-of-two-runs))
+The programs of the measure ([decision 123](../design/architecture-decisions.md#123-the-programs-of-the-measure-run-in-giulia-and-in-stock-julia-and-a-round-costs-the-difference-of-two-runs))
 compare Giulia with stock Julia for eleven kinds of work, and the run of the times of
 [the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) gives each ratio.
+In the quiet run of 2026-12-21, the compiler needs 0.57 times the processor time of Julia, four of the ten other programs
+need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
 
 ### GR-KEPT-GAIN
 
 A measured number does not get worse without a decision. The owner approved this requirement with the plan of the measures on 2026-12-20. A
 number that a change makes worse needs the word of the owner and a reason in its row of the table
-([decision 121](../design/architecture-decisions.md#121-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
+([decision 122](../design/architecture-decisions.md#122-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
 The exact run before each land keeps the exact numbers. The run of the times of each day, which keeps the times, is open.
 
 ### GR-C-LIBRARIES

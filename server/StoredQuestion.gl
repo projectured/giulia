@@ -1,6 +1,6 @@
 # The questions of a program in the store. `compiler/NoStore.gl` has the same functions for a program without one.
 
-const KIND_ROOM = 32                         # the number of a question in the store is that of its name, times this, and its kind
+const KIND_ROOM = 64                         # the number of a question in the store is that of its name, times this, and its kind
 
 # A state of a question in the store: its record and its answer.
 struct StoredState

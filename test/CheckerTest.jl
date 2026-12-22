@@ -286,6 +286,18 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Dict("f(Int)" => [(2, "`requires` needs Bool, a gives Int")], "g()" => "f(Int)")
     end
 
+    @testset "no fact takes a declaration" begin
+        @test find_check_errors("function f(a::Int)\n requires(a > 0)\n declares(terminates, decreases = a)\n return a\nend") ==
+              Dict("f(Int)" => [(3, "`terminates` is no fact that a method can declare")])
+        # An error of a declaration is an error of its method, and a caller is blocked. Each declaration has its error.
+        @test find_check_errors("function f(a::Int)\n declares(reads_only)\n declares(pure)\n return a\nend\nfunction g()\n return f(1)\nend") ==
+              Dict("f(Int)" => [(2, "`reads_only` is no fact that a method can declare"), (3, "`pure` is no fact that a method can declare")], "g()" => "f(Int)")
+        # A value of a declaration is an expression with its own errors.
+        @test find_check_errors("function f(a::Int)\n declares(terminates, decreases = a + true, bound = missing_name)\n return a\nend") ==
+              Dict("f(Int)" => [(2, "`terminates` is no fact that a method can declare"), (2, "`+` needs two numbers of one type, it gets Int and Bool"),
+                                (2, "there is no variable or constant missing_name")])
+    end
+
     @testset "a condition only reads" begin
         values, lists = "values::Vector{Int}", "lists::Vector{Vector{Int}}"
         add_zero = "function add_zero!(values::Vector{Int})\n push!(values, 0)\n return true\nend\n"
@@ -353,13 +365,16 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function broken!(values::Vector{Int})\n push!(values, true)\n return true\nend\n" *
                                 "function f(values::Vector{Int})\n requires(broken!(values))\n return 1\nend") ==
               Dict("broken!(Vector{Int})" => [(2, "this array needs Int, the value gives Bool")], "f(Vector{Int})" => "broken!(Vector{Int})")
-        # A condition that reaches its own method makes the method call itself, so the method needs a written result type.
+        # A condition can reach its own method. The rule reads the facts after the check of the bodies, so the method needs no written result type for it.
         through_condition = "function a(values::Vector{Int})::Bool\n push!(values, 0)\n return b(values) > 0\nend\n" *
                             "function b(values::Vector{Int})\n requires(a(values))\n return 1\nend\n"
-        @test find_check_errors(through_condition) ==
-              Dict("a(Vector{Int})" => "b(Vector{Int})", "b(Vector{Int})" => [(0, "b(Vector{Int}) calls itself and has no written result type")])
+        @test find_check_errors(through_condition) == Dict("b(Vector{Int})" => [(2, "a `requires` only reads, a(Vector{Int}) can change values")])
         @test find_check_errors(replace(through_condition, "function b(values::Vector{Int})\n" => "function b(values::Vector{Int})::Int\n")) ==
               Dict("b(Vector{Int})" => [(2, "a `requires` only reads, a(Vector{Int}) can change values")])
+        # The types of the two bodies wait for each other only when no one of the two methods has a written result type.
+        @test find_check_errors(replace(through_condition, "::Bool" => "")) ==
+              Dict("a(Vector{Int})" => [(3, "a(Vector{Int}) calls itself through b(Vector{Int}), and none of them has a written result type")],
+                   "b(Vector{Int})" => [(2, "b(Vector{Int}) calls itself through a(Vector{Int}), and none of them has a written result type")])
     end
 
     @testset "a variable has one type" begin

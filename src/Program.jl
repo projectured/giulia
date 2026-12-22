@@ -24,9 +24,9 @@ is_group(content::Content) = content.definition === nothing && is_group_text(con
 compute_hash(text::String) = bytes2hex(sha256(text))
 
 """
-A set of things. Each thing has a long number, such as `~k3f9a2m7qd`, and up to six parts: its name, its place, its content, its short
-number, such as `412`, and the `requires` and the `provides` of a method. `compiler/Thing.gl` describes them. `definitions` holds the definitions
-that the compiler reads, each in its slot: a content with the conditions of its thing.
+A set of things. Each thing has a long number, such as `~k3f9a2m7qd`, and up to seven parts: its name, its place, its content, its short
+number, such as `412`, and the `requires`, the `provides` and the `declares` of a method. `compiler/Thing.gl` describes them. `definitions` holds
+the definitions that the compiler reads, each in its slot: a content with the side parts of its thing.
 
 A program that comes directly from a text has only `definitions`, with the names of the text.
 """
@@ -38,9 +38,10 @@ struct Program
     short_numbers::Dict{String,String}
     requires::Dict{String,String}
     provides::Dict{String,String}
+    declares::Dict{String,String}
 end
 
-Program(definitions::Dict{String,Definition}) = Program(definitions, Dict(), Dict(), Dict(), Dict(), Dict(), Dict())
+Program(definitions::Dict{String,Definition}) = Program(definitions, Dict(), Dict(), Dict(), Dict(), Dict(), Dict(), Dict())
 
 """
 Make a program from definitions, or from a text.
@@ -50,14 +51,15 @@ make_program(definitions::Vector{Definition}) =
 make_program(text::String) = make_program(read_definitions(text))
 
 const PART_NAME, PART_PLACE, PART_CONTENT, PART_SHORT_NUMBER = Compiler.PART_NAME, Compiler.PART_PLACE, Compiler.PART_CONTENT, Compiler.PART_SHORT_NUMBER
-const PART_REQUIRES, PART_PROVIDES = Compiler.PART_REQUIRES, Compiler.PART_PROVIDES
-const PARTS = (PART_NAME, PART_PLACE, PART_CONTENT, PART_SHORT_NUMBER, PART_REQUIRES, PART_PROVIDES)
-const TEXT_PARTS = (PART_NAME, PART_PLACE, PART_SHORT_NUMBER, PART_REQUIRES, PART_PROVIDES)
-const DEFINITION_PARTS = (PART_CONTENT, PART_REQUIRES, PART_PROVIDES)
+const PART_REQUIRES, PART_PROVIDES, PART_DECLARES = Compiler.PART_REQUIRES, Compiler.PART_PROVIDES, Compiler.PART_DECLARES
+const SIDE_PARTS = (PART_REQUIRES, PART_PROVIDES, PART_DECLARES)
+const PARTS = (PART_NAME, PART_PLACE, PART_CONTENT, PART_SHORT_NUMBER, SIDE_PARTS...)
+const TEXT_PARTS = (PART_NAME, PART_PLACE, PART_SHORT_NUMBER, SIDE_PARTS...)
+const DEFINITION_PARTS = (PART_CONTENT, SIDE_PARTS...)
 
 """
 Another version of one part of a thing, which has the long number `thing`. `version` is the name, the place, the hash of the content, the short number, or
-the text of the conditions. It is `nothing` when the part goes away.
+the text of a side part. It is `nothing` when the part goes away.
 """
 struct PartChange
     thing::String
@@ -69,7 +71,7 @@ get_version(program::Program, thing::String, part::Int) =
     part == PART_CONTENT ? get_hash(get(program.contents, thing, nothing)) : get(get_texts(program, part), thing, nothing)
 get_texts(program::Program, part::Int) =
     part == PART_NAME ? program.names : part == PART_PLACE ? program.places : part == PART_REQUIRES ? program.requires :
-    part == PART_PROVIDES ? program.provides : program.short_numbers
+    part == PART_PROVIDES ? program.provides : part == PART_DECLARES ? program.declares : program.short_numbers
 get_hash(::Nothing) = nothing
 get_hash(content::Content) = content.hash
 
@@ -83,7 +85,7 @@ end
 function find_changed_things(old::Program, new::Program)
     things = Set{String}()
     for (parts, new_parts) in ((old.names, new.names), (old.places, new.places), (old.contents, new.contents), (old.short_numbers, new.short_numbers),
-                               (old.requires, new.requires), (old.provides, new.provides))
+                               (old.requires, new.requires), (old.provides, new.provides), (old.declares, new.declares))
         parts === new_parts && continue
         foreach(((thing, part),) -> is_same_part(get(parts, thing, nothing), part) || push!(things, thing), new_parts)
         foreach(thing -> haskey(new_parts, thing) || push!(things, thing), keys(parts))
@@ -97,9 +99,10 @@ is_same_part(part::Content, other::Content) = part === other || part.hash == oth
 "The program after some changes. `get_content` gives the content of a change."
 function apply_changes(get_content::Function, program::Program, changes::Vector{PartChange})
     has_part(part) = any(change -> change.part == part, changes)
-    names, places, short_numbers, requires, provides = map(part -> has_part(part) ? copy(get_texts(program, part)) : get_texts(program, part), TEXT_PARTS)
+    names, places, short_numbers, requires, provides, declares =
+        map(part -> has_part(part) ? copy(get_texts(program, part)) : get_texts(program, part), TEXT_PARTS)
     any(has_part, DEFINITION_PARTS) ||
-        return change_parts!(Program(program.definitions, names, places, program.contents, short_numbers, requires, provides), changes)
+        return change_parts!(Program(program.definitions, names, places, program.contents, short_numbers, requires, provides, declares), changes)
     definitions, contents = copy(program.definitions), copy(program.contents)
     things = unique(change.thing for change in changes if change.part in DEFINITION_PARTS)
     # A slot can go from one thing to another one, so each old definition goes away first.
@@ -112,7 +115,7 @@ function apply_changes(get_content::Function, program::Program, changes::Vector{
         delete!(contents, change.thing)
         change.version === nothing || (contents[change.thing] = get_content(change))
     end
-    new = change_parts!(Program(definitions, names, places, contents, short_numbers, requires, provides), changes)
+    new = change_parts!(Program(definitions, names, places, contents, short_numbers, requires, provides, declares), changes)
     for thing in things
         content = get(contents, thing, nothing)
         content === nothing || content.definition === nothing || (definitions[get_slot(content.definition)] = get_definition(new, thing))
@@ -120,13 +123,16 @@ function apply_changes(get_content::Function, program::Program, changes::Vector{
     return new
 end
 
-"The definition of a thing that the compiler reads: its content with its conditions."
+"The definition of a thing that the compiler reads: its content with its side parts."
 function get_definition(program::Program, thing::String)
     content = program.contents[thing]
-    requires, provides = get(program.requires, thing, ""), get(program.provides, thing, "")
-    isempty(requires) && isempty(provides) && return content.definition
-    return only(read_definitions(join_definition(content.text, requires, provides)))
+    side_parts = get_side_parts(program, thing)
+    all(isempty, side_parts) && return content.definition
+    return only(read_definitions(join_definition(content.text, side_parts...)))
 end
+
+"The `requires`, the `provides` and the `declares` of a thing. A part that the thing does not have is the text \"\"."
+get_side_parts(program::Program, thing::String) = map(part -> get(get_texts(program, part), thing, ""), SIDE_PARTS)
 
 # Change the parts that are texts. They are copies.
 function change_parts!(program::Program, changes::Vector{PartChange})
