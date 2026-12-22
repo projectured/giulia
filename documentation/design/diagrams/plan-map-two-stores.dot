@@ -1,4 +1,4 @@
-// The steps of the copy between two stores, of the small merge and of the common program of a team, and stage 10 of the roadmap.
+// The steps of the copy between two stores, of the small merge, of the common program of a team, and of the test results.
 digraph plan_map_two_stores {
   rankdir=TB;
   graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
@@ -13,6 +13,7 @@ digraph plan_map_two_stores {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   M1 [label="Small merge 1 · the probe\n(can start now)", group=M];
   T1 [label="Team 1 · the probe\n(can start now)", group=T];
+  R1 [label="Results 1 · the probe\n(can start now)", group=R];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
@@ -31,10 +32,10 @@ digraph plan_map_two_stores {
   T4 [label="Team 4 · the shared\nbranches", group=T];
   T5 [label="Team 5 · the request\nfor a move", group=T];
   T6 [label="Team 6 · proof\n(end of stage 8)", group=T];
-
-  // a stage of the roadmap without a plan
-  node [style="rounded,filled,dashed", fillcolor="#ffffff", color="#777777"];
-  S10 [label="Stage 10 · the results\ngo with a version\n(no plan yet)"];
+  R2 [label="Results 2 · a test\nruns again", group=R];
+  R3 [label="Results 3 · the key\nof a result", group=R];
+  R4 [label="Results 4 · the results\nin a copy", group=R];
+  R5 [label="Results 5 · proof\n(end of stage 10)", group=R];
 
   // a step that another picture shows
   node [style="filled", fillcolor="#ffffff", color="#bbbbbb", fontcolor="#666666"];
@@ -49,6 +50,7 @@ digraph plan_map_two_stores {
   M1 -> M2 -> M3 -> M4 -> M5 -> M6;
   K6 -> M4 [style=dashed];
   V4 -> M6;
-  V6 -> S10;
-  T6 -> S10 [style=dashed];
+  R1 -> R2 -> R3 -> R4 -> R5;
+  V4 -> R4;
+  V5 -> R5;
 }

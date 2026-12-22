@@ -308,8 +308,8 @@ functions where the row names none.
 
 - **The branches that a store shares, and the request for a move of a branch.** They are stage 8 of the roadmap, which has
   [a plan of its own](a-team-has-a-common-program.md).
-- **A part of a program, and the results of another store.** They are stages 9 and 10. Stage 9 has
-  [a plan of its own](a-merge-brings-single-definitions.md).
+- **A part of a program, and the results of another store.** They are stages 9 and 10, and each has a plan of its own:
+  [the small merge](a-merge-brings-single-definitions.md) and [the test results](the-test-results-go-with-a-version.md).
 - **A way to forget the versions that another store no longer builds on,** and a store that is gone. The rows of `known` only grow in this plan.
 - **A file as the way of a copy.** The stream has a form with a number, so a file can carry it. No command of this plan reads or writes one.
 - **The name of a version as an argument of a command.** A command names a branch, or a branch of another store.

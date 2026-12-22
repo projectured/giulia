@@ -1,6 +1,6 @@
 # A team has a common program
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). Proposal 15 came after the approval and waits for the owner. No step started. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 15 (section 2). No step started. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
 > with many agents. Step 4 waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
 
 ## 1. The goal
@@ -37,7 +37,7 @@ These decisions of [the roadmap](the-roadmap.md) also bind this plan: a branch h
 reaches another one through its command `giulia`, with `ssh` for another computer (25). Decision A changes proposal 20 of the roadmap, in which the member
 makes the merge and asks again.
 
-All other choices are proposals of the assistant. The owner approved proposals 1 to 14 with the plan on 2026-12-22.
+All other choices are proposals of the assistant. The owner approved proposals 1 to 14 with the plan on 2026-12-22, and proposal 15 on the same day.
 
 | | Proposal | Rejected |
 |---|---|---|
@@ -55,7 +55,7 @@ All other choices are proposals of the assistant. The owner approved proposals 1
 | 12 | **A member can make a branch in the store of the team,** when this store allows it. The computers of two members often can not reach each other, so they show their work to each other there. | Only the store of the team makes branches. Each member then needs a person at that computer. |
 | 13 | **The options of `merge` go with the request:** the text that decides a conflict, the things to remove, and the options of [a small merge](a-merge-brings-single-definitions.md). | A command of its own, such as `propose`. It does what `merge` does, with a second set of rules. |
 | 14 | **Only the server in the language gets this plan.** | Both servers. The server in Julia goes away. |
-| 15 | **A copy gives the data of a version only when a shared branch was made from it.** Of each other version that stage 7 sends, it gives only the name and the origins (section 3.5). *Not approved yet.* | All versions that two other stores have, as stage 7 sends them. A member then gets half-done work of another member. Also rejected: no word about such a version. A merge then starts from a wrong version and does not know it. |
+| 15 | **A copy gives the data of a version only when a shared branch was made from it.** Of each other version that stage 7 sends, it gives only the name and the origins (section 3.5). | All versions that two other stores have, as stage 7 sends them. A member then gets half-done work of another member. Also rejected: no word about such a version. A merge then starts from a wrong version and does not know it. |
 
 ## 3. The design
 
@@ -179,7 +179,7 @@ The commits wait, and `giulia branches` names the file.
 - **When the data of the start is missing,** the merge is refused. The answer names the version and the stores that have it.
 - **A version of a refused request** stays in the store of the team, and no other member gets its data.
 
-**A model tested this rule** on 2026-12-22, after the approval of the plan. It is [the model of stage 7](../../probe/two-stores-model.jl) with hidden branches and with requests
+**A model tested this rule** on 2026-12-22. It is [the model of stage 7](../../probe/two-stores-model.jl) with hidden branches and with requests
 for a move. The table has 10,000 histories with three stores for each rule:
 
 | What a copy gives | Merges | Wrong starts | Versions that a member got and nobody shared | Merges without the data of their start |
@@ -350,4 +350,4 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A change that a person makes in git, as a move without a command.** `giulia load` and `giulia merge` stay the way back.
 - **A message to the members** when the common program moves. A member copies when they want the newest version.
 - **A condition that is a function of the program.**
-- **The results of the store of the team in the store of a member.** This is stage 10.
+- **The results of the store of the team in the store of a member.** This is stage 10, which has [a plan of its own](the-test-results-go-with-a-version.md).

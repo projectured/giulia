@@ -547,6 +547,28 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                    "b(Vector{Int})" => [(2, "b(Vector{Int}) calls itself through a(Vector{Int}), and none of them has a written result type")])
     end
 
+    @testset "a field of an exception that the language does not have gives an error" begin
+        read_field(type, field) = "function f(x::Any)\n x isa $type || return 0\n y = x.$field\n return 1\nend"
+        tuple = "is not in the language yet, because it is a tuple: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+        value = "is not in the language yet, because it is for a function as a value: step 3 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+        for (type, field, reason) in [("BoundsError", "i", tuple), ("InexactError", "args", tuple), ("MethodError", "args", tuple), ("MethodError", "f", value),
+                                      ("MethodError", "world", value)]
+            @test find_check_errors(read_field(type, field)) == Dict("f(Any)" => [(3, "the field $field of $type $reason")])
+        end
+        for (type, field) in ["BoundsError" => "a", "InexactError" => "func", "StringIndexError" => "index", "DomainError" => "val", "DomainError" => "msg",
+                              "ArgumentError" => "msg", "UndefKeywordError" => "var", "ConditionError" => "kind", "ConditionError" => "value"]
+            @test isempty(find_check_errors(read_field(type, field)))
+        end
+        condition = "is not for a program: it names the broken condition for the reason of the run"
+        @test find_check_errors(read_field("ConditionError", "condition")) == Dict("f(Any)" => [(3, "the field condition of ConditionError $condition")])
+        @test find_check_errors("function f()\n throw(ConditionError(:requires, 1))\nend") ==
+              Dict("f()" => [(2, "ConditionError takes no values yet: the field condition $condition")])
+        for (call, field, reason) in [("BoundsError([1], 2)", "i", tuple), ("InexactError(:Int8, 300)", "args", tuple), ("MethodError(1, 2)", "f", value)]
+            type = first(split(call, '('))
+            @test find_check_errors("function f()\n throw($call)\nend") == Dict("f()" => [(2, "$type takes no values yet: the field $field $reason")])
+        end
+    end
+
     @testset "a variable has one type" begin
         @test find_check_errors("function f()\n x = 1\n x = true\n return x\nend") == Dict("f()" => [(3, "x is Int, the value gives Bool")])
         @test find_check_errors("function f(x::Int)\n x = x < 1\n return x\nend") == Dict("f(Int)" => [(2, "x is Int, the value gives Bool")])

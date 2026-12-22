@@ -64,7 +64,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
   code, such as `function draw(text::String, size::Int) color = 0; return draw(text; color = color, size = size) end`, which the compiler
   makes from the definition. When a value has another type than its keyword, the caller selects the slot with the declared types, and its
   code makes a box as for each other call. A keyword without a default value that a call does not give is an error at the call, and the
-  small code of `draw(String)` then calls `error`. No caller holds a copy of a small code or of a body, so a new default value or a new
+  small code of `draw(String)` then throws an `UndefKeywordError`. No caller holds a copy of a small code or of a body, so a new default value or a new
   keyword changes only these codes ([decision 57](../../design/architecture-decisions.md#57-a-small-code-fills-in-the-keywords-that-a-caller-does-not-give)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
   The text of this block has the version of the library, so a new library gives it another key.
@@ -268,8 +268,29 @@ leaves them, and in a handler of its own, which keeps the exception, runs the co
 exception that its `catch` took, which the code keeps in the frame.
 
 `error(text)` makes an `ErrorException` with the text, and calls `throw`, as `throw(value)` does with its value in a box. Without a handler,
-`throw` ends the run, and the type of the exception gives the reason: the text of an `ErrorException`, and the print of another value. The
-search for free memory keeps the exception of the machine alive.
+`throw` ends the run, and the type of the exception and its fields give the reason: the text of an `ErrorException`, the reason of the fault for
+an exception of a fault, and the print of another value. The search for free memory keeps the exception of the machine alive.
+
+A fault of the language is an exception too ([decision 50](../../design/architecture-decisions.md#50-a-fault-is-an-exception)). A check makes no value.
+It gives the kind of the fault and two numbers to the entry `stop`, whether a `try` waits or not:
+
+```text
+the check of numbers[6]       stop(FAULT_INDEX, 6, the address of numbers)
+no `try` waits                the run ends, and the numbers give the reason
+a `try` waits                 the machine keeps the kind and the numbers, and continues at the handler
+the code of the `catch`       take_exception(table, types) makes BoundsError(numbers, 6), or gives the value of a `throw` as it is
+```
+
+`types` is a constant of the function with the `try`: the numbers of the exception types and of the types of their fields. So only such a function
+needs these types, and a program without a `try` holds none of them. The limits of the language and a broken declaration end the
+run also when a `try` waits: `is_exception` of [Machine.c](../../../runtime/Machine.c) and `get_exception_type` of
+[Condition.gl](../../../compiler/Condition.gl) have the list.
+
+A broken `provides` gives `stop` the address of the result as a value of an open type, so the code makes a box for a number and for a struct that can
+not change. The box is in the memory of the run, so it lives on after the jump out of the method. A `ConditionError` has a third field with the first number of the
+fault: the slot of the method and the place of the condition. The run needs it for the reason of a `rethrow()`. The compiler refuses to read it,
+and no print, `objectid` or report shows it, because two stores give one method different slots (`count_shown_fields` of
+[Type.gl](../../../compiler/Type.gl)).
 
 ## The code for two machines
 

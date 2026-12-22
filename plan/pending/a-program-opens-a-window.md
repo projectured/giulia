@@ -24,9 +24,6 @@ This plan answers one question:
 | the memory of C | `unsafe_load`, `unsafe_store!`, `unsafe_string`, and structs with the layout of C | 3 |
 | a place for a result of C | `Ref{Cint}(0)` and `Ref(Rect(0, 0, 40, 30))` as arguments of C | 4 |
 
-Stage 3 of [the roadmap](the-roadmap.md#54-the-run-process) moves parts of the run process from C to Giulia, and it needs reads and writes of raw memory
-too. Steps 2 and 3 give them.
-
 ## 2. What is decided
 
 The owner decided the goal, and agreed on 2026-12-22 to a plan with two parts: the forms of Julia for addresses and for the types of C, and the program of
@@ -252,8 +249,8 @@ If a limit does not hold, the report names the cause, and the owner decides how 
 - **C code that calls Giulia,** `@cfunction`. It is in step 4 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md). The two uses of the editor are a
   filter for the recording of its calls and code for macOS.
 - **A window that answers while an instance waits for a request.** This needs a task, step 2 of the same plan.
-- **A window in an instance with a backup.** Section 3 has the fault. [The plan of the update](a-live-program-takes-a-changed-struct.md) looks at it in part 3 of its
-  step 1, and its option `--restore` makes the window again. Until then, `--no-backup` is the way.
+- **A window in an instance with a backup.** Section 3 has the fault. [The plan of the update](a-live-program-takes-a-changed-struct.md) has the way since its
+  step 1: the program closes its window before the copy, and the process that continues opens it again, with the options `--close` and `--open`. Until then, `--no-backup` is the way.
 - **Numbers such as `0x20` and constants such as `32 | 4`.** They are no part of C. The converter of the port can write the number with its type.
 - **The change of a number to the type of an argument of C,** as in `ccall(..., (Cint,), 4)`. Julia does it, and Giulia asks for `Cint(4)`. The converter
   can write it.

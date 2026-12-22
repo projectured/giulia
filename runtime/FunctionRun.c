@@ -20,6 +20,7 @@ typedef struct {
     int64_t caller_offset;              // the code that calls a function with a text that gives a text
     int64_t time_limit;                 // in microseconds of processor time
     int64_t memory_limit;               // in bytes
+    int64_t text_type;                  // the number of the type of the arguments
 } RequestHeader;
 
 static RequestHeader header;
@@ -61,7 +62,10 @@ void run_functions(const char *code_path) {
     prepare_calls(header.memory_limit);
     for (int64_t index = 0; index < header.call_count; index++) {
         int64_t slot = read_number();
-        Text *argument = read_text();
+        int64_t size = read_number();
+        Text *argument = allocate_object(header.text_type, sizeof *argument + size + 1);
+        argument->count = size;
+        read_request(argument->bytes, size);
         if (slot < 1 || slot > program.slot_count || !program.table[slot]) fail("a function has no code");
         pid_t process = fork();
         if (process < 0) fail("cannot make a copy of the process");
@@ -70,6 +74,6 @@ void run_functions(const char *code_path) {
         if (waitpid(process, &status, 0) < 0) fail("cannot wait for a call");
         if (WIFSIGNALED(status)) write_answer(CRASHED, WTERMSIG(status), NULL, "", 0);
         else if (WEXITSTATUS(status) != 0) fail("a copy could not call its function");
-        free(argument);
+        free_object(argument);
     }
 }

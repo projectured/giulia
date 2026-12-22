@@ -2,7 +2,7 @@
 # `search-memory.c` puts them into its memory and searches them.
 #
 # Run in the folder of projectured-julia, with the compiled packages:
-#   julia --startup-file=no --compiled-modules=existing --project=environment/all <path>/write-live-values.jl <folder for the files>
+#   julia --startup-file=no --compiled-modules=existing --project=environment/all <path>/write-live-values.jl <folder for the files> [<count of the other documents, 50>]
 # It needs about half a minute and 3 GB of memory.
 #
 # The walk starts at the open documents with their prints, and reads the memory of each value, as the collector of Julia does. Types,
@@ -14,7 +14,7 @@
 # A file holds, as numbers of 4 bytes: the count of the types, of the values, of the pointers and of the roots; for each type its kind,
 # its size, its count of pointers, and their places in words; for each value its type, its count of elements, and its age (bit 0: new,
 # bit 1: a constant that the package file holds, bit 2: made by the last key); the pointers of all values, as numbers of values; and the numbers of the values in the order of
-# their addresses in Julia.
+# their addresses in Julia. A second file, `<name>.types`, has one line for each type: its count of values, its memory in bytes, and its name in Julia.
 include("editor-codes.jl")
 
 const STRUCT, ELEMENTS, TEXT, WEAK = 0, 1, 2, 3
@@ -112,6 +112,13 @@ function write_graph(path, graph, root_count, old, before_last)
         write(file, reinterpret(UInt32, graph.pointers)); write(file, UInt32.(sortperm(graph.addresses)))
     end
 end
+function write_types(path, graph)
+    memory = zeros(Int, length(graph.types)); counts = zero(memory)
+    for v in eachindex(graph.sizes); t = graph.value_types[v]; memory[t] += get_memory(graph, v); counts[t] += 1; end
+    open(path, "w") do file
+        for t in eachindex(graph.types); println(file, counts[t], '\t', memory[t], '\t', graph.types[t].type); end
+    end
+end
 
 find_numbers(roots) = walk!(Graph(), roots).numbers
 function measure_state(name, roots, hosts, key_count)
@@ -120,6 +127,7 @@ function measure_state(name, roots, hosts, key_count)
     before_last = find_numbers(roots); foreach(press_key!, hosts)
     graph = walk!(Graph(), roots)
     report(name, graph, old, before_last); write_graph(joinpath(ARGS[1], name * ".values"), graph, length(roots), old, before_last)
+    write_types(joinpath(ARGS[1], name * ".types"), graph)
     GC.enable(true)
 end
 
@@ -142,8 +150,9 @@ host = open_json(); for _ in 1:100; press_key!(host); end
 GC.gc(); GC.gc()                                               # `Base.summarysize` follows a weak reference, also to a dead value
 println("the document and its print, as `Base.summarysize` counts: ", to_megabytes(Base.summarysize(host; exclude = NO_DATA)), " MB")
 measure_state("one-document", Any[host], [host], 54)
-others = [open_json() for _ in 1:50]
-measure_state("51-documents", Any[host; others], [host], 54)
+const OTHERS = length(ARGS) > 1 ? parse(Int, ARGS[2]) : 50
+others = [open_json() for _ in 1:OTHERS]
+measure_state(string(OTHERS + 1, "-documents"), Any[host; others], [host], 54)
 others = nothing
 constants = find_constants(); println(length(constants), " constants of the editor")
 measure_state("one-document-with-constants", Any[host; constants], [host], 54)

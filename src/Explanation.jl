@@ -79,7 +79,7 @@ function answer_explanation!(server::Server, branch::String, reference::String)
 end
 
 function describe_outcome(checked::CheckedProgram, result::TestResult)
-    result.outcome == stopped && return (; outcome = string(stopped), reason = describe_run_fault(checked, result.fault))
+    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)...)
     result.outcome == crashed && return (; outcome = string(crashed), result.signal)
     return (; outcome = string(result.outcome))
 end
@@ -124,9 +124,36 @@ const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3
                         "DataType" => 21)
 const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN = 17, 18, 19, 20
 
+"""
+The definitions of the types that the compiler defines, such as `ErrorException`. No program holds them. A field that no program sees has no name,
+and the run process does not show it.
+"""
+function make_defined_types()
+    names = CompilerInJulia.make_names()
+    definitions = Dict{String,Definition}()
+    for number in CompilerInJulia.FIRST_DEFINED_TYPE:CompilerInJulia.LAST_DEFINED_TYPE
+        name = names.texts[number]
+        tree = CompilerInJulia.make_defined_type_tree(names, number)
+        if tree.kind == CompilerInJulia.NODE_ABSTRACT_TYPE
+            definitions[name] = AbstractTypeDefinition(name, "Any", 0, "")
+        else
+            fields = CompilerInJulia.get_fields(tree)
+            shown_count = CompilerInJulia.count_shown_fields(number, length(fields))
+            typed_names = [TypedName(index <= shown_count ? names.texts[field.name] : "", names.texts[only(field.children).name], 0) for (index, field) in enumerate(fields)]
+            definitions[name] = StructDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)], false, typed_names, 0, "")
+        end
+    end
+    return definitions
+end
+
+const DEFINED_TYPES = make_defined_types()
+
+"The definition of a type of a program or of the compiler, or `nothing` for each other type."
+find_type_definition(program::Program, type::String) = get(() -> get(DEFINED_TYPES, type, nothing), program.definitions, type)
+
 "The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
 function get_type_kind(program::Program, type::String)
-    definition = get(program.definitions, type, nothing)
+    definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
     return get(TYPE_KINDS, type, KIND_ARRAY)
@@ -272,7 +299,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
             signature_slots)
     write(io, length(types))
     for type in types
-        definition = get(program.definitions, type, nothing)
+        definition = find_type_definition(program, type)
         kind = get_type_kind(program, type)
         write(io, get_type_number!(type))
         write_text(io, replace(type, r"~\w+" => number -> get(type_names, number, number)))
@@ -294,7 +321,7 @@ function add_type!(types::Vector{String}, program::Program, type::String)
     type in types && return
     push!(types, type)
     startswith(type, "Vector{") && return add_type!(types, program, get_element_type(type))
-    definition = get(program.definitions, type, nothing)
+    definition = find_type_definition(program, type)
     definition isa StructDefinition && foreach(field -> add_type!(types, program, field.type), definition.fields)
     return nothing
 end
@@ -380,7 +407,7 @@ function describe_run(report::RunReport)
         call = first(report.fault_calls.calls)
         # The report has the callers of the call that differs already.
         common = report.state == 1 ? find_common_call(report) : nothing
-        ended = (; reason = describe_end_of_run(program, report.fault, call), call = describe_call(call), expression = get_expression(program, call),
+        ended = (; describe_stop(program.checked, report.fault, describe_end_of_run(program, report.fault, call))..., call = describe_call(call), expression = get_expression(program, call),
                    describe_callers(program, report.fault_calls, something(common, length(report.fault_calls.calls)))...)
         parts = (; parts..., ended)
     end
