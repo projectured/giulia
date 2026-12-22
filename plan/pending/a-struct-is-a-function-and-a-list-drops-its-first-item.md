@@ -1,0 +1,250 @@
+# A struct is a function, and a list drops its first item
+
+> **Status (2026-12-22):** a proposal, not approved. The owner asked for a plan for the two gaps that [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)
+> found. All choices in section 2 are proposals of the assistant. No step is started.
+
+## 1. The goal
+
+The first half of the library for arrays found two forms of Julia that no plan has:
+
+```julia
+index = findfirst(==(name), names)            # refused: `==` with one value
+shown = filter(!isempty, lines)               # refused: `!` of a function
+waiting = popfirst!(queue)                    # moves each item of the queue by one place
+```
+
+- **`==(name)` makes a function** that waits for one more value and compares it with `name`. `!isempty` makes the function that gives the opposite of `isempty`. No program can write them:
+  `==` and `!` are functions of the language, and [rule P1 of the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided) asks for a type of the program in each own method.
+- **`popfirst!` can not be fast in the library.** The language can only take the last item out of an array. So a queue with 10,000 items moves 9,999 of them for each `popfirst!`. A loop that
+  empties a queue with 100 times more items needs 10,000 times as long.
+
+The search for the first gap found a third one below it. In Julia, `==(name)` is a struct with two fields that a program can call. The editor has such structs too, also in its cells:
+
+```julia
+struct AtLeast
+    bound::Int
+end
+function (limit::AtLeast)(value::Int)         # refused: the name of a method is missing
+    return value >= limit.bound
+end
+AtLeast(3)(5)                                 # true in Julia
+```
+
+This plan answers one question:
+
+**Can a struct be a function, so that `==(name)` and `!isempty` are ordinary code of the library, and can a list drop its first item in the same time for each length, so that a program that does neither pays
+nothing?**
+
+| Goal | What this plan gives | Step |
+|---|---|---|
+| a fast queue | `popfirst!(items)` in 1 to 2 ns for each length | 1 |
+| a struct that a program can call | `(limit::AtLeast)(value)`, as in Julia | 2 |
+| the short forms of a test | `==(x)`, `!=(x)`, `<(x)`, `>(x)`, `<=(x)`, `>=(x)`, `isequal(x)`, `!test` and `f ∘ g` | 3 |
+
+The first gap and the second one do not need each other. They are in one plan because each of them alone is small.
+
+## 2. What is proposed
+
+| | Proposal | Rejected |
+|---|---|---|
+| P1 | **A struct is a function when it has a method `(limit::AtLeast)(value)`.** The method belongs to its struct, as a constructor does (section 4). | No such form, and the converter writes a closure in its place. The cells ask such a value for its type, `computation isa _UntrackedValue`, and a closure has no type that a text can name. |
+| P2 | **`==(x)` is a call of a method in the library,** and it gives a struct `Fix2` of the library, as in Julia (section 5). | A closure at each place. Each of the 98 places of the editor then has a type of its own, and a function such as `findfirst` gets one code for each place. **Also rejected:** a type that only the compiler knows. It needs a rule in each part of the system, and P1 makes it needless. |
+| P3 | **Rule P1 of the operations gets two additions:** a comparison with one argument can accept each type, and `Function` counts as a type of the program (section 5). | An own rule for the library. It is a program as each other one ([decision 12 of the values](the-language-gets-the-values-of-julia.md#2-what-is-decided)). |
+| P4 | **`popfirst!` is a function of the language, beside `pop!`.** The start of the array moves, and no item does (section 6). | The items move, with `memmove` in the run process. This needs 33 ns with 1,000 items, but 4,700 ns with 100,000. |
+| P5 | **The dropped memory itself says where the block starts.** An array without a drop stays as it is, with no more memory and no other code. | A fourth number in each array. It costs 8 bytes and one more write for each array of each program. **Also rejected:** the start of the block moves too. A search walks from block to block in a page, so each gap then needs a value that fills it. |
+| P6 | **Items whose size is no multiple of 8 bytes move,** as `Bool`, `UInt8`, `Int32` and `Char`. | One form for all sizes. The number of the dropped items needs 8 bytes, and a dropped `UInt8` has one. A move of 8,000 bytes needs 33 ns. |
+
+## 3. What the editor needs, and what the measures showed
+
+[count-short-functions.jl](../../probe/count-short-functions.jl) read the syntax of the 934 source files of the editor on 2026-12-22:
+
+| Form | Places |
+|---|---|
+| a comparison with one value: `==(x)` / `!=(x)` / `isequal(x)` / `<=(x)`, `>(x)` and `>=(x)` | 98 / 12 / 8 / 6 |
+| `!test` as the first argument of `filter`, `any` and the others | 25 |
+| `f ∘ g` / `in(items)` | 7 / 6 |
+| a struct that is a function | 16 methods, 2 of them in the cells |
+| `popfirst!(items)` / `deleteat!(items, 1)` / `deleteat!(items, 1:n)` | 21 / 10 / 5 |
+
+- **The first half of part 5.2 said "about 190" of the short forms.** That count also took each argument `!flag`, where `flag` is a `Bool`. The right number is 124 comparisons and 25 times `!test`.
+- **One place of the editor reads the parts of the function:** `comparison isa Base.Fix2`, then `comparison.f` and `comparison.x`, in `platform/arrangement/ArrangementProgram.jl`. So the type must have the name
+  and the fields of Julia.
+- **The editor itself has no long queue.** Its largest list with a drop of the first item is the log, with 1,000 entries by default. There, the loop of the library needs about 0.3 us for each new entry. So
+  the fast `popfirst!` is for the programs that come, and for the rule that a function of the library needs at most 1.5 times the time of Julia. Today it needs 990 to 1,520 times as long with 10,000 items.
+
+**The drop.** [drop-first-items.c](../../probe/drop-first-items.c) has the form of section 6, and [drop-first-items.jl](../../probe/drop-first-items.jl) measures stock Julia 1.14. The numbers are ns for one `push!` and one
+drop, the best of 15 runs, on a machine that did other work too:
+
+| Items in the queue | Bytes of an item | Drop in the code of the caller | Drop as a call | All items move | Julia |
+|---|---|---|---|---|---|
+| 10 | 8 / 24 | 1.1 / 1.7 | 7.3 / 7.6 | 3.9 / 4.5 | 0.9 / 1.5 |
+| 1,000 | 8 / 24 | 0.9 / 1.6 | 7.0 / 7.6 | 33 / 86 | 0.8 / 1.6 |
+| 100,000 | 8 / 24 | 1.0 / 2.1 | 7.1 / 8.1 | 4,694 / 19,839 | 0.8 / 1.6 |
+
+- **The drop belongs into the code of the caller,** as the code of `pop!` does. A call costs 6 ns more.
+- **1,200 random series with 3,000 changes each** left each array right, with items of 8 to 32 bytes: its items, the place of its block, and no old value before its start.
+
+## 4. A struct that is a function
+
+```julia
+struct AtLeast
+    bound::Int
+end
+function (limit::AtLeast)(value::Int)
+    return value >= limit.bound
+end
+function count_large(sizes::Vector{Int})
+    return count(AtLeast(3), sizes)
+end
+```
+
+**The text**
+
+- **The name before the type is the value itself,** as an argument that stands first. `(::AtLeast)(value)` has no name, as in Julia.
+- **The type is a struct or an abstract type of the program.** `(shape::Shape)(x)` holds for each struct below `Shape`. A method for `Function`, `Vector{Int}` or `Any` is refused, as rule P1 of the operations asks.
+- **The rest is a method as each other:** default values, keywords, conditions and `declares`. The closures refuse keywords in a call of a value, and this stays so for a struct.
+- **`struct AtLeast <: Function`** is allowed, as in Julia. Only such a struct fits an argument `test::Function`. Each struct with a method fits an argument without a type.
+
+**In the store**
+
+- **The method belongs to its struct,** as a constructor does. A slot has the text of Julia, `(::AtLeast)(Int)`. The constructor keeps `AtLeast(Int)`.
+- **A new name for the struct** changes only its text. `uses AtLeast` finds the methods, and `uses (::AtLeast)(Int)` the calls.
+
+**A call**
+
+- **`limit(5)` is the call of a value** of [the closures](a-call-selects-its-method-when-the-program-runs.md#8-closures-and-functions-as-values), so the text of a call needs nothing new.
+- **When the compiler knows the struct,** it selects the method, and the call is direct. A small method is copied into its caller. This is one more case of a call with exact types.
+- **When it does not know the struct,** the call reads the description of the type, as it does for a closure. The description names an entry for each number of arguments, `called (::AtLeast)(Any)`. This entry selects
+  between the methods, as `called width(Any)` does for a function as a value.
+- **A struct without a fitting method** throws the `MethodError` that a value without a method throws today.
+
+**The other parts of the system** treat the value as the struct that it is: its print, its hash, a comparison, a report of a fault, and an update of an instance. An update needs no rule for its code, because
+the code belongs to a method of the program, and not to a place in a text as that of a closure.
+
+## 5. The short forms
+
+This text goes into the library, in `library/function.gl`:
+
+```julia
+struct Fix2{F,T} <: Function
+    f::F
+    x::T
+end
+function (waiting::Fix2)(value)
+    return waiting.f(value, waiting.x)
+end
+function Base.:(==)(value)
+    return Fix2(==, value)
+end
+
+struct ComposedFunction{O,I} <: Function
+    outer::O
+    inner::I
+end
+function (composed::ComposedFunction)(value)
+    return composed.outer(composed.inner(value))
+end
+function Base.:!(test::Function)
+    return ComposedFunction(!, test)
+end
+```
+
+- **`!=`, `<`, `>`, `<=` and `>=`** have the same method as `==`. `in(items)`, `startswith(text)`, `endswith(text)` and `contains(text)` belong to functions of the library, so they need no rule.
+  `in(items)` gives a closure in the first half of part 5.2, and it gets `Fix2` too. `isequal(x)` is like `==(x)` when [plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) puts
+  `isequal` into the language, and like `in(items)` when it goes into the library.
+- **`f ∘ g` is a function of the library with this name,** as [the library is a program](the-language-gets-the-values-of-julia.md#the-library-is-a-program) says. It gives the same struct as `!test`.
+- **`!(!test)` gives `test` back,** as in Julia: a method of `!` for a `ComposedFunction` looks if its `outer` is `!`.
+- **More than one argument** for the function that `!test` gives waits for `f(items...)`, step 3 of [the values](the-language-gets-the-values-of-julia.md). Until then there is one method for one
+  argument and one for two.
+
+**The two additions to rule P1 of the operations.** The rule says that a method of an operation needs a type of the program, so that no edit changes what `1 + 2` means. Both additions keep this:
+
+1. **A comparison with one argument can accept each type.** The language gives `==(x)` no meaning, so such a method takes no call away. This holds for the six comparisons and `isequal`, and not for `+x`, `-x` and `!x`,
+   which the language has.
+2. **`Function` counts as a type of the program.** A closure, a function as a value and a struct below `Function` come from a program. The language has `!` only for a `Bool`.
+
+A program without the library gets a message at `==(x)` that names the library, as at each operator that the language does not have.
+
+**What an edit costs.** `Fix2{typeof(==), String}` is one type for all places that compare with a text. So a new `findfirst(==(name), names)` compiles its own method only, when the program has the same types
+at another place. With a closure, each place brings one more code of `findfirst`.
+
+## 6. The first item of a list
+
+An array is the address of its items, their number and their room. The items lie in a block. Before them, the block holds the type of the array as a negative number, and the room of the block. A drop moves the
+address of the items by one item. The 8 bytes before the items then hold how many items were dropped, as a negative number:
+
+```
+                 block                                             array
+[a, b, c]        | -type | room 4 |  a   |  b   |  c   |      |    items at a, count 3, room 4
+popfirst!        | -type | room 4 |  -1  |  b   |  c   |      |    items at b, count 2, room 3
+popfirst!        | -type | room 4 |  -1  |  -2  |  c   |      |    items at c, count 1, room 2
+push!(…, d)      | -type | room 4 |  -1  |  -2  |  c   |  d   |    items at c, count 2, room 2
+```
+
+- **A room is never negative.** So the sign of the word before the items says if the array has a drop. The start of the block follows from the number.
+- **The other operations stay as they are.** An index, `length`, `push!`, `pop!`, `copy` and a loop read the address, the number and the room of the array, and all three are right after a drop.
+- **An item larger than 8 bytes** has other words before the last one. The drop clears them, so a dropped value does not stay alive. A small negative number is no address in the pages, so the search ignores it.
+- **A full array with a drop.** When at least as many items were dropped as live, `push!` moves the items to the start of the block and takes no memory. Else it takes a new block with twice the room, as today. So a queue that
+  keeps its length needs a fixed block, and each item moves about once.
+- **The run process** finds the block of an array at six places in [Machine.c](../../runtime/Machine.c): the growth in place, the room, the pages that do not move, the walk, the correction of a pointer, and the check of the tests.
+  One function, `get_block`, takes the place of `elements - 8` there.
+- **A report that compares two runs** says that each item of the array can have changed, because each one has another index now.
+- **An empty array** throws an `ArgumentError`, as `pop!` does.
+- **A program can write `Base.popfirst!(queue::Queue)`** for its own struct, as for `pop!`.
+
+**The library.** Its own `popfirst!` goes away. `deleteat!(items, 1)` calls the one of the language. `deleteat!(items, 1:n)` calls it `n` times when fewer items go than stay, and else it moves those that stay, as today.
+
+## 7. What an edit costs
+
+These rows come from the real server when their step is done.
+
+| Edit | Looked at / compiled / tests that run |
+|---|---|
+| a new body of `(limit::AtLeast)(value::Int)` | 1 / 1 / those that ran it |
+| the first method that makes a struct a function | the method and the description of the struct / 1 / those that stopped because the struct was no function |
+| a new `findfirst(==(name), names)`, with types that the program compares already | 1 / 1 / those that ran the changed method |
+| the same, with a new type of `name` | also one code of `findfirst` and one of the call of `Fix2` |
+
+## 8. The steps
+
+The number of the steps is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
+
+- [ ] **Step 1: `popfirst!`.** Section 6, with a new seed.
+  *Done when* 10,000 random series of `push!`, `pop!`, `popfirst!`, `copy` and writes give the arrays of stock Julia, for items of 1 to 32 bytes with and without pointers, and with a search at each check that moves each page it can; and
+  measures 1 to 3 hold. *Needs* nothing that is open.
+- [ ] **Step 2: a struct that is a function.** Section 4: the parser, the reader, the printer, the store, the selection, the entry in the description, the facts, the record of a test, and a program with such a struct in an instance and in an
+  executable.
+  *Done when* each rule of section 4 has a test that compares with stock Julia, both servers give the same answers, the first two rows of section 7 come from the real server, and measure 4 holds. *Needs* step 3 of
+  [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md), the closures, on `main`.
+- [ ] **Step 3: the short forms.** Section 5: the two additions to rule P1 of the operations, and the text of the library.
+  *Done when* each short form agrees with stock Julia for 10,000 random arguments, also when the program calls the result with a wrong value; the place of the editor that reads `comparison.f` works; the last two rows of section 7
+  come from the real server; and measure 5 holds. *Needs* step 2; part 3 of [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), as the whole group `library/function.gl`; and a function of
+  the language as a value, which is a part of step 5 of [the operations](an-operation-is-a-call-of-a-function.md#11-the-steps).
+
+**The order.** The cells need step 2, for the two structs in `kernel/cell/CellFaultScope.jl` and `kernel/cell/UntrackedCell.jl`. They also call `popfirst!`, for a list with at most 64 cells, so any form of it is fast enough for them. Step 1 gives it
+before the type parameters exist. Step 3 comes with the second half of part 5.2 of the library, because `findfirst` and `filter` wait for the same parts.
+
+## 9. The measures
+
+The limits are proposals of the assistant. When a limit does not hold, the step stops for a decision of the owner.
+
+| | Measure | Limit | Experiment |
+|---|---|---|---|
+| 1 | one `push!` and one `popfirst!` for a queue with 10 and with 100,000 items, against Julia | 1.5 times | 1.1 to 1.3 times in C |
+| 2 | a program without `popfirst!`: its machine code, and the exact measures of the system | the same code, and no worse row | — |
+| 3 | a search for free memory with 1,000,000 small arrays, against `main` before the step | 1.02 times | — |
+| 4 | the call of a struct: known to the compiler / behind an open type | the time of a call of a function / of a closure | — |
+| 5 | `findfirst(==(x), items)` with 10 and with 10,000 items, against Julia | 1.5 times | — |
+
+## 10. Not in this plan
+
+- **`pushfirst!` and `insert!` at the front without a move.** Julia keeps room before the items for them. The editor has 19 places with `pushfirst!`, all with short lists. The form of section 6 can use the dropped room for it later.
+- **A fast `deleteat!` or `insert!` in the middle.** Each implementation of an array moves items there. A function of the run process with `memmove` makes it about 6 times as fast as the loop of the library, by the numbers above. This is a question for step 6 of the values.
+- **`Fix1`.** It is the same struct with the first value. The library gets it when a program needs it.
+- **Another call of a value with keywords,** as `limit(5; strict = true)`. The closures refuse it, and no struct of the editor needs it.
+
+## 11. Risks
+
+- **The search and the drop are both in the run process, and a fault there shows late.** So step 1 has the check `GIULIA_CHECK_MEMORY` after each run of its series. The check compares the block of each array with its drop.
+- **Branches that wait to land change the same files:** `weak-references` in the run process, and `closures-shared` and `own-operations` in the compiler. Step 1 is small, so it can land after them with one merge.
+- **`Fix2` needs three parts that are not on `main`.** If one of them comes late, step 2 is still of use alone, and the first comparison of step 3, in stock Julia, can be done at any time, as the first half of part 5.2 was.
