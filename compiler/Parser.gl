@@ -955,7 +955,7 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     end
     if called.kind == NODE_INTEGER || called.kind == NODE_FLOAT || called.kind == NODE_BOOL
         return finish_other(parser, start, PRODUCT_FORM)
-    elseif called.kind == NODE_PARAMETERS || called.kind == NODE_OTHER
+    elseif called.kind == NODE_PARAMETERS && called.name != NAME_PTR || called.kind == NODE_OTHER
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     end
     return finish_node(parser, start, kind, name, values)
