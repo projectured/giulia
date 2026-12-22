@@ -102,10 +102,12 @@ One request at a time moves a branch that has the setting. A branch without the 
 | 1 | takes the lock of the branch, which is a file in the folder `moves`, reads the newest state of the store, and makes the edit in it |
 | 2 | moves the branch, and adds an entry to the table `waiting_commits`, in one transaction |
 | 3 | reads the newest commit of the git branch, and writes it into the entries. The log of the store then goes to the disk. |
-| 4 | gives `git fast-import` one text with the commits of all entries, at most 50. Git then moves its branch one time, so it has all these commits or none. |
+| 4 | gives `git fast-import` one text with the commits of the first 50 entries. Git then moves its branch one time, so it has all these commits or none. |
 | 5 | writes the folder of the git branch to the disk, deletes the entries, and adds the commits to `commits`, in one transaction |
 | 6 | gives the lock free, runs the tests, and answers |
 
+- **Only the files that changed go to git.** The server compares the numbers that git gives to the files. The holder keeps the text and the hashes of each file, so a move after an edit of
+  one definition prints and hashes one file, and also the file `numbers` when a thing is new.
 - **A process can end at each place.** The entry stays until git has the commit. The next move goes on with the list, and so does the next start of the server.
 - **No commit comes two times.** Step 3 wrote the commit from which the try started. The next try looks at the commits behind this one. A commit with the author, the time and the text of
   the entry is the one of this entry, also when another writer has a commit on top of it.
@@ -130,6 +132,7 @@ A fault of git refuses no move. The branch moves, its entry waits, and the answe
 | A folder has the branch open. | `git switch` to another branch in this folder |
 | Git gives another fault, or its command is not there. | The reason has the message of git. |
 
+- **A move that waits is short.** The server looks for a lock file before it prints a program. After another fault of git, it tries one commit, and goes on with the others when git takes it.
 - **A commit of another writer that changed only other files** stops nothing. The next commit goes on from it.
 - **A change of another writer comes into git with a merge commit.** The commits that waited before the merge in the store go on from the last commit of the store. The commit of the merge has the
   other commit as its second parent. So git has the work of both, and no commit takes the work of the other writer back.
@@ -159,6 +162,8 @@ The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../t
 - A thing that comes back without its number is another thing. The definitions that used the old one keep their error until `giulia bind`.
 - The system needs the commands `git` and `sh` for `load`, and `git` for a git branch that follows.
 - A git branch that follows makes the store larger: `collect` keeps each program that git has, so it keeps each move.
-- The moves of a branch wait while git makes the commits of a long list, and also while a hook of git does not end.
+- An old program is not in memory, so each commit of a long list takes the time of a print of the whole program. In a program of 10,000 functions this is about 0.3 s, and the moves of the
+  branch wait for the end of the list. A merge into a branch that did not move since the start of the other one takes this time too, because the server then reads the program of the other branch.
+- A hook of git that does not end stops the moves of the branch.
 - When somebody kills git in the middle, git can leave a file `fast_import_crash_<number>` in the repository. Nobody deletes it.
 - The files `numbers` and `hash` change in many commits, so a person who reads a commit sees them beside the definitions.

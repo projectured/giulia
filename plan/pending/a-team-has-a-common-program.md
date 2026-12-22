@@ -1,7 +1,8 @@
 # A team has a common program
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 15 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its results. The owner
-> approved its seven corrections on the same day, and sections 2 to 5 have them. Step 2 started on the same day, and section 10 says how it is built. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
+> **Status (2026-12-23):** approved by the owner on 2026-12-22, with its proposals 1 to 15 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its results. The owner
+> approved its seven corrections on the same day, and sections 2 to 5 have them. Step 2, the git branch that follows, is done on 2026-12-23 on the
+> branch `git-branch-follows`, and section 10 says how it is built and what it costs. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
 > with many agents. Step 4 waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
 
 ## 1. The goal
@@ -284,7 +285,7 @@ and asks the owner.
 
   *Done when* the plan has the numbers, and the owner saw what the probe found. The probe stops the plan when a history of git is wrong after a second try, or when
   a test of part 2 has two outcomes for a reason that is not in the test.
-- [ ] **Step 2: the git branch that follows.** Section 3.3, the setting `git`, the lock, the list of commits, `--message`, `giulia branch-settings` and
+- [x] **Step 2: the git branch that follows.** Done on 2026-12-23 ([section 10](#10-how-step-2-is-built)), on the branch `git-branch-follows`. Section 3.3, the setting `git`, the lock, the list of commits, `--message`, `giulia branch-settings` and
   `giulia branches`. It comes first, because it answers the main concern of the owner.
   *Done when* 16 agents edit one branch at the same time, and git has one commit for each move, in the order of the moves, with its text. `giulia load` of each commit
   gives the version that the store had. Kills at random times lose no commit and make none two times, also a kill of git that leaves a lock file,
@@ -555,13 +556,14 @@ A branch without the setting takes no lock. When the setting comes between the s
 
 ### 10.3 The commits of the list
 
-One text for git has all commits that wait, up to 50 of them. Git changes the branch at the end of the text, so it takes all of them or none.
+One text for git has the first commits that wait, up to 50 of them. Git changes the branch at the end of the text, so it takes all of them or none. When an entry gets two parents (section 10.4), the
+text has each entry up to it, because git can move the branch only to that commit. After a fault of git, a text has one entry until git takes one.
 
 1. Read the newest commit of the git branch. If a folder has the branch open, the commits wait.
 2. If the first entry has a commit from an earlier try, look for its commit behind this one. A commit with the same author, committer, time and text is the one of the entry.
 3. Look at each commit that the store does not know. If one of them changed a file of the program, the rule of section 10.4 holds. If not, the store goes on from the newest commit. It notes the version of
    the commit before for each of them, so `load` works with them too.
-4. Write the newest commit into the entries, and the log of the store to the disk.
+4. Look for a lock file of git, and wait 100 ms for its end. Then write the newest commit into the entries, and the log of the store to the disk.
 5. Give git the text: for each commit the files that differ from those of its parent. Then write the folder of the git branch to the disk.
 6. Take the entries out of the list, and add the commits to the table `commits`, in one transaction.
 
@@ -595,10 +597,36 @@ The commits wait until the store knows the version of this commit, and the branc
 - **A git that somebody kills can leave two lock files,** `refs/heads/main.lock` and `HEAD.lock`. The reason names both.
 - **Git names a repository without files as the folder of its first branch.** The server compares this folder with the repository, so it does not refuse such a branch.
 - **`git fast-import` runs without the signal that ends each other process of a request.** A kill of the server at a random time then leaves no lock file. Only a kill of git itself does.
+- **A move that waits was slow at first.** Each try printed the program of each entry again, so with 50 entries and 10,000 functions one move took 14 s. The rules of section 10.3 about a lock file
+  and about one entry after a fault come from this. Such a move now takes 30 ms.
+- **A merge behind 50 entries was not found at first,** and the commits then waited for ever. The search now goes through the whole list, and a test has 53 entries.
+- **The random comparison did not see a commit that came two times.** The first one stood behind the second parent of a merge commit. The comparison now counts each commit of the store in the whole history. A fault in the
+  search for the commits of an earlier try, put in by hand, now ends the first round that reaches it.
 - **`collect` can delete the program from which an agent edits,** because the branch moved. The edit is then refused. This is not new, but the random comparison meets it often.
 
-### 10.7 The parts of the step
+### 10.7 The time of a commit
+
+[probe/commit-times.jl](../../probe/commit-times.jl) measures the time from the start of the command to its end, in a branch with a git branch and in one without. The program has 10,000 functions, and each number is the
+median of 20 moves. **The load of the machine was 13, and the job had 4 processors, so these numbers are preliminary.** Step 6 measures them on a quiet machine, where the limit of 60 ms counts.
+
+| Move | Without a commit | With a commit | The commit adds |
+|---|---|---|---|
+| an edit of one function | 24 ms | 86 ms | 62 ms |
+| a new function, so the file `numbers` changes too | 21 ms | 122 ms | 101 ms |
+| an edit from an older program | 22 ms | 65 ms | 43 ms |
+| a merge of one function | 17 ms | 53 ms | 36 ms |
+| **a merge into a branch that did not move** | 17 ms | 413 ms | **396 ms** |
+| a move that waits, because another git has a lock | | 31 ms | |
+| a move that makes 10 commits that waited | | 3.0 s | |
+
+- **About half of the time is git:** four starts of the command, and the writes to the disk.
+- **The merge into a branch that did not move is far over the limit.** The branch takes the program of the other one as it is, and the holder does not have this program in memory. So the server reads 10,000 things from
+  the store and prints all of them. The texts of the old program could go over to the new one. The assistant expects that this takes away about half of the 396 ms, and needs about 40 lines. It is not built.
+- **A list of many commits has the same cause.**
+- **`giulia branches`** takes 9 ms for each branch of this size.
+
+### 10.8 The parts of the step
 
 - [x] **Part 1:** the tables, the settings, the lock, the list, the commits, `--message`, and the answers.
 - [x] **Part 2:** `giulia branches`, the start of a server, and `delete-branch`.
-- [ ] **Part 3:** the tests, the random comparison with kills, the measure of the time, the documents and the decision.
+- [x] **Part 3:** the tests, the random comparison `git-moves` with kills, the first measure of the time, the documents and [decision 156](../../documentation/design/architecture-decisions.md#156-a-git-branch-follows-a-branch-of-the-store).

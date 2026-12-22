@@ -3109,7 +3109,8 @@ of the branch gives one commit, with the files of `giulia save` and the text of 
 - **The change of another writer comes back into git as a merge commit.** The commits that waited keep the parent that they had. **Rejected:** these commits on top of the other one. Each of them
   has the files of a program without the change, so each of them would take it back until the merge.
 - **Git ends its work when the server ends.** Each other process of a request ends with the server, but a kill of git leaves a lock file, and a person must delete it.
-- **Cost:** the store keeps each program that git has. The tests of the moves that wait run later, because git comes before them.
+- **Cost:** the store keeps each program that git has. In a program of 10,000 functions, a commit adds about 60 ms to an edit of one function, and about 0.4 s to a merge into a branch that did not
+  move, because the program of the other branch is then not in memory. These two numbers are from a machine with other work.
 - **Shown by:** [GitBranchTest.jl](../../test/GitBranchTest.jl), and the kind `git-moves` of [run-comparisons.jl](../../test/run-comparisons.jl).
 
 ## Open decisions
