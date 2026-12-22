@@ -323,6 +323,8 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
   - A new name empties the table of selections, because a row holds the place of a field for the old names.
   - A write reads the abstract types above the type of the new value from its description. So it marks the slot of this type, and the key of a kept result has the description.
   - Both servers send these names with a run of tests, `giulia run`, an executable and a seed, because one function makes the names for all of them. Part 4 tests the runs that take updates.
-- [ ] **Part 3: the record of a test.** A row holds the name and the struct. Its key is the answer of the question of part 1, with the number and the type of the field. Both servers keep and compare it.
+- [x] **Part 3: the record of a test.** *(done 2026-12-22)* A row holds the name and the struct. Its key is the answer of the question of part 1, with the number and the type of the field. Both servers keep and compare it.
+  - The name of a row is `found size(Item)`. A write adds a row `type Item` for each description that it reads, because a new abstract type above a struct can change what the write does.
+  - `rename` still runs no test, and its answer says nothing about them. The next `giulia test` repeats the tests that found the field by its name. Step 5 puts the open uses into the answer.
 - [ ] **Part 4: each other run.** The names reach a traced run, `giulia run`, an instance with its updates, an executable and a seed. In a traced run, the old and the new program have names of their own.
 - [ ] **Part 5: the proof of the step.** The rows of section 9 without names as values come from the real server. Random edits compare the kept results with those of an empty store. The documents are up to date.

@@ -349,6 +349,20 @@ end
         end
     end
 
+    @testset "a test runs again only when a field that it found by its name changes" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = FOUND_FIELD_PROGRAM)) == 0
+                @test [arguments => send_tested_edit(send, arguments, input) for ((arguments, input), _) in FOUND_FIELD_EDITS] ==
+                      [arguments => expected for ((arguments, _), expected) in FOUND_FIELD_EDITS]
+            end
+            # A new server finds what a kept result found by a name in the store.
+            with_new_server(folder) do send
+                @test send("test", "main") == (0, """{"passed": 3, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+        end
+    end
+
     # The run process answers the `hasmethod` of both tests. The new method changes its answer only for a `Box`.
     @testset "a new method runs again only the tests whose hasmethod it changes" begin
         program = """

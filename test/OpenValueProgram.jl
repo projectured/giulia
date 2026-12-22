@@ -159,3 +159,75 @@ const OPEN_VALUE_CASES = [
     ("test_total()", (TRIPLE_PROGRAM, replace(TRIPLE_PROGRAM, "3 * number" => "4 * number") * "function area(dot::Dot)\n    return 0\nend\n"),
      ("triple(1)", "result", "3", "4")),
 ]
+
+# `test_box` and `test_ring` read the field `size` by its name, and `test_put` writes the field `item` by its name.
+const FOUND_FIELD_PROGRAM = """
+    abstract type Shape end
+    abstract type Round <: Shape end
+    struct Box <: Shape
+        size::Int
+        weight::Int
+    end
+    struct Ring <: Round
+        size::Int
+    end
+    mutable struct Holder
+        item::Shape
+        count::Int
+    end
+    # The two fields `item` take each value together, so the compiler accepts the write in `put_item!`.
+    mutable struct Basket
+        item::Any
+    end
+    function get_size(value)
+        return value.size
+    end
+    function put_item!(holder, item)
+        holder.item = item
+        return 0
+    end
+    function test_box()
+        return get_size(Box(2, 3)) == 2
+    end
+    function test_ring()
+        return get_size(Ring(1)) == 1
+    end
+    function test_put()
+        holder = Holder(Ring(1), 0)
+        put_item!(holder, Box(4, 5))
+        return holder.item isa Box
+    end
+    """
+
+"""
+Edits of `FOUND_FIELD_PROGRAM`, one after the other: the command with its input, then how many slots compiled, how many tests ran, and the tests that did
+not pass. A test runs again only when what it found by a name changed, and no code of a method changes.
+"""
+const FOUND_FIELD_EDITS = [
+    # The two fields have one type, so no code changes, and the name finds the other number.
+    (["set", "main"], "struct Box <: Shape\n    weight::Int\n    size::Int\nend\n") => (0, 1, ["test_box()"]),
+    (["set", "main"], "struct Box <: Shape\n    size::Int\n    weight::Int\nend\n") => (0, 0, []),
+    (["rename", "main", "Box.size", "width"], "") => (0, 1, ["test_box()"]),
+    (["rename", "main", "Box.width", "size"], "") => (0, 0, []),
+    # No test has a value of the new struct.
+    (["set", "main"], "struct Cube <: Shape\n    size::Int\nend\n") => (0, 0, []),
+    # Only the write reads the abstract types above `Box`.
+    (["set", "main"], "struct Box <: Round\n    size::Int\n    weight::Int\nend\n") => (1, 1, []),
+    (["set", "main"], "struct Box\n    size::Int\n    weight::Int\nend\n") => (1, 1, ["test_put()"]),
+    (["set", "main"], "struct Box <: Shape\n    size::Int\n    weight::Int\nend\n") => (0, 0, [])]
+
+"""
+Send an edit, and return what its answer says about the tests, in the form of `FOUND_FIELD_EDITS`. The answer to `rename` says nothing about them, so the
+answer to `test` follows it.
+"""
+function send_tested_edit(send, arguments, input)
+    code, answer = send(arguments...; input)
+    code == 0 || error("the edit is refused: $answer")
+    contains(answer, "\"tests\"") || (answer = last(send("test", "main")))
+    function read_count(name)
+        count = match(Regex("\"$(name)_count\": (\\d+)"), answer)
+        return count === nothing ? count_matches(match(Regex("\"$name\": \\[(.*?)\\]"), answer)[1]) : parse(Int, count[1])
+    end
+    count_matches(list) = length(collect(eachmatch(r"\"[^\"]*\"", list)))
+    return read_count("compiled"), read_count("ran"), [found[1] for found in eachmatch(r"\"test\": \"([^\"]*)\"", answer)]
+end

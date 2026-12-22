@@ -259,7 +259,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
     return results
 end
 
-# The names of the selections of a test, from the numbers of its rows between two places: the slot of `select`, the number of the types, and the types.
+# The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types.
 function read_selections(program::Program, slots::NumberMap, words::Vector{Int}, first::Int, after::Int)
     selections = Int[]
     place = first
@@ -298,24 +298,9 @@ function is_kept(program::Program, result::TestResult)
     return true
 end
 
-# The question whose answer is the key of a name of a run: the code of a slot, or the selection of the call `f(M)` of a name `selected f(M)`.
-function get_key_kind(program::Program, name::Int)
-    if is_selected_name(program.names, name)
-        return ASK_SELECTION
-    end
-    return ASK_CODE
-end
-
-function get_key_name(program::Program, name::Int)
-    if is_selected_name(program.names, name)
-        return get_selected_call(program.names, name)
-    end
-    return name
-end
-
 # The number of the key of a name of a run in the store, or 0 when the store does not have it.
 function find_name_key!(program::Program, name::Int)
-    return find_question_answer!(program, get_key_kind(program, name), get_key_name(program, name))
+    return find_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name))
 end
 
 # The kept result of a test, or a result with the outcome -1.
@@ -418,7 +403,7 @@ function keep_results!(program::Program, results::Vector{TestResult}, is_again::
             codes = [store.machine]
             for number in numbers
                 name = load_name!(program, number)
-                push!(codes, store_question_answer!(program, get_key_kind(program, name), get_key_name(program, name)))
+                push!(codes, store_question_answer!(program, get_key_kind(program.names, name), get_key_name(program.names, name)))
             end
             statement = prepare_query!(store, QUERY_ADD_RESULT, "INSERT OR REPLACE INTO results VALUES (?, ?, ?)")
             bind_number!(statement, 1, run)

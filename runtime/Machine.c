@@ -1180,8 +1180,17 @@ static char *read_field(char **table, int64_t slot, char *value) {
     return box;
 }
 
-// Whether a field of a type can hold a value of the type `type`. When the answer comes from the supertypes of the value, the slot of its type gets a
-// mark, so that the record of a test has the description with these supertypes.
+// Puts a row without types into the table, for a description that a write read. So the record of a test has the slot of the type, whose key is this
+// description.
+static void note_description(char **table, int64_t type) {
+    if (!selection_record) return;
+    const int64_t *description = (const int64_t *)table[type];
+    if (selection_room && find_selection_row(description, &type, 0)->methods) return;
+    add_to_record(table, type, &type, 0);
+    add_selection_row(description, &type, 0, 0);
+}
+
+// Whether a field of a type can hold a value of the type `type`.
 static bool can_hold_type(char **table, int64_t field_type, int64_t type) {
     if (field_type == type) return true;
     const TypeDescription *description = (const TypeDescription *)table[field_type];
@@ -1196,7 +1205,7 @@ static bool can_hold_type(char **table, int64_t field_type, int64_t type) {
     for (int64_t index = 0; index < count; index++) {
         if (accepted[index] == 0 || accepted[index] == type) return true;
     }
-    ((char *)table)[-type] = 1;
+    note_description(table, type);
     return is_accepted(table, type, accepted, count);
 }
 
@@ -1206,6 +1215,7 @@ static void write_field(char **table, int64_t slot, char *value, char *new_value
     int64_t type = get_type(value), new_type = get_type(new_value);
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     const char *field_name = get_machine(table)->names[slot]->bytes;
+    note_description(table, type);
     if (part->kind != VALUE_MUTABLE_STRUCT)
         stop_field(table, "%s is no `mutable struct`, so its field %s can not change", get_type_name(table, type), field_name);
     if (!can_hold_type(table, field[1], new_type))

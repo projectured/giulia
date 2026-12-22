@@ -795,7 +795,9 @@ struct of `item`. It finds its field when it runs, and puts the result into the 
 mean it.
 
 - **Why:** one number can not mean the fields of two structs. In projectured, 44 % of the uses are open.
-- **What keeps a test right:** the table is a part of its record. After the new name, the tests that used this field by its name run again.
+- **What keeps a test right:** the table is a part of its record. The record has the name `found size(Item)`, and its key is what the compiler finds for `size` in `Item`: the type, the
+  number and the place of the field. So a test runs again after a new name of the field, and also after a new order of two fields of one type, which changes no code. A new struct with a
+  field `size` repeats no test.
 - **Rejected:** each use must know its struct, which needs a change in about 15,000 places. **Rejected:** all fields with one name are one thing. A new name then changes structs that
   nobody meant.
 - **How the run gets the names:** [decision 153](#153-a-run-gets-the-names-of-the-fields-beside-its-table).
@@ -1098,7 +1100,8 @@ makes the program equal to such a text, so a definition that is not in it is del
 reaches, and put their results into the answer.
 
 - **Why:** an agent wants the results after each edit. One request in place of two saves the agent a step of thought, which needs more time than the tests.
-- **Why these four:** they can change the result of a test. `rename` and `move` can not, so they stay as fast as they are.
+- **Why these four:** they can change the code of a test. `rename` and `move` can not, so they stay as fast as they are. A new name of a field can change what an open use finds
+  ([decision 53](#53-an-open-use-of-a-field-keeps-its-name)), and `giulia test` then runs the tests with this use again.
 - **Why the program is stored first:** nothing is lost when a test has no end or the agent ends the command. The exit code is 0 as soon as the edit is stored, because the edit is what the request wanted.
 - **Rejected:** a program that is stored only when its tests pass. An agent then can not store half of a change, and another agent can not see it.
 - **Cost:** an agent that makes many edits before it wants a result waits for the tests of each one. One text with all of them has no such cost.
@@ -3090,7 +3093,8 @@ block of code and no description of a type holds the name of a field.
 - **What the language does not have ends the run without a `catch`:** a field that only Julia has, and a value that Julia converts. **Rejected: a `FieldError`.** The program would then go
   on in another way than in Julia.
 - **Shown by:** "a field that a use finds by its name" in [BinderTest.jl](../../test/BinderTest.jl), and in [LanguageTest.jl](../../test/LanguageTest.jl) the functions
-  `run_open_fields`, `run_union_fields`, `run_open_field_writes` and `run_many_open_fields`, each with the result of stock Julia.
+  `run_open_fields`, `run_union_fields`, `run_open_field_writes` and `run_many_open_fields`, each with the result of stock Julia. "a test runs again only when a field that it found by its
+  name changes" in [ServerTest.jl](../../test/ServerTest.jl) and in [NewServerTest.jl](../../test/NewServerTest.jl) shows the record.
 
 ## Open decisions
 

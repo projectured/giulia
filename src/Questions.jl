@@ -183,15 +183,18 @@ is_selection_slot(slot::String) =
                                           Compiler.HAS_SLOT_START, Compiler.FIELD_SLOT_START))
 
 """
-The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran.
-`select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
+The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran,
+`found size(Item)` for a field that the run found by its name, or `type Item` for a write into such a field that read the description of the type.
+`select` is the slot `select f(T)` of a call, `has f(T)` of a `hasmethod`, `field size`, or the slot of the type itself.
 """
 function make_selected_name(select::String, type_slots)
+    is_type_slot(select) && return select
     call = select[findfirst(' ', select)+1:end]
+    startswith(select, Compiler.FIELD_SLOT_START) && return string(Compiler.FOUND_NAME_START, call, '(', chopprefix(only(type_slots), Compiler.TYPE_SLOT_START), ')')
     return string(Compiler.SELECTED_NAME_START, call[1:findfirst('(', call)], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "), ")")
 end
 
-is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START)
+is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START) || startswith(name, Compiler.FOUND_NAME_START) || startswith(name, Compiler.TYPE_SLOT_START)
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default

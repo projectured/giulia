@@ -68,7 +68,7 @@ end
 """
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
-selected, as `selected f(M)`. `fault` says why a test stopped. `was_stack_full` says that the test called too deep, also when a `catch`
+selected, as `selected f(M)`, and each field that the run found by its name, as `found size(Item)`. `fault` says why a test stopped. `was_stack_full` says that the test called too deep, also when a `catch`
 took the exception and the test passed.
 """
 struct TestResult
@@ -124,7 +124,7 @@ function find_run_names(checked::CheckedProgram, slot_numbers::Dict{String,Int})
     return @lock COMPILER_LOCK [types; find_field_names(use_questions!(checked).program, slot_numbers)]
 end
 
-"The names of the selections of a test, from the numbers of each row: the slot of `select`, the number of the types, and the types."
+"The names of the selections of a test, from the numbers of each row: its slot, the number of the types, and the types."
 function read_selections(slots::Dict{Int,String}, numbers::Vector{Int})
     selections = Set{String}()
     place = 1
