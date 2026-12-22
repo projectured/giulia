@@ -1685,8 +1685,8 @@ runs can name it, but no rule uses it.
 | 5, currency | files | 9 | 6,158 | 87,366 | 91 | 33 | 58 |
 
 - **The counts are right.** A second count, with other code, gives the same numbers for all four runs.
-- **One run in each way shows no difference between the ways.** Only the seconds of the commands are far apart: a run of all tests takes about 40 s in stock Julia, and the server runs only the
-  tests that an edit reaches.
+- **One run in each way shows no difference between the ways.** Only the seconds of the commands are far apart: with text files, both agents ran all tests two times, and
+  the server runs only the tests that an edit reaches.
 - **In task 5, both agents wrote a script** that finds and changes the functions. The one with the tools printed the whole program into a file for it. The rule of `tools.md` permits this for an
   edit of many definitions.
 - **The time of step 6:** the four runs needed 70 s each with their checks, so 100 runs need about two hours one after the other, and about one hour with two at the same time.
