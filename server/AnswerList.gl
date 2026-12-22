@@ -1,0 +1,162 @@
+# The limit of an answer, and the lists of an answer that share its room, such as the changes and the errors of an edit.
+
+const ANSWER_LIMIT = 10000                   # the largest number of characters of the entries in an answer; the answer says how many it left out
+const NO_ANSWER_LIMIT = 9223372036854775807  # the limit with `--all`
+
+# The limit that the words of a command give.
+function read_answer_limit(words::Vector{String})
+    if has_text(words, "--all")
+        return NO_ANSWER_LIMIT
+    end
+    return ANSWER_LIMIT
+end
+
+# One list of an answer. An entry can have a short form, which has the number of some names in place of the names.
+struct AnswerList
+    name::String
+    entries::Vector{JsonWriter}
+    short_entries::Vector{JsonWriter}        # empty when the entries have no short form
+end
+
+function make_answer_list(name::String)
+    return AnswerList(name, JsonWriter[], JsonWriter[])
+end
+
+# What an answer shows of a list.
+struct ShownList
+    name::String
+    entries::Vector{JsonWriter}
+    size::Int
+    left_out_count::Int
+end
+
+# What an answer shows of each of its lists, with at most `limit` characters together. A list that needs less than an equal part of the room is complete,
+# and the others share the rest. A list that is not complete then shows its short entries.
+function share_room(lists::Vector{AnswerList}, limit::Int)
+    entries = Vector{JsonWriter}[]
+    sizes = Int[]
+    for list in lists
+        push!(entries, list.entries)
+        push!(sizes, measure_entries(list.entries))
+    end
+    rooms = divide_room(sizes, limit)
+    has_new_sizes = false
+    for index in 1:length(lists)
+        if sizes[index] > rooms[index] && length(lists[index].short_entries) > 0
+            entries[index] = lists[index].short_entries
+            sizes[index] = measure_entries(entries[index])
+            has_new_sizes = true
+        end
+    end
+    if has_new_sizes
+        rooms = divide_room(sizes, limit)
+    end
+    shown = ShownList[]
+    for index in 1:length(lists)
+        push!(shown, take_entries(lists[index].name, entries[index], rooms[index]))
+    end
+    return shown
+end
+
+# The room of each list, from the sizes of all of them.
+function divide_room(sizes::Vector{Int}, limit::Int)
+    rooms = Int[]
+    for size in sizes
+        push!(rooms, -1)
+    end
+    rest = limit
+    open_count = length(sizes)
+    is_changed = true
+    while is_changed && open_count > 0
+        is_changed = false
+        part = div(rest, open_count)
+        for index in 1:length(sizes)
+            if rooms[index] < 0 && sizes[index] <= part
+                rooms[index] = sizes[index]
+                rest = rest - sizes[index]
+                open_count = open_count - 1
+                is_changed = true
+            end
+        end
+    end
+    for index in 1:length(sizes)
+        if rooms[index] < 0
+            rooms[index] = div(rest, open_count)
+        end
+    end
+    return rooms
+end
+
+# The first entries of a list that fit into a room.
+function take_entries(name::String, entries::Vector{JsonWriter}, room::Int)
+    taken = JsonWriter[]
+    size = 0
+    for entry in entries
+        larger_size = size + measure_entry(entry)
+        if larger_size > room
+            return ShownList(name, taken, size, length(entries) - length(taken))
+        end
+        size = larger_size
+        push!(taken, entry)
+    end
+    return ShownList(name, taken, size, 0)
+end
+
+function measure_entries(entries::Vector{JsonWriter})
+    size = 0
+    for entry in entries
+        size = size + measure_entry(entry)
+    end
+    return size
+end
+
+# The characters of an entry, with the two between it and the next one.
+function measure_entry(entry::JsonWriter)
+    return count_characters(entry.bytes) + 2
+end
+
+# The characters of a text in UTF-8: each byte that does not continue a character.
+function count_characters(bytes::Vector{UInt8})
+    count = 0
+    for byte in bytes
+        if byte < UInt8(128) || byte >= UInt8(192)
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function write_shown_list!(writer::JsonWriter, list::ShownList)
+    write_key!(writer, list.name)
+    open_list!(writer)
+    for entry in list.entries
+        start_value!(writer)
+        write_made_value!(writer, entry)
+    end
+    close_list!(writer)
+end
+
+# Write a list only when it has something to say.
+function write_shown_list_if_any!(writer::JsonWriter, list::ShownList)
+    if length(list.entries) > 0 || list.left_out_count > 0
+        write_shown_list!(writer, list)
+    end
+end
+
+# Say how many entries of each list are not in the answer.
+function write_left_out_counts!(writer::JsonWriter, lists::Vector{ShownList})
+    counts = make_json_writer()
+    open_object!(counts)
+    is_complete = true
+    for list in lists
+        if list.left_out_count > 0
+            write_number_field!(counts, list.name, list.left_out_count)
+            is_complete = false
+        end
+    end
+    close_object!(counts)
+    if !is_complete
+        write_key!(writer, "left_out")
+        write_made_value!(writer, counts)
+    end
+end

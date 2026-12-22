@@ -26,8 +26,8 @@ function answer_request(store::Store, holder::Holder, arguments::Vector{String},
     elseif command == "show" && count >= 1
         words = get_texts_behind(parameters, 1)
         return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
-    elseif command == "test" && count == 1
-        return answer_tests(store, holder, parameters[1], level)
+    elseif command == "test" && length(remove_text(parameters, "--all")) == 1
+        return answer_tests(store, holder, remove_text(parameters, "--all")[1], level, read_answer_limit(parameters))
     elseif (command == "uses" || command == "list" || command == "compare") && count >= 1
         query = read_query_parameters(get_texts_behind(parameters, 1))
         references = length(query.references)
@@ -79,19 +79,23 @@ function answer_request(store::Store, holder::Holder, arguments::Vector{String},
         return answer_load(store, parameters[1], parameters[2], get_parameter(parameters, 3, "HEAD"))
     elseif command == "merge" && count >= 2
         words = get_texts_behind(parameters, 2)
+        limit = read_answer_limit(words)
+        words = remove_text(words, "--all")
         text = ""
         if has_text(words, "-")
             text = input
         end
-        return answer_merge(store, holder, parameters[1], parameters[2], text, remove_text(words, "-"))
+        return answer_merge(store, holder, parameters[1], parameters[2], text, remove_text(words, "-"), limit)
     elseif count >= 3 && parameters[2] == "--from"
         words = get_texts_behind(parameters, 3)
+        limit = read_answer_limit(words)
+        words = remove_text(words, "--all")
         if command == "set" && has_text(words, "--whole")
             command = "set --whole"
             words = remove_text(words, "--whole")
         end
         if is_edit_command(command, length(words))
-            return answer_edit(store, holder, parameters[1], parameters[3], EditCommand(command, words, input))
+            return answer_edit(store, holder, parameters[1], parameters[3], EditCommand(command, words, input), limit)
         end
     end
     return Answer(false, write_usage())

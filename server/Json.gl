@@ -124,12 +124,23 @@ end
 
 function write_texts_field!(writer::JsonWriter, name::String, texts::Vector{String})
     write_key!(writer, name)
+    write_texts!(writer, texts)
+end
+
+function write_texts!(writer::JsonWriter, texts::Vector{String})
     open_list!(writer)
     for text in texts
         start_value!(writer)
         write_text_value!(writer, text)
     end
     close_list!(writer)
+end
+
+# A list of texts as a value of its own.
+function make_text_list(texts::Vector{String})
+    list = make_json_writer()
+    write_texts!(list, texts)
+    return list
 end
 
 # Write an object or a list that another writer made.

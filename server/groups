@@ -55,6 +55,7 @@ server/Library.gl
 server/Llvm.gl
 server/CodeBlock.gl
 server/Code.gl
+server/AnswerList.gl
 server/TestRun.gl
 server/ShowAnswer.gl
 server/EditAnswer.gl

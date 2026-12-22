@@ -265,8 +265,14 @@ function find_obstacles(bound::BoundProgram, faults::Vector{Fault})
     return obstacles
 end
 
-# Write the errors in the program, and the number of the other functions that can not run because of them.
-function write_faults!(writer::JsonWriter, bound::BoundProgram)
+# What an answer says about the faults of a program: its errors, the number of the other functions that can not run because of them, and its warnings.
+struct FaultLists
+    errors::AnswerList
+    blocked_count::Int
+    warnings::AnswerList
+end
+
+function list_program_faults(bound::BoundProgram)
     faults = list_faults(bound)
     errors = ShownError[]
     keys = String[]
@@ -282,16 +288,6 @@ function write_faults!(writer::JsonWriter, bound::BoundProgram)
             end
         end
     end
-    write_key!(writer, "errors")
-    open_list!(writer)
-    for index in compute_text_order(keys)
-        start_value!(writer)
-        open_object!(writer)
-        write_text_field!(writer, "slot", errors[index].slot)
-        write_error!(writer, errors[index])
-        close_object!(writer)
-    end
-    close_list!(writer)
     # A slot without a definition is no function of the program, so it does not count.
     obstacles = find_obstacles(bound, faults)
     blocked_count = 0
@@ -300,12 +296,20 @@ function write_faults!(writer::JsonWriter, bound::BoundProgram)
             blocked_count = blocked_count + 1
         end
     end
-    write_number_field!(writer, "blocked_count", blocked_count - own_count)
-    write_warnings!(writer, bound)
+    return FaultLists(make_error_list("errors", errors, keys), blocked_count - own_count, list_warnings(bound))
 end
 
-# Write the warnings of the functions, when there are some: each call that can stop the run.
-function write_warnings!(writer::JsonWriter, bound::BoundProgram)
+# Write the faults of a program, each one of them.
+function write_faults!(writer::JsonWriter, bound::BoundProgram)
+    faults = list_program_faults(bound)
+    shown = share_room([faults.errors, faults.warnings], NO_ANSWER_LIMIT)
+    write_shown_list!(writer, shown[1])
+    write_number_field!(writer, "blocked_count", faults.blocked_count)
+    write_shown_list_if_any!(writer, shown[2])
+end
+
+# The warnings of the functions: each call that can stop the run.
+function list_warnings(bound::BoundProgram)
     program = bound.program
     warnings = ShownError[]
     keys = String[]
@@ -323,19 +327,21 @@ function write_warnings!(writer::JsonWriter, bound::BoundProgram)
             end
         end
     end
-    if length(warnings) == 0
-        return
-    end
-    write_key!(writer, "warnings")
-    open_list!(writer)
+    return make_error_list("warnings", warnings, keys)
+end
+
+# A list of errors or of warnings in the order of their keys.
+function make_error_list(name::String, errors::Vector{ShownError}, keys::Vector{String})
+    list = make_answer_list(name)
     for index in compute_text_order(keys)
-        start_value!(writer)
-        open_object!(writer)
-        write_text_field!(writer, "slot", warnings[index].slot)
-        write_error!(writer, warnings[index])
-        close_object!(writer)
+        entry = make_json_writer()
+        open_object!(entry)
+        write_text_field!(entry, "slot", errors[index].slot)
+        write_error!(entry, errors[index])
+        close_object!(entry)
+        push!(list.entries, entry)
     end
-    close_list!(writer)
+    return list
 end
 
 function write_error!(writer::JsonWriter, error::ShownError)

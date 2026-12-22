@@ -86,8 +86,8 @@ const USAGE = """
     lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
     also when the name before the number is a new one.
     In the input of set, a line such as `# group motion.gl` says the group of the definitions below it.
-    An answer of uses, list and compare has at most 10,000 characters of entries, and says how many entries it left
-    out. With --all, it has each one.
+    An answer of a query, of an edit and of test has at most 10,000 characters of entries, and says how many entries
+    it left out. With --all, it has each one.
     """
 
 """
@@ -118,8 +118,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     elseif command == "delete-branch" && length(parameters) == 1
         return answer_branch_end!(server, parameters[1])
     elseif command in ("set", "rename", "delete", "move", "bind") && length(parameters) >= 3 && parameters[2] == "--from"
-        edit = make_edit(command, parameters[4:end], input)
-        edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3]; has_tests = command in ("set", "delete", "bind"))
+        edit = make_edit(command, filter(!=("--all"), parameters[4:end]), input)
+        edit === nothing || return answer_edit!(edit, server, parameters[1], parameters[3], read_answer_limit(parameters[4:end]); has_tests = command in ("set", "delete", "bind"))
     elseif command == "show" && length(parameters) >= 1
         return answer_text!(server, parameters[1], filter(!=("--numbers"), parameters[2:end]), "--numbers" in parameters[2:end])
     elseif command in ("uses", "list", "compare") && length(parameters) >= 1
@@ -128,8 +128,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         command == "uses" && count >= 1 && return answer_query!(find_uses, server, parameters[1], query)
         command == "list" && count in (0, 1) && return answer_query!(list_program, server, parameters[1], query)
         command == "compare" && count == 1 && isempty(query.groups) && return answer_comparison!(server, parameters[1], only(query.references), query)
-    elseif command == "test" && length(parameters) == 1
-        return answer_tests!(server, parameters[1])
+    elseif command == "test" && length(filter(!=("--all"), parameters)) == 1
+        return answer_tests!(server, only(filter(!=("--all"), parameters)), read_answer_limit(parameters))
     elseif command == "explain" && length(parameters) == 2
         return answer_explanation!(server, parameters...)
     elseif command == "run" && length(parameters) in (1, 2)
@@ -137,8 +137,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         pause in 0:MAXIMUM_PAUSE || throw(RequestException("the pause is a number of milliseconds from 0 to $MAXIMUM_PAUSE"))
         return answer_run!(server, parameters[1], pause)
     elseif command == "merge" && length(parameters) >= 2
-        removed = filter(!=("-"), parameters[3:end])
-        return answer_merge!(server, parameters[1], parameters[2], Resolutions("-" in parameters ? input : "", removed))
+        removed = filter(word -> word != "-" && word != "--all", parameters[3:end])
+        return answer_merge!(server, parameters[1], parameters[2], Resolutions("-" in parameters ? input : "", removed), read_answer_limit(parameters[3:end]))
     elseif command == "save" && length(parameters) == 2
         return answer_save!(server, parameters...)
     elseif command == "load" && length(parameters) in (2, 3)
@@ -241,20 +241,27 @@ function edit_branch!(edit::Function, server::Server, branch::String, from::Stri
     end
 end
 
-function answer_edit!(edit::Function, server::Server, branch::String, from::String; has_tests::Bool)
+"Make an edit, and say what it did. The entries of the answer have at most `limit` characters together."
+function answer_edit!(edit::Function, server::Server, branch::String, from::String, limit::Int; has_tests::Bool)
     before, state, edited = edit_branch!(edit, server, branch, from)
-    return has_tests ? answer_tested_edit!(server, before, state, edited) : make_answer(true, describe_edit(before, state, edited))
+    return has_tests ? answer_tested_edit!(server, before, state, edited, limit) : make_answer(true, describe_edit(before, state, edited, limit))
 end
 
-"The answer of an edit that can change the results of tests. It runs each test that has no result yet."
-answer_tested_edit!(server::Server, before::CheckedProgram, state::BranchState, edited::EditedProgram) =
-    make_answer(true, (; describe_edit(before, state, edited)..., tests = describe_edit_tests!(server, state)))
+"""
+The answer of an edit that can change the results of tests. It runs each test that has no result yet. The changes and the faults get one half of the room of
+the answer, and the tests the other half.
+"""
+function answer_tested_edit!(server::Server, before::CheckedProgram, state::BranchState, edited::EditedProgram, limit::Int)
+    room = limit == typemax(Int) ? limit : div(limit, 2)
+    return make_answer(true, (; describe_edit(before, state, edited, room)..., tests = describe_edit_tests!(server, state, room)))
+end
 
 # The program is in the store already, so a fault in the run of the tests is no fault of the edit.
-function describe_edit_tests!(server::Server, state::BranchState)
+function describe_edit_tests!(server::Server, state::BranchState, limit::Int)
     try
-        (; passed, problems, blocked, compiled, ran) = describe_tests(run_state_tests!(server, state))
-        return (; passed, problems, blocked, compiled_count = length(compiled), ran_count = length(ran))
+        report = run_state_tests!(server, state)
+        shown, left_out = share_room(list_test_faults(report), limit)
+        return (; passed = count_passed(report), shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
     catch exception
         exception isa InterruptException && rethrow()
         report_fault!(server, "the tests after an edit gave a fault in the server", exception)
@@ -272,14 +279,14 @@ function get_old_program(server::Server, branch::String, known::BranchState, num
     end
 end
 
-function answer_merge!(server::Server, source::String, target::String, resolutions::Resolutions)
+function answer_merge!(server::Server, source::String, target::String, resolutions::Resolutions, limit::Int)
     while true
         source_state, known = get_branch_state!(server, source), get_branch_state!(server, target)
         bases, base_programs = @lock server.store.lock begin
             bases = find_merge_bases(server.store, source_state.number, known.number, isempty(resolutions))
             bases, [get_program(server.store, number, known.number, known.checked.program) for number in something(bases, Int[])]
         end
-        bases === nothing && return answer_tested_edit!(server, known.checked, known, EditedProgram(known.checked.program, [], Set()))
+        bases === nothing && return answer_tested_edit!(server, known.checked, known, EditedProgram(known.checked.program, [], Set()), limit)
         if bases == [known.number]
             state = move_branch_state!(server, target, known, source_state)
             changes = find_changes(known.checked.program, source_state.checked.program)
@@ -290,31 +297,43 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
             state = put_branch_state!(server, target, known, [known.number, source_state.number], edited)
         end
         # Another agent can change the branch before this merge ends. Then the merge starts again.
-        state === nothing || return answer_tested_edit!(server, known.checked, state, edited)
+        state === nothing || return answer_tested_edit!(server, known.checked, state, edited, limit)
     end
 end
 
-"Say what an edit changed, and what is wrong now."
-function describe_edit(before::CheckedProgram, state::BranchState, edited::EditedProgram)
+"Say what an edit changed, and what is wrong now. The entries have at most `limit` characters together."
+function describe_edit(before::CheckedProgram, state::BranchState, edited::EditedProgram, limit::Int)
     after = state.checked
-    changes = show_names(after, describe_changes(before, after, edited), before.program)
-    answer = (; program = state.number, changes = sort!(changes; by = change -> change.slot), describe_faults(after)...)
-    same_names = find_same_names(before, after, edited.changes)
-    return isempty(same_names) ? answer : (; answer..., same_names)
+    changes = sort!(show_names(after, describe_changes(before, after, edited), before.program); by = change -> change.slot)
+    (; errors, blocked_count, warnings) = find_faults(after)
+    lists = (; changes = AnswerList(changes, map(shorten_change, changes)), errors = AnswerList(errors), warnings = AnswerList(warnings),
+             same_names = AnswerList(find_same_names(before, after, edited.changes)))
+    shown, left_out = share_room(lists, limit)
+    # An answer names the warnings and the equal names only when there are some.
+    others = NamedTuple(name => shown[name] for name in (:warnings, :same_names) if !isempty(lists[name].entries))
+    return (; program = state.number, shown.changes, shown.errors, blocked_count, others..., describe_left_out(left_out)...)
 end
+
+"The short form of a change. It has the number of the callers and not their names."
+shorten_change(change::NamedTuple) =
+    haskey(change, :callers) ? (; Base.structdiff(change, NamedTuple{(:callers,)})..., caller_count = length(change.callers)) : change
 
 """
 The errors in a program, and the number of the other functions that can not run because of them. The warnings of the functions follow when there
 are some.
 """
 function describe_faults(checked::CheckedProgram)
+    (; errors, blocked_count, warnings) = find_faults(checked)
+    return isempty(warnings) ? (; errors, blocked_count) : (; errors, blocked_count, warnings)
+end
+
+function find_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
     # A slot without a definition is no function of the program, so it does not count.
     blocked_count = count(!is_made_slot, keys(find_obstacles(checked))) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
-    faults = (; errors = sort!(errors; by = Tuple), blocked_count)
     warnings = [warning for (slot, check) in checked.checks if check isa FunctionCheck && !isempty(check.warnings)
                 for warning in describe_warnings(checked, slot)]
-    return isempty(warnings) ? faults : (; faults..., warnings = sort!(warnings; by = Tuple))
+    return (; errors = sort!(errors; by = Tuple), blocked_count, warnings = sort!(warnings; by = Tuple))
 end
 
 """
@@ -461,19 +480,30 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, check.blocked_by))
 end
 
-function answer_tests!(server::Server, branch::String)
-    answer = describe_tests(run_branch_tests!(server, branch))
-    return make_answer(isempty(answer.problems) && isempty(answer.blocked), answer)
+"The result of each test of a branch. The entries of the answer have at most `limit` characters together."
+function answer_tests!(server::Server, branch::String, limit::Int)
+    report = run_branch_tests!(server, branch)
+    show(slots) = sort!(show_names(report.checked, slots))
+    passed_count = count_passed(report)
+    shown, left_out = share_room(list_test_faults(report), limit)
+    compiled, room = describe_names_or_count(:compiled, show(report.compiled), limit - sum(measure_entries, shown))
+    ran, _ = describe_names_or_count(:ran, show(report.ran), room)
+    is_good = isempty(report.obstacles) && passed_count == length(report.results)
+    return make_answer(is_good, (; passed = passed_count, shown..., compiled..., ran..., describe_left_out(left_out)...))
 end
 
-"How many tests passed, why each other one did not, and what the run needed."
-function describe_tests(report::TestReport)
+count_passed(report::TestReport) = count(result -> result.outcome == passed, report.results)
+
+"The tests that did not pass, and the tests that can not run, in the order of the names."
+function list_test_faults(report::TestReport)
     (; checked) = report
-    passed_count = count(result -> result.outcome == passed, report.results)
-    show(values) = sort!(show_names(checked, values); by = value -> value isa String ? value : value.test)
-    problems = show([describe_problem(checked, result) for result in report.results if result.outcome != passed])
-    blocked = show([(; test, error_in) for (test, error_in) in report.obstacles])
-    return (; passed = passed_count, problems, blocked, compiled = show(report.compiled), ran = show(report.ran))
+    show(values) = show_names(checked, values)
+    results = filter(result -> result.outcome != passed, report.results)
+    problems = show([describe_problem(checked, result) for result in results])
+    order = sortperm(problems; by = problem -> problem.test)
+    short_problems = map(shorten_problem, problems)
+    blocked = sort!(show([(; test, error_in) for (test, error_in) in report.obstacles]); by = entry -> entry.test)
+    return (; problems = AnswerList(problems[order], short_problems[order]), blocked = AnswerList(blocked))
 end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)
@@ -481,3 +511,6 @@ function describe_problem(checked::CheckedProgram, result::TestResult)
     result.outcome == stopped && return (; result.test, outcome, reason = describe_run_fault(checked, result.fault), used)
     return (; result.test, outcome, result.signal, used)
 end
+
+"The short form of a problem. It has the number of the functions that the test used and not their names."
+shorten_problem(problem::NamedTuple) = (; Base.structdiff(problem, NamedTuple{(:used,)})..., used_count = length(problem.used))

@@ -35,7 +35,8 @@ command, and the proof of its store holds. It does not hold each limit of the me
 | a holder | keeps the newest program of one branch in memory | [Holder.gl](../../../server/Holder.gl) |
 | a request | a copy of the server or of a holder. It opens the store, answers, and ends. | [Command.gl](../../../server/Command.gl) |
 | a compile process | a copy of a request that compiles a share of the functions | [Code.gl](../../../server/Code.gl) |
-| a test process | a copy of a request that starts `giulia run-tests` | [TestRun.gl](../../../server/TestRun.gl) |
+| a test process | a copy of a request that starts `giulia run-tests` | [AnswerList.gl](../../../server/AnswerList.gl) | the limit of an answer, and how its lists share the room ([decision 125](../../design/architecture-decisions.md#125-the-lists-of-an-answer-share-its-room)) |
+| [TestRun.gl](../../../server/TestRun.gl) |
 | an instance | `giulia run-instance`, with the variables of an agent | [Instance.gl](../../../server/Instance.gl), [instance.md](../runtime/instance.md) |
 
 Each request has a process of its own

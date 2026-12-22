@@ -2502,6 +2502,26 @@ and its last 4,950 bytes, with whole UTF-8 characters.
 - **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
   shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
+## 125. The lists of an answer share its room
+
+**Built. The limit for an edit and for `test`: the owner, on a proposal of the assistant, on 2026-12-22. How the lists share the room: a proposal.** The
+entries of an answer of an edit and of `test` have at most 10,000 characters together, as those of a query
+([decision 74](#74-a-query-reads-the-things-and-not-files)). In the answer of an edit that runs tests, the changes and the faults have one half, and the
+tests have the other half. In a half, a list that needs less than an equal part is complete, and the others share the rest. A list that is not complete
+has the number of the callers of a change, or of the functions that a test used, in place of their names. `left_out` has a number for each list that is not
+complete, and `--all` gives each entry ([AnswerList.gl](../../server/AnswerList.gl)).
+
+- **Why a limit:** in a program of 1.7 MB, an edit that broke 550 tests gave an answer of 853 KB. The shell of an agent shows the first 2 KB of such an
+  output. So the agent saw a few of the problems, and not how many there are.
+- **Why each list has a part:** the lists have different uses. One room for all of them, in the order of the answer, would show the changes of a large edit
+  and none of its errors.
+- **Why numbers in place of names:** a test of a large program can use hundreds of functions. One such problem alone would fill the room, and the answer
+  would name one test. Without the names, more than 100 problems fit, and `explain` or `--all` says more about one of them.
+- **Rejected:** one number under `left_out`, as in a query. It would not say if an error or only a change is missing. Also rejected: a fixed room for each
+  list, because most answers have one long list, and then most of the room would be empty.
+- **Cost:** the server writes each entry in both forms and measures it, before it chooses.
+- **Shown by:** the test "an answer of an edit and of the tests has a limit" of [NewServerTest.jl](../../test/NewServerTest.jl), which compares both servers.
+
 ## Open decisions
 
 | Question | Used now |

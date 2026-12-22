@@ -1,4 +1,4 @@
-load_helpers("Example", "GitUse", "NewServerUse", "OpenValueProgram")
+load_helpers("Example", "GitUse", "InstanceUse", "NewServerUse", "OpenValueProgram")
 
 "The text of an answer of a server in the language."
 ask_text(send, arguments...; input = "") = last(send(arguments...; input))
@@ -474,6 +474,38 @@ end
                 end
             end
         end
+    end
+
+    @testset "an answer of an edit and of the tests has a limit" begin
+        name(index) = "compute_$(repeat("long_", 30))name_$index"
+        program = "function advance(count::Int)\n return count + 1\nend\n" *
+                  join("function $(name(index))()\n return advance($index) + 0\nend\nfunction test_$(name(index))()\n return $(name(index))() == $(index + 1)\nend\n" for index in 1:40)
+        set_result(ask, result, words...) = ask("set", "main", "--from", match(r"^# program (\d+)", ask("show", "main"))[1], words...;
+                                                input = "function advance(count::Int)\n return $result\nend")
+        ask_all(ask) = [ask("set", "main"; input = program), set_result(ask, "count + 2"), ask("test", "main"), ask("test", "main", "--all"), set_result(ask, "nothing"),
+                        ask("test", "main"), set_result(ask, "true", "--all"), set_result(ask, "count + 1", "--all")]
+        remove_counts(answer) = replace(answer, r"\"(compiled|ran)_count\": \d+" => "", r"\"compiled\": \[[^\]]*\], \"ran\": \[[^\]]*\]" => "")
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        answers = mktempdir(folder -> with_new_server(send -> ask_all((arguments...; input = "") -> last(send(arguments...; input))), folder))
+        for (index, (answer, julia_answer)) in enumerate(zip(answers, julia_answers))
+            @test (index, remove_counts(answer)) == (index, remove_counts(julia_answer))
+        end
+        first_answer, failed, tested, all_tested, broken, all_blocked, all_broken, repaired = map(answer -> first(read_json_value(answer)), answers)
+        limit = Giulia.ANSWER_LIMIT
+        # The changes are the 81 definitions and their group, and not all of them fit into the half of an edit. Each test passes.
+        @test length(first_answer["changes"]) + first_answer["left_out"]["changes"] == 82 && length(answers[1]) < limit / 2 + 300
+        @test first_answer["tests"]["passed"] == 40 && !haskey(first_answer["tests"], "left_out")
+        # The problems have the number of the functions that the test used, because the names do not fit.
+        @test all(problem -> problem["used_count"] == 3, [failed["tests"]["problems"]; tested["problems"]]) && 0.95limit < length(answers[2]) + limit / 2 < limit + 300
+        @test length(failed["tests"]["problems"]) + failed["tests"]["left_out"]["problems"] == 40
+        @test length(tested["problems"]) == 40 && !haskey(tested, "left_out")
+        @test length(all_tested["problems"]) == 40 && length(all_tested["problems"][1]["used"]) == 3 && !haskey(all_tested, "left_out")
+        # The names of the callers do not fit into the part of the changes. So the change has their number, and the errors get the rest of the half.
+        @test only(broken["changes"])["caller_count"] == 40 && !haskey(broken["left_out"], "changes")
+        @test length(broken["errors"]) + broken["left_out"]["errors"] == 40 && length(broken["errors"]) > 10
+        @test length(all_blocked["blocked"]) + all_blocked["left_out"]["blocked"] == 40 && all_blocked["problems"] == []
+        @test length(only(all_broken["changes"])["callers"]) == 40 && !haskey(all_broken, "left_out")
+        @test repaired["errors"] == [] && repaired["tests"]["passed"] == 40
     end
 
     @testset "a broken `provides` in a run names the struct of its value" begin

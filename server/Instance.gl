@@ -257,7 +257,7 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
     end
     bound = stored.programs[1]
     changed = list_edited_things(bound, stored.changes, list_numbers(edited, edited.given_things))
-    return RequestEnd(true, is_there, answer_changes(bound, stored.number, changed, true))
+    return RequestEnd(true, is_there, answer_changes(bound, stored.number, changed, true, ANSWER_LIMIT))
 end
 
 # The definitions that the branch of an instance has in another version than the program of the instance, as `compare` gives them. An instance keeps its

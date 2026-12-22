@@ -1618,7 +1618,7 @@ program, and the same command then measures each improvement.
 
 | | Step | Done when | Model |
 |---|---|---|---|
-| 1 | the limit of the answers | the tests of these commands pass, and the edit of the probe gives an answer that the shell shows as a whole | no |
+| 1, done | the limit of the answers | the tests of these commands pass, and the edit of the probe gives an answer that the shell shows as a whole | no |
 | 2 | the generator and its table | all tests pass in stock Julia and in Giulia, and the sizes are those of decision 1 | no |
 | 3 | the ten tasks in the large program | `check-agent-tasks.jl` accepts each solution and refuses each wrong one | no |
 | 4 | the command with `--program large`, the texts and the numbers | the script without a model solves 20 of 20 runs, each one with a start of less than 2 s | no |
@@ -1626,6 +1626,14 @@ program, and the same command then measures each improvement.
 | 6 | the 100 runs and the report | the table and the rule of decision 5 are in this plan | yes |
 
 Steps 5 and 6 each wait for the word of the owner. The trial says how long the 100 runs take.
+
+**Step 1, the limit of the answers,** is done on 2026-12-22, see [decision 125](../../documentation/design/architecture-decisions.md#125-the-lists-of-an-answer-share-its-room). The
+edit of the probe that breaks 550 tests now gives an answer of 5.2 KB in place of 853 KB, and `test` gives 10 KB with 112 of the 550 problems. The work changed three things of decision 3:
+
+- **`left_out` has a number for each list** of an edit and of `test`, and not one number. Otherwise an agent can not see if an error or only a change is missing.
+- **The lists share the room,** and a list that is not complete has the number of the used functions or of the callers in place of their names. With the names, the room of an edit had space for a
+  few problems only, and for none when a test uses hundreds of functions.
+- **`move` and `bind` have the limit too,** because they give the same answer as the other edits, and so do the edits of the code of an instance.
 
 ## 11. The proof and the measures
 
