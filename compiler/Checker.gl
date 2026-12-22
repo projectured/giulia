@@ -11,6 +11,7 @@ mutable struct FunctionChecker
                                              # node of a loop, and the node of a block of a `try`
     scopes::Vector{Int}                      # the number of each scope in the function; empty until a new variable in one of them needs the names
     scope_names::Vector{Vector{Int}}         # the names that the function and then each scope of `scopes` assign outside the scopes in them
+    argument_types::Vector{Int}              # the type of each argument in the signature; the arguments are the first variables
     variable_types::Vector{Int}              # the whole type of each variable: the type of all its values; 0 when an error hides it
     now_types::Vector{Int}                   # the type of each variable now, or 0 when it is its whole type
     known_types::Vector{Int}                 # the whole types that the last pass of the check found, which the variables start with
@@ -339,7 +340,7 @@ end
 const CHECK_LIMIT = 4
 
 function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool, known_types::Vector{Int})
-    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], known_types, Int[], Int[], Layout[], Int[], Int[],
+    return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, Int[], String[])
 end
 
@@ -391,7 +392,7 @@ function check_function_once(program::Program, slot::Int, tree::Node, known_type
             end
             check_fits!(checker, typed.children[2], type, combine_texts([user, get_text(program.names, typed.name)]))
         end
-        add_variable!(checker, typed.name, type)
+        add_argument!(checker, typed.name, type)
     end
     check_default_methods!(checker, tree)
     body = tree.children[3]
@@ -456,6 +457,16 @@ function add_variable!(checker::FunctionChecker, name::Int, type::Int)
     push!(checker.now_types, 0)
     push!(checker.whole_reads, 0)
     return index
+end
+
+# Add the variable of the next argument. At the start of the method, it has the type of the signature, also when it gets values of other types later.
+function add_argument!(checker::FunctionChecker, name::Int, type::Int)
+    requires(length(checker.argument_types) == length(checker.variables))
+    variable = add_variable!(checker, name, type)
+    push!(checker.argument_types, type)
+    if checker.variable_types[variable] != type
+        checker.now_types[variable] = type
+    end
 end
 
 # The type of a variable now. A read of the whole type is kept, so that the check runs again when the type grows later.

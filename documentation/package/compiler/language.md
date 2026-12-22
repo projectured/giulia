@@ -129,8 +129,8 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 - An index outside an array, a division by zero, a number that does not fit and a `pop!` of an empty array end the run in both systems. Today
   they end the run also inside a `try`, while Julia throws an exception that a `catch` can take. Part 2 of step 3 of
   [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) gives each of them its exception.
-- A variable that gets its first value inside a `try`, a `catch` or a `finally` has no value after the `try`, as in Julia. A `catch exception`
-  with the name of a variable of the function gives the exception to this variable, as in Julia.
+- Each block of a `try` is a scope, as a loop is, so a variable that gets its first value inside a `try`, a `catch` or a `finally` has no value
+  after the `try`. A `catch exception` with the name of a variable of the function gives the exception to this variable, as in Julia.
 - A throw that leaves a method skips the check of its `provides` and of what it declares to change, because the method gives no result.
 - A `return`, `break` or `continue` that leaves the block of a `finally` is an error, because it hides the exception that the `finally`
   throws again. Julia permits it.

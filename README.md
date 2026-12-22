@@ -57,7 +57,8 @@ store/giulia build main 'count_words(Vector{String})' count-words
 ## Features
 
 Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans hold the steps, the measures and the reasons.
-[The state of the plans](documentation/requirement/delivery-roadmap.md) says how far each plan is, and
+[The state of the plans](documentation/requirement/delivery-roadmap.md) says how far each plan is,
+[the map of the plans](documentation/requirement/plan-map.md) shows in pictures which step needs which other one, and
 [the roadmap](plan/pending/the-roadmap.md) has the stages that come next.
 
 | Mark | State |
@@ -114,7 +115,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ✅ | `requires` and `provides`. A broken condition ends the run, and names the condition and the side that broke it. A condition only reads | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), steps 1 to 4 |
 | ✅ | Three levels of checks, which the text of a condition or the option `--safety` sets | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), step 5 |
 | ✅ | The proof of the conditions in 10,000 random edits, their measures, and the conditions of the compiler in its own source | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), step 6 |
-| 🔶 | The summary of each method holds facts that the compiler computes or an agent declares: it terminates, what it writes, its faults, the same result each time, no effect outside the program, no allocation, bounds, no shared state, a fresh result, and the invariants of a struct | [the facts](plan/pending/the-summary-of-a-method-holds-its-facts.md), step 1, on a branch |
+| 🔶 | The summary of each method holds facts that the compiler computes or an agent declares: it terminates, what it writes, its faults, the same result each time, no effect outside the program, no allocation, bounds, no shared state, a fresh result, and the invariants of a struct | [the facts](plan/pending/the-summary-of-a-method-holds-its-facts.md), steps 1 to 3 of 12. Step 4 is in work, on a branch |
 | ➖ | Conditions that make the code faster, conditions that limit the reach of an edit, and proved conditions | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), stages 2 to 4 |
 
 ### A program that runs
@@ -156,7 +157,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | | Feature | Plan |
 | --- | --- | --- |
 | ➖ | The plain parts of the run process are a program of Giulia, which an agent changes with `giulia set` | [the roadmap](plan/pending/the-roadmap.md), stage 3 |
-| ➖ | A live program takes an update of a struct, with a conversion of the old values | [the roadmap](plan/pending/the-roadmap.md), stage 4 |
+| ⬜ | A live program, also one that a person started, takes an update of a struct and keeps its data. The system copies what stayed, and the agent writes an expression for the rest | [a live program takes a changed struct](plan/pending/a-live-program-takes-a-changed-struct.md) |
 | ➖ | The copy of a live program: an agent tries an edit on a copy, and goes back after a wrong result | [the roadmap](plan/pending/the-roadmap.md), stage 5 |
 | ⬜ | The projectured editor runs in Giulia, and an agent develops it from within while it runs | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md); [the roadmap](plan/pending/the-roadmap.md), stage 6 |
 

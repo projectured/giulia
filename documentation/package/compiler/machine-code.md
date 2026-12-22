@@ -244,6 +244,11 @@ gives it to the entry `find_symbol` of the machine at each evaluation. The code 
 no section that the code can write. `Symbol(text)` calls the same function. A text with the byte 0 ends the run. `objectid` of a symbol
 is the hash of its text, so it is the same in each process.
 
+## Arguments
+
+A caller gives each argument in the type of the signature. The variable of the argument can also get values of other types, such as `nothing` or
+the exception of a `catch`, and then its type is wider. So the start of the function converts the argument and stores it into the variable.
+
 ## Exceptions
 
 A `try` keeps a handler of 8 words in the frame of its function. The code fills it as `llvm.eh.sjlj.setjmp` needs it: the frame pointer, the

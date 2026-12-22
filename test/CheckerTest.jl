@@ -550,6 +550,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function f()\n try\n x = 1\n catch\n end\n x = true\n return x\nend") == Dict("f()" => [(6, "x is Int, the value gives Bool")])
         @test find_check_errors("function f()\n for i in 1:2\n try\n x = i\n finally\n end\n x = true\n end\nend") == Dict("f()" => [(7, "x is Int, the value gives Bool")])
         @test find_check_errors("function f()\n try\n for i in 1:2\n x = i\n end\n x = true\n finally\n end\nend") == Dict("f()" => [(6, "x is Int, the value gives Bool")])
+        # An argument has the type of the signature until it gets a value of another type.
+        @test isempty(find_check_errors("function f(x::Int)\n y = x + 1\n x = nothing\n return y\nend"))
+        @test isempty(find_check_errors("function f(x::Int)\n y = x + 1\n try\n y = x + 2\n catch x\n end\n return y\nend"))
         # The variable of a `catch` belongs to its block, or to the scope around it that assigns its name.
         @test isempty(find_check_errors("function f()\n try\n x = 1\n catch y\n end\n try\n x = 2\n catch y\n z = y\n end\nend"))
         @test isempty(find_check_errors("function f()\n try\n x = 1\n catch y\n end\n y = 2\n return y\nend"))

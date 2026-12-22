@@ -852,7 +852,7 @@ call that it leaves. An exception that only one of the two runs has is a differe
       the seeds 1003 and 1009, where the server in the language ends an edit with `a shown text is not a definition` of
       [ShownText.gl](../../compiler/ShownText.gl). 84cadab gives the same two, so they are a fault of main and not of this part.
     - **The merge with the facts of a method,** on 2026-12-22, with main 87a3c8f. Main gave a method the statement `declares` and its checks at the
-      safety level 2. Three points of this part changed. They are proposals of the assistant:
+      safety level 2. These points of this part changed. They are proposals of the assistant:
       - A throw jumps over the end of a method that declares a fact, so the words of the active declarations of the machine kept a wrong value
         after a `catch`. Now a handler has 8 words. At the level 2, its last two keep these words at the start of the `try`, and the `catch` and the `finally`
         write them back. The levels 1 and 0 pay nothing.
@@ -861,6 +861,17 @@ call that it leaves. An exception that only one of the two runs has is a differe
         facts stay known, and a method that only reads an exception reads only. A throw is no step, because it changes nothing.
       - A throw that leaves a method skips the check of what the method declares to change, as it skips its `provides`. So a method that changes a
         kept argument and then throws breaks its `reads_only`, and the run does not see it.
+      - Main 114ce67 gave the variables of a loop the scope rule of Julia. Each block of a `try` is a scope too, so the checker uses the same rule for it: a
+        name that a scope around assigns outside its own scopes is the variable of that scope.
+      - **A fault that the work found, also on main:** an argument that gets a value of another type, such as `x = nothing` for `x::Int`, or `catch x`,
+        crashed the run. The code gave the parameter the type of all values of the variable, and the caller gives the type of the signature. Now
+        the checker keeps the two types apart, and the code converts the argument at the start of the method.
+      - A request of an instance now gives back the variable of a `catch`, and keeps what it assigned before a throw.
+      - `ExplanationTest` lost its 5 random faults here, as cut b of [the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md) says,
+        which the owner chose on 2026-12-21. The file went over its 3,500 MB on this branch. The memory of one check did not grow: each question
+        about the same program takes as much as on main. The questions start again when their region is over `2 * first size + 256 MB`. On
+        main this came just before the last part of the file (2,573 MB, the limit was 2,458 MB), and here one part earlier, so the last part
+        added its memory to the old region. The comparison `reports` makes the same faults.
       The fault of an uncaught value has the number 20 now, because main took 19. The seed in git is again the second seed of a chain of two clones.
     - **A limit until part 5.** The two machines of a traced run have handlers of their own, so a throw in a changed function finds no `try` of a function
       that did not change, and the report then says that the run ended with this exception. A throw that a `catch` takes jumps over the end of each traced call between them, so the report of a fault can name a

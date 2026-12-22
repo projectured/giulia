@@ -296,7 +296,7 @@ function check_request_once(program::Program, request::RequestReading, known_typ
     tree = request.tree
     checker = make_checker(program, tree.name, tree, true, known_types)
     for argument in tree.children[1].children
-        add_variable!(checker, argument.name, find_type!(checker, argument.children[1].name, argument))
+        add_argument!(checker, argument.name, find_type!(checker, argument.children[1].name, argument))
     end
     block = tree.children[3]
     count = length(block.children)
@@ -422,7 +422,7 @@ function compute_request_layout(program::Program, checker::FunctionChecker, argu
     layout = make_request_layout()
     size = 0
     for index in 1:argument_count
-        memory = compute_memory_layout(program, checker.variable_types[index])
+        memory = compute_memory_layout(program, checker.argument_types[index])
         size = round_up(size, memory.alignment)
         push!(layout.argument_offsets, size)
         push!(layout.argument_sizes, memory.size)
