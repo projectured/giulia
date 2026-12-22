@@ -88,7 +88,7 @@ this program, and reads from the store only what the holder does not have.
   answer when the agent takes no byte for 100 ms.
 - **`test` and `explain` run in a copy,** because they run code of the program, which can take long.
 - **Which commands go to a holder.** `show`, `test`, `uses`, `list`, `compare`, `explain`, `save`, each edit, `start`, `merge` for its target, and
-  `evaluate`, `copy-instance` and `update` for the branch of their instance. Each other command goes to a copy of the server: `branch`, `delete-branch`, `run`,
+  `evaluate`, `copy-instance`, `update` and `exchange-instances` for the branch of their instance, which is the copy for `exchange-instances`. Each other command goes to a copy of the server: `branch`, `delete-branch`, `run`,
   `load`, `collect`, `forget`, `stop`, `instances`, `write-seed` and `build`.
 - **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
   old one. First the copy takes the written program as the one in the store (`keep_written_parts!` in
