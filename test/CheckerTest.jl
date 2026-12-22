@@ -492,6 +492,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test types == Dict("make_tree()" => "Tree", "get_children()" => "Vector{Tree}", "get_child(Int)" => "Tree", "get_byte()" => "UInt8",
                             "find_lists()" => "Vector{Vector{UInt32}}", "take(Vector{Bool})" => "Bool", "join(Vector{UInt8})" => "String",
                             "get_address()" => "Ptr{UInt8}", "get_number()" => "UInt64", "ccall((:malloc, LIBC))" => nothing, "type String" => nothing,
+                            "type AbstractString" => nothing, "type Number" => nothing, "type Real" => nothing, "type Integer" => nothing, "type Unsigned" => nothing,
                             "type Tree" => nothing, "type UInt32" => nothing, "type Vector{Tree}" => nothing, "type Vector{UInt32}" => nothing,
                             "type Vector{Vector{UInt32}}" => nothing)
         filter!(((slot, _),) -> !Giulia.is_made_slot(slot), types)

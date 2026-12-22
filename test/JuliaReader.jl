@@ -236,8 +236,9 @@ function describe_statement(statement)
     elseif head === :for
         check(Meta.isexpr(args[1], :(=), 2) && args[1].args[1] isa Symbol)
         values = args[1].args[2]
-        is_range = Meta.isexpr(values, :call, 3) && values.args[1] === :(:)
-        return join_parts("for", describe_variable(args[1].args[1]), is_range ? join_parts(":", map(describe_value, values.args[2:3])...) : describe_value(values), describe_block(args[2]))
+        # `first:last` or `first:step:last`
+        is_range = Meta.isexpr(values, :call) && length(values.args) in (3, 4) && values.args[1] === :(:)
+        return join_parts("for", describe_variable(args[1].args[1]), is_range ? join_parts(":", map(describe_value, values.args[2:end])...) : describe_value(values), describe_block(args[2]))
     elseif head === :return
         return args[1] === nothing ? "(return)" : join_parts("return", describe_value(args[1]))
     elseif head in (:break, :continue)
@@ -269,6 +270,8 @@ is_symbol(value) = value isa QuoteNode && value.value isa Symbol
 function describe_value(value)
     value isa Union{Int,Bool,String,Float64,Float32,Char} && return repr(value)
     is_symbol(value) && return repr(value.value)
+    # In the tree of Julia, `end` stands only in an index.
+    value === :end && return "(end)"
     value isa Symbol && return get(C_TYPES, value, describe_variable(value))
     check(value isa Expr)
     (; head, args) = value
@@ -281,8 +284,9 @@ function describe_value(value)
         return join_parts(".", describe_value(args[1]), args[2].value)
     elseif head === :ref
         length(args) == 1 && return join_parts("empty", describe_type(args[1]))
-        check(length(args) == 2)
-        return join_parts("index", describe_value(args[1]), describe_value(args[2]))
+        # Only a type can have more values, and the tree does not say whether a name is one.
+        check(length(args) == 2 || args[1] isa Symbol || Meta.isexpr(args[1], :curly))
+        return join_parts("index", map(describe_value, args)...)
     elseif head === :vect
         check(!isempty(args))
         return join_parts("array", map(describe_value, args)...)
@@ -306,6 +310,9 @@ function describe_value(value)
     if Meta.isexpr(args[1], :curly) && args[1].args[1] === :Ptr
         check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
         return join_parts(describe_type(args[1]), describe_value(args[2]))
+    elseif Meta.isexpr(args[1], :curly) && args[1].args[1] === :Vector
+        check(length(args) == 3 && args[2] === :undef && !Meta.isexpr(args[3], :kw))
+        return join_parts(describe_type(args[1]), describe_value(args[3]))
     elseif !(args[1] isa Symbol)
         check(!Meta.isexpr(args[1], :curly) && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
         return join_parts("call", map(describe_value, args)...)
@@ -404,6 +411,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)
     kind == Compiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)
     kind == Compiler.NODE_INDEX && return join_parts("index", parts...)
+    kind == Compiler.NODE_LAST_INDEX && return "(end)"
     kind == Compiler.NODE_WHILE && return join_parts("while", parts...)
     kind == Compiler.NODE_FOR && return join_parts("for", name, parts...)
     kind == Compiler.NODE_BREAK && return "(break)"

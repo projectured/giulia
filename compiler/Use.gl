@@ -165,7 +165,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
             end
         end
         return
-    elseif node.kind == NODE_CALL && is_address_type(names, node.name)
+    elseif node.kind == NODE_CALL && (is_address_type(names, node.name) || is_vector_type(names, node.name))
         add_type_uses!(uses, names, node)
     elseif node.kind == NODE_C_CALL
         collect_block_uses!(uses, names, node.children[1], variables)

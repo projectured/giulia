@@ -68,7 +68,7 @@ end
             set_without_tests(server, "main", draw("color::Int = 0, size::Int = 12", "color + size") * callers)
             answer = read_tests(ask("test", "main"))
             @test answer.compiled == Set(["draw(String)", "draw(String; size::Int)", "draw(String; color::Int)", "draw(String; color::Int, size::Int)",
-                                          "test_plain()", "test_size()", "test_color()", "type String"])
+                                          "test_plain()", "test_size()", "test_color()", "type String", "type AbstractString"])
             @test answer.problems == "[]"
             # Another default value compiles the small codes that fill it in.
             set_without_tests(server, "main", draw("color::Int = 1, size::Int = 12", "color + size"))

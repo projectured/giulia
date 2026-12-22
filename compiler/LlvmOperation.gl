@@ -318,7 +318,7 @@ function write_conversion!(writer::LlvmWriter, node::Node)
     return write_number_conversion!(writer, value, from, node.name)
 end
 
-# Change a number into another type. A character is its code point as a `UInt32` here, as in Julia. A number that does not fit ends the run.
+# Change a number or a `Bool` into another type. A character is its code point as a `UInt32` here, as in Julia. A number that does not fit ends the run.
 function write_number_conversion!(writer::LlvmWriter, value::String, from::Int, to::Int)::String
     if to == NAME_CHAR && from == NAME_CHAR
         return value
@@ -334,7 +334,9 @@ function write_number_conversion!(writer::LlvmWriter, value::String, from::Int, 
         return write_whole_conversion!(writer, value, from, to)
     end
     wide = write_wide!(writer, from, value, is_signed(from))
-    if from == NAME_BOOL || holds_each_number(to, from)
+    if to == NAME_BOOL && from != NAME_BOOL
+        write_check!(writer, ["icmp ult i64 ", wide, ", 2"], FAULT_NUMBER, wide, "2")
+    elseif from == NAME_BOOL || holds_each_number(to, from)
         return write_narrow!(writer, to, wide)
     elseif is_signed(from) && is_signed(to)
         # The numbers from -2^(n-1) to 2^(n-1) - 1 are those from 0 to 2^n - 1 after this addition.
@@ -740,15 +742,21 @@ function write_push!(writer::LlvmWriter, node::Node)
     return "zeroinitializer"
 end
 
+# Julia reads the element before it takes it out of the array, so an element without a value stays in it. The value of the element stays in the
+# memory until the next change of the array.
 function write_pop!(writer::LlvmWriter, node::Node)
     array = write_value!(writer, node.children[1])
     type = get_value_type(writer, node)
     note_node!(writer, node)
-    place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_REMOVE_ELEMENT), "(ptr %table, ptr ", array, ")"])
-    note_write!(writer, node.children[1].type, array, "0")
+    place = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_GET_LAST_PLACE), "(ptr %table, ptr ", array, ")"])
     elements = add_value!(writer, ["load ptr, ptr ", array])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
-    return add_value!(writer, ["load ", type, ", ptr ", address])
+    element = add_value!(writer, ["load ", type, ", ptr ", address])
+    write_defined_check!(writer, element, node.type)
+    count = add_value!(writer, ["getelementptr i64, ptr ", array, ", i64 1"])
+    add_line!(writer, ["store i64 ", place, ", ptr ", count])
+    note_write!(writer, node.children[1].type, array, "0")
+    return element
 end
 
 # The machine keeps a fixed value at its place, so C can keep its address. `free_address!` of a value that is not fixed ends the run.

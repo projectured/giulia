@@ -21,9 +21,11 @@ const NODE_CONSTANT = 17                     # its value, which is a number, a `
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one
 const NODE_EMPTY_ARRAY = 20                  # the type of its elements
-const NODE_INDEX = 21                        # the array, and the index
+const NODE_INDEX = 21                        # the array, and the index; or a type, and the elements of an array with this type of elements, as in
+                                             # `Item[a, b]`. Only the checker knows the types, and it makes a `NODE_TYPED_ARRAY` of the second one.
 const NODE_WHILE = 22                        # the condition, and the block
-const NODE_FOR = 23                          # the array, or a call of `:` with the first and the last number; and the block
+const NODE_FOR = 23                          # the array, or a call of `:` with the first number, the step when it is written, and the last number;
+                                             # and the block
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
@@ -46,6 +48,8 @@ const NODE_CLOSURE = 41                      # a function inside another one: it
                                              # is the name of a local function, which is a statement, or 0 for a value such as `x -> x + 1`
 const NODE_VALUE_CALL = 42                   # the call of a value, as `cell.compute(x)`, or as `f(x)` where `f` is a variable: the value, and what it gets
 const NODE_TYPED_VALUE = 43                  # `value::Type`: the value, and the type
+const NODE_LAST_INDEX = 46                   # `end` in an index; the checker gives it the array or the text of the index as its child
+const NODE_TYPED_ARRAY = 47                  # only in the checker: the elements of `Item[a, b]`, and `name` is their written type
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an

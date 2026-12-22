@@ -203,6 +203,9 @@ function describe_in_julia(exception, program_module::Module)
     exception isa DomainError && startswith(exception.msg, "Cannot raise") && return "the negative exponent "
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
+    exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
+    exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
+    exception isa UndefRefError && return "the program reads an element "
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
     # Another exception is a value of the program, and the reason is its print.

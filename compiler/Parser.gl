@@ -10,11 +10,12 @@ const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `fu
 const STRUCT_FORM = "write a struct as `struct Name` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end` or `abstract type Name <: Supertype end`"
 const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol or a text"
-const CHARACTER_FORM = "a character has the form `'a'`, with one letter, or with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`"
+const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
 const SYMBOL_FORM = "a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)`"
-const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in values`, or with `while`"
+const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in first:step:last`, as `for name in values`, or with `while`"
+const INDEX_FORM = "write an index as `values[index]`, and an array with the type of its elements as `T[]` or as `T[a, b]`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
-const TEXT_FORM = "a text has the form `\"…\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"` and `\\\$` as the only signs that start with `\\`"
+const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"`, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
 const CLOSURE_FORM = "write a function inside another one as `argument -> value`, as `function (argument)` or as `function name(argument)`, with an `end` for the last two"
 const PRODUCT_FORM = "write `*` between a number or a text and the value after it"
@@ -688,6 +689,7 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
     start = get_token(parser)
     left = parse_prefix!(parser)
     is_comparison = false
+    is_range = false
     while true
         token = get_token(parser)
         rank = get_rank(token.name)
@@ -723,10 +725,14 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
             left = finish_other(parser, start, NOT_IN_LANGUAGE)
         elseif rank == RANK_COMPARISON && is_comparison
             left = finish_other(parser, start, "compare two values at a time")
+        elseif token.name == NAME_COLON && is_range
+            # `first:step:last` is one range, and a `:` after it starts another one.
+            left = finish_node(parser, start, NODE_CALL, NAME_COLON, [left.children[1], left.children[2], right])
         else
             left = finish_node(parser, start, NODE_CALL, token.name, [left, right])
         end
         is_comparison = rank == RANK_COMPARISON
+        is_range = token.name == NAME_COLON && length(left.children) == 2
     end
 end
 
@@ -896,7 +902,7 @@ end
 # `function (x) … end`.
 function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
     node = value
-    if start.kind == TOKEN_KEYWORD && is_keyword(parser.tokens[parser.place - 1], NAME_END)
+    if start.kind == TOKEN_KEYWORD && node.kind != NODE_LAST_INDEX && is_keyword(parser.tokens[parser.place - 1], NAME_END)
         return node
     end
     while true
@@ -955,7 +961,7 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     end
     if called.kind == NODE_INTEGER || called.kind == NODE_FLOAT || called.kind == NODE_BOOL
         return finish_other(parser, start, PRODUCT_FORM)
-    elseif called.kind == NODE_PARAMETERS && called.name != NAME_PTR || called.kind == NODE_OTHER
+    elseif called.kind == NODE_PARAMETERS && called.name != NAME_PTR && called.name != NAME_VECTOR || called.kind == NODE_OTHER
         return finish_other(parser, start, NOT_IN_LANGUAGE)
     end
     return finish_node(parser, start, kind, name, values)
@@ -993,7 +999,7 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int)::Bool
     return is_list
 end
 
-# What follows a value in `[…]`: an index, or nothing after the type of the elements of an empty array.
+# What follows a value in `[…]`: an index, or the elements of an array after their type. The parser does not know whether a name is a type.
 function parse_index!(parser::Parser, start::Token, object::Node)::Node
     values = Node[]
     was_in_index = parser.is_in_index
@@ -1002,10 +1008,14 @@ function parse_index!(parser::Parser, start::Token, object::Node)::Node
     parser.is_in_index = was_in_index
     if is_list && length(values) == 0 && (object.kind == NODE_NAME || object.kind == NODE_PARAMETERS)
         return finish_node(parser, start, NODE_EMPTY_ARRAY, 0, [object])
-    elseif is_list && length(values) == 1
-        return finish_node(parser, start, NODE_INDEX, 0, [object, values[1]])
+    elseif is_list && length(values) > 0
+        children = [object]
+        for value in values
+            push!(children, value)
+        end
+        return finish_node(parser, start, NODE_INDEX, 0, children)
     end
-    return finish_other(parser, start, "an array has one index, and `T[]` is an empty array")
+    return finish_other(parser, start, INDEX_FORM)
 end
 
 # A call of C, after its name `ccall`.
@@ -1244,9 +1254,12 @@ function parse_keyword_value!(parser::Parser)::Node
         return parse_jump!(parser, NODE_BREAK)
     elseif start.name == NAME_CONTINUE
         return parse_jump!(parser, NODE_CONTINUE)
-    elseif parser.is_in_index && (start.name == NAME_END || start.name == NAME_BEGIN)
+    elseif parser.is_in_index && start.name == NAME_END
         take_token!(parser)
-        return finish_other(parser, start, "write the index itself, such as `length(values)` for `end`")
+        return finish_node(parser, start, NODE_LAST_INDEX, 0, Node[])
+    elseif parser.is_in_index && start.name == NAME_BEGIN
+        take_token!(parser)
+        return finish_other(parser, start, "write the index itself: `1` for `begin`")
     elseif is_block_start(parser) && start.name != NAME_DO
         context = enter_construct!(parser)
         node = parse_construct!(parser)
@@ -1430,30 +1443,103 @@ end
 # The text in quotes that a token holds.
 function make_text_node(parser::Parser, token::Token)
     bytes = UInt8[]
-    if !read_quoted_text!(parser.text, token.first, token.last, bytes)
+    if get_byte(parser.text, token.first) != 34 || !read_written_text!(get_written_text(parser.text, token.first, token.last), bytes)
         return finish_other(parser, token, TEXT_FORM)
     end
     return finish_node(parser, token, NODE_TEXT, get_number!(parser.names, make_text(bytes)), Node[])
 end
 
-# Read the text in the quotes from `first` to `last`. Return whether it has a form of the language.
-function read_quoted_text!(text::String, first::Int, last::Int, bytes::Vector{UInt8})
-    if get_byte(text, first) != 34 || last >= first + 5 && get_byte(text, first + 1) == 34 && get_byte(text, first + 2) == 34
-        return false
+# Whether the text in the quotes from `first` to `last` is in `"""…"""`.
+function is_long_text(text::String, first::Int, last::Int)
+    return last >= first + 5 && get_byte(text, first + 1) == 34 && get_byte(text, first + 2) == 34
+end
+
+# The number of the spaces and tabs that all lines after the first one of a `"""…"""` start with, or -1 without such a line. As in Julia, a line with
+# no byte does not count for this, but the line of the last quotes always counts.
+function count_common_spaces(text::String, first::Int, last::Int)
+    common = -1
+    common_place = 0
+    for place in (first + 3):(last - 3)
+        if get_byte(text, place) == 10 && get_byte(text, place + 1) != 10
+            size = count_line_spaces(text, place + 1)
+            if common == -1
+                common = size
+                common_place = place + 1
+            end
+            shared = 0
+            while shared < common && shared < size && get_byte(text, common_place + shared) == get_byte(text, place + 1 + shared)
+                shared = shared + 1
+            end
+            common = shared
+        end
     end
-    place = first + 1
-    while place < last
+    return common
+end
+
+# The text from `first` to `last` with its quotes, as it is written. The lines of `"""…"""` lose their common spaces (`count_common_spaces`).
+function get_written_text(text::String, first::Int, last::Int)
+    if !is_long_text(text, first, last)
+        return get_text_part(text, first, last)
+    end
+    common = count_common_spaces(text, first, last)
+    bytes = UInt8[]
+    place = first
+    while place <= last
+        byte = get_byte(text, place)
+        append_byte!(bytes, byte)
+        place = place + 1
+        if byte == 10
+            size = count_line_spaces(text, place)
+            if size > common
+                size = common
+            end
+            place = place + size
+        end
+    end
+    return make_text(bytes)
+end
+
+# The number of the spaces and tabs from a place on.
+function count_line_spaces(text::String, first::Int)
+    place = first
+    while peek_byte(text, place) == 32 || peek_byte(text, place) == 9
+        place = place + 1
+    end
+    return place - first
+end
+
+# Read a text in quotes, as `get_written_text` gives it. Return whether it has a form of the language.
+function read_written_text!(text::String, bytes::Vector{UInt8})
+    place = 2
+    last = ncodeunits(text) - 1
+    if is_long_text(text, 1, ncodeunits(text))
+        place = 4
+        last = ncodeunits(text) - 3
+        if get_byte(text, 4) == 10
+            place = 5
+        end
+    end
+    while place <= last
         byte = get_byte(text, place)
         if byte == 92
             place = place + 1
-            byte = find_escaped_byte(get_byte(text, place))
-            if byte == 0
+            letter = get_byte(text, place)
+            byte = find_escaped_byte(letter)
+            digits = count_number_digits(text, place)
+            if byte == 0 && digits == 0
                 return false
+            elseif byte == 0
+                number = read_hex_text(text, place + 1, place + digits)
+                if number == 0 || !append_numbered_letter!(bytes, letter, number)
+                    return false
+                end
+                place = place + digits + 1
+                continue
             end
         elseif byte == 36 || byte < 32 && byte != 10 && byte != 9 || byte == 127
             return false
         elseif byte >= 128
-            size = get_letter_size(text, place, last - 1)
+            size = get_letter_size(text, place, last)
             if size == 0
                 return false
             end
@@ -1491,7 +1577,10 @@ function read_quoted_character(text::String, first::Int, last::Int)
         if letter == 39
             byte = 39
         end
-        if byte == 0 || place + 2 != last
+        digits = count_number_digits(text, place + 1)
+        if byte == 0 && digits > 0 && place + 2 + digits == last
+            return read_numbered_character(letter, read_hex_text(text, place + 2, place + 1 + digits))
+        elseif byte == 0 || place + 2 != last
             return -1
         end
         return byte << 24
@@ -1510,6 +1599,82 @@ function read_quoted_character(text::String, first::Int, last::Int)
         bits = bits << 8
         if index <= size
             bits = bits | get_byte(text, place + index - 1)
+        end
+    end
+    return bits
+end
+
+# How many digits with the base 16 follow the letter at `place`, which is after a `\`: at most 2 after `x`, 4 after `u` and 8 after `U`.
+function count_number_digits(text::String, place::Int)
+    letter = get_byte(text, place)
+    most = 0
+    if letter == 120
+        most = 2
+    elseif letter == 117
+        most = 4
+    elseif letter == 85
+        most = 8
+    end
+    count = 0
+    while count < most && read_digit_value(peek_byte(text, place + 1 + count)) >= 0
+        count = count + 1
+    end
+    return count
+end
+
+# The value of a digit with the base 16, or -1 for each other byte.
+function read_digit_value(byte::Int)
+    if byte >= 48 && byte <= 57
+        return byte - 48
+    elseif byte >= 97 && byte <= 102
+        return byte - 87
+    elseif byte >= 65 && byte <= 70
+        return byte - 55
+    end
+    return -1
+end
+
+function read_hex_text(text::String, first::Int, last::Int)
+    number = 0
+    for place in first:last
+        number = 16 * number + read_digit_value(get_byte(text, place))
+    end
+    return number
+end
+
+# Append what `\x`, `\u` or `\U` with a number means: `\x` gives one byte, and the others give the letter with this number in UTF-8. Return whether
+# a letter has the number.
+function append_numbered_letter!(bytes::Vector{UInt8}, letter::Int, number::Int)
+    if letter == 120 || number < 128
+        append_byte!(bytes, number)
+        return true
+    elseif number > 1114111 || number >= 55296 && number <= 57343
+        return false
+    elseif number < 2048
+        append_byte!(bytes, 192 | number >>> 6)
+    elseif number < 65536
+        append_byte!(bytes, 224 | number >>> 12)
+        append_byte!(bytes, 128 | number >>> 6 & 63)
+    else
+        append_byte!(bytes, 240 | number >>> 18)
+        append_byte!(bytes, 128 | number >>> 12 & 63)
+        append_byte!(bytes, 128 | number >>> 6 & 63)
+    end
+    append_byte!(bytes, 128 | number & 63)
+    return true
+end
+
+# The bits of the character with a number after `\x`, `\u` or `\U`, or -1 when no letter has the number.
+function read_numbered_character(letter::Int, number::Int)
+    bytes = UInt8[]
+    if !append_numbered_letter!(bytes, letter, number)
+        return -1
+    end
+    bits = 0
+    for index in 1:4
+        bits = bits << 8
+        if index <= length(bytes)
+            bits = bits | Int(bytes[index])
         end
     end
     return bits

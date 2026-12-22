@@ -200,6 +200,58 @@ const PRINTED_CLOSURES = """
     end
     """
 
+# A `@@@` stands for three quotes, because these texts stand in three quotes.
+const WRITTEN_FORMS = replace(raw"""
+    const HELP = @@@
+          Use it so:
+
+              open FILE
+          @@@
+    const ESCAPE = "\x1b[0m\u00e9" # reset
+    const LETTER = '\x41'
+    function f(a::Vector{Int})
+      for i in 10:-1:1 g(a[ end ], a[end-i]) end
+      for i in (1):(2+3):length( a )
+        g(Int[ 1,2 ], Vector{Int}( undef,i+1 )) end
+      write_text(@@@one "line" here@@@, @@@
+      first
+        second
+      @@@, 1)
+      a[1] == 1 && return @@@
+         a
+
+         b@@@
+      return "plain\ttab"
+    end
+    """, "@@@" => "\"\"\"")
+const PRINTED_FORMS = replace(raw"""
+    const HELP = @@@
+        Use it so:
+
+            open FILE
+        @@@
+    const ESCAPE = "\x1b[0m\u00e9"               # reset
+    const LETTER = '\x41'
+
+    function f(a::Vector{Int})
+        for i in 10:-1:1
+            g(a[end], a[end - i])
+        end
+        for i in 1:(2 + 3):length(a)
+            g(Int[1, 2], Vector{Int}(undef, i + 1))
+        end
+        write_text(@@@one "line" here@@@, @@@
+            first
+              second
+            @@@, 1)
+        a[1] == 1 && return @@@
+            a
+
+            b@@@
+        return "plain\ttab"
+    end
+    """, "@@@" => "\"\"\"")
+
 # The printer gives these back as they are, or in the form after the `=>`.
 const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "f(a; b = b)" => "f(a; b)", "f(; b = 1, c = d)",
     "(a + b) * c", "a + b * c", "a - (b - c)", "a - b - c", "a + b - c", "(a || b) || c", "a || b || c", "a || (b || c)" => "a || b || c", "a || (b || c) || d", "a || ((b || c) || d)" => "a || (b || c) || d",
@@ -209,6 +261,7 @@ const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "
     "a.b.c", "((a))" => "a", "(a * b) + c" => "a * b + c", "+(a, b, c)" => "a + b + c", "Vector{ Int }[]" => "Vector{Int}[]",
     "x -> x", "(x)->x" => "x -> x", "(x::Int) -> x", "x::Int -> x" => "(x::Int) -> x", "() -> 1", "(::Int, y) -> y", "x -> y -> x + y", "f(x -> x, 1)", "[x -> x, y -> y]", "(x -> x)(1)", "(x -> x).a", "a + (x -> x)", "!(x -> x)", "-(x -> x)", "f(1; a = x -> x)",
     "function (x) return x end" => "x -> x", "x -> begin return x end" => "x -> x", "f(() -> push!(a, 1))", "f(() -> a.b = 1)" => "f(() -> (a.b = 1))", "f(x -> x || error(\"a\"), 1)", "f(x -> x && (a.b = 1), 1)",
+    "a[end]", "a[end - 1]", "a[f(b[end], end)]", "a[end][end]", "Int[1, 2]", "Vector{Int}[a, b]", "Vector{Int}(undef, a + 1)", "\"\\x41\"", "\"\\u00E9\"", "'\\u00e9'", "\"\"\"a \"b\" c\"\"\"",
     "a.b(1)", "f(1)(2)", "a[1](2)", "(a + b)(1)", "f(a)::Int", "a::Int", "(a::Int)::Int", "(-1)::Int", "-1::Int" => "(-1)::Int", "-a::Int", "!f(a)::Bool", "(a + b)::Int", "(a::Int).b", "a::Int ^ 2", "f(a)::Vector{Int} == b", "(x -> x)::Function",
     # A call without a value stays a statement, so its closure is no `x -> f(x)`.
     "f(x -> begin f(x) end, 1)" => "f(1) do x\n        f(x)\n    end", "f(1, function (x) f(x) end)" => "f(1, function (x)\n        f(x)\n    end)"]
@@ -266,6 +319,10 @@ end
     @test print_text(written) == written
     @test print_text("function f(c::Counter) declares( writes,c ,Counter.total ) ; return 1 end") ==
           "function f(c::Counter)\n    declares(writes, c, Counter.total)\n    return 1\nend\n"
+
+    # A text keeps its form, and the lines of a long one get the spaces of their place. A letter that can not stand in quotes gets its number.
+    @test print_text(WRITTEN_FORMS) == PRINTED_FORMS
+    @test print_text(PRINTED_FORMS) == PRINTED_FORMS
 
     @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
     # The comments in the block of a closure stay there. The closure that a call gets first goes behind its other values.

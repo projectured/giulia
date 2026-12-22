@@ -539,6 +539,13 @@ function add_throw!(facts::LocalFacts, checker::FunctionChecker, type::Int, node
     facts.fields[length(facts.fields)] = get_text(checker.program.names, type)
 end
 
+# The read of an element of an array, which can have no value yet. `type` is the type of the element.
+function add_undefined_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
+    if can_be_undefined(checker.program, type)
+        add_throw!(facts, checker, NAME_UNDEF_REF_ERROR, node)
+    end
+end
+
 # The read or the write of an element, or of a character of a text, which also needs the start of a character.
 function add_index_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     requires(node.kind == NODE_INDEX)
@@ -548,7 +555,7 @@ function add_index_throws!(facts::LocalFacts, checker::FunctionChecker, node::No
     end
 end
 
-# A number of one type becomes a number or a character of another one. The checks are those of `write_number_conversion!`.
+# A number of one type becomes a number, a `Bool` or a character of another one. The checks are those of `write_number_conversion!`.
 function add_conversion_throws!(facts::LocalFacts, checker::FunctionChecker, from::Int, to::Int, node::Node)
     if from == to || is_float_type(to) || is_address_type(checker.program.names, from)
         return
@@ -580,6 +587,7 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         end
     elseif name == NAME_POP
         add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+        add_undefined_throws!(facts, checker, node.type, node)
     elseif name == NAME_CODEUNIT
         add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
     elseif name == NAME_SQRT
@@ -607,6 +615,9 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
         return
     end
     object = add_value_steps!(facts, checker, target.children[1])
+    if target.target != 0 && target.kind == NODE_INDEX && object != 0
+        add_step!(facts, STEP_COPY, target.target, object, target)
+    end
     if target.kind == NODE_INDEX
         add_value_steps!(facts, checker, target.children[2])
         add_index_throws!(facts, checker, target)
@@ -638,8 +649,13 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     values = node.children[1]
     loop = 0
     if values.kind == NODE_CALL && values.name == NAME_COLON
-        add_value_steps!(facts, checker, values.children[1])
-        add_value_steps!(facts, checker, values.children[2])
+        for value in values.children
+            add_value_steps!(facts, checker, value)
+        end
+        step = values.children[2]
+        if length(values.children) == 3 && (step.kind != NODE_INTEGER || step.name == 0)
+            add_throw!(facts, checker, NAME_ARGUMENT_ERROR, values)
+        end
     else
         array = add_value_steps!(facts, checker, values)
         if array != 0
@@ -648,6 +664,9 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         end
         if array != 0 && can_hold_object(checker.program, checker.variable_types[node.target])
             add_step!(facts, STEP_LOAD, node.target, array, node)
+        end
+        if values.type != NAME_STRING
+            add_undefined_throws!(facts, checker, checker.variable_types[node.target], values)
         end
     end
     add_block_steps!(facts, checker, node.children[2])
@@ -668,8 +687,13 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_INDEX
+            if node.target != 0 && object != 0
+                # The array gets a variable, which each `end` of the index reads.
+                add_step!(facts, STEP_COPY, node.target, object, node)
+            end
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
+            add_undefined_throws!(facts, checker, node.type, node)
         end
         if object == 0 || !can_hold_object(program, node.type)
             return 0
@@ -677,12 +701,23 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         value = make_value!(facts)
         add_step!(facts, STEP_LOAD, value, object, node)
         return value
-    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY
+    elseif kind == NODE_LAST_INDEX
+        add_value_steps!(facts, checker, node.children[1])
+        return 0
+    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TYPED_ARRAY
         value = make_value!(facts)
         add_step!(facts, STEP_NEW, value, 0, node)
-        if kind == NODE_ARRAY
+        if kind != NODE_EMPTY_ARRAY
             for child in node.children
                 add_held_value!(facts, checker, child, node)
+            end
+        end
+        if kind == NODE_TYPED_ARRAY
+            element_type = get_element_type(program.names, node.type)
+            for child in node.children
+                if !is_open_type(program, element_type) && converts_to(program.names, child.type, element_type)
+                    add_conversion_throws!(facts, checker, child.type, element_type, node)
+                end
             end
         end
         return value
@@ -740,6 +775,13 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_operation_throws!(facts, checker, node)
         end
         return 0
+    elseif is_vector_type(program.names, name)
+        # `Vector{T}(undef, count)`
+        add_value_steps!(facts, checker, node.children[1])
+        add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
+        value = make_value!(facts)
+        add_step!(facts, STEP_NEW, value, 0, node)
+        return value
     elseif node.target == 0 && (name == NAME_NEW || has_layout(program, name))
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct.
         if !can_hold_object(program, node.type)

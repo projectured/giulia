@@ -158,6 +158,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("a += 1\nreturn a"), 2, "write the whole assignment")
         @test is_rejected(in_function("x::Int = 1\nreturn 1"), 2, "only a variable")
         @test is_rejected(in_function("x, y = a\nreturn 1"), 2, "only a variable")
+        @test is_rejected(in_function("a[1, 2] = a\nreturn 1"), 2, "have one index")
         @test is_rejected(in_function("a + 1\nreturn 1"), 2, "nothing uses this value")
         @test is_rejected(in_function("if b\nbreak\nend\nreturn 1"), 3, "no loop is around")
         @test is_rejected(in_function("if b\ncontinue\nend\nreturn 1"), 3, "no loop is around")
@@ -179,13 +180,16 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "1e1_0" => "write `*`", "1.5e" => "write `*`", "1.5F0" => "write `*`", "2.0a" => "write `*`", "1.+a" => "a digit after the point", "1.5.a" => "no point right after",
                 "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs 1 or 2 values",
                 "round(Int, a, a)" => "`round` needs 1 or 2 values", "sqrt(a, a)" => "`sqrt` needs 1 value", "reinterpret(a)" => "`reinterpret` needs 2 values",
-                "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x41'" => "a character has the form",
-                "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
+                "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x414'" => "a character has the form", "'\\x'" => "a character has the form",
+                "'\\0'" => "a character has the form", "'\\ud800'" => "a character has the form", "'\\xc3\\xa9'" => "a character has the form", "'\x01'" => "a character has the form",
                 "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
                 "(a, a)" => "", "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
                 "f(a; b = 1, b = 2)" => "the keyword b two times", "length(a; b = 1)" => "`length` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
                 ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
-                "f{Int}(a)" => "", "true(1)" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
+                "f{Int}(a)" => "", "true(1)" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "have one index", "f(a)[1, 2]" => "have one index", "a[1:2]" => "", "a[begin]" => "`1` for `begin`",
+                "undef" => "write `Vector{T}(undef, count)`", "Vector{Int}(undef)" => "write `Vector{T}(undef, count)`", "Vector{Int}(a, undef)" => "write `Vector{T}(undef, count)`",
+                "Vector{Int}(undef, a, a)" => "write `Vector{T}(undef, count)`", "1:2:3" => "", "\"\\x\"" => "a text has the form", "\"\\x00\"" => "a text has the form",
+                "\"\\U110000\"" => "a text has the form", "\"\"\"\$a\"\"\"" => "a text has the form", "a[]" => "",
                 "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "ccall((:f, LIBC), Row, ())" => "a struct only by its address", "ccall((:f, LIBC), Int, (Row,), a)" => "a struct only by its address",

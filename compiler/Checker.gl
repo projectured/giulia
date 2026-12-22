@@ -1383,8 +1383,9 @@ function check_for!(checker::FunctionChecker, node::Node)
     before = copy(checker.now_types)
     type = NAME_INT
     if values.kind == NODE_CALL && values.name == NAME_COLON
-        check_type_of!(checker, values.children[1], NAME_INT, "`for`")
-        check_type_of!(checker, values.children[2], NAME_INT, "`for`")
+        for value in values.children
+            check_type_of!(checker, value, NAME_INT, "`for`")
+        end
     else
         type = find_element_type!(checker, values, "`for`", true)
     end
@@ -1459,6 +1460,9 @@ function check_place_assignment!(checker::FunctionChecker, node::Node, target::N
             end
         end
         check_new_value!(checker, node, combine_texts(["field ", get_text(names, target.name)]), type, find_value_type!(checker, node.children[2]))
+    elseif target.kind == NODE_TYPED_ARRAY
+        find_value_type!(checker, node.children[2])
+        add_check_error!(checker, node, combine_texts([get_text(names, target.name), " is a type, so this is an array with its elements, and no place for a value"]))
     elseif target.children[1].type == NAME_STRING
         find_value_type!(checker, node.children[2])
         add_check_error!(checker, node, "the characters of a text can not change; make a new text")
@@ -1595,8 +1599,15 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
     elseif node.kind == NODE_FIELD
         type = find_field_type!(checker, node)
     elseif node.kind == NODE_INDEX
-        type = find_element_type!(checker, node.children[1], "an index", true)
-        check_type_of!(checker, node.children[2], NAME_INT, "an index")
+        type = find_index_type!(checker, node)
+    elseif node.kind == NODE_TYPED_ARRAY
+        type = find_typed_array_type!(checker, node)
+    elseif node.kind == NODE_LAST_INDEX
+        type = NAME_INT
+        if length(node.children) == 0
+            add_check_error!(checker, node, "`end` is the last index of the array or of the text right before the `[`, and it is not in the language in a closure")
+            type = 0
+        end
     elseif node.kind == NODE_ARRAY
         type = find_array_type!(checker, node)
     elseif node.kind == NODE_EMPTY_ARRAY
@@ -1646,7 +1657,7 @@ function find_name_type!(checker::FunctionChecker, node::Node)
         return 0
     elseif node.name == NAME_C_NULL
         return get_address_type(program.names, NAME_NOTHING_TYPE)
-    elseif is_plain_or_address(program.names, node.name) || is_vector_type(program.names, node.name) || has_layout(program, node.name) || is_abstract_type(program, node.name)
+    elseif is_type_name(program, node.name)
         if find_type!(checker, node.name, node) == 0
             return 0
         end
@@ -1661,6 +1672,105 @@ function find_name_type!(checker::FunctionChecker, node::Node)
     node.kind = value.kind
     node.name = value.name
     return find_value_type!(checker, node)
+end
+
+# The type of an element of an array or of a character of a text. A type before the `[` makes an array instead, as in `Item[a, b]`.
+function find_index_type!(checker::FunctionChecker, node::Node)
+    object = node.children[1]
+    if object.kind == NODE_NAME && find_checked_variable(checker, object.name) == 0 && is_type_name(checker.program, object.name)
+        node.kind = NODE_TYPED_ARRAY
+        node.name = object.name
+        values = Node[]
+        for index in 2:length(node.children)
+            push!(values, node.children[index])
+        end
+        node.children = values
+        return find_typed_array_type!(checker, node)
+    end
+    type = find_element_type!(checker, object, "an index", true)
+    if length(node.children) > 2
+        add_check_error!(checker, node, ONE_INDEX)
+        return 0
+    end
+    if has_last_index(node.children[2])
+        # The code of `end` reads the array or the text again. Only a variable can give it a second time, so each other one gets a variable without a name.
+        value = object
+        if object.kind != NODE_NAME || object.target == 0
+            node.target = add_variable!(checker, 0, object.type)
+            value = make_node(NODE_NAME, 0, Node[])
+            value.type = object.type
+            value.target = node.target
+        end
+        set_last_index!(node.children[2], value)
+    end
+    check_type_of!(checker, node.children[2], NAME_INT, "an index")
+    return type
+end
+
+# Whether a name is a type, which can stand before `[…]`.
+function is_type_name(program::Program, name::Int)
+    names = program.names
+    return is_plain_or_address(names, name) || is_vector_type(names, name) || is_union_type(names, name) || has_layout(program, name) || is_abstract_type(program, name)
+end
+
+# Whether an `end` in an expression belongs to the index that the expression is, and not to an index or to an array with a type in it.
+function has_last_index(node::Node)::Bool
+    if node.kind == NODE_LAST_INDEX
+        return true
+    elseif node.kind == NODE_INDEX
+        return has_last_index(node.children[1])
+    elseif node.kind == NODE_TYPED_ARRAY || node.kind == NODE_CLOSURE
+        return false
+    end
+    for child in node.children
+        if has_last_index(child)
+            return true
+        end
+    end
+    return false
+end
+
+# Give each `end` of an index the array or the text that it asks for its last index.
+function set_last_index!(node::Node, value::Node)
+    if node.kind == NODE_LAST_INDEX
+        node.children = [value]
+    elseif node.kind == NODE_INDEX
+        set_last_index!(node.children[1], value)
+    elseif node.kind != NODE_TYPED_ARRAY && node.kind != NODE_CLOSURE
+        for child in node.children
+            set_last_index!(child, value)
+        end
+    end
+end
+
+# The type of `Item[a, b]`. Each value becomes one of the type before the `[`, as `convert` of Julia does: a number, a `Bool` or a character becomes a
+# number or a character of the type, an address another address, and each other value has the type already.
+function find_typed_array_type!(checker::FunctionChecker, node::Node)
+    names = checker.program.names
+    type = find_type!(checker, node.name, node)
+    for value in node.children
+        found = find_value_type!(checker, value)
+        if type == 0 || found == 0 || is_subtype(checker.program, found, type) || converts_to(names, found, type)
+            continue
+        elseif is_open_type(checker.program, found) && !is_open_type(checker.program, type)
+            add_open_value_error!(checker, value, found, "this array")
+        else
+            add_check_error!(checker, value, combine_texts(["this array needs ", get_text(names, type), ", ", describe_value(checker, value), " gives ",
+                get_text(names, found)]))
+        end
+    end
+    if type == 0
+        return 0
+    end
+    return get_vector_type(names, type)
+end
+
+# Whether `convert` of Julia makes a value of one type from each value of another type that has one.
+function converts_to(names::TextTable, from::Int, to::Int)
+    if is_address_type(names, from)
+        return is_address_type(names, to)
+    end
+    return (is_number_type(from) || from == NAME_BOOL || from == NAME_CHAR) && (is_number_type(to) || to == NAME_BOOL || to == NAME_CHAR)
 end
 
 # Julia takes the type of an array from its values. So an array of values of an open type would have the type of the values that the program
@@ -1995,6 +2105,10 @@ function find_call_type!(checker::FunctionChecker, node::Node)
         return find_conversion_type!(checker, node)
     elseif is_address_type(checker.program.names, node.name)
         return find_address_conversion_type!(checker, node)
+    elseif is_vector_type(checker.program.names, node.name)
+        # `Vector{T}(undef, count)`
+        check_type_of!(checker, node.children[1], NAME_INT, "the count of a new array")
+        return find_type!(checker, node.name, node)
     end
     program = checker.program
     types = Int[]

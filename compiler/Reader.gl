@@ -11,6 +11,8 @@ mutable struct Definition
 end
 
 const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{T}`, `Nothing`, `DataType`, `Any`, the name of a struct or of an abstract type, `Vector{T}`, or `Union{A,B}`"
+const ONE_INDEX = "an array and a text have one index"
+const NEW_ARRAY_FORM = "write `Vector{T}(undef, count)` for an array with `count` elements, and `T[]` for an empty array"
 
 # The result of `read_definitions`. The definitions hold only when there is no error.
 mutable struct Reading
@@ -859,6 +861,8 @@ function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vecto
         check_name!(reader.reading, target.name, target.line)
         check_variable_name!(reader.reading, target.name, target.line)
         assigned[give_value!(reader, target.name, target)] = true
+    elseif target.kind == NODE_INDEX && length(target.children) > 2
+        add_code_error!(reader.reading, target, ONE_INDEX)
     elseif target.kind == NODE_FIELD || target.kind == NODE_INDEX
         check_expression!(reader, target, assigned)
         check_expression!(reader, node.children[2], assigned)
@@ -888,9 +892,10 @@ function check_loop!(reader::PathReader, node::Node, assigned::Vector{Bool})
         check_name!(reader.reading, node.name, node.line)
         check_variable_name!(reader.reading, node.name, node.line)
         values = node.children[1]
-        if values.kind == NODE_CALL && values.name == NAME_COLON && length(values.children) == 2
-            check_expression!(reader, values.children[1], assigned)
-            check_expression!(reader, values.children[2], assigned)
+        if values.kind == NODE_CALL && values.name == NAME_COLON && length(values.children) >= 2
+            for value in values.children
+                check_expression!(reader, value, assigned)
+            end
         else
             check_expression!(reader, values, assigned)
         end
@@ -1034,6 +1039,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
             add_error!(reader.reading, node.line, combine_texts(["a path reads ", name, " before it has a value"]))
         elseif variable == 0 && node.name >= NAME_VECTOR && node.name <= LAST_TYPE && node.name != NAME_NOTHING
             add_code_error!(reader.reading, node, TYPES_ARE)
+        elseif node.name == NAME_UNDEF
+            add_code_error!(reader.reading, node, NEW_ARRAY_FORM)
         elseif variable == 0
             node.name = get_c_meaning(node.name)
         end
@@ -1043,7 +1050,9 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
     elseif node.kind == NODE_FIELD
         check_expression!(reader, node.children[1], assigned)
         check_name!(reader.reading, node.name, node.line)
-    elseif node.kind == NODE_INDEX || node.kind == NODE_ARRAY
+    elseif node.kind == NODE_INDEX
+        check_index!(reader, node, assigned)
+    elseif node.kind == NODE_ARRAY
         for value in node.children
             check_expression!(reader, value, assigned)
         end
@@ -1081,9 +1090,32 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
     elseif node.kind == NODE_ASSIGNMENT
         add_code_error!(reader.reading, node, "an assignment is a statement and gives no value")
     elseif node.kind != NODE_INTEGER && node.kind != NODE_FLOAT && node.kind != NODE_CHARACTER && node.kind != NODE_SYMBOL && node.kind != NODE_BOOL &&
-           node.kind != NODE_TEXT
+           node.kind != NODE_TEXT && node.kind != NODE_LAST_INDEX
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
     end
+end
+
+# An index, or the elements of an array after their type. A name that is no variable can be a type of the program, and only the checker knows these.
+# A variable and each other expression has one index.
+function check_index!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    for value in node.children
+        check_expression!(reader, value, assigned)
+    end
+    object = node.children[1]
+    if length(node.children) > 2 && (object.kind != NODE_NAME || find_variable(reader, object.name) != 0)
+        add_code_error!(reader.reading, node, ONE_INDEX)
+    end
+end
+
+# `Vector{T}(undef, count)`, an array with `count` elements. The node keeps only the count.
+function check_new_array!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    values = node.children
+    if length(values) != 2 || values[1].kind != NODE_NAME || values[1].name != NAME_UNDEF || values[2].kind == NODE_KEYWORD || values[2].kind == NODE_ASSIGNMENT
+        add_code_error!(reader.reading, node, NEW_ARRAY_FORM)
+        return
+    end
+    check_expression!(reader, values[2], assigned)
+    node.children = [values[2]]
 end
 
 # The keywords of a call: `size = 14` and `; size = 14` are the keyword `size` with the value 14, and `; size` has the value `size`. They
@@ -1186,7 +1218,7 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
 end
 
 # The call of a value: a variable, a field, or another expression. The compiler does not know the keywords of the function. The parser makes a
-# node of this kind for `Ptr{T}(address)` too, because a type in braces is no name there.
+# node of this kind for `Ptr{T}(address)` and `Vector{T}(undef, count)` too, because a type in braces is no name there.
 function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.children[1].kind == NODE_PARAMETERS
         type = node.children[1]
@@ -1198,7 +1230,11 @@ function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool
         node.kind = NODE_CALL
         node.name = type.name
         node.children = values
-        check_call!(reader, node, assigned)
+        if is_vector_type(reader.reading.names, type.name)
+            check_new_array!(reader, node, assigned)
+        else
+            check_call!(reader, node, assigned)
+        end
         return
     end
     read_call_keywords!(reader.reading, node)

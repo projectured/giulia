@@ -108,7 +108,9 @@ function make_abstract_types!(generator)
     for index in 1:choose(generator, 0:2)
         name, above = "A$index", index > 1 && has_chance(generator, 0.5) ? "A$(index - 1)" : ""
         generator.abstracts[name] = above == "" ? [name] : [name; generator.abstracts[above]]
-        push!(texts, above == "" ? "abstract type $name end\n" : "abstract type $name <: $above end\n")
+        # A type of the program can stand below an abstract type of the language too.
+        head = above != "" ? " <: $above" : has_chance(generator, 0.3) ? " <: $(choose(generator, ("Number", "Real", "Signed", "AbstractFloat", "AbstractString", "AbstractChar")))" : ""
+        push!(texts, "abstract type $name$head end\n")
     end
     return texts
 end
@@ -555,7 +557,8 @@ function make_loop(generator, variables, result_type, depth)
         name = has_chance(generator, 0.2) && !isempty(variables) ? choose(generator, sort!(collect(keys(variables)))) : "i$(generator.count)"
         if kind == 3
             type = "Int"
-            head = "for $name in $(choose(generator, (1, 1, 1, 0, -3))):$(choose(generator, (3, 5, make_value(generator, variables, "Int", 1))))"
+            step = has_chance(generator, 0.4) ? "$(choose(generator, (2, 3, -1, -2, 1, make_value(generator, variables, "Int", 1)))):" : ""
+            head = "for $name in $(choose(generator, (1, 1, 1, 0, -3, 7))):$step$(choose(generator, (3, 5, make_value(generator, variables, "Int", 1))))"
         elseif has_chance(generator, 0.2)
             type = "Char"
             head = "for $name in $(make_value(generator, variables, "String", 2))"
@@ -590,8 +593,9 @@ end
 "An index that most often is in the array or in the text."
 function make_index(generator, variables, array, depth)
     has_chance(generator, 0.1) && return make_value(generator, variables, "Int", depth)
-    has_chance(generator, 0.3) && return "length($array)"
-    return "rem(($(make_value(generator, variables, "Int", depth))) & 65535, length($array)) + 1"
+    last = has_chance(generator, 0.5) ? "end" : "length($array)"
+    has_chance(generator, 0.3) && return last
+    return "rem(($(make_value(generator, variables, "Int", depth))) & 65535, $last) + 1"
 end
 
 """
@@ -698,7 +702,14 @@ function make_value(generator, variables, type, depth)
               () -> "String(copy($(part("Vector{UInt8}"))))")
     elseif is_array(type)
         element = get_element(type)
-        # The language takes the type of an array literal from its values, so an array of an open type starts empty.
+        push!(choices, () -> "$element[$(join((part(element) for _ in 1:choose(generator, 1:3)), ", "))]")
+        # Each number becomes one of the type of the elements. Most often, it fits.
+        (element in NUMBER_TYPES || element in FLOAT_TYPES || element == "Bool") &&
+            push!(choices, () -> "$element[$(choose(generator, (0, 1))), $(choose(generator, ("true", "1.0", "UInt8(1)", part("Bool"), part(choose(generator, NUMBER_TYPES)))))]")
+        # An element without a value ends the run at its first read. Another element has any bits in Julia.
+        (element in ("String", "Any") || is_array(element) || is_abstract(element) || startswith(element, "Union{Nothing,")) &&
+            push!(choices, () -> "Vector{$element}(undef, $(choose(generator, (0, 0, 0, 1, 2))))")
+        # The language takes the type of an array literal from its values, so an array of an open type needs the type before its values.
         is_open(element) || append!(choices, fill(() -> "[$(join((part(element) for _ in 1:choose(generator, 1:3)), ", "))]", 3))
         push!(choices, () -> "$element[]", () -> "copy($(part(type)))")
     elseif is_open(type)

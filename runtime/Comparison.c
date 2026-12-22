@@ -111,6 +111,14 @@ static int64_t read_open_value(const SideInput *input, const char *place, const 
     return type;
 }
 
+// Whether the program did not write an element of an array yet: the address in it is 0. In an element that is a struct, each address is 0 then.
+static bool is_undefined(const SideInput *input, int64_t type, const char *value) {
+    switch (input->types[type].kind) {
+    case TYPE_TEXT: case TYPE_ARRAY: case TYPE_MUTABLE_STRUCT: case TYPE_SYMBOL: case TYPE_DATA_TYPE: case TYPE_OPEN: return !*(char *const *)value;
+    default: return false;
+    }
+}
+
 // The number of the type that a value of `DataType` is, which its description holds.
 static int64_t read_data_type(const char *value) { return find_julia_part(*(const TypeDescription *const *)value)->type; }
 
@@ -187,8 +195,10 @@ static bool compare_fields(const Type *type, const Type *other_type, const char 
 
 static bool compare_value(int64_t type_number, int64_t other_number, const char *value, const char *other) {
     const Type *type = &before->input->types[type_number], *other_type = &now->input->types[other_number];
-    bool is_same = false;
-    if (type_number == other_number && type->kind == other_type->kind) {
+    bool is_same = false, is_missing = is_undefined(before->input, type_number, value), is_other_missing = is_undefined(now->input, other_number, other);
+    if (is_missing || is_other_missing) {
+        is_same = type_number == other_number && is_missing && is_other_missing;
+    } else if (type_number == other_number && type->kind == other_type->kind) {
         switch (type->kind) {
         case TYPE_NOTHING: is_same = true; break;
         case TYPE_TEXT: is_same = compare_texts(*(Text **)value, *(Text **)other); break;
@@ -407,6 +417,10 @@ static void add_array(Description *description, const SideInput *input, const Ty
 
 static void add_value(Description *description, const SideInput *input, int64_t type_number, const char *value, int64_t room) {
     const Type *type = &input->types[type_number];
+    if (is_undefined(input, type_number, value)) {
+        add_format(description, "#undef");
+        return;
+    }
     switch (type->kind) {
     case TYPE_NOTHING: add_format(description, "nothing"); break;
     case TYPE_INT: add_format(description, "%" PRId64, *(int64_t *)value); break;
@@ -490,7 +504,7 @@ static bool is_holder(const SideInput *input, int64_t type) {
 
 // Add a value to the search, when it can hold an object. The search goes through a value of an open type with the type of the value.
 static void add_visit(Visit *visits, int64_t *count, const SideInput *input, int64_t type, const char *value, int64_t parent, Step step) {
-    if (!is_holder(input, type) || *count == VISIT_LIMIT) return;
+    if (!is_holder(input, type) || is_undefined(input, type, value) || *count == VISIT_LIMIT) return;
     if (input->types[type].kind == TYPE_OPEN) {
         type = read_open_value(input, value, &value);
         if (!is_holder(input, type)) return;
