@@ -19,17 +19,17 @@ digraph plan_map_quality {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  F7 [label="Facts 7 · allocation\n(in work)", group=F];
+  Y2 [label="Land on GitHub 2 · the\ncommand\n(in work)", group=Y];
   R1 [label="Restrictions 1 · a set\non a method\npart 1 of 4 is done\n(in work)", group=R];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  Y2 [label="Land on GitHub 2 · the\ncommand\n(can start now)", group=Y];
   S1 [label="Same answers 1 · the probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  F7 [label="Facts 7 · allocation\n(the design waits\nfor the owner)", group=F];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
