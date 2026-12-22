@@ -7,7 +7,7 @@ digraph processes {
   client [label="client\ngiulia <command>", fillcolor="#fff3c4"];
   server [label="server\nan epoll loop,\nno program in memory", fillcolor="#dbe9ff"];
   keeper [label="keeper\nholds the store open"];
-  holder [label="holder of a branch\nthe newest program\nin memory", fillcolor="#dbe9ff"];
+  holder [label="holder of a branch\nthe newest program in memory,\nanswers the reads", fillcolor="#dbe9ff"];
   request [label="request\na copy of the holder\nor of the server", fillcolor="#dbe9ff"];
   compile [label="compile process\none for each processor"];
   tests [label="giulia run-tests", fillcolor="#fff3c4"];

@@ -1905,6 +1905,18 @@ size_t get_used_memory(void) {
     return size;
 }
 
+// The bytes of the pages that the run wrote and that the system did not get back, also those that hold no value now.
+size_t get_written_memory(void) {
+    if (!memory.is_used) return machine.next - machine.region;
+    size_t size = 0;
+    for (int64_t page = 0; page < memory.dirty_count; page++) size += memory.pages[page].is_dirty ? PAGE_SIZE : 0;
+    return size;
+}
+
+// Gives the system back each free page that the run wrote, also those that `give_back_pages` keeps for the run. A process calls it after a search and before
+// it waits.
+void give_back_free_memory(void) { give_back_pages(0); }
+
 const Fault *get_fault(void) { return &fault; }
 
 const char *get_fault_reason(int64_t *size) {
