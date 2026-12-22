@@ -20,8 +20,8 @@ digraph plan_map_progress {
   H [label="Holder\n3 of 5 done", group=H];
   N [label="No Julia\n3 of 6 done", group=N];
   T [label="Tools of an agent\n6 of 7 done", group=T];
-  L [label="Update of a live program\n0 of 7 done", group=L];
-  V [label="Copy of a live program\n0 of 6 done", group=V];
+  L [label="Update of a live program\n1 of 7 done", group=L];
+  V [label="Copy of a live program\n1 of 6 done", group=V];
   O [label="Copy between two stores\n1 of 6 done", group=O];
   Q [label="Small merge\n0 of 6 done", group=Q];
   U [label="Common program\nof a team\n0 of 6 done", group=U];
@@ -43,6 +43,7 @@ digraph plan_map_progress {
   W1 [label="1 · window\nas a test", group=W];
   M1 [label="1 · probe", group=M];
   O1 [label="1 · probe", group=O];
+  V1 [label="1 · probe", group=V];
   X1 [label="1 · probe", group=X];
   X2 [label="2 · build\nand start", group=X];
   X3 [label="3 · ends\nof a run", group=X];
@@ -64,6 +65,7 @@ digraph plan_map_progress {
   T4 [label="4 · instances", group=T];
   T5 [label="5 · update of\nan instance", group=T];
   T6 [label="6 · code that\nreads a program", group=T];
+  L1 [label="1 · probe", group=L];
   F1 [label="1 · frame, and\nfirst fact", group=F];
   F2 [label="2 · no effect\noutside", group=F];
   F3 [label="3 · writes", group=F];
@@ -82,8 +84,7 @@ digraph plan_map_progress {
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
   C3 [label="3 · exceptions\n1 of 6 parts done\n(part 2 is built)", group=C];
   W2 [label="2 · addresses,\nnames of C\n(in work)", group=W];
-  L1 [label="1 · probe\n(in work)", group=L];
-  V1 [label="1 · probe\n(in work)", group=V];
+  V2 [label="2 · instance\nof an agent\n(in work)", group=V];
   F4 [label="4 · it ends\n3 of 4 parts done\n(in work)", group=F];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
@@ -150,7 +151,6 @@ digraph plan_map_progress {
   L5 [label="5 · expressions", group=L];
   L6 [label="6 · tasks and C", group=L];
   L7 [label="7 · proof", group=L];
-  V2 [label="2 · instance\nof an agent", group=V];
   V3 [label="3 · change\nof places", group=V];
   V4 [label="4 · tasks and\nthe outside", group=V];
   V5 [label="5 · program\nof a person", group=V];
