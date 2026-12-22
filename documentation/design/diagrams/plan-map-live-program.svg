@@ -31,9 +31,9 @@
 <!-- L1 -->
 <g id="node2" class="node">
 <title>L1</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M379.77,-564C379.77,-564 274.62,-564 274.62,-564 268.62,-564 262.62,-558 262.62,-552 262.62,-552 262.62,-540 262.62,-540 262.62,-534 268.62,-528 274.62,-528 274.62,-528 379.77,-528 379.77,-528 385.77,-528 391.77,-534 391.77,-540 391.77,-540 391.77,-552 391.77,-552 391.77,-558 385.77,-564 379.77,-564"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M379.77,-564C379.77,-564 274.62,-564 274.62,-564 268.62,-564 262.62,-558 262.62,-552 262.62,-552 262.62,-540 262.62,-540 262.62,-534 268.62,-528 274.62,-528 274.62,-528 379.77,-528 379.77,-528 385.77,-528 391.77,-534 391.77,-540 391.77,-540 391.77,-552 391.77,-552 391.77,-558 385.77,-564 379.77,-564"/>
 <text xml:space="preserve" text-anchor="middle" x="327.2" y="-549.05" font-family="Helvetica,sans-Serif" font-size="11.00">Update 1 · the probe</text>
-<text xml:space="preserve" text-anchor="middle" x="327.2" y="-535.55" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="327.2" y="-535.55" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- L2 -->
 <g id="node9" class="node">
@@ -51,9 +51,9 @@
 <!-- V1 -->
 <g id="node3" class="node">
 <title>V1</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M577.15,-432C577.15,-432 459.25,-432 459.25,-432 453.25,-432 447.25,-426 447.25,-420 447.25,-420 447.25,-408 447.25,-408 447.25,-402 453.25,-396 459.25,-396 459.25,-396 577.15,-396 577.15,-396 583.15,-396 589.15,-402 589.15,-408 589.15,-408 589.15,-420 589.15,-420 589.15,-426 583.15,-432 577.15,-432"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M577.15,-432C577.15,-432 459.25,-432 459.25,-432 453.25,-432 447.25,-426 447.25,-420 447.25,-420 447.25,-408 447.25,-408 447.25,-402 453.25,-396 459.25,-396 459.25,-396 577.15,-396 577.15,-396 583.15,-396 589.15,-402 589.15,-408 589.15,-408 589.15,-420 589.15,-420 589.15,-426 583.15,-432 577.15,-432"/>
 <text xml:space="preserve" text-anchor="middle" x="518.2" y="-417.05" font-family="Helvetica,sans-Serif" font-size="11.00">Live copy 1 · the probe</text>
-<text xml:space="preserve" text-anchor="middle" x="518.2" y="-403.55" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="518.2" y="-403.55" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- V2 -->
 <g id="node15" class="node">

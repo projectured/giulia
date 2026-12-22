@@ -316,7 +316,7 @@ stops the plan and asks the owner.
   while the first terminal keeps its command. The same occurs without a command when the program ends with a fault and has an automatic copy, also when
   no server runs.
   *Needs* step 4, and steps 2 and 5 of [the plan of stage 4](a-live-program-takes-a-changed-struct.md).
-- [ ] **Step 6: the proof and the measures.** The random comparison `copies` in the list of the random comparisons
+- [ ] **Step 6: the proof and the measures.** The random comparison `instance-copies` in the list of the random comparisons
   ([testing-guide.md](../../documentation/guide/testing-guide.md#the-random-comparisons)), the measures of section 5, and the documents.
   *Done when* 10,000 random steps have no difference, and the sentence of stage 5 of the roadmap holds: an agent tries an edit on a copy of the program of
   stage 4, goes back to the copy after an update that gave a wrong result, and N copies of one program run N versions with only the memory of the
@@ -324,7 +324,7 @@ stops the plan and asks the owner.
 
 ## 5. The proof and the measures
 
-**The proof.** The comparison `copies` makes a random program with data and tasks, and each task writes lines into a file. It keeps a model of each process
+**The proof.** The comparison `instance-copies` makes a random program with data and tasks, and each task writes lines into a file. It keeps a model of each process
 and of the file. Then it does random steps: a copy, a copy of a copy, a request, an update, a hold, a change of places, a stop, and a kill. After each step,
 each instance must have the values of its model, and the file must have the lines of the model. So a task that ran while it was held shows as a line too
 many.
