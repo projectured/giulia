@@ -113,6 +113,15 @@ name these numbers, and they can live longer than the thing.
 **An edit and a request take effect completely, or not at all.** A refused edit changes nothing. An edit that a signal ends leaves the program
 before it or the program after it. A request of an instance that fails changes no variable.
 
+**The only exception is a request without a backup.** When it fails, the changes that it made to the values of the instance stay, and the answer says so.
+The agent chooses this, in one of two ways:
+
+- It starts the instance with `giulia start --no-backup`.
+- *Planned:* it sends a request without `--copy` to an instance that has a code for `--close`, such as a program with a window
+  ([the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)).
+
+An edit of a branch has no exception, also when it belongs to such a request. An update has none.
+
 - **Stands on:** [decision 37](../design/architecture-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup),
   [decision 45](../design/architecture-decisions.md#45-each-edit-names-the-program-that-it-was-made-from),
   [decision 77](../design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store).
