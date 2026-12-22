@@ -368,4 +368,5 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
 - **The comparison `conditions`** gives methods and tests a `keeps` with words that `explain --facts` shows, and with random ones. After each edit, a second program has a `declares` for
   each word of each `keeps`, which the run checks at level 2, and each test must have the same outcome. A test that keeps `ends` must end. In 4 rounds with 28 edits, 67 times a method
   kept its set and 34 times a method broke it, with 0 differences.
-- **The two faults that the random programs found** are in section 16: the word `same_result` without its second fact, and the rule that read the whole summary.
+- **The proof found two faults,** both in section 16. The random programs found the word `same_result` without its second fact. The test of measure 4 found the rule that read the whole
+  summary.
