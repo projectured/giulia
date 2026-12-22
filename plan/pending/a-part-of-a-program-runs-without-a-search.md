@@ -180,11 +180,13 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
 ## 9. The results of the probe
 
-**The proposal of the assistant: form C is the only form that is worth its work, but it can wait.** Two small changes come first, because they give more for less:
+**The proposal of the assistant: form C is the only form that is worth its work, but it can wait.** A small change comes first, because it gives more for less:
 
 1. Correct the method `is_abstract_type` of the compiler. It alone makes about 40 % of all bytes when the compiler checks itself.
-2. Start a search after 128 MB, and not after 256 MB.
-3. Then build the JSON editor in Giulia, run this probe on it, and decide about step 2 with form C.
+2. Then build the JSON editor in Giulia, run this probe on it, and decide about step 2 with form C.
+
+~~Start a search after 128 MB, and not after 256 MB.~~ This plan does not change the limit of a search. [The plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) does,
+because the owner asked there on 2026-12-22 for a limit that follows the memory in use ([9.3](#93-what-it-costs-and-what-a-lower-limit-gives-alone)).
 
 Each point needs the word of the owner. The steps in section 5 stay as they are until then.
 
@@ -249,8 +251,14 @@ A limit below 32 MB changes little, because a search starts at the earliest afte
 
 **The correction and the limit of 128 MB together give 37 % less memory and 24 % less time than today.** That meets measures 2 and 3 for this program without step 2.
 
+**But the limit of 128 MB is not the choice.** The plan of the measures builds a limit of 32 times the bytes that live, from 64 MB to 256 MB. On 2026-12-23 it was not on `main`. A small program then
+needs about 67 MB in place of 262 MB, by the numbers of that plan. The compiler has 78 MB alive, so it keeps the limit of 256 MB. With the correction alone it needs 6 % less memory and 29 % less time than today: measure 3
+holds and measure 2 does not. That plan rejects 128 MB for each program, because a build of the compiler then needs about 7 % more instructions. The table shows the same: 0.66 s becomes 0.73 s, and
+0.47 s becomes 0.50 s.
+
 **What form C could add is computed, and not measured:** with 56 % of the bytes free early, a limit of 64 MB gives about 6 searches in place of 15. About 7.5 million calls would release a value,
-which takes 0.03 s at most. So the compiler would need about 164 MB in place of 219 MB, in about the same time as with 128 MB and no early release.
+which takes 0.03 s at most. So the compiler would need about 164 MB in place of 219 MB, in about the same time as with 128 MB and no early release. With the limit of 256 MB, form C makes fewer searches, but the largest memory stays about the same. So for a program with
+many live values, form C and a lower limit belong together, and step 2 must agree on the limit with the plan of the measures.
 
 ### 9.4 One method makes 40 % of the bytes
 
