@@ -276,6 +276,12 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
             @test test(text).text == expected * """"compiled": [], "ran": ["test_stack()"]}\n"""
             failing = "function test_stack()\n return false\nend"
             @test occursin("\"ran\": [\"test_stack()\"]", test(failing).text) && occursin("\"ran\": []", test(failing).text)
+            # A test whose stack was full runs each time, also when it caught the exception and passed.
+            for _ in 1:2
+                answer = test(FULL_STACK_TESTS).text
+                @test startswith(answer, """{"passed": 1, "problems": [{"test": "test_parser()", "outcome": "stack_full", "signal": 0, """)
+                @test endswith(answer, "\"ran\": [\"test_caught()\", \"test_parser()\"]}\n")
+            end
         end
     end
 

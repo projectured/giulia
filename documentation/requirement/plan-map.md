@@ -129,7 +129,7 @@ those of `main`.
 | --- | --- | --- |
 | `open-types-proof` | B2, part 6 | The random programs of the language have open types. The programs with tests, the rows of the real server and the limits are open. |
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, waits for `open-types-proof`. |
-| `full-stack` | C3 | Parts 1 and 2 are on `main`: `try`, `catch`, `finally` and `throw`, and an exception for each fault of Julia and for a broken condition. Part 3, in which a full stack throws a `StackOverflowError`, started. |
+| `full-stack` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is next. |
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done, and part 4 is in work. The owner answered its two questions. |
 | `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. Both corrections are on `main`. |
 | `short-tests` | Short tests 2 | On `main`: the budget and the limit of a file work. The runs on a quiet machine are open. The owner approved the land before them; they run in the night of 2026-12-22. |
