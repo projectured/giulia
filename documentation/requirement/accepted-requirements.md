@@ -61,8 +61,9 @@ deterministic ([decision 61](../design/architecture-decisions.md#61-each-test-is
 
 A program that runs takes a new version of a function, and keeps its data. When the new version does not fit
 the data, the program continues with its old code and reports this. This is built for the language of today. Data
-that can change is planned. The agent brings the data of the program to a new struct, and the system refuses an update while
-a value of the old one exists ([decision 51](../design/architecture-decisions.md#51-an-update-looks-at-the-real-values)). An instance takes the
+that can change is planned: the agent asks for the update, the system copies each field that stayed, and the agent writes an expression for
+the rest. Without an expression that the update needs, it is refused, and nothing changes
+([the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md), [decision 51](../design/architecture-decisions.md#51-an-update-looks-at-the-real-values)). An instance takes the
 newest program of its branch with `update`. This is refused when the type of a variable is or holds a struct that changed
 ([instance.md](../package/runtime/instance.md#an-update)).
 
@@ -152,8 +153,8 @@ sends the command `collect`.
 
 ### GR-JULIA-SYNTAX
 
-Each program of Giulia has the syntax of Julia. Whether it also gives the same result as in stock Julia is an
-open decision; see [architecture-decisions.md](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result).
+Each program of Giulia has the syntax of Julia. A program of Julia that Giulia accepts also gives the result of stock Julia, with the exceptions of
+[decision 1](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result). When the editor runs in Giulia, the owner decides whether this stays.
 
 ### GR-JULIA-PROGRAMS
 
@@ -193,7 +194,7 @@ a condition is data of the store, a field of a thing, and that a method has it.
   ([decision 122](../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
 - A method in a cycle of calls declares that it ends, with a measure that gets smaller at each call inside of a call. A condition calls only
   methods that end, so it can not run without end. At the safety level 2, the run ends when a measure does not get smaller
-  ([decision 128](../design/architecture-decisions.md#128-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
+  ([decision 130](../design/architecture-decisions.md#130-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
 - The compiler checks 79 conditions of its own source
   ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in

@@ -296,7 +296,9 @@ that no task runs a changed function comes with the tasks, in plan E.
 **The number of a type stays the same in the new version,** because no old value exists. So a type that the program keeps as a value, such as a key of a
 `Dict`, means the new struct after the update.
 
-**The system converts nothing.** The agent saves what it needs in numbers and texts, removes the old values, updates, and makes the new ones.
+**This step converts nothing.** The agent saves what it needs in numbers and texts, removes the old values, updates, and makes the new ones.
+[The plan of the changed structs](a-live-program-takes-a-changed-struct.md) then converts them: its steps 3 and 4 put a list and a pass in the place of the refusal. So
+the answer above has the form of its list from the start ([its section 3.8](a-live-program-takes-a-changed-struct.md#38-the-commands)), and only the search must be complete here.
 
 ## 11. The steps
 

@@ -71,7 +71,7 @@ this program, and reads from the store only what the holder does not have.
   branch through a socket pair with `SCM_RIGHTS`. The holder makes a copy for the request with `clone(CLONE_PARENT)`, so the server is the parent
   of the copy and watches it as each request.
 - **Which commands go to a holder.** `show`, `test`, `uses`, `list`, `compare`, `explain`, `save`, each edit, `start`, `merge` for its target, and
-  `evaluate` and `update` for the branch of their instance. Each other command goes to a copy of the server: `branch`, `delete-branch`, `run`,
+  `evaluate`, `copy-instance` and `update` for the branch of their instance. Each other command goes to a copy of the server: `branch`, `delete-branch`, `run`,
   `load`, `collect`, `forget`, `stop`, `instances`, `write-seed` and `build`.
 - **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
   old one. First the copy takes the written program as the one in the store (`keep_written_parts!` in
@@ -164,7 +164,8 @@ last process that closes the store brings the log into the database.
 | --- | --- | --- |
 | `GIULIA_HOLDERS` | 8 | the largest number of holders; 0 gives no holders, and then no instance can start |
 | `GIULIA_HOLDER_PAUSE` | 600 | the seconds without a request after which a holder ends |
-| `GIULIA_INSTANCE_PAUSE` | 3600 | the seconds without a request after which an instance ends |
+| `GIULIA_INSTANCE_PAUSE` | 3600 | the seconds without a request after which an instance ends; a copy of an instance has no such pause |
+| `GIULIA_COPY_RESERVE` | 0 | the megabytes of free memory that a new copy of an instance must leave to the machine |
 | `GIULIA_LLVM` | the newest LLVM of the system, version 20 to 23 | the path of the library of LLVM |
 | `GIULIA_SETTINGS` | none | the settings of the compiler, such as `copy limit=0` ([questions.md](../compiler/questions.md#the-settings-of-the-compiler)) |
 | `GIULIA_SEED` | random | for the tests: the random keys and numbers of an edit then are those of the server in Julia. The seed of an edit is the variable plus the count of the programs that the store made. |
