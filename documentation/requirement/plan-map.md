@@ -71,7 +71,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 
 ![The proofs, the macros, the executables and the rest of the port](../design/diagrams/plan-map-after-json.svg)
 
-The owner put the proofs of the language plans and the macros after the JSON editor
+The owner put the proofs of the language plans, the exact codes of the tests and the macros after the JSON editor
 ([the order of the language plans](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans)).
 
 | Name | Plan |
