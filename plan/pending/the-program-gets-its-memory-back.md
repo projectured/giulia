@@ -875,6 +875,8 @@ call that it leaves. An exception that only one of the two runs has is a differe
         about the same program takes as much as on main. The questions start again when their region is over `2 * first size + 256 MB`. On
         main this came just before the last part of the file (2,573 MB, the limit was 2,458 MB), and here one part earlier, so the last part
         added its memory to the old region. The comparison `reports` makes the same faults.
+      - **The frame pointers are gone,** on 2026-12-22, after the land of this part: the instructions of each program of the measures are the same as before the exceptions,
+        such as 501,497 for a round of Fibonacci. Measure 5 is 21.4 ns and measure 6 is 2.3 ns.
       The fault of an uncaught value has the number 20 now, because main took 19. The seed in git is again the second seed of a chain of two clones.
     - **A limit until part 5.** The two machines of a traced run have handlers of their own, so a throw in a changed function finds no `try` of a function
       that did not change, and the report then says that the run ended with this exception. A throw that a `catch` takes jumps over the end of each traced call between them, so the report of a fault can name a
