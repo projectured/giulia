@@ -268,3 +268,23 @@ program is also in `kept`.
 **Rejected for 12:** the hash and the lines in computed tables. The search for a version of a part then needs one more row for each version that it looks at.
 
 **The lines follow from the parents.** In the store of this look, the rule of `make_lines` gives the line of each program, before and after `collect`: 44 and 7 programs, no difference.
+
+### 9.3 How step 1 is built
+
+The code starts on the branch `two-kinds-of-tables` when the small merge is on `main`. These points are choices of the assistant. The step has three parts, and each one ends with its tests and one commit.
+
+- [ ] **Part 1: the last form of the tables.** `STORE_TABLES` becomes `MADE_TABLES` and `COMPUTED_TABLES`, and the indexes of the first kind go into the second text. `branches` gets its number,
+  and `kept` is new. `collect` keeps the programs in `kept`, has room for 256 parts, and relies on no order of the numbers in `origins`, and `is_ancestor` does the same (proposal 10).
+  A test has the values that `compute_stored_hash`, `make_group_number!` and the rule of the lines must always give (proposal 12).
+- [ ] **Part 2: the computed tables come again.** When the number of the computed tables is another one, the start of the server does this in one transaction:
+  1. It drops each table that `COMPUTED_TABLES` names, and makes them new.
+  2. It deletes the texts that no row of `changes` and `origins` names (proposal 9).
+  3. It reads each set of a content and its side parts that a thing had in any program, and writes its row of `contents`. The row follows from the text alone, with `add_links!` and `write_content!`.
+  4. It makes `users` and `places` with the functions of `collect`, and the groups and the open fields of `lists` with the contents.
+  5. It gives each program an empty check of no compiler, so the first request looks at each definition again.
+- [ ] **Part 3: the comparison `forms`,** the documents, a new seed, and the measure of the time of part 2 with a program of 10,000 functions.
+
+**The number of the computed tables** is 31 bits of the hash of `COMPUTED_TABLES` and of the constants whose values are in the rows: the kinds of questions, the room for them, the kinds of
+definitions, the parts and the lists (proposal 11). A store of today has a number up to 106 and no table `kept`. The server refuses it, as it refuses each other form today.
+
+**The code file gets a new number,** the largest one of a file `code-N` in the folder plus 1. With the number 1, the server would write over blocks that a process of the old server can still use.
