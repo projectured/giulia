@@ -403,6 +403,18 @@ end
           [(Giulia.passed, "-8"), (Giulia.passed, "-16")]
 end
 
+@testset "a function that writes to the standard output" begin
+    program = compile_program("""
+        const LIBC = "libc.so.6"
+        function write_and_get(text::String)
+            ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), text, ncodeunits(text))
+            return text
+        end
+        """)
+    @test [(result.outcome, result.text) for result in run_calls(program, ["write_and_get" => "one\n", "write_and_get" => "two"])] ==
+          [(Giulia.passed, "one\n"), (Giulia.passed, "two")]
+end
+
 @testset "the messages of the faults of floats" begin
     program = compile_program(TEXT_FUNCTIONS * """
         function get_number(text::String)

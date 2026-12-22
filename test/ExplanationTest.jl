@@ -1,6 +1,6 @@
 # The command `giulia explain`: the first call that gives something else than in the last program where the test passed.
 
-load_helpers("CompilerFaults", "Example", "NamedProgram", "OpenValueProgram", "ServerUse")
+load_helpers("CompilerFaults", "Example", "NamedProgram", "OpenValueProgram", "OutputProgram", "ServerUse")
 
 """
 Give a server each of some edits of one branch, run the tests after each one, and ask for the report of a test. An edit is a program, or a command with
@@ -335,6 +335,12 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
             answer = ask("explain", "main", "test_start()")
             @test read_difference(answer) == ("make_state()", "result.position", "0", "98")
         end
+    end
+
+    @testset "a test that writes to the standard output and fails" begin
+        failed = replace(OUTPUT_PROGRAM, "return write_text(text)" => "return write_text(text) + 1", ">= Int32(0) &&" => "< Int32(0) &&")
+        @test read_difference(explain_edits("test_write()", OUTPUT_PROGRAM, failed)) == (raw"compute_size(\\\"hello from a test\\\\n\\\")", "result", "18", "19")
+        @test read_difference(explain_edits("test_puts()", OUTPUT_PROGRAM, failed)) == ("test_puts()", "result", "true", "false")
     end
 
     @testset "a C function that gives something else each time" begin

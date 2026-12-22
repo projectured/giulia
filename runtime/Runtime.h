@@ -293,6 +293,11 @@ void read_request(void *bytes, size_t size);
 int64_t read_number(void);
 Text *read_text(void);
 void write_bytes(int file, const void *bytes, size_t size);
+// Points a file number to `/dev/null`: a read finds the end of the file, and what a program writes there is lost.
+void empty_file(int file);
+// Gives a new number for the standard output of the process, and empties the standard output. The process writes its answers to the new
+// number, so what a C function of the program writes to the standard output is not in them.
+int take_answer_file(void);
 void *allocate(size_t count, size_t size);
 // An object with its header outside of the region, for a value that a call gets from outside. `type` is the number of its type in the program,
 // which the maker of the request or of the executable gives.

@@ -41,10 +41,12 @@ typedef struct {
 
 static RequestHeader header;
 static Program program;
+static int answer_file;                 // the number of the file of the answers; a copy closes it
 
 _Noreturn static void run_copy(const TestCopy *copy) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
+    close(answer_file);
     if (mremap(copy->marks, program.marks_size, program.marks_size, MREMAP_MAYMOVE | MREMAP_FIXED, program.marks) == MAP_FAILED)
         fail("cannot move the marks");
     record_selections(copy->selections, SELECTION_LIMIT);
@@ -92,9 +94,9 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     answer[8] = copy->selections[0];
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
         if (copy->marks[program.marks_size - slot]) answer[9 + answer[7]++] = slot;
-    write_bytes(STDOUT_FILENO, answer, (9 + answer[7]) * sizeof *answer);
-    write_bytes(STDOUT_FILENO, copy->selections + 1, answer[8] * sizeof *answer);
-    write_bytes(STDOUT_FILENO, copy->fault->bytes, (copy->fault->size + 7) / 8 * 8);
+    write_bytes(answer_file, answer, (9 + answer[7]) * sizeof *answer);
+    write_bytes(answer_file, copy->selections + 1, answer[8] * sizeof *answer);
+    write_bytes(answer_file, copy->fault->bytes, (copy->fault->size + 7) / 8 * 8);
 }
 
 void run_tests(const char *code_path) {
@@ -106,6 +108,8 @@ void run_tests(const char *code_path) {
     read_names(&program, STDIN_FILENO);
     int64_t *tests = allocate(header.test_count, sizeof *tests);
     if (!read_bytes(STDIN_FILENO, tests, header.test_count * sizeof *tests)) fail("the request is not complete");
+    empty_file(STDIN_FILENO);
+    answer_file = take_answer_file();
 
     prepare_calls(MEMORY_LIMIT);
     TestCopy *copies = allocate(header.copy_count, sizeof *copies);

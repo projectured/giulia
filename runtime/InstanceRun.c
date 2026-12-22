@@ -61,7 +61,6 @@
 
 #include "Runtime.h"
 #include <errno.h>
-#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -935,13 +934,6 @@ static bool serve_connection(int connection) {
     return true;
 }
 
-// Point the input and the output to nothing: the instance writes only on its connections.
-static void close_standard_files(void) {
-    int nothing = open("/dev/null", O_RDWR | O_CLOEXEC);
-    if (nothing < 0 || dup2(nothing, STDIN_FILENO) < 0 || dup2(nothing, STDOUT_FILENO) < 0) fail("cannot open /dev/null");
-    close(nothing);
-}
-
 // The instance ends with `_exit`. The functions that a C library runs at `exit` can wait for a thread of the library, and a copy does not have the threads of
 // the process that it is a copy of.
 _Noreturn void run_instance(const char *code_path) {
@@ -966,7 +958,8 @@ _Noreturn void run_instance(const char *code_path) {
     keep_region();
     clock_gettime(CLOCK_MONOTONIC, &start_time);
     write_bytes(STDOUT_FILENO, "r", 1);
-    close_standard_files();
+    empty_file(STDIN_FILENO);           // the instance answers only on its connections
+    empty_file(STDOUT_FILENO);
     while (wait_for(listener)) {
         int connection = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
         if (connection < 0 && (errno == EINTR || errno == ECONNABORTED)) continue;

@@ -26,6 +26,11 @@ A second program lies inside `giulia`: the small run process of an executable ([
 Each form reads its request from its input as 64-bit numbers and texts, and writes its answers to its output in the same form. A text is the number
 of its bytes and then the bytes. The head of each C file gives the numbers of its request and of its answer.
 
+The code of a program can call a C function that writes to the standard output or reads the standard input. Such a call must not reach the
+answers or the request. So the forms that answer through the output move the answers to another file number before the first call:
+`take_answer_file` in [Process.c](../../../runtime/Process.c) gives the new number and points the standard output to `/dev/null`. The copy
+that runs a test closes the new number. A test and an instance also have an empty standard input. The text that a test writes is lost.
+
 ## The client
 
 The client finds the socket of the server beside its own file. It sends the arguments of the command line, and it prints the answer
@@ -165,7 +170,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [compile.sh](../../../runtime/compile.sh) | compiles `giulia`, with the small run process of an executable inside it |
 | [Main.c](../../../runtime/Main.c) | the start of `giulia` |
 | [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
-| [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
+| [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the file number of the answers, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
 | [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |

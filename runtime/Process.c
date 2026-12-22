@@ -3,6 +3,7 @@
 
 #include "Runtime.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +53,19 @@ void write_bytes(int file, const void *bytes, size_t size) {
         bytes = (const char *)bytes + count;
         size -= count;
     }
+}
+
+void empty_file(int file) {
+    int nothing = open("/dev/null", O_RDWR | O_CLOEXEC);
+    if (nothing < 0 || dup2(nothing, file) < 0) fail("cannot open /dev/null");
+    close(nothing);
+}
+
+int take_answer_file(void) {
+    int file = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+    if (file < 0) fail("cannot copy the number of the standard output");
+    empty_file(STDOUT_FILENO);
+    return file;
 }
 
 void *allocate(size_t count, size_t size) {

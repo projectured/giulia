@@ -1,4 +1,4 @@
-load_helpers("AddressState", "Example", "GitUse", "NewServerUse", "OpenValueProgram")
+load_helpers("AddressState", "Example", "GitUse", "NewServerUse", "OpenValueProgram", "OutputProgram")
 
 "The text of an answer of a server in the language."
 ask_text(send, arguments...; input = "") = last(send(arguments...; input))
@@ -977,6 +977,18 @@ end
                 @test answers[[1, 3]] == julia_answers[[1, 3]]
                 @test contains(answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
                 @test contains(answers[4], "\"passed\": 2, \"problems\": [], \"blocked\": []")
+            end
+        end
+    end
+
+    @testset "a test that writes to the standard output does not break the results of the other tests" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test contains(ask_text(send, "set", "main"; input = OUTPUT_PROGRAM), "\"passed\": 4, \"problems\": [], \"blocked\": []")
+                answer = ask_text(send, "set", "main"; input = "function compute_size(text::String)\n return write_text(text) + 1\nend\n")
+                @test contains(answer, "\"passed\": 3, \"problems\": [{\"test\": \"test_write()\", \"outcome\": \"failed\"")
+                @test contains(ask_text(send, "explain", "main", "test_write()"),
+                               "\"first_difference\": {\"call\": \"compute_size(\\\"hello from a test\\\\n\\\")\", \"place\": \"result\", \"before\": \"18\", \"now\": \"19\"")
             end
         end
     end
