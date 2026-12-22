@@ -1204,7 +1204,7 @@ mutable structs. Below 16 floats and for whole numbers, no order makes a differe
 **What no plan had.** [A plan of its own](a-struct-is-a-function-and-a-list-drops-its-first-item.md) has both since 2026-12-22:
 
 - **A function that waits for one more value,** such as `==(x)`, `!=(x)`, `isequal(x)`, `<(x)` and `!test`. The editor has 124 comparisons and 25 times `!test`, most often in `findfirst(==(x), items)`. They are functions of the language, and rule P1 of
-  [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided) does not let a program add such a method. The plan proposes two additions to this rule. `in(items)` is in the library.
+  [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided) does not let a program add such a method. The plan has two additions to this rule. `in(items)` is in the library.
 - **A way to drop the first items of a list without a move of the others.** `popfirst!` and `deleteat!(items, 1)` move each item, because the language has only `pop!`. With 10,000 items, they need 2.9 us, where Julia needs 3 ns. The cells call
   `popfirst!`. The library can not change this alone.
 

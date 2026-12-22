@@ -1,7 +1,7 @@
 # A struct is a function, and a list drops its first item
 
-> **Status (2026-12-22):** a proposal, not approved. The owner asked for a plan for the two gaps that [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found)
-> found. All choices in section 2 are proposals of the assistant. No step is started.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P6. The owner asked for a plan for the two gaps that
+> [part 5.2 of the library](the-language-gets-the-values-of-julia.md#what-the-first-half-of-part-52-found) found. No step is started.
 
 ## 1. The goal
 
@@ -43,7 +43,9 @@ nothing?**
 
 The first gap and the second one do not need each other. They are in one plan because each of them alone is small.
 
-## 2. What is proposed
+## 2. What is decided
+
+All choices are proposals of the assistant, which the owner approved with the plan on 2026-12-22.
 
 | | Proposal | Rejected |
 |---|---|---|
@@ -226,7 +228,7 @@ before the type parameters exist. Step 3 comes with the second half of part 5.2 
 
 ## 9. The measures
 
-The limits are proposals of the assistant. When a limit does not hold, the step stops for a decision of the owner.
+The limits are proposals of the assistant, which the owner approved with the plan. When a limit does not hold, the step stops for a decision of the owner.
 
 | | Measure | Limit | Experiment |
 |---|---|---|---|
