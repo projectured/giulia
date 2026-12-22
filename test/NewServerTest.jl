@@ -1042,6 +1042,63 @@ end
         end
     end
 
+    @testset "the answer of a run that stopped names the type of the exception, with the names of now" begin
+        program = """
+            struct NotFound <: Exception
+                key::String
+            end
+            function find_key(keys::Vector{String}, key::String)
+                requires(key != "bad")
+                for index in 1:length(keys)
+                    if keys[index] == key
+                        return index
+                    end
+                end
+                throw(NotFound(key))
+            end
+            function test_thrown()
+                return find_key(["a"], "b") == 1
+            end
+            function test_number()::Bool
+                throw(7)
+            end
+            function test_domain()::Bool
+                throw(DomainError(3, "the domain"))
+            end
+            function test_index()
+                keys = ["a"]
+                return keys[find_key(["b", "a"], "a")] == "a"
+            end
+            function test_limit()
+                exponent = 30000
+                return 1.5^exponent > 1.0
+            end
+            function test_condition()
+                return find_key(["a"], "bad") == 1
+            end
+            """
+        list_ends(answer) = Dict(found[1] => (something(found[2], ""), found[3]) for found in
+                                 eachmatch(r"\"test\": \"test_(\w+)\(\)\", \"outcome\": \"stopped\", (?:\"exception\": \"([^\"]*)\", )?\"reason\": \"((?:[^\"\\]|\\.)*)\"", answer))
+        list_expected(type, name) = Dict(
+            "thrown" => (type, "$type(\\\"b\\\")"), "number" => ("Int", "7"), "domain" => ("DomainError", "DomainError(3, \\\"the domain\\\")"),
+            "index" => ("BoundsError", "the index 2 is outside, the number of elements is 1"),
+            "limit" => ("", "the exponent 30000 of a float is outside of -4096 to 24576, where Julia computes the power with `log` and `exp`, which the language does not have"),
+            "condition" => ("ConditionError", "the caller broke `key != \\\"bad\\\"` of `$name(Vector{String}, String)`"))
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("explain", "main", "test_thrown()"),
+                               ask("rename", "main", "NotFound", "Missing"), ask("rename", "main", "find_key", "search_key"), ask("test", "main"),
+                               ask("explain", "main", "test_thrown()")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test list_ends(julia_answers[2]) == list_expected("NotFound", "find_key")
+        @test list_ends(julia_answers[6]) == list_expected("Missing", "search_key")
+        @test contains(julia_answers[7], "\"ended\": {\"exception\": \"Missing\", \"reason\": \"Missing(\\\"b\\\")\"")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:3] == julia_answers[2:3] && answers[6:7] == julia_answers[6:7]
+            end
+        end
+    end
+
     @testset "a run at level 2 ends when a test or a method that declares `no_outside_effect` reaches a C function" begin
         # A call with a value of an open type selects its method when the program runs. So the compiler can not say whether the callers have an
         # effect outside of the program: the declaration of `sum_sources` counts, and no test has an error.
@@ -1351,7 +1408,7 @@ end
             """
         # The outcome of each test that did not pass, or the reason when it stopped.
         list_problems(answer) = Dict(found[1] => something(found[3], found[2])
-                                     for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"reason\": \"([^\"]*)\")?", answer))
+                                     for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"exception\": \"[^\"]*\")?(?:, \"reason\": \"([^\"]*)\")?", answer))
         requires = "the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`"
         division = "a division by zero, or the smallest number divided by -1"
         mktempdir() do folder

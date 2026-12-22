@@ -5,7 +5,7 @@
 load_helpers("NewServerUse", "NamedProgram", "RandomEdit", "SystemComparison")
 
 const SAFETY_LEVELS = (2, 1, 0)
-const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"reason\": \"((?:[^\"\\]|\\.)*)\")?"
+const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"exception\": \"[^\"]*\")?(?:, \"reason\": \"((?:[^\"\\]|\\.)*)\")?"
 
 # The part of each program that no edit changes. `read_parent` calls a C function without the pure declaration, so the compiler finds its effect.
 # The call in `read_first` selects its method when the program runs, so the compiler can not say what it reaches: `read_first(1)` reaches the C
@@ -245,7 +245,8 @@ function run_condition_tests_in_julia(program, tests)
             return Base.invokelatest(() -> getglobal(julia_module, Symbol(program.definitions[test].name))()) ? "passed" : "failed"
         catch exception
             exception isa NoEndException && return "no end"
-            exception isa ErrorException && is_stopped(exception.msg) || rethrow()
+            exception isa ConditionError && return exception.reason
+            exception isa ErrorException && is_broken_declaration(exception.msg) || rethrow()
             return exception.msg
         end
     end

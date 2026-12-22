@@ -397,7 +397,6 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **An agent forgets the tasks.** It continues all of them in a copy, and work is done two times. Decision C accepts this, and the field `outside` of the
   answer shows it.
 - **An automatic copy repeats work,** because nobody looks at the list first. The agent asks for it only where this does no harm.
-- **`InstanceRun.c` becomes Giulia in stage 3.** What steps 2 and 3 add there in C must be written again then.
 - **Steps 4 and 5 wait for many steps of other plans.** Their design can change until then. So step 4 starts with a look at sections 3.3 to 3.7.
 
 ## 8. Not in this plan

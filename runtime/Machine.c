@@ -48,26 +48,74 @@ static double read_float(int64_t bits) {
     return value;
 }
 
+// The bits of a `Float32` as a `Float64`.
+static int64_t read_bits(float number) {
+    double wide = number;
+    int64_t bits;
+    memcpy(&bits, &wide, sizeof bits);
+    return bits;
+}
+
 static size_t get_memory_size(const Machine *run);
 static char *allocate_in_pages(char **table, int64_t size);
 
-// The value of a broken `provides` lies at `record + 8`, and the type number of its type is at `record`. The code of the compiler in Julia gives
-// each type the number 0 and has no descriptions, so its fault has no value.
-static void print_result(char **table, const char *record) {
-    int64_t type;
-    memcpy(&type, record, sizeof type);
-    if (type <= 0) return;
+// Prints the value of a broken `provides`, whose address is `value`. The code of the compiler in Julia gives each type the number 0 and has no
+// descriptions, so its fault has no value.
+static void print_result(char **table, int64_t value) {
+    if (*(const int32_t *)((const char *)value - HEADER_SIZE) <= 0) return;
     size_t size;
-    print_value(table, type, record + 8, &printed_value, &size);
+    print_open_value(table, (const char *)&value, &printed_value, &size);
     fault.text = printed_value;
     fault.size = (int64_t)size;
 }
 
-// The fault keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
+// The fault that a `catch` or a `finally` takes, as the numbers of `stop`. Its exception is made there, because only a function with a `try`
+// knows the numbers of the types of the exceptions. The text of a call without a method and of a missing C function is in `fault_text`.
+static struct {
+    int64_t kind, first, second;
+} thrown;
+
+// Whether a fault is an exception. The others are the limits of the language, and the broken declarations. Julia computes the power of a float
+// with each exponent. `get_exception_type` of `compiler/Condition.gl` has the types.
+static bool is_exception(int64_t kind) {
+    switch ((enum FaultKind)kind) {
+    case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
+    case FAULT_FLOAT_EXPONENT: return false;
+    default: return true;
+    }
+}
+
+// Takes away the records of the measures of the calls that an exception leaves. A record lies in the frame of its call, and each frame that the
+// exception leaves is below the stack pointer of the handler.
+static void leave_measures(Machine *machine, const Handler *handler) {
+    for (int64_t group = 0; group < MEASURE_GROUP_COUNT; group++)
+        while (machine->active_measures[group] && (uintptr_t)machine->active_measures[group] < (uintptr_t)handler->registers[2])
+            machine->active_measures[group] = machine->active_measures[group]->outer;
+}
+
+// Continues the run at the handler of the last `try` that waits, as `llvm.eh.sjlj.longjmp` does: with the frame pointer of its first word, the
+// stack pointer of its third word, and at the place of its second word.
+_Noreturn static void jump_to_handler(Machine *machine) {
+    Handler *handler = machine->handler;
+    machine->handler = handler->before;
+    leave_measures(machine, handler);
+    __asm__ volatile("movq 8(%0), %%rcx\n\tmovq (%0), %%rbp\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
+    __builtin_unreachable();
+}
+
+// Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends. The fault then keeps the numbers that
+// its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
 // the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
 // the number of the fact, and its text is the name of the function that the run called, or "" when the run changed an argument.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
+    if (machine->handler && is_exception(kind)) {
+        thrown.kind = kind;
+        thrown.first = first;
+        thrown.second = second;
+        machine->exception = NULL;
+        jump_to_handler(machine);
+    }
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR: {
@@ -78,13 +126,16 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         break;
     }
     case FAULT_INDEX:
-        set_fault(sprintf(fault_text, "the index %" PRId64 " is outside, the number of elements is %" PRId64, first, second));
+    case FAULT_TEXT_BOUNDS:
+        fault.second = kind == FAULT_INDEX ? ((const Array *)second)->count : ((const Text *)second)->count;
+        set_fault(sprintf(fault_text, "the index %" PRId64 " is outside, the number of elements is %" PRId64, first, fault.second));
         break;
     case FAULT_DIVISION: set_fault(sprintf(fault_text, "a division by zero, or the smallest number divided by -1")); break;
     case FAULT_NUMBER: set_fault(sprintf(fault_text, "the number %" PRId64 " does not fit into the type", first)); break;
     case FAULT_FLOAT: {
         char number[40];
-        number[write_float_text(number, read_float(first), second, true, second ? 'f' : 'e')] = 0;
+        bool is_single = second % 2;
+        number[write_float_text(number, read_float(first), is_single, true, is_single ? 'f' : 'e')] = 0;
         set_fault(sprintf(fault_text, "the number %s does not fit into the type", number));
         break;
     }
@@ -94,12 +145,10 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         set_fault(sprintf(fault_text, "`sqrt` of the negative number %s", number));
         break;
     }
-    case FAULT_EXPONENT:
-        if (second)
-            set_fault(sprintf(fault_text, "the exponent %" PRId64 " of a float is outside of -4096 to 24576, where Julia computes the power with "
-                              "`log` and `exp`, which the language does not have", first));
-        else
-            set_fault(sprintf(fault_text, "the negative exponent %" PRId64 " of a whole number that is not 1 or -1", first));
+    case FAULT_EXPONENT: set_fault(sprintf(fault_text, "the negative exponent %" PRId64 " of a whole number that is not 1 or -1", first)); break;
+    case FAULT_FLOAT_EXPONENT:
+        set_fault(sprintf(fault_text, "the exponent %" PRId64 " of a float is outside of -4096 to 24576, where Julia computes the power with "
+                          "`log` and `exp`, which the language does not have", first));
         break;
     case FAULT_CODE_POINT: set_fault(sprintf(fault_text, "the code point %" PRId64 " is too large for a character", first)); break;
     case FAULT_CHARACTER: {
@@ -108,16 +157,24 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         set_fault(sprintf(fault_text, "the character %s has no code point, because its bytes are no UTF-8", character));
         break;
     }
-    case FAULT_TEXT_INDEX: set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first)); break;
-    case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has the byte 0 at %" PRId64, first)); break;
+    case FAULT_TEXT_INDEX:
+        fault.second = ((const Text *)second)->count;
+        set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first));
+        break;
+    case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
-        if (second) print_result(table, (const char *)second);
+        print_result(table, second);
         fault.second = 0;
         break;
     case FAULT_MEMORY: set_fault(sprintf(fault_text, "the run used %zu bytes of memory", get_memory_size(machine))); break;
-    case FAULT_C_FUNCTION: set_fault(snprintf(fault_text, sizeof fault_text, "%s", dlerror())); break;
+    case FAULT_C_FUNCTION: set_fault(strlen(fault_text)); break;
+    case FAULT_METHOD:
+        if (first) snprintf(fault_text, sizeof fault_text, "%.*s", (int)((const Text *)first)->count, ((const Text *)first)->bytes);
+        set_fault(strlen(fault_text));
+        fault.first = 0;
+        break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
     case FAULT_DECLARES:
@@ -130,7 +187,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         print_open_value(table, (const char *)&first, &printed_value, &size);
         fault.text = printed_value;
         fault.size = (int64_t)size;
-        fault.first = 0;
+        fault.first = *(const int32_t *)((const char *)first - HEADER_SIZE);
         break;
     }
     }
@@ -140,54 +197,90 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
 
 _Noreturn void stop_unknown_function(char **table) { stop(table, FAULT_UNKNOWN_FUNCTION, 0, 0); }
 
-// Continues the run at a handler, as `llvm.eh.sjlj.longjmp` does: with the frame pointer of its first word, the stack pointer of its third
-// word, and at the place of its second word.
-_Noreturn static void jump_to_handler(Handler *handler) {
-    __asm__ volatile("movq 8(%0), %%rcx\n\tmovq (%0), %%rbp\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
-    __builtin_unreachable();
+static bool has_text(const Text *text, const char *other) { return text->count == (int64_t)strlen(other) && memcmp(text->bytes, other, text->count) == 0; }
+
+// Whether a value has the type with this name. A program can not define a type with the name of an exception of the language, so the name says it.
+static bool has_type_name(char **table, const char *value, const char *type_name) {
+    const Text *name = get_machine(table)->names[*(const int32_t *)(value - HEADER_SIZE)];
+    return name && has_text(name, type_name);
 }
 
-// Whether an exception is an `ErrorException`. A program can not define a type with this name, so the name of the type says it.
-static bool is_error_exception(char **table, const char *exception) {
-    static const char error_exception[] = "ErrorException";
-    const Text *name = get_machine(table)->names[*(const int32_t *)(exception - HEADER_SIZE)];
-    return name && name->count == sizeof error_exception - 1 && memcmp(name->bytes, error_exception, sizeof error_exception - 1) == 0;
+// The texts of Julia 1.14 in its exceptions.
+static const char SQRT_MESSAGE[] = "sqrt was called with a negative real argument but will only return a complex result if called with a complex "
+                                   "argument. Try sqrt(Complex(x)).";
+static const char EMPTY_ARRAY_MESSAGE[] = "array must be non-empty";
+static const char SYMBOL_MESSAGE[] = "Symbol name may not contain \\0";
+enum { EXPONENT_MESSAGE_ROOM = 500 };
+
+static void write_exponent_message(char *message, int64_t n) {
+    snprintf(message, EXPONENT_MESSAGE_ROOM,
+             "Cannot raise an integer x to a negative power %" PRId64 ".\nMake x or %" PRId64 " a float by adding a zero decimal (e.g., 2.0^%" PRId64
+             " or 2^%" PRId64 ".0 instead of 2^%" PRId64 ") or write 1/x^%" PRIu64 ", float(x)^%" PRId64 ", x^float(%" PRId64 ") or (x//1)^%" PRId64 ".",
+             n, n, n, n, n, -(uint64_t)n, n, n, n);
 }
 
-// Takes away the records of the measures of the calls that an exception leaves. A record lies in the frame of its call, and each frame that the
-// exception leaves is below the stack pointer of the handler.
-static void leave_measures(Machine *machine, const Handler *handler) {
-    for (int64_t group = 0; group < MEASURE_GROUP_COUNT; group++)
-        while (machine->active_measures[group] && (uintptr_t)machine->active_measures[group] < (uintptr_t)handler->registers[2])
-            machine->active_measures[group] = machine->active_measures[group]->outer;
+// Ends the run at an exception that no `catch` took. The type of the exception and its fields give the fault, so an exception that a `catch` throws
+// again has the reason of its first throw. An exception of a type of the program, or with a text of the program, has its print as the reason.
+_Noreturn static void stop_at_exception(char **table, char *exception) {
+    const int64_t *fields = (const int64_t *)exception;
+    if (has_type_name(table, exception, "ErrorException")) {
+        stop(table, FAULT_ERROR, fields[0], 0);
+    } else if (has_type_name(table, exception, "BoundsError")) {
+        const Text *type = get_machine(table)->names[*(const int32_t *)((const char *)fields[0] - HEADER_SIZE)];
+        stop(table, type && strncmp(type->bytes, "Vector{", 7) == 0 ? FAULT_INDEX : FAULT_TEXT_BOUNDS, fields[1], fields[0]);
+    } else if (has_type_name(table, exception, "StringIndexError")) {
+        stop(table, FAULT_TEXT_INDEX, fields[1], fields[0]);
+    } else if (has_type_name(table, exception, "DivideError")) {
+        stop(table, FAULT_DIVISION, 0, 0);
+    } else if (has_type_name(table, exception, "InexactError")) {
+        const char *number = (const char *)fields[1];
+        if (has_type_name(table, number, "Float64")) stop(table, FAULT_FLOAT, *(const int64_t *)number, 0);
+        if (has_type_name(table, number, "Float32")) stop(table, FAULT_FLOAT, read_bits(*(const float *)number), 1);
+        stop(table, FAULT_NUMBER, *(const int64_t *)number, 0);
+    } else if (has_type_name(table, exception, "DomainError")) {
+        const char *value = (const char *)fields[0];
+        const Text *message = (const Text *)fields[1];
+        if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float64")) stop(table, FAULT_SQRT, *(const int64_t *)value, 0);
+        if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float32")) stop(table, FAULT_SQRT, read_bits(*(const float *)value), 1);
+        if (has_type_name(table, value, "Int64")) {
+            char exponent_message[EXPONENT_MESSAGE_ROOM];
+            write_exponent_message(exponent_message, *(const int64_t *)value);
+            if (has_text(message, exponent_message)) stop(table, FAULT_EXPONENT, *(const int64_t *)value, 0);
+        }
+    } else if (has_type_name(table, exception, "ArgumentError")) {
+        if (has_text((const Text *)fields[0], EMPTY_ARRAY_MESSAGE)) stop(table, FAULT_EMPTY_ARRAY, 0, 0);
+        if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) stop(table, FAULT_SYMBOL, 0, 0);
+    } else if (has_type_name(table, exception, "MethodError")) {
+        stop(table, FAULT_METHOD, fields[0], 0);
+    } else if (has_type_name(table, exception, "ConditionError")) {
+        if (has_text((const Text *)fields[0], "requires")) stop(table, FAULT_REQUIRES, fields[2], 0);
+        stop(table, FAULT_PROVIDES, fields[2], fields[1]);
+    } else if (has_type_name(table, exception, "Base.CodePointError{UInt32}")) {
+        stop(table, FAULT_CODE_POINT, *(const uint32_t *)exception, 0);
+    } else if (has_type_name(table, exception, "Base.InvalidCharError{Char}")) {
+        stop(table, FAULT_CHARACTER, *(const uint32_t *)exception, 0);
+    }
+    stop(table, FAULT_THROWN, (int64_t)exception, 0);
 }
 
-// Continues the run at the handler of the last `try` that waits. Without a handler, the run ends, and the type of the exception gives the
-// reason: an `ErrorException` gives its text, as `error` does in Julia, and another value gives its print.
+// Continues the run at the handler of the last `try` that waits, or ends the run without one.
 _Noreturn static void throw_exception(char **table, char *exception) {
     Machine *machine = get_machine(table);
     machine->exception = exception;
-    Handler *handler = machine->handler;
-    if (handler) {
-        machine->handler = handler->before;
-        leave_measures(machine, handler);
-        jump_to_handler(handler);
-    }
-    // The text of an `ErrorException` is its first field.
-    if (is_error_exception(table, exception)) stop(table, FAULT_ERROR, (int64_t)*(const Text **)exception, 0);
-    stop(table, FAULT_THROWN, (int64_t)exception, 0);
+    if (machine->handler) jump_to_handler(machine);
+    stop_at_exception(table, exception);
 }
 
 // The exponents of a float that Julia computes by the squaring.
 static bool is_squared_exponent(int64_t n) { return n >= -4096 && n <= 24576; }
 
 static double raise_float(char **table, double x, int64_t n) {
-    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_EXPONENT, n, 1);
+    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_FLOAT_EXPONENT, n, 0);
     return compute_float_power(x, n);
 }
 
 static float raise_single(char **table, float x, int64_t n) {
-    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_EXPONENT, n, 1);
+    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_FLOAT_EXPONENT, n, 0);
     return compute_single_power(x, n);
 }
 
@@ -295,7 +388,10 @@ static void *find_c_function(char **table, int64_t slot, const char *library, co
     if (slot < c_function_count && c_functions[slot].library == library) return c_functions[slot].address;
     void *handle = dlopen(library, RTLD_LAZY);
     void *address = handle ? dlsym(handle, name) : NULL;
-    if (!address) stop(table, FAULT_C_FUNCTION, 0, 0);
+    if (!address) {
+        snprintf(fault_text, sizeof fault_text, handle ? "could not load symbol \"%s\":\n%s" : "could not load library \"%s\"\n%s", handle ? name : library, dlerror());
+        stop(table, FAULT_C_FUNCTION, 0, 0);
+    }
     if (slot >= c_function_count) {
         c_functions = reallocate(c_functions, (2 * slot + 1) * sizeof *c_functions);
         memset(c_functions + c_function_count, 0, (2 * slot + 1 - c_function_count) * sizeof *c_functions);
@@ -330,8 +426,7 @@ static const Text **find_symbol_place(const char *bytes, int64_t count) {
 }
 
 static const Text *find_symbol(char **table, const Text *text) {
-    const char *zero = memchr(text->bytes, 0, text->count);
-    if (zero) stop(table, FAULT_SYMBOL, zero - text->bytes + 1, 0);
+    if (memchr(text->bytes, 0, text->count)) stop(table, FAULT_SYMBOL, 0, 0);
     if (2 * (symbol_count + 1) > symbol_room) {
         const Text **old_symbols = symbols;
         int64_t old_room = symbol_room;
@@ -354,6 +449,104 @@ static const Text *find_symbol(char **table, const Text *text) {
         symbol_count++;
     }
     return *place;
+}
+
+// The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
+// the values in them.
+enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
+                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, CONDITION_ERROR, TEXT_TYPE, INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE,
+                     NOTHING_TYPE };
+
+// Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
+// memory sees them in the stack.
+static char *make_word(char **table, int64_t type, int64_t word) {
+    int64_t *object = (int64_t *)make_object(table, type, sizeof word);
+    object[0] = word;
+    return (char *)object;
+}
+
+static char *make_two_words(char **table, int64_t type, int64_t first, int64_t second) {
+    int64_t *object = (int64_t *)make_object(table, type, 2 * sizeof first);
+    object[0] = first;
+    object[1] = second;
+    return (char *)object;
+}
+
+// The same with a character or with a whole number of 32 bits.
+static char *make_half_word(char **table, int64_t type, uint32_t word) {
+    uint32_t *object = (uint32_t *)make_object(table, type, sizeof word);
+    object[0] = word;
+    return (char *)object;
+}
+
+static int64_t copy_message(char **table, const int64_t *types, const char *message) {
+    Array bytes = {.elements = (char *)message, .count = strlen(message)};
+    return (int64_t)make_text(table, &bytes, types[TEXT_TYPE]);
+}
+
+static int64_t find_named_symbol(char **table, const char *name) {
+    _Alignas(Text) char room[sizeof(Text) + 16];
+    Text *text = (Text *)room;
+    text->count = strlen(name);
+    memcpy(text->bytes, name, text->count);
+    return (int64_t)find_symbol(table, text);
+}
+
+static char *make_condition_error(char **table, const int64_t *types, const char *kind, int64_t value, int64_t condition) {
+    int64_t *object = (int64_t *)make_object(table, types[CONDITION_ERROR], 3 * sizeof condition);
+    object[0] = find_named_symbol(table, kind);
+    object[1] = value;
+    object[2] = condition;
+    return (char *)object;
+}
+
+static char *make_float(char **table, const int64_t *types, int64_t bits, bool is_single) {
+    if (!is_single) return make_word(table, types[FLOAT64_TYPE], bits);
+    float number = (float)read_float(bits);
+    uint32_t word;
+    memcpy(&word, &number, sizeof word);
+    return make_half_word(table, types[FLOAT32_TYPE], word);
+}
+
+// The exception of the last fault, with the type, the fields and the texts of Julia 1.14. Julia has no broken condition.
+static char *make_exception(char **table, const int64_t *types) {
+    static const char *const whole_types[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"};     // as from `FIRST_TYPE` on
+    int64_t first = thrown.first, second = thrown.second;
+    switch ((enum FaultKind)thrown.kind) {
+    case FAULT_INDEX:
+    case FAULT_TEXT_BOUNDS: return make_two_words(table, types[BOUNDS_ERROR], second, first);
+    case FAULT_TEXT_INDEX: return make_two_words(table, types[STRING_INDEX_ERROR], second, first);
+    case FAULT_DIVISION: return make_object(table, types[DIVIDE_ERROR], 0);
+    case FAULT_NUMBER:
+        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, second ? "convert" : "trunc"), (int64_t)make_word(table, types[INT_TYPE], first));
+    case FAULT_FLOAT:
+        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, whole_types[second / 2]), (int64_t)make_float(table, types, first, second % 2));
+    case FAULT_SQRT: {
+        int64_t number = (int64_t)make_float(table, types, first, second);
+        return make_two_words(table, types[DOMAIN_ERROR], number, copy_message(table, types, SQRT_MESSAGE));
+    }
+    case FAULT_EXPONENT: {
+        char message[EXPONENT_MESSAGE_ROOM];
+        write_exponent_message(message, first);
+        int64_t number = (int64_t)make_word(table, types[INT_TYPE], first);
+        return make_two_words(table, types[DOMAIN_ERROR], number, copy_message(table, types, message));
+    }
+    case FAULT_EMPTY_ARRAY: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, EMPTY_ARRAY_MESSAGE));
+    case FAULT_SYMBOL: return make_word(table, types[ARGUMENT_ERROR], copy_message(table, types, SYMBOL_MESSAGE));
+    case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
+    case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
+    case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
+    case FAULT_C_FUNCTION: return make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, fault_text));
+    case FAULT_REQUIRES: return make_condition_error(table, types, "requires", (int64_t)make_object(table, types[NOTHING_TYPE], 0), first);
+    case FAULT_PROVIDES: return make_condition_error(table, types, "provides", second, first);
+    default: fail("a fault without an exception reached a `catch`");
+    }
+}
+
+static char *take_exception(char **table, const int64_t *types) {
+    Machine *machine = get_machine(table);
+    if (!machine->exception) machine->exception = make_exception(table, types);
+    return machine->exception;
 }
 
 // The values whose address C keeps, from `fix_address!` until `free_address!`. A value that the program fixes two times needs two frees.
@@ -521,21 +714,19 @@ static const char *find_selection_name(const int64_t *methods, int64_t number, i
     return name;
 }
 
-// Ends the run when no method fits the types, or when two fit and none of them accepts fewer types than the other.
+// Throws a `MethodError` when no method fits the types, or when two fit and none of them accepts fewer types than the other.
 _Noreturn static void stop_selection(char **table, const int64_t *methods, int64_t first, int64_t second) {
     int call_size, first_size, second_size;
     const char *call = find_selection_name(methods, 0, &call_size);
     if (first < 0) {
-        set_fault(snprintf(fault_text, sizeof fault_text, "no method fits the call %.*s with the types of its values", call_size, call));
+        snprintf(fault_text, sizeof fault_text, "no method fits the call %.*s with the types of its values", call_size, call);
     } else {
         const char *first_name = find_selection_name(methods, first + 1, &first_size);
         const char *second_name = find_selection_name(methods, second + 1, &second_size);
-        set_fault(snprintf(fault_text, sizeof fault_text, "the call %.*s fits %.*s and %.*s with the types of its values, and none of them accepts fewer types",
-                           call_size, call, first_size, first_name, second_size, second_name));
+        snprintf(fault_text, sizeof fault_text, "the call %.*s fits %.*s and %.*s with the types of its values, and none of them accepts fewer types",
+                 call_size, call, first_size, first_name, second_size, second_name);
     }
-    if (fault.size >= (int64_t)sizeof fault_text) fault.size = sizeof fault_text - 1;
-    get_machine(table)->leave();
-    fail("cannot leave a run");
+    stop(table, FAULT_METHOD, 0, 0);
 }
 
 _Noreturn static void stop_full_record(char **table) {
@@ -970,7 +1161,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .has_method = has_method,
                      .compute_float_power = raise_float, .compute_single_power = raise_single, .compute_whole_power = raise_whole, .find_symbol = find_symbol,
                      .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = arrive_at_check, .compute_open_object_id = compute_open_object_id,
-                     .compute_content = compute_content, .throw_exception = throw_exception,
+                     .compute_content = compute_content, .throw_exception = throw_exception, .take_exception = take_exception,
                      .region = region, .leave = leave};
 }
 

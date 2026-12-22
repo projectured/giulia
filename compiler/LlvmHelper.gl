@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 97 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 98 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -46,12 +46,14 @@
 #                                                        reaches, without the fields of the `count` pairs of a type and a place at `skipped`,
 #                                                        or 0 when it reaches an object of the `declared_count` pairs of a type and an
 #                                                        address at `declared`
-# `try`, `throw`, `error` and `rethrow()` use these three:
+# `try`, `throw`, `error` and `rethrow()` use these four:
 #   31     handler                                       the handler of the last `try` that waits, or null
 #   32     throw(table, exception)                       continues the run at the last handler, or ends it with the reason of the exception
-#   33     exception                                     the exception of the last throw, which a `catch` reads
+#   33     exception                                     the exception of the last throw, or null after a fault
+#   34     take_exception(table, types)                  gives the exception of the last throw, and makes it after a fault, from the numbers of
+#                                                        the types at `types`
 # The code of a method whose measure the run checks uses one of the last 64, the one of its slot modulo 64:
-#   34-97  active_measures                               for each group of methods, the address of the record of the newest call of a
+#   35-98  active_measures                               for each group of methods, the address of the record of the newest call of a
 #                                                        method of the group with a measure that did not end yet, or 0. A record is in
 #                                                        the frame of its call: the slot of the method, the measure, and the address of
 #                                                        the record of the group before it
@@ -66,20 +68,28 @@
 # Only a function with a `try` keeps its frame pointer, because its handler holds the address of the frame.
 const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\" }\n"
 
-# Why a run ended. `runtime/Machine.c` has the same numbers.
-const FAULT_INDEX = 2                        # the index, and the number of elements
+# Why a run ended. `runtime/Runtime.h` has the same numbers.
+const FAULT_ERROR = 1                        # `error(text)`
+const FAULT_INDEX = 2                        # an index outside of an array: the index, and the address of the array
 const FAULT_DIVISION = 3
-const FAULT_NUMBER = 4                       # the number that does not fit
+const FAULT_NUMBER = 4                       # the number that does not fit, and 1 when its type has as many bits as the other type
 const FAULT_EMPTY_ARRAY = 5                  # `pop!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
-const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the second number is the value that the method gives
-const FAULT_FLOAT = 12                       # a float that is not whole or does not fit: its bits as a `Float64`, and 1 for a `Float32`
-const FAULT_SQRT = 13                        # `sqrt` of a negative number: the same two numbers
+const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the address of the value that the method gives
+const FAULT_C_FUNCTION = 9                   # a C function or its library that the system does not have
+const FAULT_FLOAT = 12                       # a float that is not whole or does not fit: its bits as a `Float64`, and two times the place of the
+                                             # other type after `FIRST_TYPE`, and 1 more for a `Float32`
+const FAULT_SQRT = 13                        # `sqrt` of a negative number: its bits as a `Float64`, and 1 for a `Float32`
+const FAULT_EXPONENT = 14                    # a negative exponent of a whole number that is not 1 or -1
 const FAULT_CODE_POINT = 15                  # `Char(n)` of a number that is no code point
 const FAULT_CHARACTER = 16                   # the code point of a character whose bytes are not UTF-8: its bits
-const FAULT_TEXT_INDEX = 17                  # an index in the middle of a character of a text: the index
+const FAULT_TEXT_INDEX = 17                  # an index in the middle of a character of a text: the index, and the address of the text
+const FAULT_SYMBOL = 18                      # the text of a symbol with a byte 0
 const FAULT_DECLARES = 19                    # a broken declaration: the word of the machine, and the address of the name of the function that
                                              # the run called, or the word with the place of the argument that the run changed, and 0
+const FAULT_THROWN = 20                      # an exception that no `catch` took and that no other kind describes: the number of its type
+const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the index, and the address of the text
+const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 # number of a broken declaration, which is the word of the machine, is the slot of the method, and the number of the fact times this number.
@@ -94,7 +104,7 @@ const ACTIVE_DECLARATION_PLACE = 28
 const ACTIVE_WRITES_DECLARATION_PLACE = 29
 # The place of the first of the words `active_measures`, how many of them there are, and the type of a record of a measure. The count is a
 # power of 2, and `runtime/Runtime.h` has the same number.
-const ACTIVE_MEASURE_PLACE = 34
+const ACTIVE_MEASURE_PLACE = 35
 const MEASURE_GROUP_COUNT = 64
 const MEASURE_RECORD_TYPE = "{ i64, i64, ptr }"
 
@@ -372,13 +382,14 @@ good:
 end
 
 function write_check_index_helper()
-    return combine_texts(["define internal void @check_index(ptr %table, i64 %index, i64 %count) alwaysinline #0 {
+    return "define internal void @check_index(ptr %table, i64 %index, i64 %count, i64 %fault, ptr %value) alwaysinline #0 {
   %place = sub i64 %index, 1
   %is_good = icmp ult i64 %place, %count
-  call void @check(ptr %table, i1 %is_good, i64 ", make_number_text(FAULT_INDEX), ", i64 %index, i64 %count)
+  %address = ptrtoint ptr %value to i64
+  call void @check(ptr %table, i1 %is_good, i64 %fault, i64 %index, i64 %address)
   ret void
 }
-"])
+"
 end
 
 # Each piece of memory starts at a multiple of 8.
@@ -648,7 +659,7 @@ function write_read_character_helper()
     return combine_texts(["define internal i32 @read_character(ptr %table, ptr %text, i64 %index) alwaysinline #0 {
 start:
   %count = load i64, ptr %text
-  call void @check_index(ptr %table, i64 %index, i64 %count)
+  call void @check_index(ptr %table, i64 %index, i64 %count, i64 ", make_number_text(FAULT_TEXT_BOUNDS), ", ptr %text)
   %bytes = getelementptr i8, ptr %text, i64 8
   %place = sub i64 %index, 1
   %address = getelementptr i8, ptr %bytes, i64 %place
@@ -665,7 +676,8 @@ long:
   br i1 %is_inner, label %inner, label %continued
 inner:
   %is_start = call i1 @is_character_start(ptr %bytes, i64 %place)
-  call void @check(ptr %table, i1 %is_start, i64 ", make_number_text(FAULT_TEXT_INDEX), ", i64 %index, i64 %count)
+  %text_address = ptrtoint ptr %text to i64
+  call void @check(ptr %table, i1 %is_start, i64 ", make_number_text(FAULT_TEXT_INDEX), ", i64 %index, i64 %text_address)
   ret i32 %lead
 continued:
   %result = call {i32, i64} @read_continued(ptr %bytes, i64 %count, i64 %place, i32 %lead)

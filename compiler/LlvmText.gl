@@ -66,6 +66,7 @@ mutable struct LlvmWriter
     result_target::Int                       # while a `provides` runs: the place of the name of the result in the variables, else 0
     result_value::String                     # and the value that the function gives
     has_nothing::Bool                        # the constant `nothing` of the function is in the text
+    has_exception_types::Bool                # the constant with the types that `take_exception` needs is in the text
     declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
     outer_declaration::String                # and the value that the word had at the start of the method
     writes_check::WritesCheck
@@ -85,7 +86,7 @@ function make_writes_check()
 end
 
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", false, "", "",
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", false, false, "", "",
                         make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "")
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
@@ -140,7 +141,7 @@ end
 # The text for LLVM of a request. It has the form of a caller, so the run process calls it as each caller: it reads its arguments from a block,
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false, "", "",
+    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false, false, "", "",
                         make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "")
     append_text!(writer.bytes, "{\nstart:\n")
     for index in 1:length(checker.variables)
@@ -626,39 +627,23 @@ function write_result_conditions!(writer::LlvmWriter, type::Int, value::String)
     end
 end
 
-# End the run when a `provides` of the method is false. When the condition names the result, the second number of the fault is the address of
-# a record in the stack: the type number of the type of the result for `print_value`, and the value after it at the place 8 when the type has data.
-# A method that gives no value gives `nothing`, so its record has the type number of `Nothing`.
+# Throw a `ConditionError` when a `provides` of the method is false. When the condition names the result, the second number of the fault is the
+# address of the result as a value of an open type, and else that of `nothing`. A method that gives no value gives `nothing`.
 function write_result_check!(writer::LlvmWriter, statement::Node, is_good::String, place::Int, type::Int, value::String)
     note_node!(writer, statement)
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", is_good, ", label %kept", number, ", label %broken", number])
     add_label!(writer, "broken", number)
-    second = "0"
-    if statement.name != 0
-        shown_type = type
-        if type == NAME_NOTHING
-            shown_type = NAME_NOTHING_TYPE
-        end
-        record_type = "{ i64 }"
-        value_type = ""
-        if has_data(writer.checker, shown_type)
-            value_type = get_llvm_type!(writer.checker, shown_type)
-            record_type = combine_texts(["{ i64, ", value_type, " }"])
-        end
-        record = add_value!(writer, ["alloca ", record_type])
-        add_line!(writer, ["store i64 ", get_type_number!(writer, shown_type), ", ptr ", record])
-        if value_type != ""
-            value_place = add_value!(writer, ["getelementptr ", record_type, ", ptr ", record, ", i32 0, i32 1"])
-            add_line!(writer, ["store ", value_type, " ", value, ", ptr ", value_place])
-        end
-        second = add_value!(writer, ["ptrtoint ptr ", record, " to i64"])
+    shown_type = type
+    if statement.name == 0 || type == NAME_NOTHING
+        shown_type = NAME_NOTHING_TYPE
     end
-    write_condition_stop!(writer, FAULT_PROVIDES, place, second)
+    shown_value = write_converted!(writer, value, shown_type, NAME_ANY)
+    write_condition_stop!(writer, FAULT_PROVIDES, place, add_value!(writer, ["ptrtoint ptr ", shown_value, " to i64"]))
     add_label!(writer, "kept", number)
 end
 
-# End the run when a `requires` of the method is false.
+# Throw a `ConditionError` when a `requires` of the method is false.
 function write_requires_check!(writer::LlvmWriter, statement::Node, is_good::String, place::Int)
     note_node!(writer, statement)
     number = make_label_number!(writer)
@@ -1041,7 +1026,7 @@ const HANDLER_TYPE = "[8 x ptr]"
 const HANDLER_BEFORE = 5
 const HANDLER_DECLARATIONS = 6
 const MACHINE_HANDLER = 31                   # the entries of the machine for the last handler and for the exception of the last throw
-const MACHINE_EXCEPTION = 33
+const MACHINE_TAKE_EXCEPTION = 34
 
 # The memory of each `try` lies in the start block: the handler of its `catch`, and the exception that `rethrow()` reads there; the handler of
 # its `finally`, and the exception that the `finally` throws again. A `finally` block has a copy at each way out, and a `try` in it has new labels
@@ -1245,8 +1230,29 @@ function get_machine_entry!(writer::LlvmWriter, entry::Int)
     return add_value!(writer, ["getelementptr ptr, ptr ", machine, ", i64 ", make_number_text(entry - 1)])
 end
 
+# The exception of the last throw. After a fault, the machine makes it here, and it needs the numbers of the types that it can make: those
+# that the compiler defines after `Exception`, in their order, and then the types of the values in them.
 function write_machine_exception!(writer::LlvmWriter)
-    return add_value!(writer, ["load ptr, ptr ", get_machine_entry!(writer, MACHINE_EXCEPTION)])
+    if !writer.has_exception_types
+        writer.has_exception_types = true
+        numbers = String[]
+        for type in (NAME_EXCEPTION + 1):LAST_DEFINED_TYPE
+            push!(numbers, get_type_number!(writer, type))
+        end
+        for type in [NAME_STRING, NAME_INT, NAME_FLOAT64, NAME_FLOAT32, NAME_NOTHING_TYPE]
+            push!(numbers, get_type_number!(writer, type))
+        end
+        append_text!(writer.constants, combine_texts(["@e\$0 = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [i64 "]))
+        for index in 1:length(numbers)
+            if index > 1
+                append_text!(writer.constants, ", i64 ")
+            end
+            append_text!(writer.constants, numbers[index])
+        end
+        append_text!(writer.constants, "], align 8\n")
+    end
+    take = add_value!(writer, ["load ptr, ptr ", get_machine_entry!(writer, MACHINE_TAKE_EXCEPTION)])
+    return add_value!(writer, ["call ptr ", take, "(ptr %table, ptr @e\$0)"])
 end
 
 # Throw an exception, which is the address of a value of an open type. Without a `catch`, the type of the exception gives the reason.
@@ -1537,8 +1543,7 @@ end
 function write_element_address!(writer::LlvmWriter, node::Node, array::String, index::String)
     count = write_length!(writer, array)
     note_node!(writer, node)
-    helper = use_helper!(writer, HELPER_CHECK_INDEX)
-    add_line!(writer, ["call void ", helper, "(ptr %table, i64 ", index, ", i64 ", count, ")"])
+    write_index_check!(writer, index, count, FAULT_INDEX, array)
     elements = add_value!(writer, ["load ptr, ptr ", array])
     place = add_value!(writer, ["sub i64 ", index, ", 1"])
     return add_value!(writer, ["getelementptr ", get_value_type(writer, node), ", ptr ", elements, ", i64 ", place])

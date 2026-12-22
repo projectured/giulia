@@ -1,6 +1,27 @@
 # The checks of the conditions and of the declarations of a method, for a text of the language that Julia runs.
 
 """
+The exception of a broken condition in stock Julia, with the fields and the print that it has in the language: `kind` is `:requires` or
+`:provides`, and `value` is what the method gave, or `nothing` when the condition does not name it. `reason` is the reason of the run, which the
+language gives only at the end of a run.
+"""
+struct ConditionError <: Exception
+    kind::Symbol
+    value::Any
+    reason::String
+end
+
+Base.showerror(io::IO, exception::ConditionError) = print(io, exception.reason)
+Base.show(io::IO, ::Type{ConditionError}) = print(io, "ConditionError")
+function Base.show(io::IO, exception::ConditionError)
+    print(io, "ConditionError(")
+    show(io, exception.kind)
+    print(io, ", ")
+    show(io, exception.value)
+    print(io, ")")
+end
+
+"""
 The declaration `no_outside_effect` that is active in a run of stock Julia: the start of the reason of a run that breaks it, or "" when none is
 active. The value holds for the calls in the method that declares, and the value of before holds again when the method ends.
 """
@@ -21,7 +42,7 @@ const ACTIVE_MEASURES = Base.ScopedValues.ScopedValue(Base.ImmutableDict{String,
 """
 Give each method of an expression the checks of its conditions, as the language runs them: each `requires` at the start, in its order, and each
 `provides` when the method gives its value. The rest of the body runs as a function of its own, so that a `return` in it gives its value to the
-checks. A broken condition is an `ErrorException` with the reason of the language. Julia has no safety levels, so it checks each condition at its
+checks. A broken condition is a `ConditionError` with the reason of the language. Julia has no safety levels, so it checks each condition at its
 level, the second argument, as the language does at level 2.
 
 The declaration `no_outside_effect` has the check of level 2 too: it is active while a method that declares it runs, and while a test runs that
@@ -65,7 +86,7 @@ function add_checks_of_conditions(head, side_statements, rest::Expr)
     checks = Any[]
     for condition in filter(condition -> condition.args[1] === :requires, conditions)
         text = sprint(Base.show_unquoted, condition.args[2])
-        push!(checks, :($(condition.args[2]) || error($("the caller broke `$text` of `$method`"))))
+        push!(checks, :($(condition.args[2]) || throw($ConditionError(:requires, nothing, $("the caller broke `$text` of `$method`")))))
     end
     result_conditions = filter(condition -> condition.args[1] === :provides, conditions)
     isempty(result_conditions) && return Expr(:block, checks..., rest.args...)
@@ -78,9 +99,10 @@ function add_checks_of_conditions(head, side_statements, rest::Expr)
             # The value names a type as the language does, without the module of the program.
             reason = Expr(:string, "`$method` broke its `$(sprint(Base.show_unquoted, test))`, with $name = ",
                           :(repr($name; context = (:limit => true, :module => @__MODULE__))))
-            push!(checks, :(let $name = $result; $test || error($reason) end))
+            push!(checks, :(let $name = $result; $test || throw($ConditionError(:provides, $name, $reason)) end))
         else
-            push!(checks, :($argument || error($("`$method` broke its `$(sprint(Base.show_unquoted, argument))`"))))
+            reason = "`$method` broke its `$(sprint(Base.show_unquoted, argument))`"
+            push!(checks, :($argument || throw($ConditionError(:provides, nothing, $reason))))
         end
     end
     push!(checks, :(return $result))

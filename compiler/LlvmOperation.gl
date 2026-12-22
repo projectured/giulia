@@ -320,6 +320,8 @@ function write_number_conversion!(writer::LlvmWriter, value::String, from::Int, 
         half = make_number_text(1 << (count_number_bits(to) - 1))
         moved = add_value!(writer, ["add i64 ", wide, ", ", half])
         write_check!(writer, ["icmp ult i64 ", moved, ", ", make_number_text(1 << count_number_bits(to))], FAULT_NUMBER, wide, "0")
+    elseif count_number_bits(from) == count_number_bits(to)
+        write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, "1")
     else
         write_check!(writer, ["icmp ult i64 ", wide, ", ", get_limit(to)], FAULT_NUMBER, wide, "0")
     end
@@ -364,7 +366,7 @@ function write_whole_conversion!(writer::LlvmWriter, value::String, from::Int, t
     whole = add_value!(writer, [conversion, float_type, " ", safe, " to ", whole_type])
     again = add_value!(writer, [back, whole_type, " ", whole, " to ", float_type])
     is_same = add_value!(writer, ["fcmp oeq ", float_type, " ", again, ", ", safe])
-    write_float_check!(writer, ["and i1 ", fits, ", ", is_same], FAULT_FLOAT, value, from)
+    write_float_check!(writer, ["and i1 ", fits, ", ", is_same], FAULT_FLOAT, value, from, to - FIRST_TYPE)
     return whole
 end
 
@@ -373,15 +375,15 @@ function write_float_bits!(writer::LlvmWriter, value::String, type::Int)::String
     return add_value!(writer, ["bitcast ", get_plain_llvm_type(type), " ", value, " to i", make_number_text(count_number_bits(type))])
 end
 
-# Write a check whose fault holds a float: its bits as a `Float64`, and 1 for a `Float32`.
-function write_float_check!(writer::LlvmWriter, condition::Vector{String}, fault::Int, value::String, type::Int)
+# Write a check whose fault holds a float: its bits as a `Float64`, and two times a number, and 1 more for a `Float32`.
+function write_float_check!(writer::LlvmWriter, condition::Vector{String}, fault::Int, value::String, type::Int, number::Int)
     wide = value
-    single = "0"
+    second = 2 * number
     if type == NAME_FLOAT32
         wide = add_value!(writer, ["fpext float ", value, " to double"])
-        single = "1"
+        second = second + 1
     end
-    write_check!(writer, condition, fault, write_float_bits!(writer, wide, NAME_FLOAT64), single)
+    write_check!(writer, condition, fault, write_float_bits!(writer, wide, NAME_FLOAT64), make_number_text(second))
 end
 
 # Whether a number type holds each number of another one.
@@ -413,6 +415,12 @@ function write_check!(writer::LlvmWriter, condition::Vector{String}, fault::Int,
     is_good = add_value!(writer, condition)
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK), "(ptr %table, i1 ", is_good, ", i64 ", make_number_text(fault), ", i64 ", first,
         ", i64 ", second, ")"])
+end
+
+# Write the check of an index of an array or of a text, which has `count` elements or bytes. The fault holds the array or the text.
+function write_index_check!(writer::LlvmWriter, index::String, count::String, fault::Int, value::String)
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK_INDEX), "(ptr %table, i64 ", index, ", i64 ", count, ", i64 ", make_number_text(fault),
+        ", ptr ", value, ")"])
 end
 
 # `error(text)` throws an `ErrorException` with the text. Without a `catch`, the text is the reason.
@@ -510,7 +518,7 @@ end
 # `objectid` as in Julia. A text gets its number from its bytes, an array and a struct that can change get the next number of the run at
 # the first ask, a symbol from the bytes of its text and its type, and each other value from its bits and its type: `nothing` has no bits, and
 # a type is the address of its description. A struct that can not change mixes the numbers of its fields into the type number of its type, so
-# two such structs with the same fields have the same number. The run process gives the number of a value of an open type from the description
+# two such structs with the same shown fields have the same number. The run process gives the number of a value of an open type from the description
 # of the type of the value, as this code does.
 function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     checker = writer.checker
@@ -541,7 +549,7 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     end
     layout = get_layout!(checker, type)
     id = get_type_number!(writer, type)
-    for index in 1:length(layout.field_types)
+    for index in 1:count_shown_fields(type, length(layout.field_types))
         field = add_value!(writer, ["extractvalue ", layout.fields_type, " ", value, ", ", make_number_text(index - 1)])
         field_id = write_object_id!(writer, field, layout.field_types[index])
         id = add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", field_id, ", i64 ", id, ")"])
@@ -620,7 +628,7 @@ function write_sqrt!(writer::LlvmWriter, node::Node)
     value = write_value!(writer, node.children[1])
     note_node!(writer, node)
     is_negative = add_value!(writer, ["fcmp olt ", llvm_type, " ", value, ", 0.0"])
-    write_float_check!(writer, ["xor i1 ", is_negative, ", true"], FAULT_SQRT, value, type)
+    write_float_check!(writer, ["xor i1 ", is_negative, ", true"], FAULT_SQRT, value, type, 0)
     helper = HELPER_SQRT
     if type == NAME_FLOAT32
         helper = HELPER_SINGLE_SQRT
@@ -745,7 +753,7 @@ function write_codeunit!(writer::LlvmWriter, node::Node)
     index = write_value!(writer, node.children[2])
     count = add_value!(writer, ["load i64, ptr ", text])
     note_node!(writer, node)
-    add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK_INDEX), "(ptr %table, i64 ", index, ", i64 ", count, ")"])
+    write_index_check!(writer, index, count, FAULT_TEXT_BOUNDS, text)
     place = add_value!(writer, ["add i64 ", index, ", 7"])
     address = add_value!(writer, ["getelementptr i8, ptr ", text, ", i64 ", place])
     return add_value!(writer, ["load i8, ptr ", address])

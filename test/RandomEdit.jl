@@ -99,13 +99,13 @@ function make_test(random, program, julia_module, name, slot, type)
         Core.eval(julia_module, Meta.parse(call))
     catch exception
         # A call that breaks a condition or a declaration stops in each system, so the test compares with any value of its type.
-        exception isa ErrorException && (is_broken_condition(exception.msg) || is_broken_declaration(exception.msg)) || rethrow()
+        exception isa ConditionError || exception isa ErrorException && is_broken_declaration(exception.msg) || rethrow()
         type == "Int" ? 0 : false
     end
     return "function $name()\n return $call == $expected\nend"
 end
 
-"Whether the message of an error in stock Julia is the reason of a broken condition."
+"Whether the reason of a run is that of a broken condition."
 is_broken_condition(message) = startswith(message, "the caller broke `") || occursin("` broke its `", message)
 
 """

@@ -1309,11 +1309,12 @@ The comparisons `questions` and `conditions` have cycles of calls with measures 
 - **64 words in place of one.** Measure 3 found the fault: with one word for all methods, the walk to the nearest record of the same method
   passes each call of another method with a measure. The program `ends-far` runs a method with a measure inside of 1 to 1,000 calls of another
   one, and it was 120 times slower at level 2 than at level 0. Now the methods are in 64 groups by their slots, and the machine has a word for
-  each group: 1.41 times. The entries 34 to 97 of the machine are these words. **A limit:** two methods of one group still pass each other.
+  each group: 1.41 times. The entries 35 to 98 of the machine are these words. **A limit:** two methods of one group still pass each other.
   **Rejected:** a word for each method, because the code of a method has no memory of its own in the process.
 - **The exceptions came to `main` during the work.** A throw jumps over the ends of the methods that it leaves, and each of them would write the
   old address of its group back. So the throw takes these records away (`leave_measures` in [Machine.c](../../runtime/Machine.c)): each record that
-  lies below the stack pointer of the handler is in the frame of a call that the throw leaves. A `try` has no work for this. **Rejected:** each
+  lies below the stack pointer of the handler is in the frame of a call that the throw leaves. A fault that a `catch` takes does the same, because
+  both continue at the handler through one function. A `try` has no work for this. **Rejected:** each
   handler keeps the words of the groups, as it keeps the two words of the facts 2 and 5. Each `try` at level 2 then copies 64 words two times.
   **A limit for the tasks of the language:** the rule compares addresses of one stack, so each task needs words of its own.
 - **The steps of a `catch`.** The exceptions gave the local facts the step `STEP_CATCH`. The fact `ends` does not read it: a `catch` runs one time.
