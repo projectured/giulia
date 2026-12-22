@@ -28,8 +28,27 @@
 <path fill="none" stroke="#555555" d="M453.2,-857.51C453.2,-851.16 453.2,-843.85 453.2,-836.92"/>
 <polygon fill="#555555" stroke="#555555" points="455.65,-836.98 453.2,-829.98 450.75,-836.98 455.65,-836.98"/>
 </g>
-<!-- L1 -->
+<!-- V1 -->
 <g id="node2" class="node">
+<title>V1</title>
+<path fill="#cfe8cf" stroke="#4f7f4f" d="M577.15,-432C577.15,-432 459.25,-432 459.25,-432 453.25,-432 447.25,-426 447.25,-420 447.25,-420 447.25,-408 447.25,-408 447.25,-402 453.25,-396 459.25,-396 459.25,-396 577.15,-396 577.15,-396 583.15,-396 589.15,-402 589.15,-408 589.15,-408 589.15,-420 589.15,-420 589.15,-426 583.15,-432 577.15,-432"/>
+<text xml:space="preserve" text-anchor="middle" x="518.2" y="-410.3" font-family="Helvetica,sans-Serif" font-size="11.00">Live copy 1 · the probe</text>
+</g>
+<!-- V2 -->
+<g id="node15" class="node">
+<title>V2</title>
+<path fill="#eeeeee" stroke="#777777" stroke-width="1.6" d="M582.4,-366C582.4,-366 454,-366 454,-366 448,-366 442,-360 442,-354 442,-354 442,-342 442,-342 442,-336 448,-330 454,-330 454,-330 582.4,-330 582.4,-330 588.4,-330 594.4,-336 594.4,-342 594.4,-342 594.4,-354 594.4,-354 594.4,-360 588.4,-366 582.4,-366"/>
+<text xml:space="preserve" text-anchor="middle" x="518.2" y="-351.05" font-family="Helvetica,sans-Serif" font-size="11.00">Live copy 2 · an instance</text>
+<text xml:space="preserve" text-anchor="middle" x="518.2" y="-337.55" font-family="Helvetica,sans-Serif" font-size="11.00">of an agent</text>
+</g>
+<!-- V1&#45;&gt;V2 -->
+<g id="edge12" class="edge">
+<title>V1&#45;&gt;V2</title>
+<path fill="none" stroke="#555555" d="M518.2,-395.51C518.2,-389.16 518.2,-381.85 518.2,-374.92"/>
+<polygon fill="#555555" stroke="#555555" points="520.65,-374.98 518.2,-367.98 515.75,-374.98 520.65,-374.98"/>
+</g>
+<!-- L1 -->
+<g id="node3" class="node">
 <title>L1</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M379.77,-564C379.77,-564 274.62,-564 274.62,-564 268.62,-564 262.62,-558 262.62,-552 262.62,-552 262.62,-540 262.62,-540 262.62,-534 268.62,-528 274.62,-528 274.62,-528 379.77,-528 379.77,-528 385.77,-528 391.77,-534 391.77,-540 391.77,-540 391.77,-552 391.77,-552 391.77,-558 385.77,-564 379.77,-564"/>
 <text xml:space="preserve" text-anchor="middle" x="327.2" y="-549.05" font-family="Helvetica,sans-Serif" font-size="11.00">Update 1 · the probe</text>
@@ -47,26 +66,6 @@
 <title>L1&#45;&gt;L2</title>
 <path fill="none" stroke="#555555" d="M327.2,-527.51C327.2,-521.16 327.2,-513.85 327.2,-506.92"/>
 <polygon fill="#555555" stroke="#555555" points="329.65,-506.98 327.2,-499.98 324.75,-506.98 329.65,-506.98"/>
-</g>
-<!-- V1 -->
-<g id="node3" class="node">
-<title>V1</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M577.15,-432C577.15,-432 459.25,-432 459.25,-432 453.25,-432 447.25,-426 447.25,-420 447.25,-420 447.25,-408 447.25,-408 447.25,-402 453.25,-396 459.25,-396 459.25,-396 577.15,-396 577.15,-396 583.15,-396 589.15,-402 589.15,-408 589.15,-408 589.15,-420 589.15,-420 589.15,-426 583.15,-432 577.15,-432"/>
-<text xml:space="preserve" text-anchor="middle" x="518.2" y="-417.05" font-family="Helvetica,sans-Serif" font-size="11.00">Live copy 1 · the probe</text>
-<text xml:space="preserve" text-anchor="middle" x="518.2" y="-403.55" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
-</g>
-<!-- V2 -->
-<g id="node15" class="node">
-<title>V2</title>
-<path fill="#eeeeee" stroke="#777777" stroke-width="1.6" d="M582.4,-366C582.4,-366 454,-366 454,-366 448,-366 442,-360 442,-354 442,-354 442,-342 442,-342 442,-336 448,-330 454,-330 454,-330 582.4,-330 582.4,-330 588.4,-330 594.4,-336 594.4,-342 594.4,-342 594.4,-354 594.4,-354 594.4,-360 588.4,-366 582.4,-366"/>
-<text xml:space="preserve" text-anchor="middle" x="518.2" y="-351.05" font-family="Helvetica,sans-Serif" font-size="11.00">Live copy 2 · an instance</text>
-<text xml:space="preserve" text-anchor="middle" x="518.2" y="-337.55" font-family="Helvetica,sans-Serif" font-size="11.00">of an agent</text>
-</g>
-<!-- V1&#45;&gt;V2 -->
-<g id="edge12" class="edge">
-<title>V1&#45;&gt;V2</title>
-<path fill="none" stroke="#555555" d="M518.2,-395.51C518.2,-389.16 518.2,-381.85 518.2,-374.92"/>
-<polygon fill="#555555" stroke="#555555" points="520.65,-374.98 518.2,-367.98 515.75,-374.98 520.65,-374.98"/>
 </g>
 <!-- E3 -->
 <g id="node5" class="node">

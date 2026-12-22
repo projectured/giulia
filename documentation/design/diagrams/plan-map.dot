@@ -14,7 +14,6 @@ digraph plan_map {
   Y [label="Short tests\n1 of 6 steps\n(in work)"];
   W [label="Window, C libraries\n1 of 4 steps\n(in work)"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n0 of 7 steps\n(in work)"];
-  S5 [label="Stage 5 · the copy\nof a live program\n0 of 6 steps\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
@@ -35,6 +34,7 @@ digraph plan_map {
   X [label="Executables\n4 of 5 steps\nneeds plans B to E"];
   R [label="Restrictions of a function\n0 of 4 steps"];
   S6 [label="Stage 6 · the editor\nfrom within"];
+  S5 [label="Stage 5 · the copy\nof a live program\n1 of 6 steps"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps"];
 
   // a stage of the roadmap without a plan

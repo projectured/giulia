@@ -1,8 +1,9 @@
 # An agent works on a copy of a live program
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). No step started. It is the plan of stage 5 of
-> [the roadmap](the-roadmap.md). Step 1 is a probe and needs no other plan. Steps 2 and 3 need only step 1. Steps 4 and 5 need steps of plan E and of the
-> plan of stage 4, which section 4 names.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). Step 1, the probe, ran: a window opens in a copy,
+> and the measures 1, 2 and 4 hold. Measure 3 does not hold when all data changes, so the plan waits for the owner, with
+> [the proposals 15 to 21](#96-proposals-for-the-owner). [Section 9](#9-the-results-of-the-probe) has the numbers. It is the plan of stage 5 of
+> [the roadmap](the-roadmap.md). Steps 2 and 3 need only step 1. Steps 4 and 5 need steps of plan E and of the plan of stage 4, which section 4 names.
 
 ## 1. The goal
 
@@ -283,7 +284,7 @@ These limits stay:
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. A step that finds a fault of the design
 stops the plan and asks the owner.
 
-- [ ] **Step 1: the probe.** It changes no server and no compiler. It has five parts, in the folder `probe/`.
+- [x] **Step 1: the probe.** It changes no server and no compiler. It has five parts, in the folder `probe/`.
   1. *A copy that lives long.* [search-memory.c](../../probe/search-memory.c) has the pages, the search and the live values of the editor. The program works
      on while a copy stands still. Measure the memory of both processes, and the time and the result of each search, with and without the copy.
   2. *The outside.* A small C program with a file, a pipe, a connection, a watched file and shared memory, and a copy that follows section 3.4.
@@ -298,6 +299,9 @@ stops the plan and asks the owner.
 
   *Done when* this plan has the numbers of the measures 1 to 4 of section 5, and the owner saw what the probe found. The probe stops the plan when one of
   these measures does not hold, or when no way opens a window in a copy.
+
+  *Done on 2026-12-22.* [Section 9](#9-the-results-of-the-probe) has the numbers. Measure 3 holds when a part of the data changes, and not when all of it
+  changes. So the plan waits for the answer of the owner to the proposals of section 9.6.
 - [ ] **Step 2: the copy of an instance of an agent.** `copy-instance`, `update --branch`, `instances`, and the refusal when the memory is full.
   *Done when* an agent makes five copies of an instance with a table that took 3 s to make, gives each one the program of another branch, and each answer is
   that of a new instance of this branch with the same table. The instance did not change. A kill at each test point leaves the instance as it was. An
@@ -332,17 +336,17 @@ many.
 **The measures.** The limits are proposals of the assistant. Each time is the median of 20 runs on a machine with a load below 2. "The editor" means the live
 values of the editor with 150 MB, as in plan E.
 
-| | Measure | Limit |
-|---|---|---|
-| 1 | the program stands still for a copy, with the editor and 20 tasks | 20 ms |
-| 2 | the own memory of a new copy of the editor, before its first request | 5 MB |
-| 3 | the memory that a copy adds to the machine after the editor worked for one hour beside it | the live data one more time, 150 MB |
-| 4 | the time of a search in the program while a copy lives, against the same search without a copy | 1.3 times |
-| 5 | a change of places, from the command to the first task that continues, without the code of the application | 100 ms |
-| 6 | a question on the editor: a copy, one request that reads one value, and the stop | 200 ms |
-| 7 | the memory of 8 copies with 8 versions of a simulation with 500 MB, against the data and the pages that each copy writes | 1.1 times |
-| 8 | lines that a held task wrote, in 10,000 random steps | 0 |
-| 9 | changes of places that took effect in part | 0 |
+| | Measure | Limit | Step 1 |
+|---|---|---|---|
+| 1 | the program stands still for a copy, with the editor and 20 tasks | 20 ms | 10.9 ms, with 8 threads and no task |
+| 2 | the own memory of a new copy of the editor, before its first request | 5 MB | 3.5 to 4.8 MB, and 1.3 to 1.5 MB for the tables of the pages |
+| 3 | the memory that a copy adds to the machine after the editor worked for one hour beside it | the live data one more time, 150 MB | 9 MB when 1 of 79 documents changes, 33 to 59 MB with 10, **198 to 356 MB with all** |
+| 4 | the time of a search in the program while a copy lives, against the same search without a copy | 1.3 times | 1.09 times |
+| 5 | a change of places, from the command to the first task that continues, without the code of the application | 100 ms | 0.04 ms for the names alone |
+| 6 | a question on the editor: a copy, one request that reads one value, and the stop | 200 ms | |
+| 7 | the memory of 8 copies with 8 versions of a simulation with 500 MB, against the data and the pages that each copy writes | 1.1 times | |
+| 8 | lines that a held task wrote, in 10,000 random steps | 0 | |
+| 9 | changes of places that took effect in part | 0 | 0 of 6,094 kills, for the names alone |
 
 What exists for the limits: the probe of plan E needed 2.6 ms for the `fork` of 150 MB with 8 threads and 20 tasks.
 
@@ -361,12 +365,14 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 7. Risks
 
-- **The window in a copy.** A thread of the graphics driver does not exist in a copy, and a draw then waits without an end. If no way of part 3 of the probe
-  works, the way back serves programs without a window only, and the plan stops for the owner.
-- **A C library ends the process** when its connection closes. The newer data is then lost at a change of places. Part 3 of the probe looks at this.
-- **Shared memory of a C library.** Code that draws in the copy can write into the window of the program. Part 2 of the probe looks at this.
-- **The program needs more memory while a copy lives,** because a search moves no value out of a shared page. An agent that forgets a copy keeps this cost.
-  `giulia instances` shows it.
+- **The window in a copy.** A thread of the graphics driver does not exist in a copy, and a draw then waits without an end. One way opens a window, and it
+  works 6 to 15 times in a row ([section 9.3](#93-the-window)). Proposal 18 has a way without this limit, which nobody tried yet.
+- **A C library ends the process** when its connection closes. The probe saw this with SDL2: the next request for events ends the old process, and the newer
+  data is lost. With proposal 18, the process has no such connection.
+- **A test can end the desktop of a person.** A process that gives the graphics card a wrong state reaches each program of the computer. So each test of a
+  window in a copy runs without the card ([section 9.3](#93-the-window)).
+- **The program needs more memory while a copy lives,** because a search moves no value out of a shared page. In the worst case of the probe, the two
+  processes need 2.4 times the live data more than the program alone. An agent that forgets a copy keeps this cost. `giulia instances` shows it.
 - **An agent forgets the tasks.** It continues all of them in a copy, and work is done two times. Decision C accepts this, and the field `outside` of the
   answer shows it.
 - **An automatic copy repeats work,** because nobody looks at the list first. The agent asks for it only where this does no harm.
@@ -380,3 +386,129 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A copy on another machine, or in a file.** The program saves its data with code of its own.
 - **A comparison of the two processes,** which shows how their data differ.
 - **A copy of an executable** ([its plan](a-program-becomes-an-executable.md)). It has no compiler and no server.
+
+## 9. The results of the probe
+
+The five parts of step 1 ran on 2026-12-22. **The plan stops here by its own rule,** because measure 3 does not hold when all data of the program changes
+while the copy lives. The other measures hold, and a window opens in a copy. The proposals of section 9.6 wait for the owner. The sections 2 to 5 do not
+have them yet.
+
+| | Part | Program |
+|---|---|---|
+| 1 | the copy that lives long | [long-copy.c](../../probe/long-copy.c), with the search of [search-memory.c](../../probe/search-memory.c) |
+| 2 | the outside | [copy-outside.c](../../probe/copy-outside.c), with the rules in [give-up-outside.h](../../probe/give-up-outside.h) |
+| 3 | the window | [window-copy.c](../../probe/window-copy.c) |
+| 4 | the names | [change-places.c](../../probe/change-places.c) |
+| 5 | the text | [text-of-values.jl](../../probe/text-of-values.jl) |
+
+The machine had a load of 15 to 20, and not below 2 as section 5 asks. So the times are too high and not too low.
+
+### 9.1 The memory and the time
+
+The values are those of the editor with 79 open documents: 2,325,747 values with 149.7 MB. The program works on for 1,080 keys and 20 searches, and
+each key replaces a part of the values of one document. The table has the memory of both processes together at the end, in MB. A run with 3,600 keys gave
+the same values.
+
+| What the program changes after the copy | No copy | Copy right after a search | Copy between two searches | Copy just before a search | The program searches first, and then copies |
+|---|---|---|---|---|---|
+| 1 of 79 documents | 424 | 432 | 433 | 433 | 427 |
+| 10 of 79 documents | 431 | 465 | 490 | 490 | 461 |
+| all 79 documents | 437 | 635 | 715 | 792 | 629 |
+
+- **The copy must search its own memory at its start,** and give back each page without a live value. The table has this search. Without it, the copy
+  keeps the dead values of the program too, and adds 262 MB with 1 document and 453 MB with 79. The search needs 90 to 120 ms in the copy, and the
+  program runs on meanwhile.
+- **Measure 3 depends on what changes.** The copy adds 9 MB with 1 document, 33 to 59 MB with 10, and 198 to 356 MB with all 79. The last case is over the
+  limit of 150 MB. The cause is very probably this: live values lie between dead ones, and a page stays as long as one live value is in it. So the sentence of
+  section 3.2, "at most the data one more time", is wrong.
+- **A search in the program before the copy** makes this case only a little better, 193 MB. The program then stands still for 109 ms.
+- **The memory comes back.** One search after the end of the copy brings the program to the memory that it has without a copy.
+- **Measure 1:** the `fork` needs 10.9 ms as the median of 100, and between 3.9 and 13.5 ms, with 8 threads. The process has 424 MB in memory at this
+  moment, because the program keeps room for new values until its next search.
+- **Measure 2:** a new copy has 3.5 to 4.8 MB of its own after its search. The tables of its pages need 1.3 to 1.5 MB more.
+- **Measure 4:** a search needs at most 1.09 times as long while a copy lives, in three runs with 1 document and three with 79.
+- **A key costs 1.2 ms in place of 0.7 ms** for the first 54 keys after the copy, because the program then gets its own pages.
+
+### 9.2 The outside
+
+18 tests use a part of the outside in the program and in the copy. When both keep all of it, 14 tests are wrong for the program. When the copy follows
+section 3.4, all 18 are right, in three equal runs. The probe needed more rules than the table of section 3.4 has:
+
+| The program has | The copy gets |
+|---|---|
+| a file that was deleted | the same file, with a position of its own, through `/proc/self/fd` |
+| a file that this user can not open again | an end that gives an error |
+| a pipe with both ends in the program | a new pipe between the same two places |
+| a counter or a timer of Linux (`eventfd`, `timerfd`) | a new one with the same state |
+| a list of waits (`epoll`) | a new list with the same entries |
+| watched files (`inotify`) | an empty list of its own |
+| a device, such as the graphics card | `/dev/null`. The terminal and devices such as `/dev/zero` stay. |
+| memory of a device | empty memory at the same address |
+| other shared memory that it can write | memory of its own, with the same contents |
+
+For a program with a window, this needs 1 to 3 ms. The copy then can not write into the window of the program.
+
+### 9.3 The window
+
+**A copy can open a window in one way only.** It gives up the outside, loads the window library one more time into a namespace of its own (`dlmopen`), and
+opens a new window there. This needs 72 to 85 ms, as the first window does. The program does not notice it, and draws on.
+
+| Way | Result |
+|---|---|
+| draw with the library as it is | no end in 8 s |
+| end the library and start it again, or only start it again | no end in 8 s |
+| close the library with `dlclose` and load it again | works one time in one of the settings, and then fails |
+| **load it one more time with `dlmopen`** | **works,** with the software renderer and with OpenGL, for two changes of places, for a copy of a copy, and after the program ended with a crash or a kill |
+
+- **`dlmopen` alone crashes.** glibc ends the process when a library in the namespace calls `dlopen` with `RTLD_GLOBAL`, as SDL2 does, and it refuses the
+  call of LLVM that asks for the program itself. The probe replaces `dlopen` in each library of the namespace.
+- **It works 6 times in a row,** and 15 times with `glibc.rtld.nns=16`. The probe of the plan of stage 4 found the same limit for the backup.
+- **The old process can lose the newer data.** When the connection of its window closes, the next request for events calls `exit(1)`, and a draw crashes.
+- **`exit` does not end a copy.** The graphics driver waits there for threads that the copy does not have. An instance of today ends through `exit`, in
+  `run_instance` of [InstanceRun.c](../../runtime/InstanceRun.c), so an instance that is a backup and has a window stays after `giulia stop`.
+- **A test of a window in a copy must not reach the graphics card of a desktop.** A trial of the plan of stage 4 with old driver data very probably
+  ended the desktop of the owner. With an empty `/dev/dri`, Mesa draws with the processor, and all of the above works in the same way. A machine without a
+  graphics card, such as that of GitHub, is this case.
+- *Not tested:* a window that a person sees. All windows of the probe are hidden.
+
+### 9.4 The names
+
+- **The exchange of the names needs 0.04 ms** as the median of 200, and at most 0.14 ms. This is measure 5 without the tasks and the requests.
+- **No kill makes a wrong state.** 94 kills hit the program, the copy and the command at each point, and 6,000 kills came at random times, with 4 seeds.
+  Each name led to a process that lives and that acts by this name. The same check found each of three wrong designs that the probe can run.
+- **How it works:** the command exchanges the names. A process that loses the command looks at which socket file has the name now. When it is its own file,
+  the process is the program, else it is the copy.
+- **The automatic copy** takes the place 0.1 to 0.2 ms after a crash or a kill of the program. After a good end, it stays a copy.
+- **The terminal:** the command follows the name, Ctrl-C reaches only the process with the name, and the exit code is that of this process. For this, each
+  instance has a process group of its own, and the command gives the terminal to the group that has the name.
+- **One case is open:** the code of `--then` fails in an automatic copy, and the program does not live any more. In the probe, the names go back, and the
+  name of the program leads to nobody.
+
+### 9.5 The text
+
+The probe took 85 documents of the examples of the editor, with 8,355 values.
+
+| Print | At most 10,000 bytes | Longer | Leads to itself | A function, or no text |
+|---|---|---|---|---|
+| each field, also the fields of a `Cell` that lead to other cells | 7,358 | 452 | 148 | 397 |
+| only the value of each `Cell` | 8,117 | 88 | 150 | 0 |
+| the same, for the 85 whole documents | 62 | 16 | 7 | 0 |
+
+- **A document that was on the screen needs the second print.** After 100 keys, 1 of the 56 values of a JSON document has a text with each field, and all 56
+  have one with only the values. The print of `evaluate` shows each field, so it is the first row of the table for each application with cells.
+- **No text gave another value.** The probe read 5,508 texts again: 5,007 gave an equal value, and 501 gave none, because the simple reader of the
+  probe does not know how to make each struct. Of 59 whole documents, 44 came back.
+
+### 9.6 Proposals for the owner
+
+These are proposals of the assistant.
+
+| | Proposal | Rejected |
+|---|---|---|
+| 15 | **The copy searches its own memory at its start** and gives back the free pages. `copy-instance` answers after this, about 0.1 s later. The program does not wait for it. | No search: the copy then costs 262 to 453 MB in place of 9 to 356. A search in the program before the copy: the program stands still for 109 ms. |
+| 16 | **Measure 3 gets two limits:** 75 MB when 10 of the 79 documents change, and 2.5 times the live data, 375 MB, when all change. Proposal 11 refuses a copy when the memory is not there, and `giulia instances` shows the cost of each copy. | One limit of 150 MB. It needs a search that moves the values out of the shared pages, and the copy then costs these pages at once. |
+| 17 | **The rules of section 9.2 go into section 3.4.** Shared memory of a C library becomes memory of the copy, so it is no limit any more. | Only the rows of today: 14 of the 18 tests are right only with rules for all of them. |
+| 18 | **The window has the same answer as in the plan of stage 4,** its [proposal 15](a-live-program-takes-a-changed-struct.md): the window lives in a process of its own, and a copy that takes the place connects again. No copy then loads a library again, no end of a connection can end the old process, and no copy has a state of the graphics driver. A program that loads the library itself has the way of section 9.3, with its limit. | Only the way of section 9.3. The failed requests and the changes of places then count together to 6 or 15. |
+| 19 | **An instance ends with `_exit`,** after it ran its own ends. | `exit`, as today. A copy with a graphics driver then stays for ever. |
+| 20 | **When `--then` fails and the program does not live any more, the copy keeps the name,** with all its tasks held. The command prints the fault. A request can then look at the data and correct it. | The names go back. The name then leads to nobody. |
+| 21 | **An application with cells has a function that gives its data without them,** and the agent calls it, as in `evaluate before 'get_content(document)'`. The system gets nothing new, and proposal 14 stays. | A print of the system that knows `Cell`. Or a print that calls a function of the application: this is a new mechanism, and the call in the request does the same. |
