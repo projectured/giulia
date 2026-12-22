@@ -816,9 +816,11 @@ end
         @test count_checks(split_functions(code.text)["@f\$0"]) == checks
     end
     # A search at each check finds each value that lives, also in a loop without calls. The searches start only at the checks.
+    # `fail_deep_calls` fills the stack, and a search at each of its calls needs more than the time limit, so its result would not be compared.
+    calls = filter(call -> first(call) != "fail_deep_calls", make_language_calls())
     withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1") do
         @test find_differences(text, ["count_in_loops" => ""]) == []
-        @test find_differences(LANGUAGE_PROGRAM, make_language_calls()) == []
+        @test find_differences(LANGUAGE_PROGRAM, calls) == []
     end
 end
 
