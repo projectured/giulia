@@ -902,7 +902,10 @@ end
                  "[[:a], Symbol[]]", "Named(:x, 2)", "[Named(Symbol(\"a b\"), 1)]",
                  "C_NULL", "C_NULL + 255", "Ptr{Cint}(C_NULL)", "Ptr{Int}(C_NULL) - 1", "Ptr{Ptr{UInt8}}(C_NULL)", "Ptr{Link}(C_NULL)", "[C_NULL, C_NULL + 1]",
                  "Ptr{Cdouble}[]", "typeof(C_NULL)", "Link(Ptr{Link}(C_NULL), Cint(1))", "[Link(Ptr{Link}(C_NULL + 16), Cint(1))]", "Int(C_NULL + 7)",
-                 "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)"]
+                 "values = Any[]\npush!(values, C_NULL)\nvalues", "typeof(Link(Ptr{Link}(C_NULL), Cint(1)).next)",
+                 "word = ccall((:strchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Cint), \"a word\", Cint(119))\n[unsafe_string(word), unsafe_string(word, 2)]",
+                 "links = ccall((:calloc, LIBC), Ptr{Link}, (Csize_t, Csize_t), Csize_t(2), Csize_t(16))\n" *
+                 "unsafe_store!(links, Link(Ptr{Link}(C_NULL + 8), Cint(5)), 2)\n[unsafe_load(links), unsafe_load(links, 2)]"]
         for code in codes
             answer = evaluate!(instance, code)
             @test (code, answer isa InstanceAnswer ? answer.text : answer) == (code, repr_in_julia(program_module, code))
