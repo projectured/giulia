@@ -120,6 +120,7 @@ those of `main`.
 | `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. The design of part 2, in which each fault of Julia throws its exception, is done, and its code is in work. |
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done. Two questions wait for the owner. |
 | `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits of a large program much slower. It is written, and its measures run. |
+| `restrictions` | Restrictions 1, part 1 | The probe is done. One question waits for the owner, and the other parts wait for `facts` and `facts-cost`. |
 | `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. The correction of the frame pointers is on `main`, and that of `facts-cost` is open. |
 | `short-tests` | Short tests 2 | Step 1 and seven parts of step 2 are done. The last runs of its measures are in work. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks, the texts for the agents and the command that runs them are done. The run of the agents waits for the owner. |
