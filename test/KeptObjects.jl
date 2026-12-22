@@ -1,6 +1,7 @@
 # Checks in stock Julia what the summary of a method says about the objects of its arguments: which of them the result can be or hold, and which
 # object can hold another one after the call. An object is an array, a struct that can change, or a text. A struct that can not change is no
-# object, because Julia can copy it, so the objects that it holds belong to the object or to the argument that holds the struct.
+# object, because Julia can copy it, so the objects that it holds belong to the object or to the argument that holds the struct. A second proof is here too: a
+# run at level 2 checks that a method makes no value when the compiler says so.
 
 load_helpers("LanguageRun")
 
@@ -87,7 +88,8 @@ function add_kept_check(expression)
     end)
 end
 
-has_result(body) = body isa Expr && (Meta.isexpr(body, :return) ? body.args != [nothing] : any(has_result, body.args))
+# A `return` in a closure gives the result of the closure.
+has_result(body) = body isa Expr && !(body.head in (:function, :->)) && (Meta.isexpr(body, :return) ? body.args != [nothing] : any(has_result, body.args))
 copy_texts(expression) = expression isa String ? Expr(:call, copy_text, expression) :
                          !(expression isa Expr) || Giulia.is_c_call(expression) ? expression : Expr(expression.head, map(copy_texts, expression.args)...)
 copy_text(text::String) = String(copy(codeunits(text)))
@@ -188,10 +190,35 @@ function add_kept_fault!(start::CallStart, summary, text, addresses)
     return nothing
 end
 
+"""
+The text of a program in which each method that makes no value declares it, and how many methods do. A run at level 2 then ends when such a method made
+a value, so the outcome of its call differs from stock Julia.
+"""
+function declare_made_nothing(program, text)
+    lines, declared = split(text, '\n'), 0
+    parts = Meta.parseall(text).args
+    for (place, expression) in zip(parts[1:2:end], parts[2:2:end])
+        Meta.isexpr(expression, :function) || continue
+        slot = describe_body_slot(expression.args[1])
+        # A method with keywords takes no declaration.
+        occursin(';', slot) && continue
+        Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot)) == Compiler.FACT_YES || continue
+        # A declaration stands after the conditions.
+        line = place.line
+        while occursin(r"^\s*(requires|provides)\(", lines[line + 1])
+            line += 1
+        end
+        lines[line] *= "\n    declares(makes_nothing)"
+        declared += 1
+    end
+    return join(lines, '\n'), declared
+end
+
 # The random programs of this check. Their values are objects of a few types, and their functions put them into each other, so many calls let an object of an
 # argument hold one of another argument. Each function `k1` to `k6` can call each other one, with a smaller `depth`, so there are cycles of calls too. They also call
 # the functions of this text, each of which needs one rule of the summaries: a write into one argument that a read of another argument sees, a part of a part of an
-# argument, a new value that a result or an argument holds and that holds an argument, and a write into a part of an argument.
+# argument, a new value that a result or an argument holds and that holds an argument, a write into a part of an argument, and a closure that puts a value into
+# an argument or into a shared variable, or that a result or an argument holds.
 const OBJECT_PROGRAM = """
     mutable struct Item
         name::String
@@ -237,11 +264,39 @@ const OBJECT_PROGRAM = """
         part = get_item(items, item)
         part.other = value
     end
+    function keep_by_closure(item::Item, value::Item)
+        function put(given::Item)
+            item.other = given
+        end
+        put(value)
+    end
+    function keep_closure(item::Item, value::Item)
+        current = value
+        item.other = () -> current
+        current = Item("c", [value], nothing)
+    end
+    function read_shared(item::Item, value::Item)::Item
+        current = item
+        put = (given::Item) -> begin
+            current = given
+        end
+        put(value)
+        return current
+    end
+    function make_reader(item::Item, value::Item)::Any
+        read = () -> item
+        if length(value.items) > 1
+            item = value
+        end
+        return read
+    end
     """
 # The functions of this text with the types of their arguments and of their result. They have no `depth`.
 const OBJECT_FUNCTIONS = [("read_other", ["Item", "Item", "Item"], "Any"), ("get_deep", ["Item"], "Item"), ("make_holder", ["Item"], "Item"),
                           ("read_holder", ["Item"], "Item"), ("read_held", ["Item"], "Vector{Item}"), ("keep_new", ["Item", "Item"], ""),
-                          ("read_kept", ["Item", "Item"], "Vector{Item}"), ("keep_in_part", ["Vector{Item}", "Item", "Item"], "")]
+                          ("read_kept", ["Item", "Item"], "Vector{Item}"), ("keep_in_part", ["Vector{Item}", "Item", "Item"], ""),
+                          ("keep_by_closure", ["Item", "Item"], ""), ("keep_closure", ["Item", "Item"], ""), ("read_shared", ["Item", "Item"], "Item"),
+                          ("make_reader", ["Item", "Item"], "Any")]
 const OBJECT_TYPES = ("Item", "Item", "Item", "Item", "Vector{Item}", "Vector{Item}", "Any", "Any", "Both", "String", "Vector{Any}")
 
 "The functions of a program that can be called, each with the types of its arguments and of its result, and the calls that the text of a function can still get."

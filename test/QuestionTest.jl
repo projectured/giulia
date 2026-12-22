@@ -1206,6 +1206,129 @@ end
     @test read_keep("add_each!") == (no, 0, [1 => second], store)
 end
 
+@testset "a closure takes memory for a box, and what it puts into a box stays with the method that made the box" begin
+    source = """
+        mutable struct Holder
+            values::Vector{Int}
+            action::Function
+        end
+        struct Plain
+        end
+        function call_known(values::Vector{Int}, others::Vector{Int})
+            read = (index::Int) -> values[index]
+            return read(1)
+        end
+        function count_shared(values::Vector{Int}, others::Vector{Int})
+            count = 0
+            step = () -> begin
+                count = count + 1
+            end
+            step()
+            return count
+        end
+        function call_named(values::Vector{Int}, others::Vector{Int})
+            action = count_plain
+            return action(values, others)
+        end
+        function count_plain(values::Vector{Int}, others::Vector{Int})
+            return count_any(Plain())
+        end
+        function count_any(value)
+            return 1
+        end
+        function call_open(action::Function, others::Vector{Int})
+            action()
+            return 1
+        end
+        function call_open_with(action::Function, others::Vector{Int})
+            action(1)
+            return 1
+        end
+        function call_wide(values::Vector{Int}, others::Vector{Int})
+            is_number = (value::Union{Int, Nothing}) -> value isa Int
+            return is_number(3)
+        end
+        function make_reader(values::Vector{Int}, others::Vector{Int})
+            return () -> values
+        end
+        function put_reader!(holder::Holder, others::Vector{Int})
+            holder.action = () -> others
+            return 1
+        end
+        function put_plain!(holder::Holder, others::Vector{Int})
+            holder.action = () -> 1
+            return 1
+        end
+        function put_in_box(values::Vector{Int}, others::Vector{Int})
+            list = values
+            put = (items::Vector{Int}) -> begin
+                list = items
+            end
+            put(others)
+            return length(list)
+        end
+        function get_from_box(values::Vector{Int}, others::Vector{Int})
+            list = Int[]
+            put = (items::Vector{Int}) -> begin
+                list = items
+            end
+            put(others)
+            return list
+        end
+        function put_through_box!(holder::Holder, others::Vector{Int})
+            list = Int[]
+            put = (items::Vector{Int}) -> begin
+                list = items
+            end
+            put(others)
+            holder.values = list
+            return 1
+        end
+        function put_by_closure!(holder::Holder, others::Vector{Int})
+            function put()
+                holder.values = others
+            end
+            put()
+            return 1
+        end
+        """
+    program = ask_about(source)
+    @test find_errors(program) == []
+    yes, no, unknown, box, call = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN, Compiler.STEP_BOX, Compiler.STEP_CALL
+    find_slot(name) = only(slot for slot in list_all_methods(program) if startswith(slot, "$name("))
+    function read_make(name)
+        slot = find_slot(name)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        summary.values[Compiler.FACT_MAKES_NOTHING] == yes && return yes
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_MAKES_NOTHING])
+        return summary.values[Compiler.FACT_MAKES_NOTHING], cause.kind, Compiler.get_text(program.names, cause.name)
+    end
+    # A closure is a part of its place, and a value without data is a constant.
+    for name in ("call_known", "call_named", "count_plain", "make_reader", "put_plain!", "put_by_closure!")
+        @test (name, read_make(name)) == (name, yes)
+    end
+    @test read_make("count_shared") == (no, Compiler.STEP_MAKE, "Shared{Int}")
+    @test read_make("call_open") == (unknown, call, Compiler.OPEN_CALL_SLOT)
+    @test read_make("call_open_with") == read_make("call_wide") == (no, box, "Int")
+    @test read_make("put_reader!") == (no, box, "Closure{1, put_reader!(Holder, Vector{Int})}")
+    @test Compiler.describe_make(program.names, Compiler.STEP_MAKE, Compiler.get_number!(program.names, "Shared{Int}")) ==
+          "makes the box of a variable of the type `Int`, which a closure shares"
+    "The fact, what the result can be or hold, and the arguments that keep an object of the second argument."
+    function read_keep(name)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, find_slot(name)))
+        return summary.values[Compiler.FACT_KEEPS_NOTHING], summary.given, summary.held, [keeper for (keeper, kept) in zip(summary.keepers, summary.kept) if kept & 2 != 0]
+    end
+    for name in ("call_known", "count_shared", "call_wide", "put_plain!", "put_in_box")
+        @test (name, read_keep(name)) == (name, (yes, 0, 0, []))
+    end
+    @test read_keep("call_open") == (unknown, 0, 0, [])
+    @test read_keep("make_reader") == (no, 0, 1, [])
+    @test read_keep("put_reader!") == read_keep("put_through_box!") == (no, 0, 0, [1])
+    @test read_keep("get_from_box") == (no, 2, 2, [])
+    # The objects that a closure holds are one object of its summary, so the parts of the holder count too.
+    @test read_keep("put_by_closure!") == (no, 0, 0, [1, 32])
+end
+
 @testset "the exception of a `catch` can be each object that its method reaches" begin
     source = """
         mutable struct Counter

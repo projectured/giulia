@@ -173,25 +173,6 @@ const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
 const CHECKED_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS; change = add_kept_check)
 
 """
-The text of a program in which each method that makes no value declares it, and how many methods do. A run at level 2 then ends when such a method made
-a value, so the outcome of its call differs from stock Julia.
-"""
-function declare_made_nothing(program, text)
-    lines, declared = split(text, '\n'), 0
-    parts = Meta.parseall(text).args
-    for (place, expression) in zip(parts[1:2:end], parts[2:2:end])
-        Meta.isexpr(expression, :function) || continue
-        slot = describe_body_slot(expression.args[1])
-        # A method with keywords takes no declaration.
-        occursin(';', slot) && continue
-        Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot)) == Compiler.FACT_YES || continue
-        lines[place.line] *= "\n    declares(makes_nothing)"
-        declared += 1
-    end
-    return join(lines, '\n'), declared
-end
-
-"""
 Run `count` random programs of the whole language, and compare each call with stock Julia. Also compare the selections of the methods of the
 families of each program with stock Julia. Each run also proves two facts of the methods: a method that makes no value declares it, and stock Julia
 checks what the result and the objects of the arguments hold after each call. After them, `count` programs of objects get this check too.

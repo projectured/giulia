@@ -1811,12 +1811,14 @@ function is_keep_step(solution::FactSolution, facts::LocalFacts, summaries::Vect
     return false
 end
 
-# Whether some objects reach an object of an argument that is not an object of the same argument as a keeper.
-function has_other_argument(solution::FactSolution, keepers::Int, objects::Int)
-    if (keepers & solution.arguments) == 0
+# Whether some objects reach an object of an argument that is not an object of the same argument as a keeper. An object that can hold no other one is no
+# keeper, as in `store_objects!`.
+function has_other_argument(solution::FactSolution, objects::Int, stored::Int)
+    keepers = objects & solution.holders
+    if keepers == 0
         return false
     end
-    reached = compute_reach(solution, objects) & solution.arguments
+    reached = compute_reach(solution, stored) & solution.arguments
     for argument in 1:ARGUMENT_LIMIT
         own = get_bits_of_argument(argument)
         if (keepers & own) != 0 && (reached | own) != own
