@@ -1631,4 +1631,5 @@ must be under a type of the list of this test. It also gets methods that declare
   for the source of 2bb1785. Its own source has 5.7 % more text, and it needs 10.9 % more instructions for it. The larger source passes a step
   of 256 MB of made values, so a run does 6 searches for free memory in place of 5, and one search is 4.3 % of the work. The other 6.6 % is the source. The
   `load` of 10,000 functions needs 0.8 % more than on `main`, an edit of 100 definitions 0.2 %, and `giulia` has one more page of 4,096 bytes for the checks
-  of level 2.
+  of level 2. **New records with these limits: the owner, 2026-12-22:** 13 % for the compiler as a file on its own source, 2 % for each of the last three rows,
+  and 10 % for each other row, whose reason is the larger source of the compiler. The largest of these other rows is 9.2 % worse.
