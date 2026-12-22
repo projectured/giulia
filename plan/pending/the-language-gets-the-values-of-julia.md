@@ -5,7 +5,7 @@
 > of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Since 2026-12-22, the plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) wait only for step 2 of plan B.
-> Steps 4 and 5 have a design since the same day, in [section 15](#15-the-design-of-steps-4-and-5). Parts 4.1 and 5.1 need nothing that is open.
+> Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5). Parts 4.1 and 5.1 need nothing that is open.
 
 ## 1. The goal
 
@@ -929,7 +929,7 @@ calls. With `cells::T...` and `where {T}`, it also has an exact code for each `T
 ## 15. The design of steps 4 and 5
 
 Written on 2026-12-22, before the code. It follows sections 4, 5 and 7. **The owner decided one point on this day** (decision 12): the library contains definitions as each other program, so it
-needs no rule of its own. All other points are proposals of the assistant.
+needs no rule of its own. All other points are proposals of the assistant, which the owner approved with the design on the same day.
 
 ### What the editor needs
 
