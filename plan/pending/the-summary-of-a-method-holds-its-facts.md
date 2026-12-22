@@ -176,8 +176,10 @@ the exceptions of [the program gets its memory back](the-program-gets-its-memory
 **Fact 4: the same result each time.** The result and the changes depend only on the values of the arguments. A C function without the pure
 declaration of [decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition), and `objectid` of a value that can change,
 make it `no`. *Declaration:* yes, for a call that selects its method when the program runs. *Level 2:* in a test, a second call with copies of the
-arguments gives an equal result and equal changes. *Proof:* no path reaches a source of another result. *Use:* the store keeps the result of a test
-when fact 4 and fact 5 are yes for the test. A call evaluated by the compiler gets a plan of its own.
+arguments gives an equal result and equal changes. *Proof:* no path reaches a source of another result. *Use:* a call that the
+compiler evaluates, which gets a plan of its own. The store does not use this fact for a kept result: the record of the run decides that, as today. The fact is `unknown`
+behind each call that selects its method, and it is a `no` for a test that reads a file, but the results of both can be kept
+([decision 62](../../documentation/design/architecture-decisions.md#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
 
 **Fact 5: no effect outside of the program.** A C function without the pure declaration is an effect: files, processes, sockets and output all go
 through C. `GC.gc`, `fix_address!` and `free_address!` change the memory of the run, not the world outside, so they are no effect of fact 5. The rule
@@ -243,8 +245,8 @@ plan comes last.
   part 4 has a proposal of another limit. Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
   *Done when* a condition that calls a method with a `while` or a cycle without a measure gets an error, and level 2 ends a run whose measure does not
   get smaller.
-- [ ] **Step 5: fact 4, the same result each time.** Value: kept results. Cost: small, after facts 2 and 5.
-  *Done when* the store keeps the result of a test only when facts 4 and 5 are yes, and the second call of level 2 finds a declared method that differs.
+- [ ] **Step 5: fact 4, the same result each time.** Value: a call that the compiler evaluates. Cost: small, after facts 2 and 5.
+  *Done when* `explain` shows the fact, the rule for a kept result did not change, and the second call of level 2 finds a declared method that differs.
 - [ ] **Step 6: fact 3, faults.** Value: grows with stage 4. Cost: each fault site.
   *Done when* each kind of fault has a test, and level 2 names the declaration of a method that gave a fault that it declared away.
 - [ ] **Step 7: fact 6, allocation and references.** Value: fact 11 needs it. Cost: small, from the summary of step 4.
@@ -1303,7 +1305,7 @@ executable checks the measure of a method at the safety level 2, with the names 
 8 rounds of each of the comparisons `questions`, `servers`, `store`, `conditions`, `executables` and `builds` show no difference.
 
 **Part 4: the proof of step 4.** Done 2026-12-22, with
-[decision 128](../../documentation/design/architecture-decisions.md#128-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end).
+[decision 130](../../documentation/design/architecture-decisions.md#130-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end).
 The comparisons `questions` and `conditions` have cycles of calls with measures and loops.
 
 - **64 words in place of one.** Measure 3 found the fault: with one word for all methods, the walk to the nearest record of the same method

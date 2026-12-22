@@ -485,6 +485,8 @@ Three rules make the way short:
    the record of a test is in Julia, in two files with 123 lines, and it changes again with the server.
 2. **The converter expands the macros with Julia,** so it gives plain code. [The plan of the macros](the-macros-are-a-program-of-their-own.md) comes after the JSON editor.
 3. **The large proofs come later.** The last step of each plan has 10,000 random edits and the measures. It comes after the JSON editor. Each other step has its own tests, which compare with stock Julia.
+   **The owner, 2026-12-22:** this holds for the branch `open-types-proof` too. It lands without its parts 6.3, the rows of section 10 from the real server, and 6.4, the limits of
+   section 13. The closures need neither, so both parts come later, on a branch of their own.
 
 ## 17. The design of step 2
 
@@ -1102,10 +1104,16 @@ same, so the cost of an edit decides,** and the description wins: a new closure 
 
 - **The numbers of the new kinds of nodes** are 41 for a closure, 42 for the call of a value and 43 for the type of a value.
 - **The variables of a closure** follow Julia: a name that the function around it assigns or has as an argument is that variable. Each other name that the closure assigns is its own.
-- **A block needs a `return` to give a value,** as a method does. The value after `->` needs none. When a call of a value uses the result of a function without one, the run stops with a
-  message that says so. In Julia, this result is the value of the last statement, so a silent `nothing` would be a wrong result.
-  A call that selects its method has this fault on `main`, found on 2026-12-22: with `visit(sizes, shape::Box)`, whose only statement is `push!(sizes, shape.size)`, and
-  `visit(sizes, shape::Label)`, which returns 3, the test `visit(sizes, shape) === nothing` is `true` for a `Box`. In stock Julia it is `false`.
+- **A block needs a `return` to give a value,** as a method does. The value after `->` needs none. **The owner, 2026-12-22:** "ok, I agree, keep the Giulia way". So the last
+  statement of a method or of a block does not become its value, as it does in Julia. Two results follow, which the assistant recommended and the owner agreed to:
+  - **A call by name:** the checker refuses the use of the result when a method that can fit gives no value. This is found before the run. The branch `open-types-proof` corrects it:
+    on `main`, with `visit(sizes, shape::Box)`, whose only statement is `push!(sizes, shape.size)`, and `visit(sizes, shape::Label)`, which returns 3, the test
+    `visit(sizes, shape) === nothing` is `true` for a `Box`. In stock Julia it is `false`.
+  - **A call of a value:** the compiler does not know the methods behind it, so the run stops with a message when the caller uses the result of a function without one. So `select width(Any)`
+    must tell `called width(Any)` that the method gave no value.
+- **Why the owner's rule is good for the compiler:** a method that runs only for its effect has no result. With the rule of Julia, `if n > 0 push!(a, n) else pop!(a) end` at the end of a
+  method gives an array or a number, and the checker refuses such a result. The cost is the `return` in a Julia program. The converter of the editor writes it: 379 of the 8,135 methods of
+  the editor that are written as `function ... end` end each path with a `return` or an error.
 - **Refused, with a message:** keywords, default values, `...` and a tuple of names as arguments of a closure; two methods of one local function; a use of a local function before its
   definition; a second assignment to its name; `requires`, `provides` and `declares` in a closure.
 - **In the store,** nothing changes. A closure is a part of the content of its method.
@@ -1164,6 +1172,9 @@ its own, which asks for the types of the variables. The method asks for the resu
 - **An update** compares the closures of both programs, as it compares the structs. A closure is an old type when it uses other variables, or when it is gone.
 - **The numbers of the closures can move.** With a new closure before two others, a value of closure 1 would run the code of the new one. So a closure also counts as old when its text
   now has another number, and the update is refused when a variable can hold it.
+- **A closure whose text is gone** counts as old too when its method has another number of closures now. Without this rule, closure 1 with the text `() -> a(x)` runs the code of a new
+  closure 1, `() -> log(x)`, and no error says so, because both use `x`. When the number of closures stays, closure 1 with an edited text is still closure 1, as a method with an edited
+  body is the same method. **A limit:** an edit that changes the places of two closures and the text of both looks like two edited texts.
 - **A request with a closure** is refused until part 4. The value can stay in a variable after the request, so part 4 must first keep its code. If this does not work, the refusal stays.
 
 ### The parts

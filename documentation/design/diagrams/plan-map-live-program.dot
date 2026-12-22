@@ -10,10 +10,11 @@ digraph plan_map_live_program {
   E1 [label="E · tasks and files\nstep 1, and part 1 of step 2", group=E];
   L1 [label="Update 1 · the probe", group=L];
   V1 [label="Live copy 1 · the probe", group=V];
+  V2 [label="Live copy 2 · an instance\nof an agent", group=V];
 
-  // in work on a branch
-  node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  V2 [label="Live copy 2 · an instance\nof an agent\n(in work)", group=V];
+  // can start now, and nobody works on it
+  node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  V3 [label="Live copy 3 · the change\nof places\n(can start now)", group=V];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
@@ -28,7 +29,6 @@ digraph plan_map_live_program {
   L5 [label="Update 5 · the expressions", group=L];
   L6 [label="Update 6 · tasks and C", group=L];
   L7 [label="Update 7 · proof", group=L];
-  V3 [label="Live copy 3 · the change\nof places", group=V];
   V4 [label="Live copy 4 · tasks and\nthe outside", group=V];
   V5 [label="Live copy 5 · a program\nof a person", group=V];
   V6 [label="Live copy 6 · proof", group=V];
@@ -42,7 +42,7 @@ digraph plan_map_live_program {
   C4 [label="C4 · scoped values,\ndictionaries"];
   C5 [label="C5 · check before\nan update"];
   K6 [label="Compiler 6 · the server\nof the agents"];
-  P5 [label="Port 5 · the rest\nof the editor"];
+  P6 [label="Port 6 · the switch"];
 
   // a step -> a step that needs it
   E1 -> E2 -> E3 -> E4 -> E5 -> E6;
@@ -61,5 +61,5 @@ digraph plan_map_live_program {
   C5 -> L3;
   B4 -> L4;
   C4 -> L4 [style=invis];
-  P5 -> S6;
+  P6 -> S6;
 }
