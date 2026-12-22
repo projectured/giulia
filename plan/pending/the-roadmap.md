@@ -24,7 +24,7 @@ The owner gave four goals on 2026-12-19:
    running application"
 4. "allow having multiple versions or multiple programs loaded in the same process"
 
-The owner then named the use behind them: "I'd like to be able to develop projectured and omnet IDE from within using Claude through ACP", with
+The owner then named the use behind them: "I'd like to be able to develop projectured and [the simulation] IDE from within using Claude through ACP", with
 three examples:
 
 - **Example 1:** "create a new domain, for example for JSON, write the projections and load a JSON file, without loosing any state in the editor"
@@ -165,13 +165,13 @@ What exists for the goal, and what does not:
 
 ## 4. The rules that the stages build on
 
-### 4.1 The three examples and the rule of today
+### 4.1 The three examples and the rule without a conversion
 
-The rule of today: the system applies an update when no value of an old struct exists, and no task is inside a function whose machine code changes
+The rule of plans C and E, without the conversion pass: the system applies an update when no value of an old struct exists, and no task is inside a function whose machine code changes
 ([decision 51](../../documentation/design/architecture-decisions.md#51-an-update-looks-at-the-real-values), and section 11 of
 [plan E](a-program-has-tasks-files-and-processes.md)).
 
-| Example | With the rule of today | What it needs |
+| Example | With this rule alone | What it needs |
 |---|---|---|
 | 1. a new domain | The edit only adds things. Both conditions hold while the editor waits for an event. | the tasks and the two checks, which plans C and E give |
 | 2. a changed projection | A changed function passes while the editor waits, when the loop of the editor does not change. A cell holds a closure, and a closure that uses other variables is a value of an old struct. Then each open view stops the update. | the editor drops its computed state and makes it again from its documents (section 5.3) |
@@ -423,7 +423,8 @@ plans that carry it.
 
 **The system becomes its own program**
 
-- [ ] **Stage 1: one server, and no Julia.** The server in the language holds its limits and becomes the server of the agents. The tests of the
+- [ ] **Stage 1: one server, and no Julia.** The server in the language becomes the server of the agents. Its limits of time stay goals, and
+  the switch does not wait for them (the owner, 2026-12-22). The tests of the
   compiler and of the server are programs of Giulia, and the Julia package goes away.
   *Plans:* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), steps 4 and 5 of
   [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md), and steps 4 to 6 of [the system needs no Julia](the-system-needs-no-julia.md).
@@ -454,7 +455,8 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
   copies of one program run N versions with only the memory of the pages that they write.
 - [ ] **Stage 6: the editor is developed from within.** The three examples of section 1.1, in the live editor, with an agent that the
   editor reaches through ACP. Then the simulation IDE.
-  *Plans:* the plan of the port, which needs the plans of the language: A, B, C, D, E and the macros.
+  *Plans:* the plan of the port, which needs the plans of the language: A, B, C, D, E and the macros. It also needs the last step of the port, the switch. Until
+  then, the Julia sources are the only source, and the converter makes the program again each day, so an edit from within would be lost.
   *Done when* each of the three examples runs in one session of the editor, and the session keeps its documents, its selection and its list for
   undo.
 
@@ -494,7 +496,7 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
 | 2 | stage 1; steps 2 to 7 of [the tools of an agent](the-tools-of-an-agent-are-functions.md) |
 | 4 | plans B, C and E as far as stage 4 names them; the instances, which only the server in the language has |
 | 5 | stage 4 and step 6 of plan E, for steps 4 to 6 of its plan. Steps 1 to 3 need no other plan: the copy of an instance of an agent, and the change of places. |
-| 6 | stages 4 and 5; the plans of the language |
+| 6 | stages 4 and 5; the plans of the language; the switch, the last step of the plan of the port |
 | 7 | step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), after which the server in the language is the server of the agents. This is a choice and not a need: the name is a new form of the store, and two servers would need it two times. |
 | 8 | stage 7, only for steps 4 to 6 of its plan: the shared branches, the request of another store, and the proof. Steps 1 to 3 need no other plan. |
 | 9 | stage 7, only for the last step of its plan, the store of another computer. The part for git waits for step 6 of the plan of the compiler. This is a choice and not a need. |

@@ -55,6 +55,7 @@ that fits better."
 | D | The application closes what C holds before the pass, and opens it again after it. | the same |
 | E | An expression reads only old data. Ordinary code computes what needs finished new values, after each reference is correct. | the owner: "yes, write the plan file with this rule" |
 | F | The application says how to close and how to open what a copy of the process can not have, such as a window. The system closes it before it makes a copy, and the process that continues opens it again. This occurs only when the agent asks for a copy. | the owner, after the probe: "making the initialization and teardown support explicit in the application to start a copy", and "only when the agent asks for a copy" |
+| G | A request without `--copy`, in an instance with `--close`, has no backup. When it fails, its changes stay, and the answer says so. This is an exception to the rule that a request takes effect completely, or not at all (section 3.7). | the owner, on the same day, after a proposal of the assistant: "yes, write the exception into the plan" |
 
 These decisions of [the roadmap](the-roadmap.md) also bind this plan: an update is explicit work of the agent (5), and the proof uses a small
 program with a window and a background task, and not the editor (11). Decision 3 of the roadmap changes: the agent writes no function for a whole
@@ -63,6 +64,7 @@ struct, and the system copies by itself.
 All other choices are proposals of the assistant. The owner approved the proposals 1 to 14 with the plan on 2026-12-22. The proposals 16 to 21 come from
 the probe ([section 9](#proposals-for-the-owner)). The owner agreed with them on the same day: "I agree with most of the proposals", and named only 15,
 which decision F replaces. The proposals 22 and 23 follow from decision F, and the owner approved both: "yes, I agree with both".
+Later on the same day, the owner agreed to a smaller proposal 22: only an update that finds old values closes the window.
 
 | | Proposal | Rejected |
 |---|---|---|
@@ -102,7 +104,7 @@ The store gets no new part. The things of this plan live in the process of the i
      4. each old value gets its new value                │   the system copies, and the expressions run
      5. each reference leads to the new value            │   the old pages become free
      6. dictionaries are put in order                    │
-     7. --open and --then run, and the tasks start       │   the new program
+     7. --then and --open run, and the tasks start       │   the new program
      the backup ends ────────────────────────────────────┘
 ```
 
@@ -133,7 +135,8 @@ end                                     end
 - a struct whose fields changed, their types, their order, or its word `mutable`;
 - a struct that is gone;
 - a type that holds such a struct in its own memory, such as a `Vector` of a struct that can not change;
-- a closure that uses other variables, that has another number in its function now, or that is gone;
+- a closure that uses other variables, that has another number in its function now, that is gone, or whose text is gone while its function has another number of closures now
+  ([the rule of plan B](a-call-selects-its-method-when-the-program-runs.md#an-instance));
 - a value in a place that does not accept it any more, because its struct has another supertype now. Here the holder is old.
 
 A value of all other types stays where it is. Only its references change.
@@ -266,12 +269,19 @@ giulia run main editor 'start_editor()' --close 'close_window!(editor)' --open '
 - **Ctrl-C** goes from the parent to the first task as an `InterruptException`. A closed terminal acts as Ctrl-C, and the exit code is 129. With `nohup`,
   the program runs on (proposal 21).
 - **A copy needs a closed window** (decision F). When the agent asks for a copy, the system runs `--close`, makes the copy, and runs `--open` in the
-  process that continues. The window goes away for a moment, also when the request is good. Each update makes a copy (proposal 22).
+  process that continues. The window goes away for a moment, also when the request is good.
+- **An update keeps the window open** when no live value is old and the request has no code and no `--restart` (proposal 22). Else it makes a copy, so the
+  window goes away for a moment. The copy that makes the list only reads values and ends, and it calls no library, so the window stays open for it too. Step 3 tests this.
 - **The system checks the close.** When a thread stays that is not its own, it makes no copy. It runs `--open`, and the answer has the names of the threads
   (proposal 23).
 - **A request without `--copy`** has no copy when the instance has a code for `--close`, and the window stays. When the request fails, its changes stay
   too, and the answer says so, as with `--no-backup` today. A crash then ends the program. An instance without `--close` has a copy for each request, as
   today.
+  - *This is an exception* (decision G) to [GAR-ALL-OR-NOTHING](../../documentation/rule/architecture-invariants.md#gar-all-or-nothing). A backup needs a
+    closed window, so without the exception the window of the person goes away for a moment at each request of an agent.
+  - *It is only about the values of the program.* The branch takes an edit of the request only when the code ends well, and an update still takes effect
+    completely, or not at all.
+  - *An agent that wants no half change* sends the request with `--copy`, or tries it on [a copy of the program](an-agent-works-on-a-copy-of-a-live-program.md).
 - **`giulia run <branch>` without a name** stays as it is, with `make_state` and `advance`.
 - **`giulia instances`** also shows an instance of a person, with its terminal. `giulia stop` ends it.
 - **When the server stops,** the program runs on. The next server finds it by its socket file.
@@ -283,7 +293,7 @@ events reads its data from a variable at each pass, and keeps no old value on it
 
 | Command | What it does |
 |---|---|
-| `giulia update <name>` | applies the newest program when no live value is old and no task or C blocks it; else it gives the list and changes nothing |
+| `giulia update <name>` | applies the newest program when no live value is old and no task or C blocks it, without a copy and with the window open; else it gives the list and changes nothing |
 | `giulia update <name> --convert <program> [<expressions>]` | applies the program of the list, with one expression in each line, or `-` for the input |
 | … `--restart <task> [<call>]` | ends this task and starts it again |
 | … `--before <code>`, `--then <code>` | ordinary code with the old program and with the new one |
@@ -352,7 +362,8 @@ design stops the plan and asks the owner.
   **Done on 2026-12-22.** The measures 1 to 4 hold. [Section 9](#9-the-probe-of-step-1) has the numbers and what the probe found.
 - [ ] **Step 2: a program that a person starts.** Section 3.7, with `--close` and `--open`, and new code after `collect`.
   *Done when* a program with a window and a background task runs from a terminal, an agent calls its functions with `evaluate`, and 100
-  requests with `--copy` that fail give the window back through the backup, while the command does not end. The program runs on when the server stops, and the next server
+  requests with `--copy` that fail give the window back through the backup, while the command does not end. A request without `--copy` that fails keeps its change, its answer says so, the
+  branch takes none of its edits, and the window stays open. The program runs on when the server stops, and the next server
   reaches it. It takes a new function after a `collect`.
   *The test on a real screen.* The probe ran without a screen and without the graphics card. So this step repeats the 100 requests with a window that a person
   sees, with OpenGL and the driver of the graphics card. After each request, the pixels are right, no thread of the library stays after `--close`, and the
@@ -362,7 +373,7 @@ design stops the plan and asks the owner.
   *Needs* steps 2, 4 and 6 of [plan E](a-program-has-tasks-files-and-processes.md), and the server in the language as the server of the agents.
 - [ ] **Step 3: the list.** Sections 3.2 and 3.8: a copy of the process makes it, and `--convert` compares the program.
   *Done when* each old value of the tests of plan C is in the list with the right count, field and place, also a value whose struct has another
-  supertype, a task that holds an old value only on its stack, and a value that C keeps. The program runs on while the copy looks.
+  supertype, a task that holds an old value only on its stack, and a value that C keeps. The program runs on while the copy looks, and its window stays open.
   *Needs* step 5 of [plan C](the-program-gets-its-memory-back.md), and the closures of step 3 of
   [plan B](a-call-selects-its-method-when-the-program-runs.md).
 - [ ] **Step 4: the pass without expressions.** Section 3.5 but for part 3 of the pass, and the rules 2 to 4 of section 3.3.
@@ -400,7 +411,7 @@ means the live values of the editor with 150 MB, as in plan E.
 | 3 | the memory that the process and its backup add during measure 1 | the live data one more time, 150 MB | 35 MB |
 | 4 | the 50 changes of step 1 that need no ordinary code and no second update | 40 | 46 |
 | 5 | the program stands still for a list, with the editor | 20 ms | 13 ms for the copy |
-| 6 | the program stands still for an update without old values, with the editor | 50 ms when no struct changed, else 100 ms (proposal 16) | 13 ms for the copy; 79 ms with the mark, which a changed struct needs |
+| 6 | the program stands still for an update without old values, with the editor | 50 ms when no struct changed, else 100 ms (proposal 16) | 79 ms with the mark, which a changed struct needs. The copy of 13 ms goes away with proposal 22. |
 | 7 | the memory after an update and the next search, against a new instance with the same data | 1.1 times | |
 | 8 | references to an old value after an update, in 10,000 random updates | 0 | |
 | 9 | updates that took effect in part | 0 | |
@@ -410,8 +421,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 ## 6. What changes in other plans and documents
 
 - **[The roadmap](the-roadmap.md):** decision 3 and section 5.1 have decisions A to E of this plan since 2026-12-22, and stage 4 names this plan.
-- **[Plan C](the-program-gets-its-memory-back.md):** section 10 and step 5 stay: they find the old values and refuse the update. Steps 3 and 4 of
-  this plan put the list and the pass in the place of the refusal.
+- **[Plan C](the-program-gets-its-memory-back.md):** section 10 and step 5 stay: they find the old values and refuse the update, with an answer that
+  steps 3 and 4 of this plan extend to the list and the pass. The section says so since 2026-12-22.
 - **[Plan E](a-program-has-tasks-files-and-processes.md):** section 11 stays, and step 6 of this plan does the stop and the start of a task inside
   the update. The rejected way, a task that continues in the old function, stays rejected.
 - **[Decision 51](../../documentation/design/architecture-decisions.md#51-an-update-looks-at-the-real-values):** the rejected way "a conversion by
@@ -419,6 +430,11 @@ If a limit does not hold, the report names the cause. The owner then decides how
   the agent writes the rest. The decision names this plan since 2026-12-22.
 - **[The plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md):** section 6, where
   the agent saves the data in a generic form by hand, gets this plan in its place.
+
+- **[GR-LIVE-UPDATE](../../documentation/requirement/accepted-requirements.md#gr-live-update)** has the rule of this plan since 2026-12-22.
+- **[GAR-ALL-OR-NOTHING](../../documentation/rule/architecture-invariants.md#gar-all-or-nothing)** and
+  [decision 37](../../documentation/design/architecture-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup) have the
+  exception of decision G since 2026-12-22.
 
 ## 7. Not in this plan
 
@@ -443,6 +459,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **An agent agrees too fast.** The list says what is dropped, and an agent can send the update without a look. The way back of stage 5 helps here.
 - **An error in the pass breaks the memory of a program that holds the work of a person.** The settings of the tests that check each value after a
   search ([memory.md](../../documentation/package/runtime/memory.md#the-settings-of-the-tests)) also run after each pass.
+- **A request without `--copy` that fails can leave the data of a person half changed** (decision G). The answer says so, but nothing takes the change
+  back. The documents for agents name `--copy` for a request that changes much.
 - **A code of `--close` that leaves something open** makes a copy that can wait without end. Proposal 23 looks for the threads that stay.
 - **This plan waits for many steps of other plans.** Their design can change until then. So step 3 starts with a look at sections 3.2 to 3.6.
 
@@ -549,5 +567,5 @@ The owner approved the proposals 16 to 23 on 2026-12-22, and the sections 2 to 5
 | 19 | **A struct without fields that gets a field, or becomes mutable:** each place that holds one gets a new value of its own. | One shared value. Nobody can say that two places held the same one. |
 | 20 | **A value of `DataType` that an expression reads** is already the new description. When its struct is gone, the update is refused, and the list names the place. | The old description. A function of the new program can not read it. |
 | 21 | **A closed terminal acts as Ctrl-C:** each `finally` runs, and the exit code is 129. With `nohup`, the program runs on. | The program runs on without its terminal, and nobody sees it. |
-| 22 | **An update always makes a copy,** so it closes the window for a moment. With the command `giulia update`, the agent asks for it. | An update without a copy. One that fails then leaves a program with old and new values. |
+| 22 | **An update makes a copy, and closes the window for a moment, only when a live value is old** (the owner, 2026-12-22). An update that only brings functions takes effect at once, as today, and the window stays. The assistant adds: an update with `--before`, `--then` or `--restart` makes a copy too, because a failure after them could not be undone. | A copy for each update, the first form of this proposal. An agent that changes one function 20 times then closes the window 20 times, and nothing in such an update can fail in the middle. Also rejected: no copy at all. An update that fails then leaves a program with old and new values. |
 | 23 | **The system counts the threads after `--close`.** When a thread stays that is not its own, it makes no copy. It runs `--open`, and the answer has the names of the threads. | A copy that waits without end at its first use of the library, and says no reason. |

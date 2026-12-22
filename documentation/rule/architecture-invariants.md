@@ -113,6 +113,15 @@ name these numbers, and they can live longer than the thing.
 **An edit and a request take effect completely, or not at all.** A refused edit changes nothing. An edit that a signal ends leaves the program
 before it or the program after it. A request of an instance that fails changes no variable.
 
+**The only exception is a request without a backup.** When it fails, the changes that it made to the values of the instance stay, and the answer says so.
+The agent chooses this, in one of two ways:
+
+- It starts the instance with `giulia start --no-backup`.
+- *Planned:* it sends a request without `--copy` to an instance that has a code for `--close`, such as a program with a window
+  ([the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)).
+
+An edit of a branch has no exception, also when it belongs to such a request. An update has none.
+
 - **Stands on:** [decision 37](../design/architecture-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup),
   [decision 45](../design/architecture-decisions.md#45-each-edit-names-the-program-that-it-was-made-from),
   [decision 77](../design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store).
@@ -150,7 +159,8 @@ their program table.
 ### GAR-RESULT-OF-JULIA
 
 **A program that the compiler accepts gives the result of stock Julia,** also when the run ends with an error. The compiler can reject a
-program of Julia. It can not accept one and give another result.
+program of Julia. It can not accept one and give another result. The only exceptions are the ones that
+[decision 1](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result) lists.
 
 - **Stands on:** [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs),
   [decision 1](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result).
@@ -161,7 +171,8 @@ program of Julia. It can not accept one and give another result.
 ### GAR-RESULT-DEPENDS-ON-CODE
 
 **The result of a test depends only on the code.** The stack always has the same size, the time limit counts processor time, and the memory is
-one region of a fixed size. A result that the machine can change is not kept.
+one region of a fixed size. A result that the machine can change is not kept. Planned: a file that a test reads is an input of its result, and the record holds its hash
+([decision 62](../design/architecture-decisions.md#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
 
 - **Stands on:** [decision 14](../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code),
   [decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic).

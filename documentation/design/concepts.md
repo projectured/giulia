@@ -82,7 +82,7 @@ Machine code runs in a small process in C, in four ways:
 | --- | --- | --- |
 | a test | a function `test_…()` that gives `true` or `false`. Each test runs in a copy of a process, so a test that crashes ends alone. | nothing |
 | a program that runs | a loop: one function gives the first state, and another one gives each next state. It takes each edit of its branch between two steps. | its state |
-| an instance | a process that keeps the variables of an agent between requests, as a REPL does. A request that fails changes nothing. | its variables |
+| an instance | a process that keeps the variables of an agent between requests, as a REPL does. A request that fails changes nothing, unless the instance has no backup. | its variables |
 | an executable | one file that runs a function of a program on a machine without Giulia | nothing |
 
 Each run has the same limits on each machine: a stack of one size, a limit of processor time, and one region of memory. So the result of a test
