@@ -909,6 +909,12 @@ call that it leaves. An exception that only one of the two runs has is a differe
       number of its type as the first number.
     - **The answers name the type in the field `exception`,** in both servers: `test`, `explain` with its `ended`, and `evaluate`. Proposals of the assistant: a limit and a broken
       condition have no such field, and `giulia run` and an executable write only the reason.
+    - **Two reasons changed.** The text of a symbol with a byte 0 no longer gives the place of the byte, because the `ArgumentError` of Julia does not hold it, and a `rethrow()` must
+      give the same reason. A missing C function has the text of Julia, with the name of the function or of the library.
+    - **The measures.** A throw that a `catch` 10 calls up takes needs 21.9 ns, and a `try` 1.9 ns. Of the 12 programs of `run-measures.jl` of the branch `measures`, five need
+      0.5 to 4.5 % fewer instructions, `GrownArray` needs 1.3 % more and `Shapes` 1.8 % more, because a check of an index now names the array. An executable
+      has one or two pages more, for the code that makes the exceptions.
+    - **The search for free memory** can run while the machine makes an exception. A test runs all faults with a search and a move at each new value.
 - [ ] **Part 3: a full stack throws a `StackOverflowError`.** *Done when* a test catches it and goes on, a full stack in a C function ends the run, and the store keeps no
   result of either test.
 - [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
@@ -930,3 +936,7 @@ call that it leaves. An exception that only one of the two runs has is a differe
    in `MethodError` with step 3 of that plan. `CodePointError{UInt32}` and `InvalidCharError{Char}` need type parameters, from step 4 of that plan.
 3. **The text of a broken condition** (part 2). In Julia, the check of a condition is an `error` with a text that names the method and the condition. The code of
    Giulia holds no name, so the run process can not write this text now.
+   **A proposal of the assistant (2026-12-22):** a broken condition and a broken declaration throw an exception with a type of its own, `ConditionError`. It holds the data of
+   [decision 104](../../documentation/design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it): the method, the condition and the value. A `catch`
+   takes it, and a `rethrow()` ends the run with the reason of now. A program can not read the text. **The other way:** an `ErrorException` with the text, as in the
+   programs that the tests give to stock Julia. The run process then needs a table with the names, and a rename must run each test again that can read such a text.
