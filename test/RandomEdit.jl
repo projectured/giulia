@@ -52,7 +52,7 @@ function make_random_definition(random, program; operation_chance = 0.0)
     function make_value(type, depth)
         type in arguments && return "a$(findfirst(==(type), arguments))"
         type == "Int" && return string(rand(random, 0:9))
-        type == "Bool" && return rand(random, ("true", "1 < 2"))
+        type == "Bool" && return rand(random, ("true", "(1 < 2)"))
         position = findfirst(definition -> definition.name == type, structs)
         return position === nothing || depth < 0 ? "1" : "$type($(make_values(structs[position].fields, depth)))"
     end
@@ -92,7 +92,7 @@ function make_narrower_method(random, program)
     end
     places = [(definition, place, narrower) for definition in definitions
               if definition isa Giulia.FunctionDefinition && isempty(definition.keywords) && !contains(definition.text, r"[₀-₉]") &&
-                 !contains(first(split(definition.text, '\n')), '=')
+                 !contains(replace(first(split(definition.text, '\n')), definition.name => ""; count = 1), '=')
               for (place, argument) in enumerate(definition.arguments) for narrower in list_narrower_types(argument.type)]
     isempty(places) && return nothing
     definition, place, narrower = rand(random, places)
@@ -102,7 +102,7 @@ function make_narrower_method(random, program)
     # The conditions stay as they are, because a number there can be the level of the condition.
     conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match
     body = conditions * replace(chopprefix(body, conditions), r"(?<![\w.])\d{1,3}(?![\w.])" => (number -> string(parse(Int, number) + 1)); count = 1)
-    return "function $(definition.name)($arguments)$written\n$body"
+    return "function $(write_method_name(definition.name))($arguments)$written\n$body"
 end
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
