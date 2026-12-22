@@ -400,7 +400,8 @@ memory (`search_when_idle!`, `search_memory!`). `is_holder_read` in `server/Serv
 
 **The measures 1 and 7.** The machine had other work during all measures. The load is the average count of busy tasks, and the machine has 32 hardware threads.
 The first column of numbers is `main` before step 4, and the second one is step 4, both at the same time and with a load of 56. The last column has four runs of
-the end of step 4 with a load of 70 to 138. Each number is the median of 100.
+the end of step 4 with a load of 70 to 138. Each number is the median of 100. In the run of `main` for measure 7, the holder grew over the memory limit of the
+job, which ended three requests. The measure of 2026-12-19, on a machine with less work, gave a difference of 118.9 to 122.4 ms (section 5).
 
 | | Request | Before step 4 | Step 4 | Four runs at the end | Limit |
 |---|---|---|---|---|---|
@@ -428,7 +429,7 @@ processor in the holder itself: no copy, and nearly no page that the system must
 text is still correct (`keep_thing_text!`). The rest loads each definition and sorts the members of its group. *A proposal of the assistant, not in this
 plan:* one mark for the whole program says that no definition changed since the last read, and the edit takes it away.
 
-**Why measure 7 does not hold.** The growth of the holder is gone (below), so the times are the same at each edit. A profile gave the rest, in time of the
+**Why measure 7 does not hold.** The holder does not grow any more (below), so the times rise only a little from edit to edit. A profile gave the rest, in time of the
 processor for one edit by code against one `set`:
 
 | Part | By code | `set` |
