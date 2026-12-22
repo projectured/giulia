@@ -1258,8 +1258,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test answer["code"] == 1 && allunique(answer["old_values"])
             # The answer names the first way from a variable to the function: `holder` and `value` also reach it through `Link.action`.
             @test Set((value["way"], value["struct"]) for value in answer["old_values"]) ==
-                  Set((way, "typeof(triple)") for way in ("cell.compute", "other.compute", "actions[...]", "holder.compute", "link.action", "value", "value.compute", "mixed[2]",
-                                                                         "pairs[...]", "pairs[...].compute"))
+                  Set((way, "typeof(triple)") for way in ("cell.compute", "other.compute", "actions[...]", "holder.compute", "link.action", "value", "mixed[2]", "pairs[...]"))
             ask_json(send, "forget", "a", "cell", "other", "actions", "holder", "link", "value", "mixed", "pairs")
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
