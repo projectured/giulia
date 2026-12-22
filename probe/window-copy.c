@@ -23,7 +23,10 @@
 //   exit      end with `exit`, so that the libraries end too
 //   end, kill, crash   end with `_exit`, with SIGKILL or with SIGSEGV, so that no library ends
 //
-// Run: cc -O2 -Wall probe/window-copy.c -o /tmp/window-copy && /tmp/window-copy <software|opengl> <x11|offscreen> '<scenario>'
+// Run: cc -O2 -Wall probe/window-copy.c -o /tmp/window-copy && /tmp/window-copy <software|opengl> <x11|offscreen|dummy> '<scenario>'
+// Do not run it with the graphics card of a desktop that is in use: a process that gives the card a wrong state can end the desktop. This form has
+// no card, and Mesa draws with the processor:
+//   bwrap --dev-bind / / --tmpfs /dev/dri --proc /proc env -u DISPLAY -u WAYLAND_DISPLAY /tmp/window-copy opengl offscreen '<scenario>'
 #define _GNU_SOURCE
 #include "give-up-outside.h"
 #include <dlfcn.h>
@@ -104,7 +107,10 @@ static int replace_dlopen(void *handle) {
     return count;
 }
 static void *open_in_name_space(const char *name, int mode) {
-    void *handle = dlmopen(name_space, name, mode & ~RTLD_GLOBAL);
+    // The `dlmopen` of the namespace gives the error to its own `dlerror`. LLVM asks with no name for the program itself, and gets the first library.
+    void *(*open)(Lmid_t, const char *, int) = (void *(*)(Lmid_t, const char *, int))dlsym(library, "dlmopen");
+    if (!name) { name = SDL; mode |= RTLD_NOLOAD; }
+    void *handle = open(name_space, name, mode & ~RTLD_GLOBAL);
     if (handle) replace_dlopen(handle);
     return handle;
 }
