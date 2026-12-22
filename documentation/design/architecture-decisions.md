@@ -1338,7 +1338,7 @@ the size of each value in a page and the place of each pointer in it.
 
 ## 91. A run keeps its values in pages, and a search frees each page without a live value
 
-**Built for the runs of `call_function`. The pages, the roots on the stack, the clear of a page and the limit of 256 MB: proposals** in
+**Built for the runs of `call_function`. The pages, the roots on the stack, the clear of a page and a limit of bytes between two searches: proposals** in
 [section 5 of the plan of the memory](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The owner put the
 search first on 2026-12-18. **The other points: proposals** in [section 16](../../plan/pending/the-program-gets-its-memory-back.md#16-the-design-of-step-2).
 A run of a test, of a program that runs or of the server in the language keeps its values in pages of 64 KB. A search marks each value that the run
@@ -1369,7 +1369,7 @@ can reach, and frees each page without a marked value.
 - **Rejected:** a new value in a free place between the live values of a page. A word of the stack could then not find its value by the marks.
   [Decision 92](#92-a-search-moves-the-values-of-each-nearly-empty-page) moves the live values out of a nearly empty page in place of this.
 - **Rejected:** a search in a traced run or in the compiler in the process of Julia, for the reasons above.
-- **Cost:** a run that takes less than 256 MB has no search. A page that a run uses again costs a clear: 8 ms for 256 MB, as step 1 of the plan measured.
+- **Cost:** a run that takes less than 64 MB has no search ([decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb)). A page that a run uses again costs a clear: 8 ms for 256 MB, as step 1 of the plan measured.
   With a search after each 100 values and the check after each call, the 31 test files took 93.9 s in 2 processes. Before the pages, with the check
   only, they took 91.9 s.
 - **Shown by:** the test "the limits of a run" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a function makes 20 MB of short-lived values
@@ -1390,8 +1390,8 @@ an old value hold its new address. Then the search corrects each pointer of each
 - **Why the frees come first:** a free page then takes the moved values, and a dead page never moves.
 - **Why less than half of a page:** a page that is more than half alive gives back less than half a page for a copy of more than half a page.
 - **Why a write only where a pointer changes:** a page with no moved value then stays clean, so a copy of the process shares it.
-- **Why a quarter of a region smaller than 1 GB:** with the limit of 256 MB, a small region is full before its first search, so no page is free for
-  the moves.
+- **Why at most a quarter of the region:** with the limits of [decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) alone, a small region is full before its first
+  search, so no page is free for the moves.
 - **Rejected:** a move of each live value at each search, as a copy of the whole memory. It writes each live page at each search.
 - **Rejected:** a list of the pages that point to a moved value. The search walks the marked values in any case.
 - **Cost:** with each page moved at each search, the 31 test files took 98.5 s in 2 processes, against 93.9 s without the moves. A program with few
@@ -1496,8 +1496,8 @@ of part 4 of [the plan of the memory](../../plan/pending/the-program-gets-its-me
 [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs), which the owner gave on the same day. The pages for the next search:
 [section 5 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#5-the-search-for-free-memory), which the owner approved. The other points:
 proposals.** `GC.gc()` and `GC.gc(full)` start a search in a run with pages. After each search, the machine gives back to the system each free page that
-the run wrote, beyond as many as the run can take until the next search. These are as many bytes as are alive, and at least 256 MB, or a quarter of
-a smaller region. Each search first clears 16 KB of the stack below its frame.
+the run wrote, beyond as many as the run can take until the next search. [Decision 162](#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb) says how many
+bytes these are. Each search first clears 16 KB of the stack below its frame.
 
 - **Why `GC.gc()`:** a holder waits inside one call, so its run does not end. It needs a search between two reads, when it holds the least data.
 - **Why the give-back during the run:** the end of a run gives pages back, and a holder does not reach it. Without the give-back, a program that held
@@ -1506,7 +1506,7 @@ a smaller region. Each search first clears 16 KB of the stack below its frame.
   name that the compiler knows. Each other name of the module, such as `GC.enable`, stays rejected. `full` changes nothing, because Giulia has one kind
   of search. A use of the value of the call is rejected, as for `push!`, while Julia gives `nothing`.
 - **Why the pages for the bytes until the next search:** a run with more live data than 256 MB takes as many bytes as are alive before its next
-  search. With pages for only 256 MB, it gave pages back at each search and took them again from the system. `SeedTest`, whose clone starts a server,
+  search. With pages for only 256 MB, such a run gave pages back at each search and took them again from the system. `SeedTest`, whose clone starts a server,
   then went over its limit of 60 s two times in a run of all files. With this rule it took 53.2 s, and 58.2 s on `main`.
 - **Why the clear of the stack:** the frames of a search lie where a function that returned had its frames. A word that the search does not write keeps
   its old value, and an old address there keeps a dead value alive.
@@ -3195,6 +3195,34 @@ name(shape::Shape) = …                        #   a Tag → call its method; e
 - **Cost:** two forms of one kind of code. The random programs of the comparisons `language` and `memory` run with both forms, and `executables` compares each executable with the code of the tests.
 - **Shown by:** "direct code gives the results of stock Julia for each form of a call with a value of an open type" and "direct code tests a list of types only when one method surely wins for it" in
   [LanguageTest.jl](../../test/LanguageTest.jl), and [open-call-limit.jl](../../probe/open-call-limit.jl) for the largest count of tests.
+
+## 162. The next search starts after 32 times the bytes that live, from 64 MB to 256 MB
+
+**Built in [Machine.c](../../runtime/Machine.c)** by round 3 of
+[the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). **The owner** asked for a limit that follows the memory in use on 2026-12-22. **The
+numbers, and the search that gives up, are a proposal.** After a search, `compute_search_size` gives the bytes that the run can take until the next one:
+
+- 32 times the bytes that live, but at least 64 MB and at most 256 MB.
+- In a small region, at most a quarter of the region ([decision 92](#92-a-search-moves-the-values-of-each-nearly-empty-page)).
+- When more bytes live than this, as many as live, so all searches together cost about as much as the new values.
+
+The first search of a run starts after 64 MB. Before it, the machine does not know how many bytes live. So the first search **gives up** when it finds that more than 2 MB live, which is 1/32 of the
+new bytes. It then changes no value, and the next one starts when the run took 256 MB. That one goes to its end.
+
+- **Why it follows the live values:** a search costs time for the values that live, and almost nothing for the dead ones. A program with few live values can search often. It then uses the same pages
+  again, and needs 67 MB in place of 262 MB. The compiler has 80 MB and more of live values, and with 64 MB for each program it needed 31 % more instructions.
+- **Why the first search can give up:** a run that takes 64 to 256 MB has no search with one limit of 256 MB. In a build of the compiler almost all of these bytes live. Without this rule, a build
+  without an edit needed 2 % more instructions with a first search after 64 MB, and 7 % more with a first search after 128 MB. With the search that gives up, it needs 0.1 % more.
+- **Why only before the first search that ends:** each search starts with a clear of the marks. After a search that ended, the marks say which values of the older pages were alive, so
+  a search that gives up would lose this
+  ([decision 91](#91-a-run-keeps-its-values-in-pages-and-a-search-frees-each-page-without-a-live-value)).
+- **Why not less than 64 MB:** with at least 8 MB, small programs need 10 MB, and two programs of the measure are 14 to 20 % faster, because their pages stay in the cache of the processor. But three
+  programs then need 3 to 13 % more instructions.
+- **Rejected:** one limit of 128 MB for each program. A small program then needs two times the memory that it needs now, and the build of the compiler gets its search at the worst time.
+- **Rejected:** a second early search at 128 MB, which gives up when more than 4 MB live. The compiler has many small values, and a search follows each of them, so
+  the build then needed 3.5 % more instructions.
+- **Cost:** the marks of at most 2 MB of live values, one time for each run that takes more than 64 MB. The searches with a setting of the tests, `GC.gc()` and the search without a free page never give up.
+- **Shown by:** "the limit of a search follows the values that live" in [BuildTest.jl](../../test/BuildTest.jl), which counts the searches of three runs and checks their values.
 
 ## Open decisions
 

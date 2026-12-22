@@ -1357,7 +1357,8 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 enum { PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
 enum { HELD_WORD_ROOM = 1 << 20 };     // the held words of `hold_words`
 enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM };              // two for each word of a stack of 16 MB, and for each held word
-static const int64_t SEARCH_SIZE = (int64_t)256 << 20;
+static const int64_t SMALLEST_SEARCH_SIZE = (int64_t)64 << 20, LARGEST_SEARCH_SIZE = (int64_t)256 << 20;
+enum { SEARCH_FACTOR = 32 };
 enum PageState { PAGE_UNUSED, PAGE_SMALL, PAGE_LARGE_FIRST, PAGE_LARGE_REST };
 
 typedef struct {
@@ -1390,6 +1391,7 @@ typedef struct {
     char *room_end;                     // the end of the room; `end` of the machine is `next` when the setting counts values
     int64_t since;                      // the bytes, or the values with the setting, since the last search
     int64_t limit;                      // the bytes, or the values, after which the next search starts
+    bool is_searched;                   // a search ended since the region was empty, so its pages have marks
     int64_t live_values;                // the values that the last search marked
     char **work;                        // the marked values whose pointers the search did not follow yet
     int64_t work_count;
@@ -1399,7 +1401,7 @@ typedef struct {
     int64_t moved_page;
     const char *stack_end;              // the highest address of the stack of the run
     const char *report_path;            // the setting `GIULIA_SEARCH_REPORT`: the file of the report about the searches, or NULL
-    int64_t search_count;               // with a report: the searches since the start of the process
+    int64_t search_count;               // with a report: the searches since the start of the process that did not give up
     int64_t longest_search;             // and the time of the longest one in ns
     const char *const *held_words;      // words outside of the stack that count as those of the stack: the variables of an instance
     int64_t held_word_count;
@@ -1604,13 +1606,17 @@ static void add_followed_value(char *value, bool is_fixed) {
     add_work(value);
 }
 
-// Follows each pointer of each value in the work, and marks each value that it reaches.
-static void follow_values(char **table) {
-    while (memory.work_count > 0) {
+// Follows each pointer of each value in the work, and marks each value that it reaches. It gives up, with values in the work, when more than `most_live`
+// bytes live.
+static void follow_values(char **table, int64_t most_live) {
+    int64_t live = 0;
+    while (memory.work_count > 0 && live <= most_live) {
         char *value = memory.work[--memory.work_count];
         int32_t type = get_type(value);
         const TypeDescription *description = find_description(table, type < 0 ? -type : type, value);
-        memory.pages[find_page(value - HEADER_SIZE)].live += get_value_size(table, value);
+        int64_t size = get_value_size(table, value);
+        live += size;
+        memory.pages[find_page(value - HEADER_SIZE)].live += size;
         memory.live_values++;
         if (type > 0 && *get_flags(value) & C_ADDRESS_BIT) fix_pages(value, description);
         // The correction of a pointer in a shared page would write into it, so a value that it points to does not move.
@@ -1764,8 +1770,23 @@ static void correct_pointers(char **table) {
     }
 }
 
-// The bytes after which a search starts outside of the tests: 256 MB, or a quarter of a smaller region, so that a move finds free pages.
-static int64_t get_search_size(void) { return (int64_t)memory.size / 4 < SEARCH_SIZE ? (int64_t)memory.size / 4 : SEARCH_SIZE; }
+// The bytes after which the next search starts outside of the tests, when the values that live after a search have `live` bytes. A search costs time for the
+// values that live, so with `SEARCH_FACTOR` times as many bytes between two searches, the searches stay a small part of the run. A run with few live
+// values then uses the same pages again and again. A quarter of a small region is the largest size, so that a move finds free pages. A run in which
+// more lives than this takes as many bytes as live.
+static int64_t compute_search_size(int64_t live) {
+    int64_t size = live > LARGEST_SEARCH_SIZE / SEARCH_FACTOR ? LARGEST_SEARCH_SIZE : live * SEARCH_FACTOR;
+    if (size < SMALLEST_SEARCH_SIZE) size = SMALLEST_SEARCH_SIZE;
+    if (size > (int64_t)memory.size / 4) size = (int64_t)memory.size / 4;
+    return size > live ? size : live;
+}
+
+// The most bytes that can live at a search which starts at the limit, before the search gives up. Only the first search of a run can give up: it comes
+// early, for the runs that go on with the smallest size. In a run with more live values, it would cost much and give almost nothing back.
+static int64_t get_most_live(void) {
+    bool is_early = !memory.is_searched && memory.limit < compute_search_size(LARGEST_SEARCH_SIZE / SEARCH_FACTOR);
+    return is_early ? memory.limit / SEARCH_FACTOR : INT64_MAX;
+}
 
 // Gives the system back each free page that the run wrote, beyond the `room` bytes that the run can take until the next search. These stay,
 // because a clear costs less than a new page from the system.
@@ -1791,8 +1812,9 @@ static void clear_marks(void) {
 }
 
 // Marks each value that the run can reach, frees each page without one, moves the values of the nearly empty pages, and frees these
-// pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
-static __attribute__((noinline)) void search_pages(char **table) {
+// pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them. When more than `most_live` bytes live, it
+// changes no value and no page, the next search starts when the run took the largest size, and the result is false.
+static __attribute__((noinline)) bool search_pages(char **table, int64_t most_live) {
     __builtin_unwind_init();
     close_room(get_machine(table));
     find_held_values(table);
@@ -1802,19 +1824,26 @@ static __attribute__((noinline)) void search_pages(char **table) {
     for (int64_t index = 0; index < memory.held_count; index++) add_work(memory.held[index]);
     find_shared_pages();
     add_fixed_values(table);
-    follow_values(table);
+    follow_values(table, most_live);
+    if (memory.work_count > 0) {
+        for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = false;
+        memory.limit = compute_search_size(LARGEST_SEARCH_SIZE / SEARCH_FACTOR);
+        return false;
+    }
+    memory.is_searched = true;
     free_pages();
     if (empty_pages(table)) {
         correct_pointers(table);
         for (int64_t page = 0; page < memory.page_count; page++)
             if (memory.pages[page].is_emptied) memory.pages[page].live = 0;
     }
-    int64_t live = free_pages(), room = live > get_search_size() ? live : get_search_size();
+    int64_t room = compute_search_size(free_pages());
     give_back_pages(room);
     for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].is_fixed = memory.pages[page].is_target = false;
     memory.since = 0;
     if (memory.values_between_searches) memory.limit = memory.live_values > memory.values_between_searches ? memory.live_values : memory.values_between_searches;
     else memory.limit = room;
+    return true;
 }
 
 // Clears 16 KB of the stack below the caller.
@@ -1832,13 +1861,13 @@ static int64_t read_clock(void) {
 
 // The frames of the search lie where a function that returned had its frames. The stack below is clear first, so that an old address there does not
 // keep a dead value alive.
-static __attribute__((noinline)) void search_memory(char **table) {
+static __attribute__((noinline)) void search_memory(char **table, int64_t most_live) {
     int64_t start = memory.report_path ? read_clock() : 0;
     clear_stack();
-    search_pages(table);
+    bool is_done = search_pages(table, most_live);
     if (memory.report_path) {
         int64_t time = read_clock() - start;
-        memory.search_count++;
+        memory.search_count += is_done;
         if (time > memory.longest_search) memory.longest_search = time;
     }
 }
@@ -1866,7 +1895,7 @@ static void note_c_address(char **table, char *value) {
 // `GC.gc()`: a search now, in a run with pages. In a region nothing becomes free during a run.
 static void search_on_request(char **table) {
     check_memory_change(table, "GC.gc");
-    if (has_pages(get_machine(table))) search_memory(table);
+    if (has_pages(get_machine(table))) search_memory(table, INT64_MAX);
 }
 
 // The first value of `checks_left` in a run.
@@ -1878,7 +1907,7 @@ static int64_t get_first_checks(void) { return memory.checks_between_searches ? 
 static void arrive_at_check(char **table) {
     Machine *run = get_machine(table);
     if (has_pages(run) && memory.checks_between_searches) {
-        search_memory(table);
+        search_memory(table, INT64_MAX);
         run->checks_left = (memory.live_values > memory.checks_between_searches ? memory.live_values : memory.checks_between_searches) - 1;
     } else {
         run->checks_left = CHECKS_WITHOUT_STOP;
@@ -1901,10 +1930,10 @@ static int64_t find_free_pages(int64_t count) {
 
 // Gives the first of `count` free pages in a row, cleared, for values from now on. A search can start first.
 static int64_t take_pages(char **table, int64_t count, enum PageState state) {
-    if (!memory.values_between_searches && memory.since >= memory.limit) search_memory(table);
+    if (!memory.values_between_searches && memory.since >= memory.limit) search_memory(table, get_most_live());
     int64_t first = find_free_pages(count);
     if (first < 0 && memory.since > 0) {
-        search_memory(table);
+        search_memory(table, INT64_MAX);
         first = find_free_pages(count);
     }
     if (first < 0) stop(table, FAULT_MEMORY, 0, 0);
@@ -1922,7 +1951,7 @@ static int64_t take_pages(char **table, int64_t count, enum PageState state) {
 // setting counts values.
 static char *allocate_in_pages(char **table, int64_t size) {
     Machine *run = get_machine(table);
-    if (memory.values_between_searches && ++memory.since >= memory.limit) search_memory(table);
+    if (memory.values_between_searches && ++memory.since >= memory.limit) search_memory(table, INT64_MAX);
     char *value;
     if (run->next && size <= memory.room_end - run->next) {
         value = run->next;
@@ -2072,7 +2101,8 @@ void start_run(Program *program, const char *stack_end) {
             memory.dirty_count = kept;
         }
         memory.page_count = memory.free_page = memory.since = 0;
-        memory.limit = memory.values_between_searches ? memory.values_between_searches : get_search_size();
+        memory.limit = memory.values_between_searches ? memory.values_between_searches : compute_search_size(0);
+        memory.is_searched = false;
         memory.stack_end = stack_end;
         machine.next = machine.end = memory.room_end = NULL;
     }
@@ -2086,7 +2116,7 @@ void start_run(Program *program, const char *stack_end) {
 void search_kept_region(Program *program) {
     if (!memory.is_used || !has_kept_run) return;
     memory.stack_end = NULL;
-    search_memory(program->table);
+    search_memory(program->table, INT64_MAX);
     give_back_pages(0);
     madvise(memory.work, memory.size / 2, MADV_DONTNEED);
 }
