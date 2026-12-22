@@ -72,6 +72,10 @@ A run of all files builds the server one time before the test files, and each fi
 cost of the build. The first build in a folder costs much more than a later one, so the build belongs to no file and is not in the sum. A run of chosen
 files does not build the server first: a file that needs the server builds it.
 
+Do not start a second command that builds the server in the same folder during a run, such as a comparison or a run of chosen files. Each build replaces
+the files in `build/seed`, also with the same bytes. Then the check in [HolderTest.jl](../../test/HolderTest.jl) that a holder has the same open files
+before and after a fault can fail. Use a worktree for each command that runs at the same time.
+
 When the budget is nearly full, the agent that adds a test makes room. It makes a test cheaper, or it moves random rounds from a test file to
 the [random comparison](#the-random-comparisons) of the part, or it asks the owner. Only the owner changes the budget, in a commit of its own.
 A count holds for one processor and one version of Julia and of LLVM, so a change of one of them measures the budget again. A machine that can
