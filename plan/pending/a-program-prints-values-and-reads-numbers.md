@@ -1,7 +1,7 @@
 # A program prints values and reads numbers
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is done.
-> Steps 2 to 4 start when the branch `own-operations` is on `main`, because it changes the same files of the compiler.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is
+> done. Step 2 is built on the branch `text-with-values`. Step 3 starts when step 2 is on `main`, and step 4 when the owner says so.
 
 ## 1. The goal
 
@@ -240,6 +240,10 @@ also need a new seed.
 
   With one digit in each step, `string(n)` of a random `Int` took 2.26 times the time of Julia. So the run process writes pairs of digits, eight digits in each step. The small run
   process has 128,896 bytes, 64 more than before the step.
+
+  The first 100 rounds of each comparison gave no difference for `reader`, 7 rounds with one for `printer` and 2 for `language`. All came from the test tools. The check of long lines
+  counted a place for a new line in the target of an assignment that fits. The random generator wrote no result type for a function whose only `return` lies in a branch that never
+  runs, and the compiler then says that the function gives no value. Both tools are corrected.
 - [ ] **Step 3: `print` and `println`.** Section 5.2.
   *Done when* each row of the two tables of section 5.2 has a test with the real server; a request that crashes shows its output; and the output of an executable equals that of stock
   Julia for the same program.
