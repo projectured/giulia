@@ -31,6 +31,7 @@
 #   conditions 100 edits of a program with conditions and declarations in the server in the language: at each safety level, each test gives the
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
 #              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both
+#   again      100 edits as `conditions`: a new run of each test with `test --again` gives the kept outcome, and finds each wrong one in the store
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
 # `--memory <number>` how many MB of memory a process can use. The exit code is 1 when a round found a difference, or did not end.
@@ -60,7 +61,8 @@ const COMPARISONS = Dict(
     "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)),
     "executables" => ("ExecutableComparison", random -> compare_executables(random, 20)),
     "builds" => ("ExecutableComparison", random -> compare_kept_builds(random, 50)),
-    "conditions" => ("ConditionComparison", random -> compare_conditions(random, 100)))
+    "conditions" => ("ConditionComparison", random -> compare_conditions(random, 100)),
+    "again" => ("AgainComparison", random -> compare_again(random, 100)))
 
 # A process starts with this argument, the kind and the seeds of its rounds.
 const START_OF_PROCESS = "--rounds"

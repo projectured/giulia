@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 14:45. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 14:48. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 24 open plans in [plan/pending/](../../plan/pending/) have 147 steps: 48 are done and on `main`, and 99 are open. The port of the editor is a
+The 24 open plans in [plan/pending/](../../plan/pending/) have 147 steps: 49 are done and on `main`, and 98 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -26,7 +26,7 @@ Nobody works on these steps, and they wait for no other step:
 | the change of places of an instance and its copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md), step 3 |
 | the two kinds of tables of a store: those that never change, and those that the system computes again | [a store takes a new version of Giulia](../../plan/pending/a-store-takes-a-new-version-of-giulia.md), step 1 |
 | the small merge: `giulia merge alice main --only wrap`, with an origin for each definition | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 2 |
-| a test runs again although it has a kept result, with `giulia test main --again` | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md), step 2 |
+| the key of a test result: without the processor, with a rule for C functions that take or give a float | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md), step 3 |
 | the memory of C: `unsafe_load`, `unsafe_store!` and `unsafe_string` | [a program opens a window](../../plan/pending/a-program-opens-a-window.md), step 3 |
 | methods of a program for brackets and operations, such as `c[]` and an own `==` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 2 |
 | calls with keywords that select their method when the program runs, and `invoke` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 3 |
