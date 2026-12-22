@@ -973,6 +973,10 @@ call that it leaves. An exception that only one of the two runs has is a differe
       and then writes its list. A `rethrow()` and the end of a `finally` take the records away too, and a test shows it.
     - The list names the call in a closure, in an operator of the program and in a function as a value, in both servers. A call that gives or takes a tuple has its place in the list too.
     - A request that ends with a function without a value gives the address 0, and the search for a `Base.Backtrace` in the value checks this.
+    - **The exact measures after the merge:** 29 rows are worse, each inside the bounds of the owner (14 % for the code file of a store, 6 % for the compiler and `giulia`, 3 % for the
+      others). The code file of a store has 12.5 % more bytes, the rows of the compiler and of `giulia` are at most 4.1 % worse, and all others at most 2.9 %.
+    - **The files of two programs were 5.7 % larger first,** because the code of the small run process went over the end of a page by 209 bytes. One function writes each fault now, and
+      one continues a kept list, and both are cold code for the C compiler. So the small run process has 138,680 bytes, 840 more than before this part, in place of 142,456.
     - **A fault of `main`, corrected here:** a `return`, `break` or `continue` out of a `try` made no boxes for the shared variables of its `finally` block, so the run crashed. `ClosureTest` has a test.
   - **What the probe found on 2026-12-22,** with [frame-table.jl](../../probe/frame-table.jl): 1,328 functions of the compiler, 193 of the language test and 20 of the
     measures.
