@@ -1270,6 +1270,27 @@ end
         end
     end
 
+    @testset "the measures of more methods than the machine has groups stay apart" begin
+        # 70 methods in one cycle of calls, each with a measure. The machine has 64 words for the records of the measures, so some of the
+        # methods share a word, and the walk to the record of a method passes the records of the others.
+        make_method(index) = "function m$index(number::Int)::Int\n    declares(ends, measure = number)\n    if number <= 0\n        return 0\n    end\n" *
+                             "    return 1 + m$(index + 1)(number)\nend"
+        make_last(step) = "function m70(number::Int)::Int\n    declares(ends, measure = number)\n    return m1(number - $step)\nend"
+        program = join([make_method.(1:69); make_last(1); "function test_rounds()\n    return m1(3) == 207\nend"], "\n")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = program)
+                @test contains(last(send("test", "main")), "\"passed\": 1, \"problems\": []")
+                send("set", "main"; input = make_last(0))
+                @test contains(last(send("test", "main")), "\"outcome\": \"stopped\", \"reason\": \"`m1(Int)` declares `ends`, and its measure is not " *
+                                                           "smaller than the measure of the call of `m1(Int)` that it runs in\"")
+                # The method in the middle of the cycle finds its record behind those of the 69 others.
+                send("set", "main"; input = make_last(1) * "\n" * replace(make_method(35), "measure = number" => "measure = 5"))
+                @test contains(last(send("test", "main")), "\"reason\": \"`m35(Int)` declares `ends`, and its measure is not smaller than")
+            end
+        end
+    end
+
     @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
         # Each case has a server of its own, because the cases differ in their programs.
         function explain_case(ask, test, programs)

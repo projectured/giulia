@@ -118,6 +118,7 @@ end
 
 const COPY_LIMITS = ("", "0", "8", "60")
 const RING_SIZE = 5
+const PLAIN_SIZE = 3
 
 # A value of an open type for the functions of the ring. A call with it selects its method when the program runs, so the compiler can not say
 # which effect the call has. Each function of the ring gets a `Tally`, and can change its fields.
@@ -148,9 +149,12 @@ functions without an error, so a fact of a cycle is also a yes or a no. The func
 runs. It can declare that it has an effect outside of the program, or that it has none, and it can declare what it changes: nothing, or some of
 its arguments and of the fields. So a declaration counts in some functions, is not needed in others, and is an error against what the compiler
 finds. The function can have a loop: a `for` over its array, with a body that changes the array or not, or a `while`. So a function in no
-cycle of calls ends, or is not known to end.
+cycle of calls ends, or is not known to end. The function can declare that it ends, with a measure, so the measures cut a cycle of calls or
+not, and the declaration counts, is not needed, or does not show that the function ends. And it can have a `requires` that calls a plain
+function. One definition in four is a plain function.
 """
 function make_ring_definition(random)
+    rand(random) < 0.25 && return make_plain_definition(random)
     callees = ["r$(rand(random, 1:RING_SIZE))" for _ in 1:rand(random, 0:2)]
     write = rand(random) < 0.3 ? " push!(values, count)\n" : ""
     field = rand(random, ("total", "calls"))
@@ -170,19 +174,49 @@ function make_ring_definition(random)
     selection = rand(random) < 0.25 ? " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n" : ""
     value = isempty(callees) ? "count" : join(("$callee(values, tally, count - 1)" for callee in callees), " + ")
     name = "r$(rand(random, 1:RING_SIZE))"
-    # The loop comes from the other parts of the text, and takes no random number: the random edits of a seed stay as they are. A loop that
-    # changes its array comes only when the function has the write of `values` too, so each declaration stays right or wrong.
-    chance = sum(codeunits(string(write, field_write, effect, declaration, writes, selection, value, name))) % 100 / 100
+    # A loop that changes its array comes only when the function has the write of `values` too, so each declaration stays right or wrong.
+    chance = rand(random)
     loop = chance < 0.15 ? " for value in values\n  count = count + value\n end\n" :
            chance < 0.3 && !isempty(write) ? " for value in values\n  push!(values, value)\n end\n" :
            chance < 0.4 ? " while count > 3\n  count = count - 1\n end\n" : ""
-    return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$declaration$writes if count <= 0\n  return 0\n end\n" *
-           "$loop$write$field_write$effect$selection return $value\nend"
+    measure = rand(random) < 0.25 ? " declares(ends, measure = count)\n" : ""
+    condition = rand(random) < 0.15 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
+    return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure if count <= 0\n" *
+           "  return 0\n end\n$loop$write$field_write$effect$selection return $value\nend"
 end
 
-"The programs whose definitions the edits take. The same name has another type in each one."
-make_programs(random) = [(text = first(make_language_program(random));
-                          Dict(get_slot(definition) => definition for definition in read_definitions(text * C_PROGRAM * OPEN_PROGRAM))) for _ in 1:8]
+"A call of a random plain function with a count."
+make_plain_call(random, count) = "p$(rand(random, 1:PLAIN_SIZE))(values, tally, $count)"
+
+"""
+A plain function `p1` to `p3`: it only reads, has no effect outside of the program, and calls up to two plain functions. So a condition can
+call it when it ends. It ends when it has no `while` and is in no cycle of calls, or when the measures cut each cycle of calls that it is in.
+Its own `requires` can call a plain function, so a cycle of calls can go through a condition. Its measure can call a plain function too, which
+is an error when the two are in one cycle of calls.
+"""
+function make_plain_definition(random)
+    callees = [make_plain_call(random, "count - 1") for _ in 1:rand(random, 0:2)]
+    chance = rand(random)
+    measure = chance < 0.45 ? " declares(ends, measure = count)\n" :
+              chance < 0.55 ? " declares(ends, measure = $(make_plain_call(random, "0")))\n" : ""
+    condition = rand(random) < 0.3 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
+    chance = rand(random)
+    loop = chance < 0.2 ? " for value in values\n  count = count + value\n end\n" : chance < 0.3 ? " while count > 3\n  count = count - 1\n end\n" : ""
+    value = isempty(callees) ? "count" : join(callees, " + ")
+    return "function p$(rand(random, 1:PLAIN_SIZE))(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$measure if count <= 0\n" *
+           "  return 0\n end\n$loop return $value\nend"
+end
+
+"The programs whose definitions the edits take. The same name has another type in each one. Each program has some plain functions from its start."
+function make_programs(random)
+    function make_definitions()
+        definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM * OPEN_PROGRAM)
+        # Two of the plain functions can have one name, and then the later one holds.
+        append!(definitions, (only(read_definitions(make_plain_definition(random))) for _ in 1:4))
+        return Dict(get_slot(definition) => definition for definition in definitions)
+    end
+    return [make_definitions() for _ in 1:8]
+end
 
 """
 Make random edits of a program, of the compiler and of its setting. After each edit, compare each answer and its record with those
@@ -190,13 +224,13 @@ of an empty program. Return how many answers were compared, and how many edits g
 to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
 argument, those with an effect outside of the program, those about which nothing is known, and those whose declaration gives the fact "no effect
 outside of the program" its value, a yes or a no. For the fact "reads only", return the functions that can change a field, and those whose
-declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For the fact "ends", return the functions that end, and those that
-are not known to end.
+declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For the fact "ends", return the functions that end, those that
+are not known to end, and those that end by the measures of their cycle of calls.
 """
 function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
-    declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended = 0, 0, 0, 0, 0, 0, 0
+    declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends = 0, 0, 0, 0, 0, 0, 0, 0
     programs = make_programs(random)
     try
         for _ in 1:edit_count
@@ -248,13 +282,14 @@ function compare_questions(random, edit_count)
             declared_writes += count(==(Compiler.FACT_DECLARED_NO), facts.reads_only)
             ended += count(==(Compiler.FACT_YES), facts.ends)
             not_ended += count(==(Compiler.FACT_UNKNOWN), facts.ends)
+            declared_ends += count(==(Compiler.FACT_DECLARED_YES), facts.ends)
         end
     finally
         # The next random edits start from the same compiler.
         foreach(index -> switch_compiler!(questions, index), findall(IS_CHANGED))
     end
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
-            declared_reads, declared_writes, ended, not_ended)
+            declared_reads, declared_writes, ended, not_ended, declared_ends)
 end
 
 set_copy_limit!((; program), limit) =

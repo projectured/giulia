@@ -92,6 +92,9 @@ typedef struct Call {
     int64_t number;                     // how many calls of changed functions started until this one, or 0 for a function that did not change
 } Call;
 
+// How many words the machine has for the records of the measures. `compiler/LlvmHelper.gl` has the same number, which is a power of 2.
+#define MEASURE_GROUP_COUNT 64
+
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
@@ -146,10 +149,11 @@ typedef struct {
     // and it is not 0 in each other case.
     uint64_t (*compute_content)(char **table, int64_t type, const char *value, const int64_t *skipped, int64_t count, const int64_t *declared,
                                 int64_t declared_count);
-    // The record of the newest call of a method with a measure that did not end yet, or 0. At the safety level 2, the code of a method that
-    // declares `ends` has a record in its frame: the slot of the method, the measure, and the record before it. The code writes the address
-    // of its record at its start, after the check of the measure, and writes the old value back at its end.
-    const void *active_measure;
+    // For each group of methods, the record of the newest call of a method of the group with a measure that did not end yet, or 0. A method is
+    // in the group of its slot modulo `MEASURE_GROUP_COUNT`. At the safety level 2, the code of a method that declares `ends` has a record in
+    // its frame: the slot of the method, the measure, and the record of the group before it. The code writes the address of its record at its
+    // start, after the check of the measure, and writes the old value back at its end.
+    const void *active_measures[MEASURE_GROUP_COUNT];
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;

@@ -1,6 +1,6 @@
-# The proof of the conditions and of the declarations `no_outside_effect`, `reads_only` and `writes`: random programs with conditions and
-# declarations get random edits in the server in the language, and each test gives the outcome that the plans of the conditions and of the facts
-# say, at the three safety levels.
+# The proof of the conditions and of the declarations `no_outside_effect`, `reads_only`, `writes` and `ends`: random programs with conditions
+# and declarations get random edits in the server in the language, and each test gives the outcome that the plans of the conditions and of the
+# facts say, at the three safety levels.
 
 load_helpers("NewServerUse", "NamedProgram", "RandomEdit", "SystemComparison")
 
@@ -11,7 +11,9 @@ const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"r
 # The call in `read_first` selects its method when the program runs, so the compiler can not say what it reaches: `read_first(1)` reaches the C
 # function, and a call with another number does not. The call in `change_first` selects its method too: `change_first(1, tally)` changes the
 # field `total` of the tally, the number 2 changes the field `calls`, the number 3 changes the memory of the run, and each other number only
-# reads. An edit gives `use_tally` a declaration of what it changes.
+# reads. An edit gives `use_tally` a declaration of what it changes. `step_down` and `step_other` are a cycle of calls: a call with a step above
+# 0 ends, and a call with another step and a number above 0 does not end. An edit gives `step_down` a measure, which is right for some calls
+# and wrong for others, or no measure.
 const OUTSIDE_PROGRAM = """
     const LIBC = "libc.so.6"
     abstract type Source end
@@ -66,12 +68,34 @@ const OUTSIDE_PROGRAM = """
     function use_tally(kind::Int, tally::Tally)
         return change_first(kind, tally)
     end
+    function step_down(number::Int, step::Int)::Int
+        declares(ends, measure = number)
+        if number <= 0
+            return 0
+        end
+        return step_other(number - step, step) + 1
+    end
+    function step_other(number::Int, step::Int)::Int
+        if number <= 0
+            return 0
+        end
+        return step_down(number - step, step) + 1
+    end
     """
 const OUTSIDE_NAMES = ("LIBC", "Source", "Fixed", "Parent", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
-                       "use_tally")
+                       "use_tally", "step_down", "step_other")
 # What `use_tally` can declare about its changes. The compiler can not say what the method changes, so each declaration counts.
 const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(reads_only)\n", "    declares(writes, tally)\n",
                             "    declares(writes, Tally.total)\n", "    declares(writes, Tally.calls)\n")
+# What `step_down` can declare about its end. Without a measure, the compiler can not say that the method ends, so a condition can not call it.
+# The measure `number` gets smaller when the step is above 0, and it is below 0 when the step goes over the 0. The measure `number * step` is
+# the same for each call when the step is 0. The measure `100 - number` gets larger when the step is above 0.
+const MEASURE_DECLARATIONS = ("", "", "    declares(ends, measure = number)\n", "    declares(ends, measure = number)\n",
+                              "    declares(ends, measure = number + 2)\n", "    declares(ends, measure = number * step)\n",
+                              "    declares(ends, measure = 100 - number)\n")
+# The arguments of a call of `step_down` that an edit adds.
+const STEP_NUMBERS = (3, 3, 4, 5, 0, -1)
+const STEP_SIZES = (1, 1, 1, 2, 0, -1)
 
 "Whether a definition is one of the part that no edit changes."
 is_fixed(definition) = definition.name in OUTSIDE_NAMES
@@ -94,7 +118,7 @@ Return what happened.
 """
 function compare_conditions(random, edit_count)
     counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared,
-                                        :writes_declared, :no_end, :pairs, :levels_differ))
+                                        :writes_declared, :measure_declared, :no_end, :pairs, :levels_differ))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -107,7 +131,7 @@ function compare_conditions(random, edit_count)
     try
         first(send("set", "main"; input = make_tested_program(random; condition_chance = 0.5) * "\n" * OUTSIDE_PROGRAM)) == 0 || error("the first program was refused")
         # The first program has no declaration and reaches no C function, so some edits of the declarations come first.
-        for _ in 1:8
+        for _ in 1:12
             input, arguments = make_declaration_edit(random, "main", read_shown_program(last(send("show", "main"))))
             arguments === nothing || send(arguments...; input)
         end
@@ -179,8 +203,9 @@ function check_branch!(counts, send, twin_folder, branch, check)
     check(again == number, "the text of `show` made the program $again from $number:\n$text")
     counts[:outcomes] += length(outcomes[2])
     # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A declaration of what a method
-    # changes has a count of its own.
-    count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_writes(outcome) ? :writes_declared : :declared
+    # changes has a count of its own, and so has a measure.
+    count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_writes(outcome) ? :writes_declared :
+                                 is_broken_measure(outcome) ? :measure_declared : :declared
     count_outcome(outcome) = is_broken_condition(outcome) ? :stopped : is_broken_declaration(outcome) ? count_declaration(outcome) :
                              outcome == "no end" ? :no_end : Symbol(outcome)
     foreach(outcome -> counts[count_outcome(outcome)] += 1, values(outcomes[2]))
@@ -317,34 +342,46 @@ end
 """
 The text of a method or of a test with other declarations, or with one call more at the start of its body. The call `read_first(1)` reaches a C
 function, and the compiler can not say so; `read_first(2)` does not reach it; and the compiler finds the effect of `read_parent()`. A call of
-`use_tally` changes a field of its tally or the memory of the run, or only reads, and the compiler can not say which.
+`use_tally` changes a field of its tally or the memory of the run, or only reads, and the compiler can not say which. A call of `step_down`
+ends or not, and the measure of `step_down` is right for it or not. A method can get the call of `step_down` in a `requires` too.
 """
-function change_declaration(random, text)
+function change_declaration(random, text; can_require = false)
     head, side_statements, body = split_conditions(text)
-    if rand(random) < 0.5
+    choice = rand(random)
+    step_call = "step_down($(rand(random, STEP_NUMBERS)), $(rand(random, STEP_SIZES)))"
+    if choice < 0.42
         filter!(statement -> get_side_order(statement) < 3, side_statements)
         word = rand(random, ("no_outside_effect", "no_outside_effect", "outside_effect", ""))
         isempty(word) || push!(side_statements, "    declares($word)")
         rand(random) < 0.3 && push!(side_statements, "    declares(reads_only)")
-    elseif rand(random) < 0.6
+    elseif choice < 0.67
         body = ["    " * rand(random, ("read_first(1)", "read_first(1)", "read_first(1)", "read_first(2)", "read_first(2)", "read_parent()")); body]
-    else
+    elseif choice < 0.81
         body = ["    use_tally($(rand(random, (1, 2, 3, 3, 4))), Tally(0, 0))"; body]
+    elseif choice < 0.93 || !can_require
+        body = ["    $step_call"; body]
+    else
+        push!(side_statements, "    requires($step_call >= 0)")
+        sort!(side_statements; by = get_side_order)
     end
     return join([head; side_statements; body], '\n')
 end
 
 """
-The input and the arguments of a random edit of a declaration in a branch, or `nothing` for the arguments. One edit in five gives `use_tally`
-another declaration of what it changes. Of the others, two in three are of a method.
+The input and the arguments of a random edit of a declaration in a branch, or `nothing` for the arguments. One edit in six gives `use_tally`
+another declaration of what it changes, and one in ten gives `step_down` another measure. Of the others, two in three are of a method.
 """
 function make_declaration_edit(random, branch, program)
-    if rand(random) < 0.2
+    choice = rand(random)
+    if choice < 0.17
         return "function use_tally(kind::Int, tally::Tally)\n$(rand(random, TALLY_DECLARATIONS))    return change_first(kind, tally)\nend", ["set", branch]
+    elseif choice < 0.27
+        return "function step_down(number::Int, step::Int)::Int\n$(rand(random, MEASURE_DECLARATIONS))    if number <= 0\n        return 0\n" *
+               "    end\n    return step_other(number - step, step) + 1\nend", ["set", branch]
     end
     found = choose_method(random, program; is_test_usable = rand(random) < 0.33)
     found === nothing && return "", nothing
-    return change_declaration(random, last(found)), ["set", branch]
+    return change_declaration(random, last(found); can_require = !Giulia.is_test(program, first(found))), ["set", branch]
 end
 
 "The input and the arguments of a random edit of a branch, or `nothing` for the arguments."
@@ -359,13 +396,13 @@ function make_condition_edit(random, branch, program)
         found = choose_method(random, program)
         found === nothing && return "", nothing
         return change_condition(random, program, found...), ["set", branch]
-    elseif choice < 0.6
+    elseif choice < 0.65
         return make_declaration_edit(random, branch, program)
-    elseif choice < 0.75
+    elseif choice < 0.78
         slots = sort!([slot for (slot, definition) in program.definitions if !is_fixed(definition)])
         isempty(slots) && return "", nothing
         return make_edit(random, program.definitions[rand(random, slots)]), ["set", branch]
-    elseif choice < 0.85
+    elseif choice < 0.87
         # A new test of a function.
         found = choose_method(random, program)
         found === nothing && return "", nothing
@@ -382,7 +419,7 @@ function make_condition_edit(random, branch, program)
             nothing
         end
         return something(test, ""), test === nothing ? nothing : ["set", branch]
-    elseif choice < 0.9
+    elseif choice < 0.91
         found = choose_method(random, program)
         found === nothing && return "", nothing
         return "", ["rename", branch, program.definitions[first(found)].name, "r$(rand(random, 1:9999))"]

@@ -70,7 +70,7 @@ mutable struct LlvmWriter
     outer_declaration::String                # and the value that the word had at the start of the method
     writes_check::WritesCheck
     measure_record::String                   # when the run checks the measure of the method: the address of its record in the frame, else ""
-    measure_address::String                  # the address of the word `active_measure` of the machine
+    measure_address::String                  # the address of the word of the machine for the measures of the group of the method
     outer_measure::String                    # and the value that the word had at the start of the method
 end
 
@@ -373,10 +373,12 @@ function get_measure_statement(names::TextTable, body::Node)::Node
 end
 
 # Check the measure of a method that declares `ends`, before its conditions and its body. The method has a record in its frame: its slot, its
-# measure, and the address of the record of the call before it that has one. The word `active_measure` of the machine has the address of the
-# newest record. The code walks from this record to the nearest one of the same method. The run ends when the measure is not smaller than the
-# measure there, and when it is less than 0. Then the record of this call is the newest one. Each end of the function writes back the value
-# that the word had. So the calls of one method inside each other have measures that get smaller and are at least 0, which gives them a limit.
+# measure, and the address of the record before it. The machine has a word for each of `MEASURE_GROUP_COUNT` groups of methods, with the address
+# of the newest record of the group, and a method is in the group of its slot modulo this count. The code walks from the newest record of its
+# group to the nearest one of the same method, so it passes only the records of the other methods of the group. The run ends when the measure
+# is not smaller than the measure there, and when it is less than 0. Then the record of this call is the newest one of the group. Each end of
+# the function writes back the value that the word had. So the calls of one method inside each other have measures that get smaller and are
+# at least 0, which gives them a limit.
 function write_measure_start!(writer::LlvmWriter)
     if writer.measure_record == ""
         return
@@ -386,7 +388,9 @@ function write_measure_start!(writer::LlvmWriter)
     measure = write_value!(writer, get_argument(statement.children[1]))
     note_node!(writer, statement)
     machine = add_value!(writer, ["load ptr, ptr %table"])
-    writer.measure_address = add_value!(writer, ["getelementptr i64, ptr ", machine, ", i64 ", make_number_text(ACTIVE_MEASURE_PLACE - 1)])
+    group = add_value!(writer, ["and i64 \$0, ", make_number_text(MEASURE_GROUP_COUNT - 1)])
+    place = add_value!(writer, ["add i64 ", group, ", ", make_number_text(ACTIVE_MEASURE_PLACE - 1)])
+    writer.measure_address = add_value!(writer, ["getelementptr i64, ptr ", machine, ", i64 ", place])
     writer.outer_measure = add_value!(writer, ["load ptr, ptr ", writer.measure_address])
     number = make_label_number!(writer)
     before = writer.label

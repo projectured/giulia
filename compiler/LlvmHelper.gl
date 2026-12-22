@@ -46,10 +46,11 @@
 #                                                        reaches, without the fields of the `count` pairs of a type and a place at `skipped`,
 #                                                        or 0 when it reaches an object of the `declared_count` pairs of a type and an
 #                                                        address at `declared`
-# The code of a method whose measure the run checks uses the last one:
-#   31     active_measure                                the address of the record of the newest call of a method with a measure that did
-#                                                        not end yet, or 0. A record is in the frame of its call: the slot of the method,
-#                                                        the measure, and the address of the record before it
+# The code of a method whose measure the run checks uses one of the last 64, the one of its slot modulo 64:
+#   31-94  active_measures                               for each group of methods, the address of the record of the newest call of a
+#                                                        method of the group with a measure that did not end yet, or 0. A record is in
+#                                                        the frame of its call: the slot of the method, the measure, and the address of
+#                                                        the record of the group before it
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -87,8 +88,10 @@ const DECLARATION_ARGUMENT_UNIT = 256
 # The places of the words `active_declaration` and `active_writes_declaration` among the entries of the machine.
 const ACTIVE_DECLARATION_PLACE = 28
 const ACTIVE_WRITES_DECLARATION_PLACE = 29
-# The place of the word `active_measure`, and the type of a record of a measure.
+# The place of the first of the words `active_measures`, how many of them there are, and the type of a record of a measure. The count is a
+# power of 2, and `runtime/Runtime.h` has the same number.
 const ACTIVE_MEASURE_PLACE = 31
+const MEASURE_GROUP_COUNT = 64
 const MEASURE_RECORD_TYPE = "{ i64, i64, ptr }"
 
 # How a run broke the declaration `ends` of a method. The place of the fault is the number of the fact, and `DECLARATION_ARGUMENT_UNIT` times
