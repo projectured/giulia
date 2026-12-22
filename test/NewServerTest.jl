@@ -722,6 +722,44 @@ end
         end
     end
 
+    @testset "a step of a program uses closures, takes an edit of one, and its state holds no function" begin
+        program = """
+            struct State
+                position::Int
+            end
+            function apply(f::Function, value::Int)::Int
+                return f(value)::Int
+            end
+            function make_state()
+                return State(0)
+            end
+            function advance(state::State)
+                next = state.position
+                apply(2) do step::Int
+                    next = next + step
+                    return next
+                end
+                return State(next)
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                process = open(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`))
+                @test contains(readline(process), "\"called closure 1 of advance(State)(Int)\", \"closure 1 of advance(State)(Int)\"")
+                @test [readline(process) for _ in 0:5] == ["{\"step\": $step, \"state\": {\"position\": $(2step)}}" for step in 0:5]
+                send("set", "main"; input = replace(program, "next + step" => "next - step"))
+                @test read_edit_line(process) == """{"program": 3, "changed": ["called closure 1 of advance(State)(Int)", "closure 1 of advance(State)(Int)"]}"""
+                positions = [parse(Int, match(r"-?\d+}", readline(process)).match[1:end-1]) for _ in 1:3]
+                @test diff(positions) == [-2, -2]
+                kill(process)
+                wait(process)
+                send("set", "main"; input = replace(program, "position::Int" => "position::Int\n    act::Function", r"State\((0|next)\)" => s"State(\1, (x::Int) -> x)"))
+                @test contains(last(send("run", "main")), "so it can not hold Function")
+            end
+        end
+    end
+
     @testset "a symbol and an address of C in the state are texts of JSON with their repr" begin
         mktempdir() do folder
             with_new_server(folder) do send
@@ -1520,6 +1558,13 @@ end
                 ask("test", "main")
                 foreach(test -> ask("explain", "main", test), tests)
             end
+            # The closure of `sum_all` holds a variable with the new name, so the call in it has a number. The shown text gives the same program.
+            ask("rename", "main", "double", "limit"), ask("show", "main", "sum_all")
+            ask("set", "main", "--whole"; input = String(send("show", "main"; input = ""))), ask("test", "main")
+            # One branch changes a closure, and the other one gives a function that the closure calls another name.
+            ask("branch", "other", "main"), ask("rename", "other", "limit", "twice")
+            ask("set", "main", "--whole"; input = replace(send("show", "main"; input = ""), "number > limit" => "number > 2")), ask("merge", "other", "main")
+            ask("show", "main", "sum_all"), ask("test", "main")
             return answers
         end
         julia_answers = with_server(server -> drive((arguments...; input) -> chomp(ask_server(server, arguments...; input).text)))
@@ -1537,6 +1582,7 @@ end
         @test has_answer(""""call": "closure 1 of count_large(Vector{Int})(5)", "place": "count", "before": "1", "now": "2\"""")
         @test has_answer(""""call": "closure 1 of find_depth(Int)(5)", "place": "result", "before": "4", "now": "6\"""")
         @test has_answer(""""blocked": [{"test": "test_cell()", "error_in": "double(Int)"}, {"test": "test_nothing()", "error_in": "double(Int)"}, {"test": "test_sum()", "error_in": "double(Int)"}]""")
+        @test has_answer(r"if number > limit\\n +push!\(found, limit[₀-₉]+\(number\)\)") && has_answer(r"if number > 2\\n +push!\(found, twice\(number\)\)")
     end
 
     @testset "a request runs at its safety level" begin
