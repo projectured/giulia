@@ -1550,7 +1550,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 - [x] **Part 1: the text.** Done on 2026-12-22, see [what part 1 decided](#what-part-1-decided). The parser, the reader with the variables of a closure, the printer, the uses, the merge, and the messages. *Done when* each form of the table above comes back from the
   printer with the same tree, and the comparison of the readers has closures.
-- [ ] **Part 2: closures and functions as values.** `Function`, the check in place, `ASK_CLOSURES`, the slots, the descriptions, a direct call, a call of a value of an open type, and
+- [x] **Part 2: closures and functions as values.** Done on 2026-12-22, see [what part 2 decided](#what-part-2-decided). `Function`, the check in place, `ASK_CLOSURES`, the slots, the descriptions, a direct call, a call of a value of an open type, and
   `value::Type`. *Done when* each rule above without shared variables has a test that compares with stock Julia, also for the faults.
 - [ ] **Part 3: shared variables and local functions.** *Done when* closures that change one variable, closures from a loop, and a local function that calls itself give the result of stock Julia.
 - [ ] **Part 4: the servers.** The record of a test, the facts, the report of a fault, an instance with its update, a request, and an executable. *Done when* both servers give the same answers, and an
@@ -1639,6 +1639,14 @@ the call of a value and the function gives none, the request gives no value. A c
 
 **An instance, until part 4.** An update is refused when a variable can hold a closure: when its type is that of a closure, or `Function` or `Any` while the program has a closure. So no
 old value can run the code of another closure. Part 4 compares the closures of the two programs and refuses only what the design above names.
+
+**The checks.** [ClosureTest.jl](../../test/ClosureTest.jl) compares each rule without shared variables with stock Julia, also the faults, with and without copies of small functions. The
+tests of the new server give the same program with closures to both servers and compare each answer. [BuildTest.jl](../../test/BuildTest.jl) has an executable with closures, and
+[InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) has the requests and the refused update. So part 4 has less to do: the facts, the record of a test, the calls of closures in
+a report, and an executable work.
+
+**Left for part 4:** the comparison of the closures of two programs in an update, a closure in the text of a request, and the text of an expression in a closure in a report. A report also
+writes a call with a `do` block of many lines in one line, which is hard to read.
 
 ### The type of a value
 
