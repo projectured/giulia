@@ -1090,6 +1090,54 @@ end
     @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 20 && counts.loop_ends >= 10
 end
 
+# The kept program still has the questions about the slots that the compiler made for `Point`, and the next program has no `Point`.
+@testset "a kept program asks about a struct that an edit took away" begin
+    # The call has a value of an open type, so it selects among the methods of `Point` and its default constructor when the program runs.
+    constructor = """
+        struct Point
+            x::Union{Nothing,Mark}
+        end
+        function make_point(x::Union{Nothing,Mark})
+            return Point(x)
+        end
+        """
+    # After the edit, a method still fits the types of the call, so the result type of the selection is known.
+    methods = """
+        function measure(x::Mark)::Int
+            return 1
+        end
+        function measure(x)::Int
+            return 2
+        end
+        """
+    argument = """
+        struct Point
+            x::Int
+        end
+        function measure_shape(shape::Union{Mark,Point})
+            return measure(shape)
+        end
+        """
+    # The memory of an array has the description of the type `Vector{Point}`.
+    array = """
+        struct Point
+            x::Int
+        end
+        function make_points()
+            points = Point[]
+            push!(points, Point(1))
+            return points
+        end
+        """
+    for (kept, lost) in (("", constructor), (methods, argument), ("", array))
+        questions = Giulia.Questions()
+        for text in (kept * lost, kept)
+            Giulia.set_program!(questions, Giulia.make_program(read_definitions("struct Mark\nend\n" * text)))
+            @test compare_answers(questions, "").different == 0
+        end
+    end
+end
+
 "The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."
 function get_access(address::Ptr{UInt8})
     for line in eachline("/proc/self/maps")

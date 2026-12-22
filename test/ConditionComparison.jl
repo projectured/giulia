@@ -113,8 +113,8 @@ const STEP_SIZES = (1, 1, 1, 2, 0, -1)
 "Whether a definition is one of the part that no edit changes."
 is_fixed(definition) = definition.name in OUTSIDE_NAMES
 
-"Whether an outcome is the reason of a run that a condition or a declaration ended."
-is_stopped(outcome) = is_broken_condition(outcome) || is_broken_declaration(outcome)
+"Whether an outcome is the reason of a run that a condition or a declaration ended, or a call that selects no method."
+is_stopped(outcome) = is_broken_condition(outcome) || is_broken_declaration(outcome) || is_missing_method(outcome)
 
 """
 Make random edits of a program with conditions and declarations in two branches of the server in the language. After each edit, five things
@@ -122,7 +122,7 @@ must hold:
 
 1. At each level, each test has the outcome that a server with an empty store gives at this level.
 2. At level 2, each test has the outcome of stock Julia, and a run that a condition or a declaration ends ends there with the same reason.
-3. A test that no condition and no declaration ends at level 2 has the same outcome at the levels 1 and 0.
+3. A test that no condition, no declaration and no missing method ends at level 2 has the same outcome at the levels 1 and 0.
 4. The text that `show` gives, sent back with `set --whole`, makes no new program.
 5. One edit in ten is a pair: one branch changes the body of a method with a side statement, another one changes a side statement of the
    method, and the merge of the two has no conflict and has both changes.
@@ -205,6 +205,7 @@ function check_branch!(counts, send, twin_folder, branch, check)
     check(compared(julia_outcomes) == compared(outcomes[2]), "at level 2, the outcomes $(outcomes[2]) differ from those of stock Julia $julia_outcomes, for\n$text")
     # 3. The levels 1 and 0, for each test that no condition and no declaration ends at level 2.
     for level in (1, 0), (test, outcome) in outcomes[2]
+        # A call in a condition can select no method, and then the condition ends the test.
         is_stopped(outcome) && continue
         check(outcomes[level][test] == outcome, "at level $level, $test gives $(outcomes[level][test]), and at level 2 $outcome, for\n$text")
     end
@@ -219,16 +220,19 @@ function check_branch!(counts, send, twin_folder, branch, check)
     # changes has a count of its own, and so have a measure of a method and a measure of a loop.
     count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_result(outcome) ? :result_declared : is_broken_writes(outcome) ? :writes_declared :
                                  is_broken_measure(outcome) ? :measure_declared : is_broken_loop(outcome) ? :loop_declared : :declared
-    count_outcome(outcome) = is_broken_condition(outcome) ? :stopped : is_broken_declaration(outcome) ? count_declaration(outcome) :
+    count_outcome(outcome) = is_broken_condition(outcome) || is_missing_method(outcome) ? :stopped : is_broken_declaration(outcome) ? count_declaration(outcome) :
                              outcome == "no end" ? :no_end : Symbol(outcome)
     foreach(outcome -> counts[count_outcome(outcome)] += 1, values(outcomes[2]))
 end
 
 """
 An outcome with each text in backquotes in the form that Julia prints after it parses it. Stock Julia prints `100 * a` as `100a`, the language
-prints `100 * a`, and both texts parse to the same expression.
+prints `100 * a`, and both texts parse to the same expression. The members of a union have an order of their own in each system. A call that no method fits, or two without a winner, has the outcome `no method`.
 """
-make_compared_form(outcome) = replace(outcome, r"`[^`]*`" => part -> "`$(Meta.parse(chop(part; head = 1, tail = 1); raise = false))`")
+make_compared_form(outcome) = is_missing_method(outcome) ? "no method" : replace(sort_selection_names(outcome), r"`[^`]*`" => part -> "`$(Meta.parse(chop(part; head = 1, tail = 1); raise = false))`")
+
+"Whether an outcome is that of a call that selects no method. In a condition, the reason also names the condition."
+is_missing_method(outcome) = occursin(r"^(no method|no method fits the call .*|the call .* fits .* accepts fewer types.*)$"s, outcome)
 
 "The outcomes of the tests of a program in a new server with an empty store, at a level."
 function compute_empty_store_outcomes(folder, text, level, tests)
@@ -251,13 +255,14 @@ function run_condition_tests_in_julia(program, tests)
         (call_count[] > MAXIMUM_CALL_COUNT || stack_address - get_stack_address() > MAXIMUM_STACK_SIZE) && throw(NoEndException())
         return nothing
     end
-    julia_module = load_in_julia(remove_errors(program, check_program(program)); is_interpreted = true, start_call)
+    julia_module = load_in_julia(make_julia_program(program, check_program(program)); is_interpreted = true, start_call)
     function run_test(test)
         call_count[] = 0
         try
             return Base.invokelatest(() -> getglobal(julia_module, Symbol(program.definitions[test].name))()) ? "passed" : "failed"
         catch exception
             exception isa NoEndException && return "no end"
+            exception isa MethodError && return "no method"
             exception isa ConditionError && return exception.reason
             exception isa ErrorException && is_broken_declaration(exception.msg) || rethrow()
             return exception.msg
@@ -312,9 +317,7 @@ function make_new_body(random, program, slot, text)
                                          !(slot in find_reached_slots(checks, [other])), checks)
     functions = [RandomFunction(program.definitions[other].name, [argument.type for argument in program.definitions[other].arguments], check.result_type)
                  for (other, check) in sort!(collect(usable); by = first)]
-    structs = [name => [field.name => field.type for field in other.fields] for (name, other) in sort!(collect(program.definitions); by = first)
-               if other isa StructDefinition && !is_fixed(other)]
-    generator = ProgramGenerator(random, structs, functions, 0)
+    generator = make_program_generator(random, filter(((_, other),) -> !is_fixed(other), program.definitions), functions)
     types = [argument.type for argument in definition.arguments]
     new_text = make_function(generator, definition.name, types, checks[slot].result_type)
     head, conditions, _ = split_conditions(text)

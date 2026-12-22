@@ -9,7 +9,7 @@ const NODE_BLOCK = 6
 const NODE_ASSIGNMENT = 7                    # what gets the value: a variable, a field or an element; and the value
 const NODE_IF = 8                            # the condition, and two blocks; `name` is `||` for `condition || statement`, `&&` for
                                              # `condition && statement`, and 0 for an `if`
-const NODE_RETURN = 9                        # the value, or no child
+const NODE_RETURN = 9                        # the value, or no child; `name` is `nothing` at the end of a made function, and else 0
 const NODE_INTEGER = 10                      # `name` is the number itself
 const NODE_BOOL = 11                         # `name` is 1 for `true`
 const NODE_NAME = 12                         # a variable, a constant, a type or `nothing`; the name of `Vector{Int}` is its whole text
@@ -197,6 +197,21 @@ end
 function has_break(node::Node)::Bool
     for child in node.children
         if child.kind == NODE_BREAK || child.kind != NODE_FOR && child.kind != NODE_WHILE && child.kind != NODE_CLOSURE && has_break(child)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a node has a `return` outside the closures in it.
+function has_return(node::Node)::Bool
+    if node.kind == NODE_RETURN
+        return true
+    elseif node.kind == NODE_CLOSURE
+        return false
+    end
+    for child in node.children
+        if has_return(child)
             return true
         end
     end

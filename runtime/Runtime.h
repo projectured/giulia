@@ -23,7 +23,8 @@ typedef struct {
     int64_t slot_count;
     char *marks;                        // the first page of the marks
     size_t marks_size;
-    struct Text **names;                // for each slot of a type that has one, the name that Julia prints of the type; the server gives it
+    struct Text **names;                // the names of some slots, which the server gives: the name that Julia prints of a type, and for a
+                                        // block `methods f(T)` the names of the call and of its methods, which a selection that stops writes
 } Program;
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of

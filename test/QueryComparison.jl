@@ -18,12 +18,16 @@ function find_written_uses(text)
     uses = Set{Tuple{String,Bool}}()
     add(name, is_field = false) = (push!(uses, (string(name), is_field)); nothing)
     add_type(type) = type isa Symbol ? add(type) : foreach(add_type, type.args[2:end])
+    # An argument of the type `Any` has no `::` in the text.
+    get_argument_name(argument) = argument isa Symbol ? argument : argument.args[1]
     definition = Meta.parse(text)
     if definition.head === :struct
+        # A struct names its supertype after `<:`.
+        Meta.isexpr(definition.args[2], :<:) && add_type(definition.args[2].args[2])
         foreach(field -> add_type(field.args[2]), filter(field -> field isa Expr, definition.args[3].args))
     elseif definition.head === :function && length(definition.args) == 2
         call, body = definition.args
-        variables = Set{Symbol}(argument.args[1] for argument in call.args[2:end])
+        variables = Set{Symbol}(get_argument_name(argument) for argument in call.args[2:end])
         find_variables(_) = nothing
         find_variables(code::Expr) = (code.head === :(=) && code.args[1] isa Symbol && push!(variables, code.args[1]); foreach(find_variables, code.args))
         find_variables(body)
@@ -51,7 +55,7 @@ function find_written_uses(text)
             end
         end
         find_code_uses(body)
-        foreach(argument -> add_type(argument.args[2]), call.args[2:end])
+        foreach(argument -> add_type(argument.args[2]), filter(argument -> argument isa Expr, call.args[2:end]))
     end
     return uses
 end

@@ -929,7 +929,10 @@ function compute_tree(program::Program, slot::Int)
         end
         return make_text(bytes)
     elseif has_slot_start(program.names, slot, NEW_SLOT_START)
-        append_tree!(bytes, program.names, make_constructor_tree(program, slot))
+        tree = make_constructor_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
         return make_text(bytes)
     elseif has_slot_start(program.names, slot, DEFAULT_SLOT_START)
         tree = make_default_tree(program, slot)

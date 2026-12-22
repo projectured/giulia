@@ -78,7 +78,8 @@ describe_question(program, number) = (question = program.questions[number]; (que
 
 """
 The answer to each question that the definitions of a program and their code need, and the summary and each fact of each function, with the
-questions that it read. The numbers of the sets of compiler functions are different in each program, so such a set has the names of its functions.
+questions that it read. The code needs that of each slot that it calls, and the compiler makes some of them, such as `select f(T)`. The numbers of the
+sets of compiler functions are different in each program, so such a set has the names of its functions.
 """
 function collect_answers(questions)
     (; program) = questions
@@ -102,6 +103,13 @@ function collect_answers(questions)
         is_current = Compiler.get_question_state(program, number) == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
         answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, reads)))
         append!(waiting, reads)
+        question.kind == Compiler.ASK_CODE || continue
+        for slot in Compiler.read_code(program, answer).slots
+            Giulia.is_c_slot(program.names.texts[slot]) && continue
+            called = Compiler.get_question!(program, Compiler.ASK_CODE, slot)
+            Compiler.find_answer!(program, called)
+            push!(waiting, called)
+        end
     end
     return answers
 end
@@ -324,8 +332,8 @@ function compare_questions(random, edit_count)
             loop_ends += count(facts.by_loop)
         end
     finally
-        # The next random edits start from the same compiler.
-        foreach(index -> switch_compiler!(questions, index), findall(IS_CHANGED))
+        # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
+        foreach(index -> switch_compiler!(Giulia.Questions(), index), findall(IS_CHANGED))
     end
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered)
