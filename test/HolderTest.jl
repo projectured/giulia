@@ -169,6 +169,15 @@ end
         end
     end
 
+    @testset "a holder does not grow with each edit" begin
+        with_holders() do send, server, folder
+            # Each edit gives the store 100 new texts, and the server compiles only one new function.
+            make_functions(limit) = join("function work_$index(x::Int)\n    return x + $(index + limit)\nend\n" for index in 1:100)
+            foreach(limit -> send("set", "main"; input = make_functions(limit)), 1:15)
+            @test wait_until(() -> has_one_holder(server) && read_own_memory(only(list_holders(server))) < 50)
+        end
+    end
+
     @testset "1,000 reads take no more memory of a holder than its next search" begin
         with_holders() do send, server, folder
             send("set", "main"; input = EXAMPLE), send("show", "main")

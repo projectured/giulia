@@ -24,8 +24,8 @@ const RECEIVE_CLOSE_ON_EXEC = 1073741824     # `MSG_CMSG_CLOEXEC`
 const ANSWER_PAUSE = 100                     # the milliseconds that a holder waits for an agent to take more bytes of an answer
 const SEARCH_PAUSE = 100                     # the milliseconds without a request after which a holder searches for free memory
 const SEARCH_ROOM = 67108864                 # and the bytes that the requests must have taken since the last search
-const SEARCH_LIMIT = 134217728               # the bytes after which it searches without this pause
-const END_PAUSE = 10                         # the milliseconds that it then waits for the end of the processes that share its memory
+const SEARCH_LIMIT = 134217728               # the bytes after which the next holder of an edit searches before its first request
+const END_PAUSE = 10                         # the milliseconds that it then waits for the end of each process that shares its memory
 
 # A message that a socket of a pair received.
 struct HolderMessage
@@ -204,7 +204,7 @@ end
 # Answer each read and make a copy for each other request, until the server sends `END` or ends. A copy that made the next holder comes back here as the holder.
 function serve_requests!(holder::Holder, compiler::Int)
     while true
-        search_between_requests!(holder)
+        search_when_idle!(holder)
         message = receive_message(holder.socket, 0)
         if message.size <= 0 || length(message.words) == 0 || message.words[1] != MESSAGE_REQUEST || length(message.files) != 2
             end_process(0)
@@ -217,13 +217,17 @@ function serve_requests!(holder::Holder, compiler::Int)
     end
 end
 
-# Search for free memory when the requests took much since the last search, and no request comes for some time or they took very much. The search gives all
-# free memory back to the system, because the system copies the table of the pages of this process for each copy.
-function search_between_requests!(holder::Holder)
-    growth = get_used_memory() - holder.searched_memory
-    if growth < SEARCH_ROOM || growth < SEARCH_LIMIT && wait_for_reading(holder.socket, SEARCH_PAUSE) || !has_own_memory!(holder, END_PAUSE)
-        return
+# Search for free memory when the requests took much since the last search, no request comes for some time, and no copy of the holder runs.
+function search_when_idle!(holder::Holder)
+    while get_used_memory() >= holder.searched_memory + SEARCH_ROOM && !wait_for_reading(holder.socket, SEARCH_PAUSE)
+        if has_own_memory!(holder, 0)
+            search_memory!(holder)
+        end
     end
+end
+
+# The search gives all free memory back to the system, because the system copies the table of the pages of this process for each copy.
+function search_memory!(holder::Holder)
     GC.gc()
     ccall((:give_back_free_memory, RUNTIME), Cvoid, ())
     holder.searched_memory = get_used_memory()
@@ -364,6 +368,10 @@ function start_request_copy!(holder::Holder, message::HolderMessage, compiler::I
         close_file(fault)
         answer = make_held_answer(holder, connection, compiler)
         if holder.written != 0 && make_next_holder!(holder, connection)
+            # Without this search, the memory would grow with each edit of an agent that makes no pause.
+            if get_used_memory() >= holder.searched_memory + SEARCH_LIMIT && has_own_memory!(holder, END_PAUSE)
+                search_memory!(holder)
+            end
             return
         end
         finish_held_request(holder, connection, answer)
