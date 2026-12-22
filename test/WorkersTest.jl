@@ -188,7 +188,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         read_errors(command) = (errors = IOBuffer(); run(pipeline(ignorestatus(command); stdout = devnull, stderr = errors)); String(take!(errors)))
         ask(arguments...) = read_errors(make_test_command(arguments...))
         @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") == "the options are --processes <number>, --limit <number>, --memory <number>\n"
-        @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind and the number of its rounds. The kinds are agents, ")
+        @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind, and the number of its rounds or `--night`. Without both, it is the short comparison. The kinds are agents, ")
         answer = ask("NoTest")
         @test startswith(answer, "there is no test file NoTest. The test files are ") && contains(answer, ", WorkersTest, ")
     end

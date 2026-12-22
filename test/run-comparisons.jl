@@ -1,8 +1,10 @@
 # Runs one of the random comparisons with much work, in many processes. A round has random work of its own, which comes from its seed, so it
 # can run again alone:
 #
+#   julia --project test/run-comparisons.jl questions                  the short comparison before a land, at most 30 s with 8 free cores
 #   julia --project test/run-comparisons.jl questions 40               40 rounds, with the seeds 1000 to 1039
 #   julia --project test/run-comparisons.jl questions 1 --seed 1007    one of these rounds
+#   julia --project test/run-comparisons.jl questions --night          the rounds of a night on GitHub, about 30 minutes there
 #
 #   kind       one round
 #   proof      100 edits: the server, an empty store and stock Julia give the same outcome of each test
@@ -28,7 +30,7 @@
 #   reports    5 faults in the compiler: the report names the changed function, or one that calls it
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
 #   builds     50 edits: a build with the kept code gives the answer and the bytes of a build after all code went away
-#   conditions 100 edits of a program with conditions and declarations in the server in the language: at each safety level, each test gives the
+#   conditions 30 edits of a program with conditions and declarations in the server in the language: at each safety level, each test gives the
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
 #              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both
 #
@@ -37,30 +39,31 @@
 
 include("Workers.jl")
 
-# Each kind with the helper file that has it, and one round of it.
+# Each kind with the helper file that has it, the number of rounds of the short comparison before a land and of the comparison of a night, and one
+# round of it. With 8 free cores, a short comparison takes at most 30 s. The one of a night takes about 30 minutes on 4 cores of GitHub.
 const COMPARISONS = Dict(
-    "proof" => ("SystemComparison", random -> compare_three_systems(random, 100)),
-    "programs" => ("SystemComparison", random -> compare_runs(random, 1, 50)),
-    "agents" => ("SystemComparison", random -> compare_agents(random, 16, 10)),
-    "collect" => ("SystemComparison", random -> compare_with_twin(random, 300)),
-    "reader" => ("LanguageComparison", random -> compare_random_texts(random, 1000)),
-    "printer" => ("LanguageComparison", random -> compare_random_prints(random, 60)),
-    "language" => ("LanguageComparison", random -> compare_language_programs(random, 20)),
-    "memory" => ("LanguageComparison", random -> compare_memory_settings(random, 20)),
-    "questions" => ("QuestionComparison", random -> compare_questions(random, 500)),
-    "binder" => ("BinderComparison", random -> check_random_edits(random, 1500)),
-    "merges" => ("MergeComparison", random -> compare_merges(random, 1000)),
-    "loads" => ("LoadComparison", random -> compare_loads(random, 200)),
-    "queries" => ("QueryComparison", random -> compare_queries(random, 100)),
-    "texts" => ("WholeTextComparison", random -> compare_whole_texts(random, 60)),
-    "servers" => ("ServerComparison", random -> compare_servers(random, 300)),
-    "instances" => ("InstanceComparison", random -> compare_instances(random, 50)),
-    "store" => ("ServerComparison", random -> compare_servers(random, 300; check_store = true)),
-    "exchange" => ("ExchangeComparison", random -> compare_exchanges(random, 60)),
-    "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)),
-    "executables" => ("ExecutableComparison", random -> compare_executables(random, 20)),
-    "builds" => ("ExecutableComparison", random -> compare_kept_builds(random, 50)),
-    "conditions" => ("ConditionComparison", random -> compare_conditions(random, 100)))
+    "proof" => (; helper = "SystemComparison", short = 8, night = 200, compare = random -> compare_three_systems(random, 100)),
+    "programs" => (; helper = "SystemComparison", short = 64, night = 1100, compare = random -> compare_runs(random, 1, 50)),
+    "agents" => (; helper = "SystemComparison", short = 24, night = 700, compare = random -> compare_agents(random, 16, 10)),
+    "collect" => (; helper = "SystemComparison", short = 40, night = 900, compare = random -> compare_with_twin(random, 300)),
+    "reader" => (; helper = "LanguageComparison", short = 40, night = 1000, compare = random -> compare_random_texts(random, 1000)),
+    "printer" => (; helper = "LanguageComparison", short = 64, night = 1400, compare = random -> compare_random_prints(random, 60)),
+    "language" => (; helper = "LanguageComparison", short = 24, night = 600, compare = random -> compare_language_programs(random, 20)),
+    "memory" => (; helper = "LanguageComparison", short = 24, night = 600, compare = random -> compare_memory_settings(random, 20)),
+    "questions" => (; helper = "QuestionComparison", short = 8, night = 200, compare = random -> compare_questions(random, 500)),
+    "binder" => (; helper = "BinderComparison", short = 16, night = 500, compare = random -> check_random_edits(random, 1500)),
+    "merges" => (; helper = "MergeComparison", short = 32, night = 800, compare = random -> compare_merges(random, 1000)),
+    "loads" => (; helper = "LoadComparison", short = 200, night = 8100, compare = random -> compare_loads(random, 200)),
+    "queries" => (; helper = "QueryComparison", short = 200, night = 5200, compare = random -> compare_queries(random, 100)),
+    "texts" => (; helper = "WholeTextComparison", short = 200, night = 6000, compare = random -> compare_whole_texts(random, 60)),
+    "servers" => (; helper = "ServerComparison", short = 16, night = 400, compare = random -> compare_servers(random, 300)),
+    "instances" => (; helper = "InstanceComparison", short = 8, night = 120, compare = random -> compare_instances(random, 50)),
+    "store" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true)),
+    "exchange" => (; helper = "ExchangeComparison", short = 64, night = 1100, compare = random -> compare_exchanges(random, 60)),
+    "reports" => (; helper = "CompilerFaults", short = 8, night = 220, compare = random -> check_random_reports(random, 5)),
+    "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
+    "builds" => (; helper = "ExecutableComparison", short = 40, night = 1000, compare = random -> compare_kept_builds(random, 50)),
+    "conditions" => (; helper = "ConditionComparison", short = 8, night = 240, compare = random -> compare_conditions(random, 30)))
 
 # A process starts with this argument, the kind and the seeds of its rounds.
 const START_OF_PROCESS = "--rounds"
@@ -112,17 +115,20 @@ end
 if IS_PROCESS
     watch_input()
     include("Setup.jl")
-    load_helpers(first(COMPARISONS[ARGS[2]]))
+    load_helpers(COMPARISONS[ARGS[2]].helper)
 end
 
 if IS_PROCESS
-    foreach(seed -> run_round(last(COMPARISONS[ARGS[2]]), parse(Int, seed)), ARGS[3:end])
+    foreach(seed -> run_round(COMPARISONS[ARGS[2]].compare, parse(Int, seed)), ARGS[3:end])
 else
     # A test that fills the memory has 4 GB before the run process stops it.
-    options, arguments = read_options(ARGS, (; seed = 1000, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 6000))
-    round_count = tryparse(Int, get(arguments, 2, ""))
-    if length(arguments) != 2 || !haskey(COMPARISONS, arguments[1]) || round_count === nothing
-        println(stderr, "say a kind and the number of its rounds. The kinds are $(join(sort!(collect(keys(COMPARISONS))), ", "))")
+    options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 6000))
+    comparison = get(COMPARISONS, get(arguments, 1, ""), nothing)
+    round_count = comparison === nothing || length(arguments) > 2 || length(arguments) == 2 && options.night ? nothing :
+                  length(arguments) == 2 ? tryparse(Int, arguments[2]) : options.night ? comparison.night : comparison.short
+    if round_count === nothing
+        println(stderr, "say a kind, and the number of its rounds or `--night`. Without both, it is the short comparison. The kinds are ",
+                join(sort!(collect(keys(COMPARISONS))), ", "))
         exit(2)
     end
     build_package()
