@@ -140,6 +140,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | `WeakRef`, a reference that does not keep its value: a search for free memory empties it when nothing else holds the value | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 1 |
 | ⬜ | `WeakKeyDict` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 5 |
 | ⬜ | The check of the live values before the update of a running program | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 5 |
+| ⬜ | Values become free at the end of a call, and a program needs less memory without a new word in it | [without a search](plan/pending/a-part-of-a-program-runs-without-a-search.md), steps 1 and 2 |
+| ⬜ | A part of a program that no search stops: an arena, which one task at a time enters, `Owned` and `Counted` values with a known end, and the restrictions `never_searches` and `never_waits` | [without a search](plan/pending/a-part-of-a-program-runs-without-a-search.md), steps 3 to 6 |
 | 🔶 | Tasks on one thread: `@async`, locks, channels, timers and the stop of a task. The first part, the places where a task can stop, is done | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 2 |
 | ⬜ | Deterministic tests: the order of the tasks, the clock, random numbers and files as inputs | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 3 |
 | ⬜ | Processes, sockets, watched files, and C code that calls Giulia | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 4 |
