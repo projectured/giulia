@@ -412,7 +412,7 @@ of the owner.
   - The first form of this correction called a function for each name in a program, which cost 0.085 % of the instructions of the compiler. This broke the rule of one
     exact row, because the lands before it had used 0.44 % of its step of 0.5 %. The last form compares two names first and has no error text of its own. It costs
     less than 0.001 %.
-  - [Decision 138](../../documentation/design/architecture-decisions.md#138-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work) has
+  - [Decision 146](../../documentation/design/architecture-decisions.md#146-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work) has
     the budget, the two counts and the night.
   - GitHub starts a workflow by hand only when its file is on `main`. So measures 7 and 8 come after the land.
   *Done when* measures 7 and 8 hold. Then this plan moves to `plan/done/`.

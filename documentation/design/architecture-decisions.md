@@ -2727,7 +2727,7 @@ gives to others goes through the system, so an end before each system call shows
 - **Shown by:** the kind `kills` of [run-comparisons.jl](../../test/run-comparisons.jl), and two cases of it in [HolderTest.jl](../../test/HolderTest.jl): a process of a
   holder gets `SIGKILL` before each of its system calls in nine cases. The same test file has a server that closes a connection early.
 
-## 138. The tests before a land have a budget, and GitHub does the heavy work
+## 146. The tests before a land have a budget, and GitHub does the heavy work
 
 **Built** in steps 2 to 5 of [the plan of the short tests](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
 of the night in its step 6. **The owner**, on 2026-12-20 and 2026-12-22: GitHub runs all test files after each push and the heavy random work each
