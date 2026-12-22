@@ -1524,7 +1524,7 @@ one decision; and a test that the rule for a kept result did not change.
 - **Found in the work of step 6, a fault of the measures:** a caller holds a copy of a small method, and then the record of the measure lies in the frame of the caller. An
   exception that a `catch` of this caller takes did not take the record away, so the next call ended the run with a wrong fault. A method with a
   record has no copies now, which changes only the code of level 2. `LanguageTest` has this case.
-- **Open:** a new seed, all test files and the exact measures. They come after the merge with `main`, because each merge needs a new seed.
+- **The checks before the land** are those of step 6, because the steps 4, 5 and 6 land together.
 
 ## 20. Step 6: the design in the work
 
@@ -1624,12 +1624,21 @@ must be under a type of the list of this test. It also gets methods that declare
 - **Measure 4 holds:** the machine code of the 210 functions of the language tests, which declare nothing, is the same text on `facts` and on this branch at each
   level. `LanguageTest` compares the code of a program with these declarations at the levels 1 and 0 with that of the program without them.
 - **The documents** have the fact, its two words and the check: [decision 152](../../documentation/design/architecture-decisions.md#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown).
-- **Open:** a new seed, all test files and the exact measures. They come with the land, after the word of the owner.
+- **The checks before the land,** with the merge of `main` 439408b and a new seed of 2,475 functions in 2,135,037 bytes, which makes itself again: all
+  45 test files pass, in two runs with 100.9 % and 97.6 % of the budget. The ten short comparisons `questions`, `conditions`, `servers`, `store`, `builds`,
+  `executables`, `language`, `again`, `small-merges` and `proof` give no difference.
+- **The exact measures:** the compiler as a file needs the same work as that of `main` for the same source: 0.1 % more for the source of `main`, 0.2 % less
+  for the source of 2bb1785. Its own source has 5.7 % more text, and it needs 10.9 % more instructions for it. The larger source passes a step
+  of 256 MB of made values, so a run does 6 searches for free memory in place of 5, and one search is 4.3 % of the work. The other 6.6 % is the source. The
+  `load` of 10,000 functions needs 0.8 % more than on `main`, an edit of 100 definitions 0.2 %, and `giulia` has one more page of 4,096 bytes for the checks
+  of level 2. **New records with these limits: the owner, 2026-12-22:** 13 % for the compiler as a file on its own source, 2 % for each of the last three rows,
+  and 10 % for each other row, whose reason is the larger source of the compiler. The largest of these other rows is 9.2 % worse.
 
 ## 21. Step 7: the design in the work
 
 Fact 6 says whether a call of a method makes a value, and which arguments something still holds after the call. The design below is **a proposal** of the assistant, inside
-section 8, and no part of it is built. It moves one decision of step 8 into this step (part 1). Step 7 has four parts.
+section 8. Step 7 has four parts. **That each place that makes a value gets an object of its own in this step, and not in step 8: the owner, 2026-12-22.** The rejected
+way keeps one object for all made values, and step 8 must then build "keeps a reference" again.
 
 ```julia
 function add_total!(totals::Vector{Int}, items::Vector{Int})   # fact 6: makes a value, because `push!` can grow the array; keeps nothing

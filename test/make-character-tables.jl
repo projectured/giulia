@@ -1,0 +1,58 @@
+# Writes the tables of characters of `library/character.gl` from the functions of Julia: which characters are letters, which ones have no width or a
+# double width, and the other case of a character. Run it with the version of Julia that the tests compare with, and give the output to the
+# branch `library` of a store:
+#
+#   julia test/make-character-tables.jl | store/giulia set library --from <program> library/character.gl
+#
+# The test of the library compares each character with Julia, so it fails when a new version of Julia has other tables.
+
+# `Char(code)` exists up to this number. The last code point of Unicode is lower, and Julia answers for each number.
+const LAST_CODE = 0x1fffff
+
+"A number as 5 digits. A digit is one of the 32 characters from `0` to `O`, so it needs no table to read it."
+write_number(number) = join('0' + (number >> shift & 31) for shift in 20:-5:0)
+
+"The numbers where the answer of a predicate changes: where a range starts, and where the numbers after it start, in turns."
+function make_borders(predicate)
+    borders = [code for code in 0:LAST_CODE if predicate(Char(code)) != (code > 0 && predicate(Char(code - 1)))]
+    return join(write_number(border) for border in borders)
+end
+
+"""
+The ranges of characters with another case. An entry has the first and the last character, the distance between two characters of the range, which
+is 1 or 2, and the other case of the first one. Each character of a range is as far from its other case as the first one.
+"""
+function make_case_ranges(change)
+    ranges = Tuple{Int,Int,Int,Int}[]
+    for code in 0:LAST_CODE
+        other = Int(change(Char(code)))
+        other == code && continue
+        if !isempty(ranges)
+            first, last, distance, first_other = ranges[end]
+            step = code - last
+            if other - code == first_other - first && step <= 2 && (first == last || step == distance)
+                ranges[end] = (first, code, step, first_other)
+                continue
+            end
+        end
+        push!(ranges, (code, code, 1, other))
+    end
+    return join(string(write_number(first), write_number(last), distance, write_number(other)) for (first, last, distance, other) in ranges)
+end
+
+print("""
+    # Where a range of letters starts, and where the characters after it start, in turns.
+    const LETTER_BORDERS = "$(make_borders(isletter))"
+
+    # The same for the characters without a width, such as an accent that stands on the letter before it.
+    const NO_WIDTH_BORDERS = "$(make_borders(character -> textwidth(character) == 0))"
+
+    # The same for the characters that take two columns, such as those of Chinese.
+    const DOUBLE_WIDTH_BORDERS = "$(make_borders(character -> textwidth(character) == 2))"
+
+    # The ranges of the characters with a lowercase. An entry has the first and the last character, the distance of two characters, and the lowercase of the first one.
+    const LOWERCASE_RANGES = "$(make_case_ranges(lowercase))"
+
+    # The same for the characters with an uppercase.
+    const UPPERCASE_RANGES = "$(make_case_ranges(uppercase))"
+    """)

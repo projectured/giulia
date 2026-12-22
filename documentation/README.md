@@ -74,6 +74,7 @@ The folder [design/diagrams/](design/diagrams/) holds the pictures of these docu
 | [server/store.md](package/server/store.md) | design | What does the folder of a store hold, what is each table, and what does `collect` delete? |
 | [server/git.md](package/server/git.md) | design | Which files does a program have in git, and how does it come back from them? |
 | [server/seed.md](package/server/seed.md) | design | How does a clone start without Julia, and how is a new seed made? |
+| [library/library.md](package/library/library.md) | design | Which functions of Julia does the library have, how does a program take them, and what shows that they are right? |
 | [julia/julia-package.md](package/julia/julia-package.md) | design | What does the Julia package do, and how does its server work? |
 
 ### rule/

@@ -61,10 +61,20 @@ const TRIED_FILES = Dict(
             end
         end
         """,
-    # Three copies share the memory of the process until one of them writes it, so the memory counts one time, and the file is under its limit.
+    # The first process uses the memory of the test, as a program that starts (`CLONE_VM` and `SIGCHLD`). Then three copies share the memory until one of them
+    # writes it. So the memory counts one time, and the file is under its limit.
     "Copying.jl" => """
         @testset "copies" begin
             values = fill(1, 4 * 10^7)
+            if is_same_memory(getpid(), getpid())
+                stack = zeros(UInt8, 2^16)
+                GC.@preserve stack begin
+                    @test @ccall(clone(cglobal(:sleep)::Ptr{Cvoid}, (pointer(stack) + 2^16)::Ptr{Cvoid}, 0x111::Cint, Ptr{Cvoid}(2)::Ptr{Cvoid})::Cint) > 0
+                    sleep(2.1)
+                end
+            else
+                @test_skip "this system can not compare the memory of two processes"
+            end
             for _ in 1:3
                 @ccall(fork()::Cint) == 0 && @ccall(pause()::Cint)
             end
@@ -93,7 +103,7 @@ const EXPECTED_ANSWERS = Dict(
     "Waiting.jl" => "over the limit of 8 s\n  in the test: a wait\n  at: Waiting.jl:3\nbefore the wait",
     "Crashing.jl" => "ended with the signal 11\n  in the test: a crash\n  at: Crashing.jl:3",
     "Filling.jl" => "over the limit of 700 MB of memory\n  in the test: memory",
-    "Copying.jl" => "1 checks")
+    "Copying.jl" => "2 checks")
 
 make_test_command(arguments...) = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) $(joinpath(@__DIR__, "runtests.jl")) $arguments`
 
@@ -114,7 +124,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
                 @test startswith(get(answers, name, answer), EXPECTED_ANSWERS[name])
             end
             # A run of chosen files shows no share of the budget for all of them.
-            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 6 files did not pass, 6 checks, [\d.]+ s$"m)
+            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 6 files did not pass, 7 checks, [\d.]+ s$"m)
             @test all(path -> has_no_process(read_group(path)), paths)
         end
     end
@@ -179,7 +189,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         # A machine that can not count checks no limit of instructions.
         if small.instructions !== nothing
             @test 0 < small.instructions < 10^9
-            work = `$(make_julia_command()) -e "f() = (s = 0; for j in 1:10^9; s += j % 7; end; s); f()"`
+            work = `$(make_julia_command()) -e "f() = (s = 0; for j in 1:4 * 10^8; s += j % 7; end; s); f()"`
             @test run_job(Job("large", work); time_limit = 60, memory_limit = 2^31, instruction_limit = 10^9).fault == "over the limit of 1 G instructions"
         end
     end
