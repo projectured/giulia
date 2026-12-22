@@ -27,7 +27,8 @@
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
 #   instances  15 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
-#   reports    3 faults in the compiler: the report names the changed function, or one that calls it
+#   reports    3 faults in the compiler: the report names the changed function, or one that calls it. A change without an effect in many functions
+#              of the compiler is in no report
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
 #   builds     50 edits: a build with the kept code gives the answer and the bytes of a build after all code went away
 #   conditions 10 edits of a program with conditions and declarations in the server in the language: at each safety level, each test gives the
