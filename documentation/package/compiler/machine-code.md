@@ -230,7 +230,7 @@ gives each run words of 0, and `start_call` of a traced run gives the inner mach
 ### The measure of a loop
 
 At the safety level 2, the run also checks the measure of each `while` whose body starts with a `declares`
-([decision 129](../../design/architecture-decisions.md#129-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). The check needs no word of the
+([decision 131](../../design/architecture-decisions.md#131-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). The check needs no word of the
 machine: the frame has one number for each such loop, the largest value that its next measure can have.
 
 | Code | What it does |
