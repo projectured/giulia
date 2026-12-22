@@ -5,7 +5,7 @@ load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
                              "run_throw_in_finally", "run_without_catch", "run_rethrow_after_throw", "run_throw_again", "run_made_error", "run_deep_catch",
-                             "run_catch_argument", "run_catch_scopes"]
+                             "run_catch_argument", "run_catch_scopes", "run_without_dead_code"]
 
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
@@ -26,6 +26,7 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
     "fail_hasmethod" => ["0", "1"],
+    "run_open_argument" => ["", "héllo"],
     (name => ["", "error", "custom", "number"] for name in EXCEPTION_FUNCTIONS)...,
     (name => [FAULTS; FAULTS_WITH_MISSING_FIELD] for name in ["run_fault", "fail_fault", "fail_fault_again"])...,
     "fail_caught" => FAULTS,
@@ -91,6 +92,43 @@ end
     result = only(run_calls(compile_program(program), ["run_question" => ""]))
     @test result.outcome == Giulia.stopped
     @test result.text == "the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) with the types of its values, " *
+                         "and none of them accepts fewer types"
+end
+
+# A value of the type `Ball` fits all three methods. `measure(Any)` loses to both unions, and the two unions have no winner, so the text names them,
+# whatever the order of the methods in the block.
+@testset "a selection that stops names two methods without a winner, and no method that one of them beats" begin
+    program = """
+        struct Box
+            size::Int
+        end
+        struct Ball
+            size::Int
+        end
+        struct Cube
+            size::Int
+        end
+        function measure(shape)
+            return 0
+        end
+        function measure(shape::Union{Box, Ball})
+            return 1
+        end
+        function measure(shape::Union{Ball, Cube})
+            return 2
+        end
+        function run_measure(text::String)
+            shapes = Any[]
+            push!(shapes, Ball(1))
+            if measure(shapes[1]) == 1
+                return "one"
+            end
+            return "other"
+        end
+        """
+    result = only(run_calls(compile_program(program), ["run_measure" => ""]))
+    @test result.outcome == Giulia.stopped
+    @test result.text == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, " *
                          "and none of them accepts fewer types"
 end
 

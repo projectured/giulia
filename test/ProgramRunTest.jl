@@ -136,6 +136,16 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
         end
     end
 
+    @testset "a selection that stops names the call and its methods as the program shows them" begin
+        with_open_server() do server, send
+            send("set", "main"; input = STOPPED_SELECTION_EXAMPLE)
+            with_run(server, "main") do process
+                @test startswith(readline(process), "{\"program\": 2")
+                @test sort_selection_names(readline(process)) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
+            end
+        end
+    end
+
     @testset "a throw without a `catch` ends the step with the print of the exception" begin
         with_open_server() do server, send
             thrown = """
@@ -292,9 +302,10 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
     end
 
     @testset "a struct has the same form in memory as in Julia" begin
+        # A state holds values of exact types only.
         random = MersenneTwister(21)
         for _ in 1:10
-            program = make_program(make_random_program(random; struct_count = 5))
+            program = make_program(make_random_program(random; struct_count = 5, open_types = false))
             structs = [definition for definition in values(program.definitions) if definition isa StructDefinition]
             julia_module = load_in_julia(Giulia.Program(Dict{String,Giulia.Definition}(definition.name => definition for definition in structs)))
             @test all(structs) do definition
@@ -307,7 +318,7 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
 
     @testset "random edits give the states of Julia" begin
         # A small round. The comparison `programs` of `run-comparisons.jl` does the large rounds, with new seeds.
-        counts = compare_runs(MersenneTwister(27), 1, 40)
+        counts = compare_runs(MersenneTwister(41), 1, 40)
         @test counts[:different] == 0
         @test counts[:equal] > 100
         @test counts[:taken] > 15 && counts[:refused] > 3

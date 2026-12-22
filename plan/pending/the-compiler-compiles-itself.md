@@ -578,7 +578,7 @@ itself stopped with an error, for `.:=`. The new reader is stricter than the pro
 proposals:
 
 - A name has only the letters of ASCII. 962 of 1,493,253 names and operators of projectured have others, nearly all of them
-  operators such as `÷`. In omnet-julia it is 2,148 of 869,019.
+  operators such as `÷`. In the sources of the simulation IDE it is 2,148 of 869,019.
 - `in`, `isa` and `where` are no names, because they are operators in Julia.
 - A keyword after `::` is no type, and the name of a struct has no parentheses. Julia accepts both and means something
   else.
@@ -1116,7 +1116,8 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
    after the other, with the load of the machine. These limits have the measures of parts 2 and 3, the cost of a look at each test (the program with
    1,000 tests), the queries of the whole program, and measure 9 of section 9. Measures 2, 3 and 8 of section 9 come in the same script. Measures 1, 4,
    5, 6 and 7 need the compiler and its tests in the store, so step 8 makes them.
-4. **The documents:** the server in the language becomes the one that agents use. The README, the guides and `system-anatomy.md` say how to build and
+4. **The documents:** the server in the language becomes the one that agents use. **The owner, 2026-12-22:** this does not wait for the limits that do
+   not hold. The README, the guides and `system-anatomy.md` say how to build and
    start it, and the server in Julia stays only for the comparison until the plan without Julia removes it.
 
 #### What part 7 gave
@@ -1223,7 +1224,10 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
   - The work that a request builds again from the store, for a whole program and for the readers of a changed answer: a holder of a program, which
     keeps the things in memory, with requests as copies of it, as "What can go wrong" proposes. It is a new kind of process.
   - Until plan C, a copy of the `load` request for each commit, which gives its memory back at its end.
-  - Part 7 item 4 makes the server in the language the one that agents use. With these limits, it can wait for the decision.
+  - Part 7 item 4 makes the server in the language the one that agents use. **Decided by the owner on 2026-12-22:** it does not wait for these limits.
+    They stay goals, and step 4 of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md) and
+    [the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) work on them. The reasons: in the first comparison with agents, in a small
+    program, 95 % of the time was the model. And until the switch, many changes go into two servers: 23 of the 215 commits from 2026-12-19 to 2026-12-22.
 - **The fixes of the two faults of the port.** The owner said yes to the first two proposals, and they are done:
   - `server/EditAnswer.gl`: `find_said_changes` puts the number of the thing and the kind of its change into a `NumberMap` once, and `is_said` asks
     it. `list_edited_things` uses a `NumberMap` and a `TextTable` in place of the searches through lists.
@@ -1332,7 +1336,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
    allows a limited form: the expansion is a question, so it has a record. The count of 2026-12-16
    found about 800 uses of `@document` and about 1,150 uses of `@computation` in the editor and the
    IDE.
-3. **The kernel of the editor**, then the platform with a window, then the omnet IDE.
+3. **The kernel of the editor**, then the platform with a window, then the simulation IDE.
 
 ## 11. Risks
 

@@ -305,7 +305,7 @@ end
 
 """
 The errors in a program, and the number of the other functions that can not run because of them. The warnings of the functions follow when there
-are some.
+are some. A slot that the compiler makes, such as `boxed f(T)` behind a call with values of open types, is no function of the program, so it does not count.
 """
 function describe_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
@@ -381,7 +381,8 @@ function describe_changes(before::CheckedProgram, after::CheckedProgram, edited:
         get(after.checks, slot, get(before.checks, slot, nothing)) isa FunctionCheck || return (; slot, change)
         result = results[slot]
         result.old == result.new && return (; slot, change, result)
-        callers = filter(caller -> haskey(after.checks, caller), union(old_callers[slot], new_callers[slot]))
+        # A function that selects the method when it runs calls it only through slots that the compiler makes, so it is no direct caller.
+        callers = filter(caller -> haskey(after.checks, caller) && !is_selection_slot(caller), union(old_callers[slot], new_callers[slot]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
     end
 end

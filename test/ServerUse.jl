@@ -27,6 +27,19 @@ function with_time_limit(action, process)
 end
 
 """
+A text in which the members of each union, and then the two methods of each call without a winner, have the order of their texts. The program of a store
+orders both by the long numbers of the things, which a new store draws by chance.
+"""
+function sort_selection_names(text)
+    text = replace(text, r"Union\{([^{}]*)\}" => found -> "Union{$(join(sort(strip.(split(chop(found; head = 6, tail = 1), ','))), ','))}")
+    return replace(text, r"fits (.+?) and (.+?) (with|for) " => function (found)
+        parts = match(r"fits (.+?) and (.+?) (with|for) ", found)
+        first_method, second_method = sort([parts[1], parts[2]])
+        return "fits $first_method and $second_method $(parts[3]) "
+    end)
+end
+
+"""
 Send a command to the server of the store in a folder. Return the exit code and the answer. An edit without the number of a program is
 from the last one of its branch, and it is sent again when another agent was faster.
 """

@@ -20,10 +20,10 @@
 <!-- K6 -->
 <g id="node7" class="node">
 <title>K6</title>
-<path fill="#f7d3e3" stroke="#a83f6f" stroke-width="1.6" d="M485.65,-405.42C485.65,-405.42 367.75,-405.42 367.75,-405.42 361.75,-405.42 355.75,-399.42 355.75,-393.42 355.75,-393.42 355.75,-368.28 355.75,-368.28 355.75,-362.28 361.75,-356.28 367.75,-356.28 367.75,-356.28 485.65,-356.28 485.65,-356.28 491.65,-356.28 497.65,-362.28 497.65,-368.28 497.65,-368.28 497.65,-393.42 497.65,-393.42 497.65,-399.42 491.65,-405.42 485.65,-405.42"/>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M485.65,-405.42C485.65,-405.42 367.75,-405.42 367.75,-405.42 361.75,-405.42 355.75,-399.42 355.75,-393.42 355.75,-393.42 355.75,-368.28 355.75,-368.28 355.75,-362.28 361.75,-356.28 367.75,-356.28 367.75,-356.28 485.65,-356.28 485.65,-356.28 491.65,-356.28 497.65,-362.28 497.65,-368.28 497.65,-368.28 497.65,-393.42 497.65,-393.42 497.65,-399.42 491.65,-405.42 485.65,-405.42"/>
 <text xml:space="preserve" text-anchor="middle" x="426.7" y="-390.65" font-family="Helvetica,sans-Serif" font-size="11.00">Compiler 6 · the server</text>
 <text xml:space="preserve" text-anchor="middle" x="426.7" y="-377.15" font-family="Helvetica,sans-Serif" font-size="11.00">of the agents</text>
-<text xml:space="preserve" text-anchor="middle" x="426.7" y="-363.65" font-family="Helvetica,sans-Serif" font-size="11.00">(waits for the owner)</text>
+<text xml:space="preserve" text-anchor="middle" x="426.7" y="-363.65" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
 </g>
 <!-- K5&#45;&gt;K6 -->
 <g id="edge1" class="edge">

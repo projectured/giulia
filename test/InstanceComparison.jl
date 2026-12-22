@@ -7,7 +7,7 @@
 using Random: randperm
 using REPL: softscope
 
-load_helpers("InstanceUse", "LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgram")
+load_helpers("InstanceUse", "LanguageComparison", "LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgram")
 
 "What stock Julia does in the place of a crash of the run process."
 struct CrashException <: Exception end
@@ -243,7 +243,7 @@ function run_in_model(model, text, edit_answer)
         exception isa ErrorException && return (outcome = "stopped", text = replace_invalid_bytes(exception.msg), exception = type, state = before, edits = String[], is_no_value = false)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
-                            OverflowError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
+                            OverflowError,MethodError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         rethrow()
     end
     after = Dict{Symbol,Any}(name => Base.invokelatest(getglobal, request, name) for name in Base.invokelatest(list_global_names, request, model.names))
@@ -383,7 +383,7 @@ function compare_instances(random, count)
     julia_text = program_text * INSTANCE_EXTRAS * tests
     counts = Dict(name => 0 for name in ("requests", "passed", "stopped", "crashed", "edits", "agent_edits", "updates", "kills", "killed_instances",
                                           "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences",
-                                          "long_prints", "different"))
+                                          "long_prints", "no_winner", "different"))
     mktempdir() do folder
         server = start_new_server(folder; seed = rand(random, 1:2^30))
         try
@@ -496,6 +496,10 @@ function compare_instances(random, count)
                     expected.outcome == "passed" && expected.text isa LongPrint && (counts["long_prints"] += 1)
                     if outcome == "time_over" && expected.outcome == "passed" && expected.text isa LongPrint
                         # The print of the value did not end in the time of the request, and the request took no effect.
+                    elseif outcome == "stopped" && is_no_winner(model.program, get(answer, "reason", ""))
+                        # Only Julia finds a winner for the call, so its request can go on.
+                        counts["no_winner"] += 1
+                        is_before || push!(problems, "the request stopped, and the variables or the program are not those from before it")
                     elseif outcome != expected.outcome
                         push!(problems, "the outcome is $outcome, and Julia gives $(expected.outcome)")
                     elseif outcome == "passed" && expected.text === :unchecked

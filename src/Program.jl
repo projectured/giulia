@@ -147,9 +147,9 @@ end
 "The number of the thing with the name of a definition: of a struct, of a constant, or of the function of a method."
 get_thing(definition::Definition) = definition.name
 
-"Whether the definition in a slot of a program is a test."
+"Whether the definition in a slot of a program is a test. A slot that the compiler makes, such as `boxed f(T)`, has no definition and is no test."
 is_test(program::Program, slot::String) =
-    (definition = program.definitions[slot]; is_test(definition, get(program.names, get_thing(definition), definition.name)))
+    (definition = get(program.definitions, slot, nothing); definition !== nothing && is_test(definition, get(program.names, get_thing(definition), definition.name)))
 
 abstract type Check end
 

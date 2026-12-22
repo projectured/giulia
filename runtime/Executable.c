@@ -1,7 +1,7 @@
 // Starts an executable: the small run process with a program of the language behind the end of its file, which `giulia build`
 // (`server/Build.gl`) writes. The last 16 bytes of the file are the place of the list and the mark. The list has the header, a slot and a
-// place for each block, the names of the types for the print, the source, and the conditions that the code checks. The code starts at a full
-// page. A file without the mark has no program.
+// place for each block, the names of the types and of the blocks of methods for the texts of the run, the source, and the conditions that the
+// code checks. The code starts at a full page. A file without the mark has no program.
 
 #include "Runtime.h"
 #include <fcntl.h>

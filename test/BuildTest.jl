@@ -170,6 +170,44 @@ make_ends_program(library) = """
     function call_greeting()::Int
         return ccall((:give_seven, GREETING), Int, (Int,), 1)
     end
+
+    abstract type Shape end
+
+    struct Box <: Shape
+        size::Int
+    end
+
+    struct Ball <: Shape
+        size::Int
+    end
+
+    function combine(first::Box, second::Shape)::Int
+        return 0
+    end
+
+    function combine(first::Shape, second::Box)::Int
+        return 1
+    end
+
+    function measure(box::Box)::Int
+        return box.size
+    end
+
+    function make_shapes()
+        shapes = Shape[]
+        push!(shapes, Box(1))
+        push!(shapes, Ball(2))
+        return shapes
+    end
+
+    function combine_boxes()::Int
+        shapes = make_shapes()
+        return combine(shapes[1], shapes[1])
+    end
+
+    function measure_ball()::Int
+        return measure(make_shapes()[2])
+    end
     """
 
 "Run a command, and give its exit code, or the number of its signal as a negative number, with its output and its error output."
@@ -206,6 +244,38 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 process = run(pipeline(ignorestatus(`$path`); stdout = output))
                 @test (process.exitcode, String(take!(output))) == (2, "give one file\n")
                 @test success(`$(get_server_program()) runtime-version`)
+            end
+        end
+    end
+
+    @testset "the arguments of an executable know their types as values of an open type" begin
+        program = """
+            function get_kind(value::String)::Int
+                return 1
+            end
+            function get_kind(value::Vector{String})::Int
+                return 10
+            end
+            function get_kind(value)::Int
+                return 100
+            end
+            function count_kinds(arguments::Vector{String})::Int
+                values = Any[]
+                push!(values, arguments)
+                push!(values, arguments[1])
+                count = 0
+                for value in values
+                    count = count + get_kind(value)
+                end
+                return count
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "count-kinds")
+                @test first(send("build", "main", "count_kinds(Vector{String})", path)) == 0
+                @test run(ignorestatus(`$path one`)).exitcode == 11
             end
         end
     end
@@ -573,6 +643,15 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # The process has no control after a crash in C, so the system ends it with the signal.
                 path, _ = build("crash_in_c()")
                 @test run_file_with_limit(path, "unlimited") == (-11, "", "")
+                # The run process writes the text of a selection that stops, with the names that the program shows. The methods have the order of
+                # the long numbers of the things in their slots, which a new store draws by chance.
+                path, origin = build("combine_boxes()")
+                code, output, errors = run_file(`$path`)
+                @test (code, output, sort_selection_names(errors)) ==
+                      (1, "", "combine_boxes: the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) " *
+                              "with the types of its values, and none of them accepts fewer types\n" * origin)
+                path, origin = build("measure_ball()")
+                @test run_file(`$path`) == (1, "", "measure_ball: no method fits the call measure(Shape) with the types of its values\n" * origin)
                 path, origin = build("call_greeting()")
                 @test run_file(`$path`) == (7, "", "")
                 rm(library)

@@ -66,11 +66,24 @@ function get_slot_type(names::TextTable, slot::Int)
     return get_number!(names, get_text_part(text, ncodeunits(TYPE_SLOT_START) + 1, ncodeunits(text)))
 end
 
-# The code of the description of the type of a slot, with the slots of its supertypes and of the types that its part for Julia names, or "" when
-# the type has an error.
+# Whether a type is a struct or an abstract type with an error or an obstacle. No value of it can exist. A valid struct can name it all the same, because
+# a field that is an address needs only the names of its types.
+function is_wrong_type(program::Program, type::Int)
+    names = program.names
+    if is_plain_type(type) || is_vector_type(names, type) || is_union_type(names, type)
+        return false
+    end
+    return !is_layout_valid(ask_layout(program, type))
+end
+
+# The code of the description of the type of a slot, with the slots of its supertypes and of the types that its part for Julia names. A type with
+# an error has the description of an abstract type. A kept slot can name a struct that an edit took away: its code is "".
 function compute_description(program::Program, slot::Int)
     names = program.names
     type = get_slot_type(names, slot)
+    if !has_type(program, type) || program.needed != 0
+        return ""
+    end
     kind = DESCRIPTION_STRUCT
     identity = IDENTITY_ADDRESS
     llvm_type = ""
@@ -82,13 +95,18 @@ function compute_description(program::Program, slot::Int)
     elseif is_vector_type(names, type)
         kind = DESCRIPTION_ARRAY
         element_type = get_element_type(names, type)
-        llvm_type = ask_llvm_type(program, element_type)
-        if is_pointer_type(program, element_type)
-            push!(places, "i64 0")
+        if is_wrong_type(program, element_type)
+            # No array of this type can exist.
+            llvm_type = "{}"
         else
-            add_places!(program, places, element_type, llvm_type, "i32 0")
+            llvm_type = ask_llvm_type(program, element_type)
+            if is_pointer_type(program, element_type)
+                push!(places, "i64 0")
+            else
+                add_places!(program, places, element_type, llvm_type, "i32 0")
+            end
         end
-    elseif type == NAME_ANY || is_union_type(names, type) || is_abstract_type(program, type)
+    elseif type == NAME_ANY || is_union_type(names, type) || is_abstract_type(program, type) || is_wrong_type(program, type)
         kind = DESCRIPTION_ABSTRACT
         llvm_type = "{}"
     elseif is_plain_type(type)
@@ -98,13 +116,8 @@ function compute_description(program::Program, slot::Int)
             push!(parts, "i64 0")
             push!(parts, write_size(llvm_type))
         end
-    elseif !has_layout(program, type) || program.needed != 0
-        return ""
     else
         layout = ask_layout(program, type)
-        if !is_layout_valid(layout)
-            return ""
-        end
         llvm_type = layout.fields_type
         add_places!(program, places, type, llvm_type, "i32 0")
         if !layout.is_mutable
@@ -196,7 +209,7 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_DATA_TYPE
     elseif is_vector_type(program.names, type)
         return VALUE_ARRAY
-    elseif is_open_type(program, type)
+    elseif is_open_type(program, type) || is_wrong_type(program, type)
         return VALUE_OPEN
     elseif ask_layout(program, type).is_mutable
         return VALUE_MUTABLE_STRUCT

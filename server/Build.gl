@@ -7,6 +7,8 @@
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
 #                     the form, the place and the size of the code in the file, the size of the source, and the size of the conditions; then a slot and a
 #                     place for each block
+#   the names         the names of the types and of the blocks of methods that the function reaches, as the program of the build shows them, for the texts
+#                     of the run
 #   the source        lines with the branch, the number of the program, the start function, the version of LLVM and the safety level
 #   the conditions    each condition that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result,
 #                     and the two texts. The reason has the names of the program of the build, as the server writes it.
@@ -117,9 +119,9 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     source = combine_texts(["branch ", branch, "\nprogram ", make_number_text(number), "\nfunction ", shown, "\nllvm ", check_llvm_version(0), "\nsafety ", level,
                             "\n"])
     conditions = make_condition_table(bound, reached, image.slot_numbers)
-    # An executable prints for the person itself, so it gets the names that the program shows.
-    type_names = UInt8[]
-    append_type_names!(type_names, show_type_names(bound, make_type_names(program, reached, image.slot_numbers)))
+    # An executable prints for the person itself, so it gets the names that the program shows, with those of the methods for a selection that stops.
+    slot_names = UInt8[]
+    append_slot_names!(slot_names, make_shown_names(bound, reached, image.slot_numbers))
     bytes = read_run_process()
     list_place = length(bytes)
     text_type = 0
@@ -128,7 +130,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         text_type = image.slot_numbers[2]
         array_type = image.slot_numbers[3]
     end
-    code_place = round_to_page(list_place + 11 * 8 + 16 * length(image.numbers) + length(type_names) + ncodeunits(source) + length(conditions))
+    code_place = round_to_page(list_place + 11 * 8 + 16 * length(image.numbers) + length(slot_names) + ncodeunits(source) + length(conditions))
     for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
                  length(conditions), text_type, array_type]
         append_word!(bytes, word)
@@ -137,7 +139,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         append_word!(bytes, image.numbers[index])
         append_word!(bytes, image.offsets[index])
     end
-    append_bytes!(bytes, type_names)
+    append_bytes!(bytes, slot_names)
     append_text!(bytes, source)
     append_bytes!(bytes, conditions)
     while length(bytes) < code_place
