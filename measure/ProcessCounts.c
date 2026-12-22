@@ -11,8 +11,8 @@
 //   instructions 4000131650 processor_ns 174250000 time_ns 175770921 largest_kB 1536 status 0
 //
 // SIGTERM ends the command with SIGKILL. `--processors` lets the command use only <count> of the processors of this process, because a
-// server that compiles with more processes counts more instructions. `--fixed-addresses` starts the command without the random addresses of Linux, as `setarch -R` does. The
-// largest memory is that of the process of the command and of each process that it waited for.
+// server that compiles with more processes counts more instructions. `--fixed-addresses` starts the command without the random addresses of Linux,
+// as `setarch -R` does. The largest memory is that of the process of the command and of each process that it waited for.
 
 #define _GNU_SOURCE
 #include <errno.h>

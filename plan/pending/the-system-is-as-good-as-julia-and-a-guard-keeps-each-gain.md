@@ -696,7 +696,7 @@ One run of each program at a load of about 13, on 2026-12-22:
 - **The proposals of section 2 became two decisions:** 126 for the table, the kinds, the record, the history and the measures of each plan
   (P2, P3, P4, P7, P11), and 127 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
   their decision with steps 6 and 7, which build them.
-- **An exact run gives each server 8 processors.** The server splits a compile among the processors that it can use. In a job with 4, 6 and 8
+- **An exact run gives each server 8 processors,** and 4 since section 19.7. The server splits a compile among the processors that it can use. In a job with 4, 6 and 8
   processors, `set` with 100 texts counted 950.6, 967.5 and 984.2 million instructions, the same in two runs each: 8.3 million for each more compile
   process. A row with a step of 0.5 % then stops a land for a reason that is no change of the code. The counter has the option `--processors`, and
   an exact run in a job with fewer than 8 processors stops with an error.
@@ -962,3 +962,15 @@ The owner decided a limit of 2 % for one land ("yes, send both points and build 
 - **`exact` lists the records that the branch makes worse** than those of `main`, with their share. The report of the land names them.
 - **What the limit does not see:** many lands with 1 to 2 % each. The report of each day in step 6 gets the sum of the losses for this.
 - **It does not cover each question of that evening.** The largest loss of `facts` was 10.9 %.
+
+### 19.7 The exact run needs 4 cores
+
+Built on 2026-12-22. A job that asks for 8 cores waited for minutes, because small jobs held most of the 24 cores that the jobs can use. So only the branch
+that landed made the exact run. The session that keeps the order of the lands asked if the run works with 4 cores.
+
+- **Each server gets 4 processors in place of 8.** Two of the 95 exact rows moved, and both got better, because fewer processes compile: `set` with 100
+  texts by 3.1 %, and an edit of 100 definitions by code by 2.6 %.
+- **Five parts run at a time in place of six,** so the run needs at most 4.4 GB in place of 7.5 GB.
+- **The time:** 75 s from its start to its end on 4 cores without a compile of the package, and 44 s on 8 cores with the form before.
+- **The counter chooses the processors by its process number.** With the first ones for each command, all servers of a job with 8 cores would use the same 4.
+- **The gain is the wait:** a session can make the exact run before its turn, beside the checks of the branch that lands.

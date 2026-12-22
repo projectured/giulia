@@ -330,8 +330,9 @@ the bytes of the seed in git, of `giulia`, of the small run process in it, and o
 and its code files, without the log of SQLite. Five groups give only times, so `exact` leaves them out: `server-memory`, the
 memory of the server between two requests; `idle-server`, the processor time of a server in 60 s without a request; `clone`, the first start of a
 clone from the seed; `long-chain`, the longest chain of calls that the compiler checks; and `work`, all test files in 8 processes and a build of
-the server into an empty folder. Run the command in a job with 8 cores. The server splits a compile among the processors that
-it can use, and each more compile process counts more instructions. So `exact` gives each server 8 processors, and stops when the job has fewer.
+the server into an empty folder. Run `exact` in a job with 4 cores and 8 GB, and `times` in a job with 8 cores. The server splits a
+compile among the processors that it can use, and each more compile process counts more instructions. So `exact` gives each server 4 processors, and
+stops when the job has fewer. In a job with more cores each server still gets 4.
 The group `work` runs the test files, so its job needs 24 GB. Each result goes into the history
 `~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions
 of LLVM, the C compiler, the C library and Julia. The variable `GIULIA_MEASURES_HOME` puts the history into another folder. An exact value of
@@ -343,7 +344,7 @@ or when a measure finds a fault in the work of the server, such as a rename that
 The exact run is the guard of the numbers before a land, as the test files are the guard of the results
 ([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
 
-1. Run `julia --project test/run-measures.jl exact` in a job with 8 cores. It takes about one minute.
+1. Run `julia --project test/run-measures.jl exact` in a job with 4 cores and 8 GB. It takes about one minute.
 2. If a value is better than its record by more than the step, write the new record: `run-measures.jl record <measure>`. Then the gain stays.
 3. If a value is worse than its record by more than the step, correct the change. If the loss is the price of the change, write
    `record <measure> --reason <text>`. A loss of more than 2 % against the record on `main`, or one that goes over a limit which holds on `main`, needs
