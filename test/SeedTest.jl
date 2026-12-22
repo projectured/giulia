@@ -1,4 +1,4 @@
-# The seed: only the program of a server gives a seed. `CloneTest` starts clones from seeds.
+# The seed: only the program of a server gives a seed. `CloneTest` starts a clone from the seed in git.
 
 load_helpers("CloneUse")
 

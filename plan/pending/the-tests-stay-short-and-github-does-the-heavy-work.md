@@ -38,6 +38,7 @@ This plan answers one question:
 | 2 | The budget of all test files before a land: "agreed, the budget is 60 s". The number is the time that an agent waits for all files, with 8 free cores. | the owner, 2026-12-20 |
 | 3 | The cuts of section 14: "agreed, make all the cuts and drop the SeedTest clone". Step 2 makes the cuts a to f, and for d it removes the clone of `SeedTest` and keeps the second clone of `CloneTest`. | the owner, 2026-12-21 |
 | 4 | The limit of one file: "agreed, the limit of a file is 13 %". It replaces the 10 % of P4, because `CloneTest` keeps both of its clones and costs 11.8 % of the budget. | the owner, 2026-12-22 |
+| 5 | "agreed, remove the second clone from CloneTest". It replaces the part of decision 3 that keeps this clone. The limit of a file stays 13 %. | the owner, 2026-12-22 |
 
 The other decisions are proposals of the assistant, approved with the plan on 2026-12-20.
 
@@ -305,11 +306,12 @@ of the owner.
   - 10 runs of all files beside other work, with 3.8 to 9.6 cores of it: each one passed, in 49.0 to 56.1 s.
   *Part 7, the merge of `main` with the proof of the tools (07ae1a5, 2026-12-22):*
   - The 40th file, `InstanceComparisonTest`, and the new checks of the instances need about 4 % of the budget.
-  - **Open:** `CloneTest` needs 14.2 % now, over the limit of 13 %, and all files need 99.9 %. The seed in git is older than the compiler of
-    this commit, so the clone needs 3 rounds in place of 2. That is the normal state after a change of the compiler, because a new seed is
-    needed only when the server uses a new part of the language. The 11.8 % of decision 4 came from a commit with a new seed.
-    A form with one clone needs 8.2 % in this state. It compares the code of the store with what `write-seed` writes, and starts the same store
-    a second time. It does not start a clone from the written seed. Decision 3 keeps the second clone, so the owner decides.
+  - With two clones, `CloneTest` needed 14.2 %, and all files 99.9 %. The seed in git is older than the compiler of this commit, so the clone
+    needs 3 rounds in place of 2, which is the maximum. That is the normal state after a change of the compiler, because a new seed is needed
+    only when the server uses a new part of the language. The 11.8 % of decision 4 came from a commit with a new seed.
+  - `CloneTest` has one clone now (decision 5), and needs 8.1 % with 3 rounds. The start of the clone checks that the compiler gives its own code
+    again. The test compares the three files of the store with those that `write-seed` writes, and starts the same store a second time. No test
+    starts a clone from the written seed: a fault there shows when a commit puts a new seed into git, because the test then starts from it.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.
