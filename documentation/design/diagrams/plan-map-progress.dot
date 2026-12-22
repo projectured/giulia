@@ -116,7 +116,7 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  B2 [label="2 · abstract types\nparts 6.3, 6.4 open\n(can start now)", group=B];
+  B2 [label="2 · abstract types\npart 6.4 open\n(can start now)", group=B];
   S1 [label="1 · probe\n(can start now)", group=S];
   B4 [label="4 · type\nparameters\n(part 1 can start)", group=B];
   A2 [label="2 · values\n5 of 7 parts done\n(part 6.1 can start)", group=A];

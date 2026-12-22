@@ -448,7 +448,7 @@
 <title>B2</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M372,-1395.2C372,-1395.2 291.6,-1395.2 291.6,-1395.2 285.6,-1395.2 279.6,-1389.2 279.6,-1383.2 279.6,-1383.2 279.6,-1364 279.6,-1364 279.6,-1358 285.6,-1352 291.6,-1352 291.6,-1352 372,-1352 372,-1352 378,-1352 384,-1358 384,-1364 384,-1364 384,-1383.2 384,-1383.2 384,-1389.2 378,-1395.2 372,-1395.2"/>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-1383.22" font-family="Helvetica,sans-Serif" font-size="10.00">2 · abstract types</text>
-<text xml:space="preserve" text-anchor="middle" x="331.8" y="-1370.47" font-family="Helvetica,sans-Serif" font-size="10.00">parts 6.3, 6.4 open</text>
+<text xml:space="preserve" text-anchor="middle" x="331.8" y="-1370.47" font-family="Helvetica,sans-Serif" font-size="10.00">part 6.4 open</text>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-1357.72" font-family="Helvetica,sans-Serif" font-size="10.00">(can start now)</text>
 </g>
 <!-- B1&#45;&gt;B2 -->

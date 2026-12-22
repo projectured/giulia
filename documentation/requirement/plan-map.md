@@ -22,7 +22,7 @@ Nobody works on these steps, and they wait for no other step:
 | Step | Plan |
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
-| the edits of a program with selections in the real server, and the limits of the selection, which are parts 6.3 and 6.4 | [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
+| the limits of the selection, which are part 6.4 | [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | the text of the type parameters, such as `struct Box{T}` and `where`: part 1 of step 4 | [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 4 |
 | plain tuples, which are part 6.1 | [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md), step 2 |
 | the open uses of a field: `x.a` where only the run knows the type of `x` | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md), step 2 |

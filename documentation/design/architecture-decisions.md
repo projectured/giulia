@@ -322,12 +322,13 @@ method. Its type is the one that all methods give, or `Any` when they differ. An
 method of the function gives this type.
 
 - **Why:** it needs no extra text in the code. With a promise, a method that breaks it gets the error, and no
-  caller is reached.
+  caller gets a new check. The tests that can reach the method wait for its repair, and then they have their kept results.
 - **Rejected:** a promise that is necessary. Agents would write about 570 of them for the editor.
 - **Cost:** without a promise, the first method that gives another type reaches all callers of open calls. At most
   about 5 % of the new methods of projectured had this effect.
 - **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl) and
-  [count-editor-methods.jl](../../probe/count-editor-methods.jl).
+  [count-editor-methods.jl](../../probe/count-editor-methods.jl), and with the real server by the test "an edit of a program with selections checks,
+  compiles and runs only what it reaches" of [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## 23. The command `giulia run` is the process that runs the program
 

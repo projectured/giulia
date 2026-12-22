@@ -1,4 +1,4 @@
-load_helpers("AddressState", "Example", "GitUse", "NewServerUse", "OpenValueProgram")
+load_helpers("AddressState", "EditCost", "Example", "GitUse", "NewServerUse", "OpenValueProgram")
 
 "The text of an answer of a server in the language."
 ask_text(send, arguments...; input = "") = last(send(arguments...; input))
@@ -345,6 +345,23 @@ end
             # A new server finds the selections of the kept results in the store.
             with_new_server(folder) do send
                 @test send("test", "main") == (0, """{"passed": 2, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+            end
+        end
+    end
+
+    @testset "an edit of a program with selections checks, compiles and runs only what it reaches" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                measure_selection_edits(send, folder, 3) do edit, code, answer, cost
+                    blocked = String[found[1] for found in eachmatch(r"\{\"test\": \"([^\"]*)\", \"error_in\"", answer)]
+                    counts = "\"compiled_count\": $(length(edit.compiled)), \"ran_count\": $(length(edit.ran))}}\n"
+                    @test [[edit.name, string(code), last(answer, length(counts))], cost.checked, cost.compiled, cost.ran, blocked] ==
+                          [[edit.name, "0", counts], edit.checked, edit.compiled, edit.ran, edit.blocked]
+                end
+                # The method that broke its promise gets a repair, and the tests that waited for it have their kept results.
+                (code, answer), cost = measure_edit(() -> send("set", "edit-8"; input = "function width(item::Image)::Int\n    return 5\nend\n"), folder)
+                @test code == 0 && contains(answer, "\"passed\": 15, \"problems\": [], \"blocked\": []")
+                @test [cost.checked, cost.compiled, cost.ran] == [["width(Image)"], String[], String[]]
             end
         end
     end
