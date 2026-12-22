@@ -277,6 +277,23 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "own methods of one function of the language" begin
+        compare(type, result) = "function Base.:(==)(a::$type, b::$type)\n    return $result\nend\n"
+        start = "struct Color\n    red::Int\nend\nstruct Order\n    count::Int\nend\n"
+        with_program(start) do store, edit
+            # The function `==` is no thing of the program, so two new methods of it are no conflict, also when `main` has none.
+            edit("a", "set"; input = compare("Color", "a.red == b.red"))
+            edit("b", "set"; input = compare("Order", "a.count == b.count"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "(a::Color, b::Color)") && contains(show(store, "a"), "(a::Order, b::Order)")
+        end
+        with_program(start * compare("Color", "a.red == b.red")) do store, edit
+            edit("a", "set"; input = compare("Color", "b.red == a.red"))
+            edit("b", "delete", "==(Color, Color)")
+            @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("==(Color, Color)", "content")]
+        end
+    end
+
     @testset "the `declares` of a method merges as its conditions do" begin
         share = "function get_share(part::Int, whole::Int)\n    requires(0 <= part && part <= whole)\n    declares(terminates, decreases = part)\n" *
                 "    return div(part * 100, whole)\nend"

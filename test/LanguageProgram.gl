@@ -1618,7 +1618,8 @@ function run_equal_fallbacks(text::String)
     flags = [Point(1, "a") == Point(1, "a"), Point(1, "a") == Point(2, "a"), Point(1, "a") != Point(1, "b"), Point(1, "a") == Color(1, 1), Color(1, 1) == "a", Color(1, 1) != :a,
              counter == counter, counter == Counter(1, true, UInt8(1)), :a == "a", 'a' == "a", :a != 1, "a" == 1, colors == others, colors != others, colors === colors,
              colors == [Color(1, 1)], no_color == no_color, [1, 2] == [1, 2], [1, 2] == [2, 1], [1.0, 0.0] == [1.0, -0.0], [NaN] == [NaN], ["a"] == ["a"], ["a"] != ["b"],
-             [[1], [2, 3]] == [[1], [2, 3]], [[1], [2, 3]] == [[1], [2, 4]], [colors] == [others], [true] == [true], ['a'] == ['b'], [:a] == [:a]]
+             [[1], [2, 3]] == [[1], [2, 3]], [[1], [2, 3]] == [[1], [2, 4]], [colors] == [others], [true] == [true], ['a'] == ['b'], [:a] == [:a],
+             [1] == 1, 1 == [1], [1] != "a", colors == 1, Color(1, 1) != [1]]
     return describe_flags(flags)
 end
 

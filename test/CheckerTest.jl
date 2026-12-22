@@ -271,7 +271,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "return length(s)" => ["length(Stack)"], "return length(s; is_deep = true)" => ["length(Stack; is_deep::Bool)"], "return s[1]" => ["getindex(Stack, Int)"],
                 "s[1] = 2" => ["setindex!(Stack, Int, Int)"], "return push!(s, 1)" => ["push!(Stack, Int)"], "return c == c" => ["==(Color, Color)"],
                 "return isless(c, c)" => ["isless(Color, Color)"], "return s == s" => ["language ==(Stack, Stack)"], "return c != c" => ["language !=(Color, Color)"],
-                "return c < c" => ["language <(Color, Color)"], "return c == s" => ["language ==(Color, Stack)"], "return [c] == [c]" => ["language ==(Vector{Color}, Vector{Color})", "type Vector{Color}"],
+                "return c < c" => ["language <(Color, Color)"], "return c == s" => ["language ==(Color, Stack)"], "return v == 1" => ["language ==(Vector{Int}, Int)"], "return [c] == [c]" => ["language ==(Vector{Color}, Vector{Color})", "type Vector{Color}"],
                 "return v == v" => ["language ==(Vector{Int}, Vector{Int})"], "return isless(1, 2)" => ["language isless(Int, Int)"],
                 # The instructions of the language call nothing.
                 "return length(v) + v[1] == 1" => [], "v[1] = 2" => [], "push!(v, 1)" => [])
@@ -288,7 +288,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # The methods of the language need values of exact types for now.
         for (statement, message) in ("return x == 1" => "`==` needs a value of an exact type, x gives Any", "return length(x)" => "length needs a value of an exact type, x gives Any",
                                      "return x[1]" => "an index needs a value of an exact type, x gives Any", "return p == p" => "`==` needs a value of an exact type, p gives Paint",
-                                     "x[1] = 2" => "an index needs a value of an exact type, x gives Any", "return x < p" => "`<` needs a value of an exact type, x gives Any")
+                                     "x[1] = 2" => "an index needs a value of an exact type, x gives Any", "return x < p" => "`<` needs a value of an exact type, x gives Any",
+                                     "return isless(1, x)" => "isless needs a value of an exact type, x gives Any")
             @test find_check_errors(stack * methods * "abstract type Paint end\nfunction f(x, p::Paint)\n $statement\nend") ==
                   Dict("f(Any, Paint)" => [(2, "$message; test it with `isa` first")])
         end
@@ -674,7 +675,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "for y in 1:true\n end" => "`for` needs Int, the value gives Bool", "while x\n end" => "`while` needs Bool, x gives Int",
                 "y = x && true" => "`&&` needs Bool, x gives Int", "y = x + UInt8(1)" => "`+` needs two numbers of one type, it gets Int and UInt8",
                 "y = \"a\" < \"b\"" => "`<` needs two numbers of one type, it gets String and String",
-                "y = v == [1.0]" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Vector{Int} and Vector{Float64}",
+                "y = v == [1.0]" => "`==` needs two arrays of one type, it gets Vector{Int} and Vector{Float64}",
                 "y = 1.0 == x" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Float64 and Int",
                 "y = \"a\" << 1" => "`<<` needs a whole number, it gets String", "y = x << UInt8(1)" => "`<<` needs Int, UInt8 gives UInt8",
                 "y = Int(\"1\")" => "Int needs a number or a character, the value gives String", "y = String(copy(v))" => "String needs Vector{UInt8}, copy gives Vector{Int}",
@@ -692,11 +693,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "\"ab\"[1] = 'c'" => "the characters of a text can not change; make a new text",
                 "y = Char(\"a\")" => "Char needs a number or a character, the value gives String",
                 "y = :a < :b" => "`<` needs two numbers of one type, it gets Symbol and Symbol",
-                "y = sqrt(1.0, 2.0)" => "`sqrt` needs 1 values", "y = div(x)" => "`div` needs 2 values", "y = length(v, v)" => "`length` needs 1 values", "y = Int32(x, x)" => "`Int32` needs 1 values",
+                "y = sqrt(1.0, 2.0)" => "`sqrt` needs 1 value", "y = div(x)" => "`div` needs 2 values", "y = length(v, v)" => "`length` needs 1 value", "y = Int32(x, x)" => "`Int32` needs 1 value",
                 "y = round(Int, 1.0, 1.0)" => "`round` needs 1 or 2 values, as in `round(x)` and `round(Int, x)`", "y = length(v; is_deep = true)" => "`length` takes a keyword only with a method of the program",
                 "y = String(UInt8[])" => "write `String(copy(bytes))`, because `String(bytes)` empties the array in Julia", "y = Bool(x)" => "`Bool(x)` of a number is not in the language; write `x != 0`",
                 "y = v[1, 2]" => "an array and a text have one index", "y = v[]" => "an array and a text have one index", "v[1, 2] = 3" => "an array and a text have one index",
-                "y = push!(v, 1)" => "push! gives no value", "y = isless(\"a\", \"b\")" => "there is no method isless(String, String) for the order of two values; write `Base.isless`",
+                "y = push!(v, 1)" => "push! gives no value", "y = isless(\"a\", \"b\")" => "`isless` needs two numbers of one type, two characters or two Bool, it gets String and String",
+                "y = isless(s)" => "`isless` needs 2 values",
                 "y = s + s" => "`+` needs two numbers of one type, it gets State and State", "y = s[1]" => "an index needs an array or a text, s gives State",
                 "s[1] = 2" => "an index needs an array or a text, s gives State", "y = length(s)" => "length needs an array, s gives State",
                 "y = s < s" => "there is no method isless(State, State) for the order of two values; write `Base.isless`", "y = [s] < [s]" => "`<` needs two numbers of one type, it gets Vector{State} and Vector{State}",

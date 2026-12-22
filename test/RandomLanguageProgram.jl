@@ -483,7 +483,7 @@ function make_value(generator, variables, type, depth)
     return choose(generator, choices)()
 end
 
-"Add comparisons of two arrays, of two structs, and of a struct with another value, and the order of two values with `isless`."
+"Add comparisons of two arrays, of two structs, of an array or a struct with another value, and the order of two values with `isless`."
 function add_comparisons!(choices, generator, part)
     check(type, other) = can_be_same(generator, type, other)
     function add(left, right)
@@ -491,7 +491,7 @@ function add_comparisons!(choices, generator, part)
         isempty(operators) || append!(choices, fill(() -> write_call(choose(generator, operators), [part(left), part(right)]), 2))
     end
     array = choose(generator, filter(is_array, generator.types))
-    add(array, array)
+    add(array, has_chance(generator, 0.8) ? array : choose(generator, generator.types))
     if !isempty(generator.structs)
         type = choose(generator, generator.structs).name
         add(type, has_chance(generator, 0.8) ? type : choose(generator, generator.types))
@@ -502,13 +502,16 @@ end
 
 """
 Whether two values without an own `==` are the same in each system. The bits of a `NaN` are not the same in each compiler (decision 9), so two structs with a
-float in them are not compared. Two arrays compare their elements, which can have an own `==`.
+float in them are not compared. Two arrays compare their elements, which can have an own `==`. The language refuses `==` of two types of numbers.
 """
 function can_be_same(generator, type, other)
     if is_array(type) && is_array(other)
         return type == other && can_compare((one, two) -> can_be_same(generator, one, two), generator, "==", get_element(type), get_element(other))
     end
-    find_struct_of(generator, type) === nothing && find_struct_of(generator, other) === nothing && return type == other
+    if find_struct_of(generator, type) === nothing && find_struct_of(generator, other) === nothing
+        is_number(name) = name in NUMBER_TYPES || name in FLOAT_TYPES || name == "Bool"
+        return type == other || !(is_number(type) && is_number(other))
+    end
     return type != other || !holds_float(generator, type)
 end
 

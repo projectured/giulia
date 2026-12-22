@@ -90,8 +90,8 @@ const LESS_BOOL_BODY = "return !a && b"
 # `isless` orders all floats: `-0.0` stands before `0.0`, and `NaN` behind each other one.
 const LESS_FLOATS_BODY = "if a != a || b != b\nreturn a == a\nelseif a == b\nreturn 1.0 / Float64(a) < 1.0 / Float64(b)\nend\nreturn a < b"
 
-function get_language_body(names::TextTable, name::Int, type::Int)
-    if name == NAME_EQUAL && is_vector_type(names, type)
+function get_language_body(names::TextTable, name::Int, type::Int, other::Int)
+    if name == NAME_EQUAL && is_vector_type(names, type) && is_vector_type(names, other)
         return EQUAL_ARRAYS_BODY
     elseif name == NAME_EQUAL
         return EQUAL_VALUES_BODY
@@ -119,7 +119,7 @@ function make_language_tree(program::Program, slot::Int)
     call = get_inner_slot(names, slot)
     name = find_function_name(program, call)
     types = get_slot_types(names, call)
-    tree = read_source(program, combine_texts(["function compare(a::Int, b::Int)\n", get_language_body(names, name, types[1]), "\nend"]))
+    tree = read_source(program, combine_texts(["function compare(a::Int, b::Int)\n", get_language_body(names, name, types[1], types[2]), "\nend"]))
     arguments = tree.children[1].children
     for index in 1:length(arguments)
         arguments[index].children[1].name = types[index]

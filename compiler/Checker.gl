@@ -1745,8 +1745,11 @@ function find_equality_type!(checker::FunctionChecker, node::Node, left::Int, ri
     elseif right != 0 && is_open_type(checker.program, right)
         add_open_value_error!(checker, node.children[2], right, describe_operator(checker, node))
     elseif left != 0 && right != 0 && !(left == right && is_basic_type(left)) && !(is_address_type(names, left) && is_address_type(names, right))
-        add_check_error!(checker, node, combine_texts([describe_operator(checker, node), " needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets ",
-            get_text(names, left), " and ", get_text(names, right)]))
+        needed = " needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets "
+        if is_vector_type(names, left) && is_vector_type(names, right)
+            needed = " needs two arrays of one type, it gets "
+        end
+        add_check_error!(checker, node, combine_texts([describe_operator(checker, node), needed, get_text(names, left), " and ", get_text(names, right)]))
     end
     return NAME_BOOL
 end
@@ -2016,10 +2019,19 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
     type = find_method_type!(checker, node, node.name, types)
     if type != NO_METHOD
         return type
-    elseif node.name == NAME_ISLESS
-        if !has_number(types, 0)
+    elseif node.name == NAME_ISLESS && length(types) == 2
+        if has_number(types, 0)
+            return NAME_BOOL
+        elseif is_own
             add_check_error!(checker, node, combine_texts(["there is no method ", get_text(program.names, get_slot!(program.names, node.name, types)),
                 " for the order of two values; write `Base.isless`"]))
+        elseif is_open_type(program, types[1])
+            add_open_value_error!(checker, node.children[1], types[1], name)
+        elseif is_open_type(program, types[2])
+            add_open_value_error!(checker, node.children[2], types[2], name)
+        else
+            add_check_error!(checker, node, combine_texts(["`isless` needs two numbers of one type, two characters or two Bool, it gets ",
+                get_text(program.names, types[1]), " and ", get_text(program.names, types[2])]))
         end
         return NAME_BOOL
     end
@@ -2033,7 +2045,11 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
             return 0
         end
     elseif count != length(types)
-        add_check_error!(checker, node, combine_texts(["`", name, "` needs ", make_number_text(count), " values"]))
+        needed = " values"
+        if count == 1
+            needed = " value"
+        end
+        add_check_error!(checker, node, combine_texts(["`", name, "` needs ", make_number_text(count), needed]))
         return 0
     end
     if node.name <= LAST_TYPE
