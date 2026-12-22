@@ -36,7 +36,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the 41 files, and says which 13 need the setting `copy limit=0`. These tests say which
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the 44 files, and says which 13 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
@@ -215,12 +215,13 @@ what it printed, and each other one names the file with what it printed. The sec
 | `collect` | 300 commands: a server that deletes gives the answers of one that keeps all | `collect`, the store |
 | `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia | the server in the language, the interface of the store in the compiler |
 | `store` | 300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
+| `small-merges` | 60 steps: edits, merges of single functions and full merges give what a plain model says, with a slow search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects between the commands gives the same answers | the graph of each definition, `merge --only`, `collect` |
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
-| `instances` | 15 requests to an instance, with edits by code, edits by the agent with `update`, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome and the value are those of the REPL of Julia, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
+| `instances` | 15 requests to an instance, with edits by code, edits by the agent with `update`, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome and the value are those of the REPL of Julia, where a call that stops because only Julia finds a winner counts as a `no_winner`, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
 | `kills` | about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on. 8 rounds reach nearly each call | the messages between the server and a holder, the end of a request |
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
-| `language` | 20 programs give the results of stock Julia | the checker, the machine code |
+| `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference | the checker, the machine code, the selection of a method |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
 | `questions` | 150 edits, of which some make and break cycles of calls, some change a field of an argument and some give a method a declaration: each kept answer is equal to a new one | the questions of the compiler, what an answer reads, the facts of a method |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
@@ -281,7 +282,7 @@ its kind, its limit, its step and its record.
 - An `exact` row has a number that the same commit gives again: the instructions of a request or of a run, a count, a size in bytes. The counter
   [ProcessCounts.c](../../measure/ProcessCounts.c) counts the instructions of the server and of each process under it. An exact run gives
   the server and each executable fixed addresses, because some work costs more with some addresses, such as a call that selects its method
-  when the program runs. It runs three groups at a time, because other work does not change a count of instructions.
+  when the program runs. It does six parts of the groups at a time, because other work does not change a count of instructions.
 - A `time` row has a time, a ratio of times, or a memory that depends on the moment of the look. Other work on the machine changes it, so it has
   only a limit.
 
@@ -294,18 +295,21 @@ its kind, its limit, its step and its record.
 | `... record <measure>... --reason <text>` | the same for a worse value, or the reason of a row of a time; a worse record needs the word of the owner |
 | `julia --project test/run-measures.jl record --new` | the record of each exact row that has none, such as a new row |
 
-The instructions of a request are the least of its runs, and a time is the median. A request runs in a copy of the holder of the branch, and the
-copy pays for a search for free memory when the holder took nearly 256 MB since its last search. So an exact run moves the
-holder on with three edits of 125 functions before each run of a request, and the least is its cost without a search.
+The instructions of a request are the least of its runs, and a time is the median. The server still works after an answer: the process of a request ends,
+and a holder searches for free memory after 100 ms without a request. So an exact run waits before each counted request until the server is quiet.
+
+The first edit of a program with 10,000 functions needs up to 19 s of processor time. So the parts that do not measure this edit start with a copy of one store that
+has the program. Their holder loads the program from the store.
 
 `--only <group>` runs one group, such as `cycles`, `git` or `executables`; the help of the command names each group. The group `programs`
 builds each program of [measure/](../../measure/) and gives the cost of a round: that of a run with 2R rounds, less that of a run with R rounds,
 divided by R. A run of the times also runs each program in stock Julia, and compares the processor time and the memory of the two systems.
 [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl) checks that each program writes the same number in both systems. The group `disk` gives
 the bytes of the seed in git, of `giulia`, of the small run process in it, and of a store after a fixed list of edits: the pages of its database
-and its code files, without the log of SQLite. Three groups give only times, so `exact` leaves them out: `idle-server`, the processor time of a
-server in 60 s without a request; `clone`, the first start of a clone from the seed; and `work`, all test files in 8 processes and a build of the
-server into an empty folder. Run the command in a job with 8 cores. The server splits a compile among the processors that
+and its code files, without the log of SQLite. Five groups give only times, so `exact` leaves them out: `server-memory`, the
+memory of the server between two requests; `idle-server`, the processor time of a server in 60 s without a request; `clone`, the first start of a
+clone from the seed; `long-chain`, the longest chain of calls that the compiler checks; and `work`, all test files in 8 processes and a build of
+the server into an empty folder. Run the command in a job with 8 cores. The server splits a compile among the processors that
 it can use, and each more compile process counts more instructions. So `exact` gives each server 8 processors, and stops when the job has fewer.
 The group `work` runs the test files, so its job needs 24 GB. Each result goes into the history
 `~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions
@@ -318,7 +322,7 @@ or when a measure finds a fault in the work of the server, such as a rename that
 The exact run is the guard of the numbers before a land, as the test files are the guard of the results
 ([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
 
-1. Run `julia --project test/run-measures.jl exact` in a job with 8 cores. It takes about 90 s.
+1. Run `julia --project test/run-measures.jl exact` in a job with 8 cores. It takes about one minute.
 2. If a value is better than its record by more than the step, write the new record: `run-measures.jl record <measure>`. Then the gain stays.
 3. If a value is worse than its record by more than the step, correct the change. If the loss is the price of the change, ask the owner. With
    the word of the owner, write `record <measure> --reason <text>`.

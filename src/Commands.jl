@@ -74,6 +74,10 @@ const USAGE = """
                                                 bring the edits of one branch into another one; for a definition
                                                 that both changed, the input after `-` has the one that holds, and
                                                 a thing in the command is removed
+      giulia merge <from> <into> [<thing>...] --only <definition>... [-]
+                                                bring only the edits of these definitions; a function comes with its
+                                                methods, a struct with its fields and methods, and a group with all
+                                                that is in it; a later merge knows what came
       giulia save <branch> <folder>             write the program into a folder of a git repository: a file for each
                                                 group, and the files `numbers` and `hash`
       giulia load <folder> <branch> [<commit>]  let a branch have the program of a commit of git, which is HEAD when the
@@ -122,6 +126,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language takes --safety"))
     command == "explain" && "--facts" in parameters &&
         throw(RequestException("only the server in the language takes --facts"))
+    command == "merge" && "--only" in parameters &&
+        throw(RequestException("only the server in the language takes --only"))
     command == "test" && "--again" in parameters &&
         throw(RequestException("only the server in the language takes --again"))
     if command == "branch" && length(parameters) == 2
@@ -316,7 +322,7 @@ end
 
 """
 The errors in a program, and the number of the other functions that can not run because of them. The warnings of the functions follow when there
-are some.
+are some. A slot that the compiler makes, such as `boxed f(T)` behind a call with values of open types, is no function of the program, so it does not count.
 """
 function describe_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
@@ -392,7 +398,8 @@ function describe_changes(before::CheckedProgram, after::CheckedProgram, edited:
         get(after.checks, slot, get(before.checks, slot, nothing)) isa FunctionCheck || return (; slot, change)
         result = results[slot]
         result.old == result.new && return (; slot, change, result)
-        callers = filter(caller -> haskey(after.checks, caller), union(old_callers[slot], new_callers[slot]))
+        # A function that selects the method when it runs calls it only through slots that the compiler makes, so it is no direct caller.
+        callers = filter(caller -> haskey(after.checks, caller) && !is_selection_slot(caller), union(old_callers[slot], new_callers[slot]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
     end
 end

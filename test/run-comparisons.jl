@@ -13,7 +13,8 @@
 #   collect    300 commands: a server that deletes gives the answers of a server that keeps all
 #   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
-#   language   20 programs that use the whole language give the results of stock Julia
+#   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
+#              of stock Julia gives
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
 #   questions  150 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
@@ -26,6 +27,9 @@
 #   servers    300 commands: the server in the language gives the answers of the server in Julia
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
 #   instances  15 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
+#   small-merges 60 steps in the server in the language: edits, merges of single functions and full merges give what a plain model says, with a slow
+#              search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects
+#              gives the same answers
 #   kills      about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or
 #              nothing of it, one process at most did the request, and the server goes on
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
@@ -63,6 +67,7 @@ const COMPARISONS = Dict(
     "servers" => (; helper = "ServerComparison", short = 8, night = 400, compare = random -> compare_servers(random, 300)),
     "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
     "store" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true)),
+    "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
     "exchange" => (; helper = "ExchangeComparison", short = 32, night = 1100, compare = random -> compare_exchanges(random, 60)),
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),

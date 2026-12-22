@@ -5,7 +5,7 @@
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
 state of 2026-12-22, 16:35. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 48 are done and on `main`, and 101 are open. The port of the editor is a
+The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 49 are done and on `main`, and 100 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 9 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -23,14 +23,17 @@ Nobody works on these steps, and they wait for no other step:
 | --- | --- |
 | part 2 of the converter, which puts each definition of the editor that Giulia accepts into a store. Part 1, the report, is done: Giulia accepts 16.1 % of the methods of the editor today | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
+| the edits of a program with selections in the real server, and the limits of the selection, which are parts 6.3 and 6.4 | [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
+| the text of the type parameters, such as `struct Box{T}` and `where`: part 1 of step 4 | [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 4 |
+| plain tuples, which are part 6.1 | [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md), step 2 |
+| the open uses of a field: `x.a` where only the run knows the type of `x` | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md), step 2 |
 | calls with keywords that select their method when the program runs, and `invoke` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 3 |
 | two kinds of numbers in one operation, such as `1.5 + 1`, and a number that converts at a place with a type | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
-Three steps wait only for the land of the branch `open-types-proof`: part 1 of the type parameters, the plain tuples, which are part 6.1 of step 2 of
-plan A, and the open uses of a field, which are step 2 of plan D. The scoped values, part 2 of step 4 of plan C, wait only for part 2 of the closures.
+The scoped values, part 2 of step 4 of plan C, wait only for part 2 of the closures.
 
 ## How to read the pictures
 
@@ -133,11 +136,10 @@ those of `main`.
 
 | Branch | Step | State |
 | --- | --- | --- |
-| `open-types-proof` | B2, part 6 | The random programs of the language and the programs with tests have open types. The merge with `main` is in work, and its comparisons run. The owner decided on 2026-12-22 that the branch lands without the rows of the real server and the limits, which are parts 6.3 and 6.4. They come later, on a branch of their own. |
-| `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, is done on top of `open-types-proof`, and lands after it. Part 3 is next: variables that closures share, and local functions. |
+| `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, is done on the branch. Part 3 is next: variables that closures share, and local functions. |
 | `weak-references` | C4 | Part 1 of 5 is started: `WeakRef(x)` and `@noinline`. |
 | `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is started. |
-| `loop-measure`, `facts` | Facts 4 | Done: a condition calls only methods that end, and a method in a cycle of calls, or a `while`, declares a measure. The owner approved the land, which waits for `open-types-proof`. |
+| `loop-measure`, `facts` | Facts 4 | Done: a condition calls only methods that end, and a method in a cycle of calls, or a `while`, declares a measure. The owner approved the land. |
 | `facts` | Facts 5 | In work: a method has the same result each time. Parts 1 to 3 of 4 are done. |
 | `own-operations` | Operations 2 | In work: a program writes methods of the functions and operators of the language for its own structs, such as `c[]` and an own `==`. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
@@ -147,7 +149,7 @@ those of `main`.
 | `output-of-a-test` | Print 1 | Done: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |
 | `result-key` | Results 3 | Done: the key of a test result holds no processor, and a rule covers the C functions that take or give a float. |
 | `two-kinds-of-tables` | New version 1 | In work: the tables that never change, and the tables that the system computes again. The plan says how the step is built, in three parts. |
-| `small-merge-next` | Small merge 2 | Done: `giulia merge alice main --only wrap`, with an origin for each definition. The last tests run before the land. |
+| `small-merge-answer` | Small merge 3 | Started: the answer names what is missing, and the options `--with-used`, `--replace` and `--known`. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
 | `night-run` | Short tests 6 | Built: GitHub runs the random comparisons and the faults each night. Its proof, a planted fault that the run must find, is open. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `stopped-request`, `answer-before-store` | no step | Built: two faults that stop a request, after which the store refuses each later edit. The converter of the editor found them. |

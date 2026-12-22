@@ -105,7 +105,7 @@ function find_passed_program(store::Store, number::Int, bound::BoundProgram, tes
     bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
     first_number = take_number!(statement)
     statement = prepare_query!(store, QUERY_ANCESTORS, "WITH RECURSIVE ancestors(number) AS (
-        SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number)
+        SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number WHERE origins.definition = 0)
         SELECT number FROM ancestors WHERE number >= ? AND number < ? ORDER BY number DESC")
     bind_number!(statement, 1, number)
     bind_number!(statement, 2, first_number)
@@ -461,7 +461,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, 0)
         end
     end
-    type_names = TypeNames(Int[], String[])
+    type_names = SlotNames(Int[], String[])
     functions = Int[]
     types = Int[]
     is_listed = make_number_map()
@@ -550,7 +550,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             end
         end
     end
-    append_type_names!(bytes, type_names)
+    append_slot_names!(bytes, type_names)
 end
 
 # The number of the slot `type X` of a type. The 8 bytes before a value of an open type hold it.

@@ -346,11 +346,11 @@ function get_argument_name(names::TextTable, argument::Node, place::Int)
     return get_number!(names, combine_texts(["argument ", make_number_text(place)]))
 end
 
-# A made function with the arguments and statements of a made tree, which ends with a call of the method `tree`: `return` when the method gives
-# a value, and the call alone when it gives none.
+# A made function with the arguments and statements of a made tree, which ends with a call of the method `tree`: `return` when the text of the
+# method has a result, and the call alone when it has none. The name `nothing` of the `return` says that the call can give no value.
 function make_made_function(tree::Node, arguments::Vector{Node}, statements::Vector{Node}, call::Node)
     if tree.children[2].kind != NODE_NONE || has_result(tree.children[3])
-        push!(statements, make_node(NODE_RETURN, 0, [call]))
+        push!(statements, make_node(NODE_RETURN, NAME_NOTHING, [call]))
     else
         push!(statements, call)
     end

@@ -53,6 +53,11 @@ program, and the first request of a branch checks its program again.
 When a kept answer differs from a new one, look at the record of the answer first: an answer must read each input through a question, so that
 its record names the input ([questions.md](../package/compiler/questions.md)).
 
+When the compiler stops with a reason such as `the index 1 is outside, the number of elements is 0`, or with the signal 11, the reason has no
+place, because the compiler runs as machine code. Give the same definitions to `Giulia.CompilerInJulia`: it is the same source in Julia, so it
+throws a `BoundsError` with the lines of the compiler. A fault that only a kept program has needs the two programs of the edit: set the first
+one, ask its answers, then set the second one and call `update_program!`.
+
 ## A fault of the memory of a run
 
 The tests run each run process with three settings that find such a fault early ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)):
