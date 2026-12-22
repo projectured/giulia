@@ -283,6 +283,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 path = joinpath(folder, "count-kinds")
                 @test first(send("build", "main", "count_kinds(Vector{String})", path)) == 0
                 @test run(ignorestatus(`$path one`)).exitcode == 11
+                # The call has code of its own in an executable, and `collect` keeps it too.
+                @test first(send("collect")) == 0
+                code, answer = send("build", "main", "count_kinds(Vector{String})", path)
+                @test code == 0 && read_number_field(answer, "compiled") == 0
             end
         end
     end

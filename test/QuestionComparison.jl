@@ -103,12 +103,14 @@ function collect_answers(questions)
         is_current = Compiler.get_question_state(program, number) == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
         answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, reads)))
         append!(waiting, reads)
-        question.kind == Compiler.ASK_CODE || continue
+        question.kind in (Compiler.ASK_CODE, Compiler.ASK_DIRECT_CODE) || continue
         for slot in Compiler.read_code(program, answer).slots
             Giulia.is_c_slot(program.names.texts[slot]) && continue
-            called = Compiler.get_question!(program, Compiler.ASK_CODE, slot)
-            Compiler.find_answer!(program, called)
-            push!(waiting, called)
+            for kind in (startswith(program.names.texts[slot], "select ") ? (Compiler.ASK_CODE, Compiler.ASK_DIRECT_CODE) : (Compiler.ASK_CODE,))
+                called = Compiler.get_question!(program, kind, slot)
+                Compiler.find_answer!(program, called)
+                push!(waiting, called)
+            end
         end
     end
     return answers

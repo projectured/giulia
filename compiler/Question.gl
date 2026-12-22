@@ -38,7 +38,8 @@ const ASK_GROUP_CALLS = 31                   # the calls of each method of a gro
 const ASK_ENDS = 32                          # the fact that each call of the method in a slot ends
 const ASK_SAME_RESULT = 33                   # the fact that the method in a slot gives the same result each time
 const ASK_THROWS_NOTHING = 34                # the fact that no exception leaves the method in a slot, and the types of those that can
-const KIND_COUNT = 34
+const ASK_DIRECT_CODE = 35                   # as `ASK_CODE` of a slot `select f(T)`, for a run that records no selection: it calls the methods itself
+const KIND_COUNT = 35
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -784,7 +785,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING
+           kind >= ASK_ENDS && kind <= ASK_DIRECT_CODE
         return 3
     end
     return 1
@@ -894,6 +895,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_caller(program, name)
     elseif kind == ASK_TRACED_CODE
         return compute_traced_code(program, name)
+    elseif kind == ASK_DIRECT_CODE
+        return compute_direct_code(program, name)
     elseif kind == ASK_COMPILER_PARTS
         return compute_compiler_parts(program, name)
     elseif kind == ASK_NAME_ROLE

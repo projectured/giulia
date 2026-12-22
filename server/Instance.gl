@@ -1049,7 +1049,7 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     for index in 2:length(code.slots)
         push!(used, code.slots[index])
     end
-    reached = find_reached_slots(program, used)
+    reached = find_reached_slots(program, ASK_CODE, used)
     use = use_code!(program, reached, String[])
     if use.fault != ""
         error(use.fault)

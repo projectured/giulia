@@ -18,7 +18,7 @@ function compute_selection_code(program::Program, slot::Int)
     if has_slot_start(names, slot, METHODS_SLOT_START) || has_slot_start(names, slot, HAS_SLOT_START)
         return compute_methods_block(program, slot)
     elseif has_slot_start(names, slot, SELECT_SLOT_START)
-        return compute_select_code(program, slot, false)
+        return compute_select_code(program, slot, false, false)
     end
     return compute_entry_code(program, slot, false)
 end
@@ -26,9 +26,17 @@ end
 # The code of `select f(T)`, `open f(M)` or `boxed f(M)` for a traced run.
 function compute_traced_selection_code(program::Program, slot::Int)
     if has_slot_start(program.names, slot, SELECT_SLOT_START)
-        return compute_select_code(program, slot, true)
+        return compute_select_code(program, slot, true, false)
     end
     return compute_entry_code(program, slot, true)
+end
+
+# The code of `select f(T)` for a run that records no selection, such as that of an executable. It calls the methods itself, and asks the run process only for
+# the types that it does not test. A test needs the code of `ASK_CODE`: its record names the method of each list of types, so that a new method runs again
+# only the tests whose selection it changes.
+function compute_direct_code(program::Program, slot::Int)
+    requires(has_slot_start(program.names, slot, SELECT_SLOT_START))
+    return compute_select_code(program, slot, false, true)
 end
 
 # A checker without a tree. Its `called_slots` give the numbers of the slots in the text.
@@ -100,8 +108,8 @@ function write_pointer_arguments(count::Int)
 end
 
 # The code of `select f(T)`. The run process gives the entry of the method that wins for the types of the values: the type in a value of an
-# open type, and the type of the call at each other place.
-function compute_select_code(program::Program, slot::Int, is_traced::Bool)
+# open type, and the type of the call at each other place. Direct code first tests the types for which the compiler knows the method.
+function compute_select_code(program::Program, slot::Int, is_traced::Bool, is_direct::Bool)
     names = program.names
     result = find_known_result_type(program, slot)
     if result == 0
@@ -114,7 +122,6 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
         return ""
     end
     writer = make_slot_writer(checker, is_traced)
-    methods = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
     llvm_result = get_result_type(checker, result)
     pointers = String[]
     for type in types
@@ -125,9 +132,20 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
         write_call_record!(writer, pointers, llvm_result)
         add_line!(writer, ["store volatile i64 ", make_number_text(SELECTION_NODE), ", ptr %node"])
     end
-    write_slot_mark!(writer)
+    # The memory for the types lies in the start block, so LLVM knows its place in the frame.
     count = make_number_text(length(types))
     keys = add_value!(writer, ["alloca [", count, " x i64]"])
+    callers = String[]
+    if is_direct
+        direct = find_direct_calls(program, call)
+        callers = write_direct_calls!(writer, call, direct, result)
+        if direct.last_method != 0
+            return write_slot_module(program, slot, checker, writer, llvm_result, pointers, callers, is_traced)
+        end
+    else
+        write_slot_mark!(writer)
+    end
+    methods = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
     for index in 1:length(types)
         type = ""
         if is_open_type(program, types[index])
@@ -165,7 +183,221 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
         write_call_end!(writer)
         add_line!(writer, ["ret ", llvm_result, " ", value])
     end
-    return write_slot_module(program, slot, checker, writer, llvm_result, pointers, [""], is_traced)
+    return write_slot_module(program, slot, checker, writer, llvm_result, pointers, callers, is_traced)
+end
+
+# ---------------------------------------------------------------------------------------------------------------------------- direct calls
+
+# Direct code tests at most this many lists of types. With more, it asks the run process for each call.
+const DIRECT_CALL_LIMIT = 32
+
+# The calls of the methods in direct code. A slot `f(M)` of `slots` has an exact type at each place where the code compares the type of the value, and the
+# type of the call at each other place. The method at the same place of `methods` wins for all values of the slot, so the order of the slots changes nothing.
+struct DirectCalls
+    slots::Vector{Int}
+    methods::Vector{Int}
+    last_method::Int                         # the method that wins for all values that the slots leave, or 0 when the run process selects it
+end
+
+function find_direct_calls(program::Program, call::Int)
+    names = program.names
+    types = get_slot_types(names, call)
+    name = find_function_name(program, call)
+    possible = find_possible_methods(program, call)
+    if length(possible) > DIRECT_CALL_LIMIT
+        return DirectCalls(Int[], Int[], 0)
+    end
+    slots = Int[]
+    methods = Int[]
+    covered = Int[]                          # the methods that take no value beside those of the slots
+    for method in possible
+        method_types = get_slot_types(names, method)
+        lists = list_tested_types(program, types, method_types)
+        is_covered = length(lists) > 0
+        for index in 1:length(types)
+            is_covered = is_covered && (is_subtype(program, types[index], method_types[index]) || is_union_of_exact_types(program, method_types[index]))
+        end
+        for list in lists
+            slot = get_slot!(names, name, list)
+            if !has_number(slots, slot)
+                winner = 0
+                if slot != call
+                    winner = find_sure_method(program, slot, Int[])
+                end
+                if winner == 0
+                    is_covered = false
+                else
+                    push!(slots, slot)
+                    push!(methods, winner)
+                end
+            end
+        end
+        if is_covered
+            push!(covered, method)
+        end
+    end
+    if length(slots) > DIRECT_CALL_LIMIT
+        return DirectCalls(Int[], Int[], 0)
+    end
+    return DirectCalls(slots, methods, find_sure_method(program, call, covered))
+end
+
+# The lists of the types that direct code tests for a method: at each place the type of the call when the method takes each value there, and otherwise each
+# exact type that the method names there. There is no list when the method names an abstract type at another place, whose exact types the code does not
+# know, and when the lists are more than the code tests.
+function list_tested_types(program::Program, types::Vector{Int}, method_types::Vector{Int})
+    lists = Vector{Int}[]
+    push!(lists, Int[])
+    for index in 1:length(types)
+        tested = Int[]
+        if is_subtype(program, types[index], method_types[index])
+            push!(tested, types[index])
+        else
+            for member in list_members(program.names, method_types[index])
+                if !is_open_type(program, member) && is_subtype(program, member, types[index])
+                    push!(tested, member)
+                end
+            end
+        end
+        grown = Vector{Int}[]
+        if length(lists) * length(tested) <= DIRECT_CALL_LIMIT
+            for list in lists
+                for type in tested
+                    longer = copy(list)
+                    push!(longer, type)
+                    push!(grown, longer)
+                end
+            end
+        end
+        lists = grown
+    end
+    return lists
+end
+
+# Whether a type is an exact type or a union of exact types.
+function is_union_of_exact_types(program::Program, type::Int)
+    for member in list_members(program.names, type)
+        if is_open_type(program, member)
+            return false
+        end
+    end
+    return true
+end
+
+# The method that wins for each list of exact types that values of the types of a slot can have, or 0 when the values decide. It takes all of them, and it
+# accepts fewer types than each other method that takes some of them. The methods of `covered` do not count, because the values that they take are no values
+# of the slot any more.
+function find_sure_method(program::Program, slot::Int, covered::Vector{Int})
+    types = get_slot_types(program.names, slot)
+    methods = find_possible_methods(program, slot)
+    for method in methods
+        wins = !has_number(covered, method) && fits_types(program, types, get_slot_types(program.names, method))
+        for other in methods
+            wins = wins && (other == method || has_number(covered, other) || accepts_fewer_types(program, method, other))
+        end
+        if wins
+            return method
+        end
+    end
+    return 0
+end
+
+# Write the calls of the methods, each one after the test of its types. The code after the last test is for the values that no test takes. Return the callers
+# of the methods, which are the first called slots.
+function write_direct_calls!(writer::LlvmWriter, call::Int, direct::DirectCalls, result::Int)
+    requires(length(writer.checker.called_slots) == 0)
+    checker = writer.checker
+    names = checker.program.names
+    methods = copy(direct.methods)
+    if direct.last_method != 0
+        push!(methods, direct.last_method)
+    end
+    callers = String[]
+    for method in methods
+        if add_slot!(checker, method) > length(callers)
+            push!(callers, write_direct_caller(checker, method))
+        end
+    end
+    types = get_slot_types(names, call)
+    for place in 1:length(direct.slots)
+        fits = "true"
+        tested = get_slot_types(names, direct.slots[place])
+        for index in 1:length(types)
+            if tested[index] != types[index]
+                header = add_value!(writer, ["getelementptr i8, ptr %a", make_number_text(index), ", i64 -8"])
+                word = add_value!(writer, ["load i64, ptr ", header])
+                type = add_value!(writer, ["and i64 ", word, ", 4294967295"])
+                is_type = add_value!(writer, ["icmp eq i64 ", type, ", \$", make_number_text(add_slot!(checker, get_type_slot(names, tested[index])))])
+                fits = add_value!(writer, ["and i1 ", fits, ", ", is_type])
+            end
+        end
+        number = make_label_number!(writer)
+        add_line!(writer, ["br i1 ", fits, ", label %call", number, ", label %next", number])
+        add_label!(writer, "call", number)
+        write_direct_call!(writer, direct.methods[place], result)
+        add_label!(writer, "next", number)
+    end
+    if direct.last_method != 0
+        write_direct_call!(writer, direct.last_method, result)
+    end
+    return callers
+end
+
+# Write the call of a method with the values of its types, and the end of the code with its result. Each argument of the code is a pointer: a value of an open
+# type or of a pointer type is itself, and each other value is in a box.
+function write_direct_call!(writer::LlvmWriter, method::Int, result::Int)
+    checker = writer.checker
+    program = checker.program
+    types = get_slot_types(program.names, method)
+    method_result = find_known_result_type(program, method)
+    if !can_have_call(checker, types, method_result)
+        add_line!(writer, ["unreachable"])
+        return
+    end
+    arguments = UInt8[]
+    for index in 1:length(types)
+        value = write_unbox!(writer, combine_texts(["%a", make_number_text(index)]), types[index])
+        append_text!(arguments, combine_texts([", ", get_llvm_type!(checker, types[index]), " ", value]))
+    end
+    given = get_result_type(checker, method_result)
+    text = combine_texts([given, " @f\$", make_number_text(add_slot!(checker, method)), "(ptr %table", make_text(arguments), ")"])
+    if !has_data(checker, result)
+        add_line!(writer, ["call ", text])
+        add_line!(writer, ["ret void"])
+    elseif method_result == NAME_NOTHING
+        # The call has a value, so a method without one never comes back.
+        add_line!(writer, ["call ", text])
+        add_line!(writer, ["unreachable"])
+    else
+        value = "zeroinitializer"
+        if given == "void"
+            add_line!(writer, ["call ", text])
+        else
+            value = add_value!(writer, ["call ", text])
+        end
+        add_line!(writer, ["ret ", get_llvm_type!(checker, result), " ", write_converted!(writer, value, method_result, result)])
+    end
+    return
+end
+
+# The caller of a method of direct code, for a method that is too large for a copy, or "" for a method that no value can call.
+function write_direct_caller(checker::FunctionChecker, method::Int)
+    method_result = find_known_result_type(checker.program, method)
+    if !can_have_call(checker, get_slot_types(checker.program.names, method), method_result)
+        return ""
+    end
+    result = get_result_type(checker, method_result)
+    number = combine_texts(["\$", make_number_text(add_slot!(checker, method))])
+    llvm_types = String[]
+    for type in get_slot_types(checker.program.names, method)
+        push!(llvm_types, get_llvm_type!(checker, type))
+    end
+    call = UInt8[]
+    append_text!(call, combine_texts([result, " %f(ptr %table"]))
+    append_arguments!(call, llvm_types)
+    append_text!(call, ")")
+    entry = combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", number, "\n  %f = load ptr, ptr %e\n"])
+    return write_caller_function(result, number, llvm_types, entry, make_text(call))
 end
 
 # Tell the machine the end of the call, in traced code.

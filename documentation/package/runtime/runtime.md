@@ -95,7 +95,8 @@ address of the block of `methods` of the call and the type at each place, and it
 process reads the block that the compiler wrote: a method fits when it accepts the type at each place, and the method wins that accepts fewer
 types than each other one that fits ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When no method fits, or two fit without a winner, the run stops with a reason that
 names the call and the methods. Without a winner, these are the first two methods that fit and that no other method that fits beats, as
-the compiler names them for exact types. A run process that prints for the person itself keeps these names beside its table, as the program shows them
+the compiler names them for exact types. The code of an executable asks for a selection only when its own tests of the types find no method
+([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
 
 `===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type.

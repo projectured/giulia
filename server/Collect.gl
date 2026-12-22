@@ -110,10 +110,12 @@ function find_kept_work(store::Store, instances::Vector{Int})
         bound = open_program(store, number)
         program = bound.program
         keep_answer!(work, find_question_answer!(program, ASK_CALLER, get_number!(program.names, TEST_SIGNATURE)))
+        has_builds = false
         for signature in list_executable_signatures()
             caller = find_question_answer!(program, ASK_CALLER, get_number!(program.names, signature))
             keep_answer!(work, caller)
             # The store has this code only after a build. An executable with arguments also has the types of its arguments.
+            has_builds = has_builds || caller > 0
             if caller > 0 && length(read_lines(program, signature)) > 1
                 for slot in list_argument_slots(program.names)
                     keep_answer!(work, find_question_answer!(program, ASK_CODE, slot))
@@ -127,23 +129,27 @@ function find_kept_work(store::Store, instances::Vector{Int})
             thing = load_thing!(bound, index)
             if is_live(thing) && thing.kind == NODE_FUNCTION && thing.slot != 0
                 keep_answer!(work, find_question_answer!(program, ASK_CODE, thing.slot))
-                add_made_slots!(program, made_slots, waiting, thing.slot)
+                add_made_slots!(program, made_slots, waiting, ASK_CODE, thing.slot)
             end
         end
         # The code of a slot without a definition can need more of them, such as the block and the entries behind a call with values of open types.
         while length(waiting) > 0
             slot = pop!(waiting)
             keep_answer!(work, find_question_answer!(program, ASK_CODE, slot))
-            add_made_slots!(program, made_slots, waiting, slot)
+            add_made_slots!(program, made_slots, waiting, ASK_CODE, slot)
+            if has_builds && has_slot_start(program.names, slot, SELECT_SLOT_START)
+                keep_answer!(work, find_question_answer!(program, ASK_DIRECT_CODE, slot))
+                add_made_slots!(program, made_slots, waiting, ASK_DIRECT_CODE, slot)
+            end
         end
         add_kept_results!(work, program)
     end
     return work
 end
 
-# Add each slot without a definition that the code of a slot needs, and that `made_slots` does not have yet.
-function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vector{Int}, slot::Int)
-    for called in list_called_slots(program, ask(program, ASK_CODE, slot))
+# Add each slot without a definition that the code of a slot needs, and that `made_slots` does not have yet. `kind` is `ASK_CODE` or `ASK_DIRECT_CODE`.
+function add_made_slots!(program::Program, made_slots::NumberMap, waiting::Vector{Int}, kind::Int, slot::Int)
+    for called in list_called_slots(program, ask(program, kind, slot))
         if is_made_slot(program.names, called) && find_value(made_slots, called) == 0
             set_value!(made_slots, called, 1)
             push!(waiting, called)

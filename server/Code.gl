@@ -191,9 +191,17 @@ function use_code!(program::Program, slots::Vector{Int}, signatures::Vector{Stri
     return use_code_of_kind!(program, ASK_CODE, slots, signatures)
 end
 
-# The same for the code of a kind: `ASK_CODE`, or `ASK_TRACED_CODE` for a traced run.
+# The same for the code of a kind: `ASK_CODE`, `ASK_TRACED_CODE` for a traced run, or `ASK_DIRECT_CODE` for a run that records no selection.
 function use_code_of_kind!(program::Program, kind::Int, slots::Vector{Int}, signatures::Vector{String})
     return use_code_for!(program, kind, slots, signatures, get_local_target(program.store.store))
+end
+
+# The kind of the question about the code of a slot in the code of a kind. Only a slot `select f(T)` has direct code of its own.
+function get_slot_kind(program::Program, kind::Int, slot::Int)
+    if kind == ASK_DIRECT_CODE && !has_slot_start(program.names, slot, SELECT_SLOT_START)
+        return ASK_CODE
+    end
+    return kind
 end
 
 # The same for a target.
@@ -216,11 +224,12 @@ function try_to_use_code!(program::Program, kind::Int, slots::Vector{Int}, signa
     works = CodeWork[]
     start_writing!(store)
     for slot in slots
+        slot_kind = get_slot_kind(program, kind, slot)
         push!(numbers, get_slot_number!(program, slot))
-        key = store_question_answer!(program, kind, slot)
+        key = store_question_answer!(program, slot_kind, slot)
         push!(keys, key)
         if find_code_place(store, key, target.machine) < 0 && !has_code_work(works, key)
-            push!(works, CodeWork(key, make_code_text!(program, kind, slot), slot))
+            push!(works, CodeWork(key, make_code_text!(program, slot_kind, slot), slot))
             push!(compiled, slot)
         end
     end

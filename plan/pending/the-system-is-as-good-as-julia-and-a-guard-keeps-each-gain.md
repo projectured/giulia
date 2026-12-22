@@ -213,6 +213,7 @@ A round removes one cost. It has the same parts each time:
 | Round | Measure | Before | After | Commit |
 |---|---|---|---|---|
 | 1, 2026-12-22 | the size of a file that only gives a number | 151,643 bytes | 114,779 bytes | the text of an operator stands in its entry of the table |
+| 2, 2026-12-23 | instructions of a round of `Shapes` and `GrownArray` | 117,379 and 1,503,297 | 26,175 and 662,054 | on the branch `measures`, section 21 |
 
 **Round 1** came early, because the report of the searches (18.4) made each executable 8,536 bytes larger: two segments of the file were almost full,
 and each took one more page. The table `operators` had a pointer to the text of each of its 1,318 operators, and each pointer needs 24 bytes in
@@ -1036,3 +1037,59 @@ With a search after 8 MB, `GrownArray` is at 1.16 and `Shapes` at 0.79. All vari
 
 Each one is a land of its own with the exact run. The direct calls change what `select f(T)` depends on: its code then names the methods, so an edit that
 adds a method makes this code again. The probe did not measure this cost for an edit.
+
+## 21. Round 2: direct calls
+
+Built on 2026-12-22 and 2026-12-23, after the word of the owner: "yes, build the direct calls, then the memory limit". The land needs a new word.
+
+### 21.1 The design
+
+[Decision 161](../../documentation/design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process) has the rule, the
+alternatives and the cost. The facts that decided it:
+
+- **It makes an exception to decision 67 of the owner:** an executable has the same form of code as the tests. The calls go through the program table as before. Only the slot
+  `select f(T)` has a second form, which finds the method itself. The question to the owner did not name this, so the report of the round must.
+- **The tests keep the old form.** A test records which method won for which types, and a new method runs again only the tests whose selection it changes. Direct code has no record.
+- **A new kind of question, `ASK_DIRECT_CODE`,** gives the second form. `giulia build` and the seed ask it. Tests, `giulia run`, instances and `explain` do not.
+- **`collect` keeps the direct code of a program after a build,** as it keeps the other code of an executable. Without this, the next build made it again.
+- **`giulia run` keeps the old form.** It takes a new program while it runs, and it names the changed slots with the answers of the tests. A program that runs there does not get the gain.
+
+### 21.2 The numbers
+
+One call in a loop over 1,000 values, with [open-call-limit.jl](../../probe/open-call-limit.jl). The machine was loaded, and the instructions are exact.
+
+| Methods | Run process, values in a random order | Direct code, values in a random order | Run process, one type | Direct code, one type |
+|---|---|---|---|---|
+| 2 | 12.1 ns, 174 instructions | 1.1 ns, 19 | 7.5 ns, 174 | 1.0 ns, 20 |
+| 8 | 14.3 ns, 174 | 1.4 ns, 23 | 7.6 ns, 175 | 1.0 ns, 24 |
+| 32 | 15.1 ns, 176 | 1.8 ns, 24 | 7.7 ns, 176 | 1.4 ns, 25 |
+
+LLVM makes one jump from the tests of the types, so 32 tests need as much time as 4. The limit of 32 bounds the work of the compiler, and not the time of a call.
+
+The exact run, against the records of `main`:
+
+| Row | Before | After | Change |
+|---|---|---|---|
+| `Shapes`, instructions of a round | 117,379 | 26,175 | 78 % fewer |
+| `GrownArray`, instructions of a round | 1,503,297 | 662,054 | 56 % fewer |
+| the size of `GrownArray` and `Shapes` as files | 136,417 and 137,249 bytes | 135,777 and 137,313 bytes | 640 fewer and 64 more |
+| the size of the compiler as a file | 1,138,657 bytes | 1,160,161 bytes | 1.9 % more |
+| a build without an edit | 625.5 million | 637.6 million | 1.9 % more |
+| the first build of the compiler, and a build after an edit | 75,484 and 705.5 million | 76,780 and 717.5 million | 1.7 % more |
+| the compiler as a file compiles its source | 8,358 million | 8,467 million | 1.3 % more |
+| `load` of 10,000 functions | 35,473 million | 35,673 million | 0.6 % more |
+| from an edit to its results, all functions reach the edited one | 62.85 million | 63.18 million | 0.5 % more |
+
+Most of the losses come from the new source of the compiler: it has 8 more functions, and the rows of the compiler compile its own source. Each loss is below the 2 % of one land.
+
+The time in turns with stock Julia: `Shapes` 5.42 to 1.77 µs, and Julia needs 1.23 µs. `GrownArray` 108 to 73 µs, and Julia needs 46 µs. In the probe of section 20 Julia needed 1.9 µs for
+`Shapes`, so the ratio of this program to Julia moves between 1.0 and 1.4.
+
+### 21.3 The checks
+
+- **Tests:** two new test sets in [LanguageTest.jl](../../test/LanguageTest.jl) with a program for each form of the call: 85 calls, with and without copies of small functions, in both forms, and each
+  gives the result of stock Julia. "the language" compares the whole program of the language in both forms too.
+- **Random comparisons:** `language` 40 rounds, `memory` 24, `questions` 8, `store` 8, `executables` 8 and `builds` 8, with no difference. `language` and `memory` take one of the two forms by chance for each
+  program, and `questions` compares the kept answers of both.
+- **Test files:** LanguageTest, QuestionTest, BuildTest, NewServerTest, InstanceTest, ProgramRunTest, ExplanationTest, TestRunTest, SeedTest, OperationServerTest, MeasureProgramTest, NamesTest and
+  DocumentationTest pass. The complete run waits for the land.

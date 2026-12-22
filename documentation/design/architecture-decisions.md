@@ -995,7 +995,7 @@ arguments of the command line. The function gives the exit code.
 **Built in [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **The owner.** A call goes through the program table, as in a test. LLVM makes the code again for each x86-64 processor, from the same text.
 
 - **Why:** the tests check the form of code that people run, and a second build compiles only what changed.
-- **Rejected:** direct calls. Each proof must then cover two forms of code.
+- **Rejected:** direct calls. Each proof must then cover two forms of code. [Decision 161](#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process) proposes one exception.
 - **Cost:** the compiler needs 5 to 6 % fewer cycles of the processor with direct calls, and 9 to 10 % fewer when LLVM also sees the whole program and no function has a mark. The small program of
   [call-speed.c](../../probe/call-speed.c) needs 9.8 to 10.3 ms with direct calls and 12.1 to 12.3 ms with the table.
 - **Shown by:** [direct-calls.jl](../../probe/direct-calls.jl), for the cost, and [BuildTest.jl](../../test/BuildTest.jl): a second build after an edit of one
@@ -3165,6 +3165,36 @@ end
   [QuestionTest.jl](../../test/QuestionTest.jl), "a run at level 2 ends when an exception leaves a method whose declaration does not name it" in
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
+
+## 161. An executable calls the methods of a value of an open type without the run process
+
+**Built in [SelectionCode.gl](../../compiler/SelectionCode.gl)** by a round of step 7 of
+[the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). **The owner** asked for the direct calls on 2026-12-22. **The form is a proposal,**
+and it makes an exception to [decision 67](#67-an-executable-has-the-same-form-of-code-as-the-tests): the slot `select f(T)` has a second form of code, *direct code*, for a run that
+records no selection.
+
+```julia
+abstract type Shape end                       # with the structs Circle, Square and Tag
+
+area(shape::Circle) = …                       # the direct code of `area(shape)` with `shape::Shape`:
+area(shape::Square) = …                       #   a Circle or a Square → call its method; each other type → ask the run process
+name(shape::Tag) = …                          # the direct code of `name(shape)`:
+name(shape::Shape) = …                        #   a Tag → call its method; each other type → call `name(Shape)`
+```
+
+- **The rule:** direct code tests only exact types that a method names, and only when one method surely wins for them: it takes all values of these types, and it accepts fewer types
+  than each other method that can fit. So it never selects another method than the run process ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  When one method surely wins for all values that the tests leave, the code calls it at the end. Else it asks the run process, which also finds the faults.
+- **The tests keep the call of the run process.** The record of a test names the method for each list of types
+  ([decision 107](#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)), so a new method runs again only the tests whose selection it changes. Direct
+  code records nothing. So the edits and the tests of an agent cost what they cost before.
+- **Who uses it:** an executable, and the server, which is an executable of the compiler. `giulia run`, an instance and the report of a fault keep the code of the tests, because they take a new
+  program while they run, or they need the record.
+- **Rejected:** direct code in the tests too. A method that takes all types then has one row for all of them, so a new method runs more tests again than it changes. And each new method makes a new
+  code of each call that it can fit.
+- **Cost:** two forms of one kind of code. The random programs of the comparisons `language` and `memory` run with both forms, and `executables` compares each executable with the code of the tests.
+- **Shown by:** "direct code gives the results of stock Julia for each form of a call with a value of an open type" and "direct code tests a list of types only when one method surely wins for it" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), and [open-call-limit.jl](../../probe/open-call-limit.jl) for the largest count of tests.
 
 ## Open decisions
 

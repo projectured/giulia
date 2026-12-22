@@ -69,7 +69,11 @@ const TEXT_SLOT = Compiler.TYPE_SLOT_START * "String"
 const CODE_BLOCKS = Dict{String,Vector{UInt8}}()
 make_block(llvm_text) = get!(() -> make_code_block(with_target_machine(machine -> compile_llvm_text(llvm_text, machine))), CODE_BLOCKS, llvm_text)
 
-function compile_program(text::String; settings...)
+"""
+Compile each function of a program that a call can reach. With `is_direct`, the calls with a value of an open type call the methods themselves, as in an
+executable. A test asks the run process for the method.
+"""
+function compile_program(text::String; is_direct = false, settings...)
     program = ask_about(text; settings...)
     errors = find_errors(program)
     isempty(errors) || error(join(("$slot, line $line: $message" for (slot, line, message) in errors), '\n'))
@@ -88,7 +92,8 @@ function compile_program(text::String; settings...)
         # Each argument is a text, so the run process needs the number of its type.
         slots = [filter(endswith(')'), get_slots(program)); TEXT_SLOT]
         for slot in slots
-            code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+            kind = is_direct && startswith(slot, "select ") ? Compiler.ASK_DIRECT_CODE : Compiler.ASK_CODE
+            code = Compiler.read_code(program, get_answer(program, kind, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
             offsets[slot] = add_block!(Compiler.fill_slot_numbers(code.text, numbers))
             append!(slots, filter(name -> Giulia.is_made_slot(name) && !(name in slots), keys(slot_numbers)))         # the loop also comes to them
