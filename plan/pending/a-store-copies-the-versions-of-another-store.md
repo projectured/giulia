@@ -3,8 +3,8 @@
 > **Status (2026-12-22):** approved by the owner on 2026-12-20, with its proposals 1 to 15 (section 2). It is the plan of stage 7 of
 > [the roadmap](the-roadmap.md), which the owner approved on the same day as a roadmap of two stores. Step 1, the probe, is done
 > ([section 8](#8-the-results-of-the-probe)). It found that a merge could start from a wrong version, and the owner approved nine corrections on
-> 2026-12-22 ([section 8.5](#85-the-corrections)). Sections 2 to 7 have them. Steps 2 to 6 add tables to the store, so they start after step 6
-> of [the plan of the compiler](the-compiler-compiles-itself.md), as section 7 of the roadmap says, and after steps 1 and 2 of
+> 2026-12-22 ([section 8.5](#85-the-corrections)). Sections 2 to 7 have them. Steps 2 to 6 add tables to the store. Step 6 of
+> [the plan of the compiler](the-compiler-compiles-itself.md), which they waited for, is done. They start after steps 1 and 2 of
 > [the plan of a new version](a-store-takes-a-new-version-of-giulia.md). The owner approved that plan on 2026-12-22, and its four rules changed sections 3.1 and 3.5 here.
 
 ## 1. The goal

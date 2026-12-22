@@ -33,7 +33,6 @@ digraph plan_map_language {
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   B4 [label="B4 · type parameters", group=B];
-  B5 [label="B5 · exact codes", group=B];
   C4 [label="C4 · scoped values,\ndictionaries", group=C];
   C5 [label="C5 · check before\nan update", group=C];
   A2 [label="A2 · tuples", group=A];
@@ -51,7 +50,7 @@ digraph plan_map_language {
   P4 [label="Port 4 · the JSON editor", group=P];
 
   // a step -> a step that needs it
-  B1 -> B2 -> B3 -> B4 -> B5;
+  B1 -> B2 -> B3 -> B4;
   C2 -> C3 -> C4 -> C5;
   A1 -> A2 -> A3 -> A4 -> A5;
   D1 -> D2 -> D3 -> D4 -> D5;
@@ -64,7 +63,7 @@ digraph plan_map_language {
   C4 -> A5;
   B2 -> D2;
   C3 -> D2;
-  B5 -> D4;
+  B4 -> D4;
   J1 -> J2 -> J5;
   J1 -> J3;
   J1 -> J4 -> J5;

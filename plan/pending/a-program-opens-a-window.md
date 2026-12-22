@@ -1,7 +1,7 @@
 # A program opens a window
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 to 3 are done. Step 4 needs the type
-> parameters, which are step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 to 3 are done. Step 4 needs parts 1
+> and 2 of the type parameters, which are in step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
 
 ## 1. The goal
 
@@ -252,7 +252,8 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   - `explain` of a test that failed compares the calls of two runs. When a method gets an address of C as an argument, the two runs have different addresses. So the
     report finds no first call that differs, and names the C functions that can give something else each time. This limit is older than this step, and this
     plan does not remove it.
-- [ ] **Step 4: `Ref`.** Section 5.5. *Needs* step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
+- [ ] **Step 4: `Ref`.** Section 5.5. *Needs* parts 1 and 2 of step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md):
+  the type parameters in the text, and their exact types and codes.
   *Done when* the program of the window uses `Ref` for each rectangle and for each result of C, its pixels did not change, and measure 2 holds again.
 
 **The order with the branches.** The branches `closures` and `fault-exceptions` change the reader, the checker and the facts now. Step 1 touches none of these files.
