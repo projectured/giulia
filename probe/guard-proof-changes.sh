@@ -14,8 +14,7 @@ run_exact() {   # <name of the log> [<group>...]
     local start=$SECONDS
     GIULIA_MEASURES_HOME="$history" julia --startup-file=no --project test/run-measures.jl exact "$@" > "$log" 2>&1
     status=$?
-    stops=$(grep -c 'worse than its record\|better than its record\|over its limit' "$log")
-    echo "$(basename "$log" .log) ${*:-all groups}: exit $status, $stops rows out of their rules, $((SECONDS - start)) s, load $(cut -d' ' -f1 /proc/loadavg)"
+    echo "$(basename "$log" .log) ${*:-all groups}: exit $status, $(tail -1 "$log"), $((SECONDS - start)) s, load $(cut -d' ' -f1 /proc/loadavg)"
 }
 for number in $numbers; do
     git checkout -q -- .
