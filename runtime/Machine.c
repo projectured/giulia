@@ -1961,6 +1961,18 @@ void start_run(Program *program, const char *stack_end) {
     fixed_count = 0;
 }
 
+// Search for free memory between two runs of an instance, and give the system each free page, also those that the next run would take. No run has a value on
+// a stack then, so the words of `hold_words` and the values whose address C keeps say what lives. A process that was just copied does this: it shares each
+// page with the other process, and a page that it keeps costs memory when the other one writes into it. The work of the search is done after it, and its list
+// can have 8 bytes for each value, so its pages go back too.
+void search_kept_region(Program *program) {
+    if (!memory.is_used || !has_kept_run) return;
+    memory.stack_end = NULL;
+    search_memory(program->table);
+    give_back_pages(0);
+    madvise(memory.work, memory.size / 2, MADV_DONTNEED);
+}
+
 // The count of the values whose address C keeps.
 int64_t get_fixed_count(void) { return fixed_count; }
 

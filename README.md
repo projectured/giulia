@@ -58,7 +58,7 @@ store/giulia build main 'count_words(Vector{String})' count-words
 
 ## Features
 
-Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans hold the steps, the measures and the reasons.
+Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans hold the steps, the measures and the reasons.
 [The state of the plans](documentation/requirement/delivery-roadmap.md) says how far each plan is,
 [the map of the plans](documentation/requirement/plan-map.md) shows in pictures which step needs which other one, and
 [the roadmap](plan/pending/the-roadmap.md) has the stages that come next.
@@ -164,7 +164,6 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 
 | | Feature | Plan |
 | --- | --- | --- |
-| ➖ | The plain parts of the run process are a program of Giulia, which an agent changes with `giulia set` | [the roadmap](plan/pending/the-roadmap.md), stage 3 |
 | ⬜ | A live program, also one that a person started, takes an update of a struct and keeps its data. The system copies what stayed, and the agent writes an expression for the rest | [a live program takes a changed struct](plan/pending/a-live-program-takes-a-changed-struct.md) |
 | ⬜ | The copy of a live program: an agent tries an edit on a copy, and after a wrong result the program and its copy change places | [the copy](plan/pending/an-agent-works-on-a-copy-of-a-live-program.md) |
 | ⬜ | The projectured editor runs in Giulia, and an agent develops it from within while it runs | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md); [the roadmap](plan/pending/the-roadmap.md), stage 6 |

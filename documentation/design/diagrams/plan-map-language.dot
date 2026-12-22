@@ -22,7 +22,7 @@ digraph plan_map_language {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  P1 [label="Port 1 · the converter\n(can start now)", group=P];
+  P1 [label="Port 1 · the converter\npart 1 of 3 is done\n(part 2 can start now)", group=P];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];

@@ -72,7 +72,7 @@ Each line names the plan that carries it, and how far the plan is.
 
 | What | Plan | How far |
 | --- | --- | --- |
-| The server in the language becomes the one that agents use | [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md) | step 6: parts 1 to 6 are done, and items 1 to 3 of part 7. Item 4 of part 7 is open: the documents make this server the one that agents use. Steps 7 and 8 are open: an agent changes the compiler with `giulia set`, and the proof. |
+| The server in the language becomes the one that agents use | [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md) | step 6: parts 1 to 6 are done, and items 1 to 3 of part 7. Item 4 of part 7 is open and waits for nothing: the documents make this server the one that agents use, and the limits that do not hold stay goals. Steps 7 and 8 are open: an agent changes the compiler with `giulia set`, and the proof. |
 | The proof, the measures and the comparison of the tools of an agent | [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md) | 6 steps of 7. The proof and the measures of step 7 are done. The comparison with agents is open. |
 | The reads in the holder itself | [a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) | 3 steps of 5. Step 4 also measures two limits of the tools of an agent again. |
 | The tests and the server without Julia | [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md) | 3 steps of 6 |
@@ -94,10 +94,10 @@ These plans have the approval of the owner, and only their probe or no step is d
 | Named sets of restrictions, which a function or one method of it keeps: an edit that leaves the set is an error, and a function that comes in as an argument must keep the set too | [a-function-keeps-a-set-of-restrictions.md](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) | no step of 4. Part 1 of step 1, the probe, is done. The other parts wait for step 4 of the plan of the facts, and for the correction of the cost of the facts. |
 | The forms of Julia for a C library such as SDL2: addresses, the names of the types of C, reads and writes of the memory of C, and `Ref`; a test that opens a window without a screen | [a-program-opens-a-window.md](../../plan/pending/a-program-opens-a-window.md) | 1 step of 4, the test of the window. Step 2 waits for nothing. Step 4 waits for the type parameters, step 4 of the plan of the calls. |
 | Two stores copy the versions of a program directly: a name of a version that is equal in each store, an identifier of a store in the small number of a thing, and a copy that only adds | [a-store-copies-the-versions-of-another-store.md](../../plan/pending/a-store-copies-the-versions-of-another-store.md) | 1 step of 6, the probe. It found that a merge could start from a wrong version, and the design has nine corrections. Steps 2 to 6 wait for step 6 of the plan of the compiler. |
-| A merge brings single definitions from another branch, and notes the origin of each one, so a fix can go back into a library without the rest of a program | [a-merge-brings-single-definitions.md](../../plan/pending/a-merge-brings-single-definitions.md) | no step of 6. Step 1 is a probe and waits for nothing. Steps 2 and 3 wait only for it. Step 4 waits for step 6 of the plan of the compiler, and step 6 for step 4 of the plan of the copy between two stores. |
+| A merge brings single definitions from another branch, and notes the origin of each one, so a fix can go back into a library without the rest of a program | [a-merge-brings-single-definitions.md](../../plan/pending/a-merge-brings-single-definitions.md) | 1 step of 6, the probe. It found that a merge can start from a wrong version after a `collect`, and the design has six corrections. Step 2 waits for nothing, and step 3 only for step 2. Step 4 waits for step 6 of the plan of the compiler, and step 6 for step 4 of the plan of the copy between two stores. |
 | A team has a common program: the store commits each move to a git branch, a branch declares what its tests must show, and a member asks the store of the team for a merge | [a-team-has-a-common-program.md](../../plan/pending/a-team-has-a-common-program.md) | no step of 6. Step 1 is a probe and waits for nothing. Steps 2 and 3 wait only for it. Steps 4 and 5 wait for steps 4 and 5 of the plan of the copy between two stores. |
 | A live program keeps its data when its structs change: the system copies each field that stayed, the agent writes an expression for the rest, and a program that a person starts is an instance | [a-live-program-takes-a-changed-struct.md](../../plan/pending/a-live-program-takes-a-changed-struct.md) | 1 step of 7, the probe. The program stands still for 121 ms while 10,160 values of the editor get their new fields, and 46 of 50 real changes need no ordinary code. The program closes its window before the system copies it, and opens it again after it. Steps 2 to 7 wait for steps of the plans of the calls, the memory and the tasks. |
-| An agent works on a copy of a live program: a try, a question, many versions, and the way back, in which the two processes change places | [an-agent-works-on-a-copy-of-a-live-program.md](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md) | 1 step of 6, the probe. A copy with the values of the editor adds 9 to 59 MB when a part of the documents changes, and up to 356 MB when all of them change. A window opens in a copy when the program closed its own before the copy. Step 2 is in work, on a branch. Step 3 waits only for it. Steps 4 and 5 wait for the instances with tasks and for steps of the plan of the changed structs. |
+| An agent works on a copy of a live program: a try, a question, many versions, and the way back, in which the two processes change places | [an-agent-works-on-a-copy-of-a-live-program.md](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md) | 2 steps of 6. An agent copies an instance in about 10 ms, with `copy-instance`, and gives the copy the program of another branch. The probe: a copy with the values of the editor adds 9 to 59 MB when a part of the documents changes, and up to 356 MB when all of them change. A window opens in a copy when the program closed its own before the copy. Step 3, the change of places, can start. Steps 4 and 5 wait for the instances with tasks and for steps of the plan of the changed structs. |
 | A table of the measures, programs that stock Julia runs too, a guard before each land and a guard of each day, and rounds until the system is as good as Julia | [the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) | step 1 of 7 in work, the probe |
 | A budget for the time of all test files, a short comparison before a land, and GitHub runs all test files after each push and the heavy random work each night | [the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) | steps 1 and 3 of 6 done. Step 2 is on `main`: all test files need 93 to 97 % of the budget of 60 s with 8 free cores, and a run over the budget does not pass. Its runs on a quiet machine are open. Step 4 is on `main`: GitHub runs all test files after each push, in about 5 minutes. Its first five runs are open |
 
@@ -106,14 +106,16 @@ These plans have the approval of the owner, and only their probe or no step is d
 The five plans of the language serve one goal: the port of the projectured editor to Giulia. Each plan names the steps of the other plans that
 its steps need. The plan of the compiler and the plan of the system without Julia serve the second goal: the system is developed in itself.
 
-[The roadmap](../../plan/pending/the-roadmap.md) puts the work into ten stages, which stand in three lines. The owner approved them on 2026-12-19
-and 2026-12-20.
+[The roadmap](../../plan/pending/the-roadmap.md) puts the work into nine stages, which stand in three lines. The owner approved them on 2026-12-19
+and 2026-12-20, and took stage 3 out on 2026-12-22: the run process stays in C.
 
-| Stages | At their end | Plans that are not written yet |
-| --- | --- | --- |
-| 1 to 3 | Agents develop the compiler, the server and the plain parts of the run process through the server. | the plain parts of the run process as a program of Giulia |
-| 4 to 6 | A live program takes an update and keeps its state, and the editor is developed from within. | none |
-| 7 to 10 | Two stores share their programs, and no copy changes what it copies. | none |
+| Stages | At their end |
+| --- | --- |
+| 1 and 2 | Agents develop the compiler and the server through the server. |
+| 4 to 6 | A live program takes an update and keeps its state, and the editor is developed from within. |
+| 7 to 10 | Two stores share their programs, and no copy changes what it copies. |
+
+Each stage has its plans.
 
 Git stays the text form of a program, and a second way between two stores.
 
@@ -123,3 +125,5 @@ Git stays the text form of a program, and a second way between two stores.
 - A way from one form of a store to the next one.
 - The exchange of programs with the public.
 - The disk space of a store, which nobody measured.
+- The simulation IDE, which stage 6 of the roadmap names after the editor.
+- The run process as a program of Giulia ([the reasons](../../plan/pending/the-roadmap.md#54-the-run-process)).

@@ -127,12 +127,12 @@ all threads took 0.1 ms in the mean of one run and 3 to 40 ms in the other four.
 | sockets | `listen`, `accept`, `connect`, for addresses of the network and for paths |
 | random numbers | `rand`, `Random.seed!`, `Xoshiro`, with the numbers of Julia |
 | C code that calls Giulia | `@cfunction(f, Cint, (Ptr{Cvoid},))` |
-| only in Giulia | `allow_outside!(reason)`, section 9 |
+| only in Giulia | the statement `declares(outside_effect)` of a test, section 9. It is built. |
 
 As in plan A, a function of the library comes in when a program needs it, as our own simple code. The generator of the random numbers is a hard part, so it is a copy from Julia with its notice.
 
-**The rule stays:** each accepted program gives a result that stock Julia can give. With threads, Julia can give more than one. There are two differences in what a program can do:
-`schedule` with an `InterruptException` also stops a task that computes, and `allow_outside!` does nothing in Julia.
+**The rule stays:** each accepted program gives a result that stock Julia can give. With threads, Julia can give more than one. There is one difference in what a program can do:
+`schedule` with an `InterruptException` also stops a task that computes.
 
 ## 5. Tasks and threads
 
@@ -250,22 +250,27 @@ This test gives the same result in each run. Its record holds the functions that
 
 ```julia
 function test_git_status()
-    allow_outside!("starts git")
+    declares(outside_effect)                         # starts git
     return occursin("On branch", read(`git status`, String))
 end
 ```
 
-Without the first line, the test fails:
+Without the first line, the compiler finds the effect, and the test has an error at the step that is the cause. It does not run
+([decision 122](../../documentation/design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
+Behind a call that selects its method in the run, only the run sees the effect. It then ends, and the test fails:
 
 ```json
 {"test": "test_git_status()", "outcome": "failed",
  "outside": {"use": "starts the program git", "function": "test_git_status()", "expression": "read(`git status`, String)"}}
 ```
 
-- **After `allow_outside!`,** the test has the real clock, processes, the network, environment variables and writes to each folder. It runs each time, and the answer counts these tests. Its tasks still run in the fixed order.
-- **A call of `allow_outside!` in a function that a test calls** works the same way. So the store sees from the run itself if a result can be kept.
+- **With `declares(outside_effect)`,** the test has the real clock, processes, the network, environment variables and writes to each folder. It runs each time, and the answer counts these tests. Its tasks still run in the fixed order.
+- **Only the test itself can say it.** The statement in a function that the test calls is a fact about this function, and the test still needs its own.
+- **What a test needs no statement for** (the owner, 2026-12-22): a file that it reads through the library, the clock of the test, and its random numbers. The record holds them as inputs,
+  or the system replaces them, so they are no effect outside. The functions of the library for them reach C, so each one must say that it is an input. Step 3 decides the form of this word,
+  and the compiler, the run and the record of the test read the same one.
 - **A C function of the program** is the outside too, if it has no declaration that it depends only on its arguments ([decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition)). Today, such a
-  test runs each time and nobody says so. With this plan, it needs `allow_outside!` or the declaration.
+  test needs `declares(outside_effect)` or the declaration, and this is built.
 
 ### Real threads
 
@@ -318,12 +323,13 @@ The check of plan C finds values of old structs. This plan adds the second condi
 ```
 
 The agent then stops this task, asks for the update, and starts the task again. A function that the task only calls from time to time changes without this step.
+[The plan of the changed structs](a-live-program-takes-a-changed-struct.md) then takes both refusals away: the update converts the old values, and `--restart` stops and starts the task.
 
 **Rejected:** the task continues with the old function until it ends. Two versions of a function then work on the same data. A task such as a watcher never ends.
 
 ## 12. The cost of an edit
 
-The table says what must occur. Step 7 compares it with the real server. 100 tests use tasks, 10 of them read the file `person.json`, and 5 have `allow_outside!`.
+The table says what must occur. Step 7 compares it with the real server. 100 tests use tasks, 10 of them read the file `person.json`, and 5 have `declares(outside_effect)`.
 
 | Edit | Tests that run |
 |---|---|
@@ -348,11 +354,11 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     has the design. **Done on 2026-12-20**, with a new seed in a commit of its own. The owner accepted the rule for the start of a function and the land on the
     same day.
   - [ ] **Part 2:** `@async`, locks, channels, timers and the stop of a task.
-- [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder and `allow_outside!`.
+- [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder, and the word for a function of the library that is an input.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
   Reads and writes of files come in this step.
 - [ ] **Step 4: processes, sockets and watched files.** Section 7, and `@cfunction` of section 8.
-  *Done when* each function of section 4 has a test, and a test that starts a program fails without `allow_outside!`.
+  *Done when* each function of section 4 has a test, and a test that starts a program has an error without `declares(outside_effect)`.
 - [ ] **Step 5: threads.** `@spawn`, the pools, atomic values, the search and the table of selections with many threads, and `--threads`.
   *Done when* the second part of the proof holds.
   *Needs* step 2 of plan B, and the search of plan C.
@@ -391,9 +397,9 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The compiler** places the checks, and it gets tasks, atomic values and `@cfunction`.
 - **The run process** gets the tasks, the threads, the list of waits and the test clock. The limits of a test and of a request count the time of their own tasks.
 - **The record of a test** holds files, and the use of the outside that ended the run.
-- **The server** looks at the files of a record before it uses the result. It keeps no result of a test that called `allow_outside!`.
+- **The server** looks at the files of a record before it uses the result. It keeps no result of a test with `declares(outside_effect)`.
 - **The commands:** `giulia test` and `giulia run` get `--threads`. The answer of `evaluate` and of `update` gets the fields of sections 10 and 11.
-- **The report of a fault** needs no special case for a test with tasks, because both runs have the same order. The limit in decision 8 then holds only for a test with `allow_outside!`.
+- **The report of a fault** needs no special case for a test with tasks, because both runs have the same order. The limit in decision 8 then holds only for a test with `declares(outside_effect)`.
 - **The documents** get the new parts in the anatomy. Decisions 59 to 63 become "built". Decisions 8 and 9 change.
 
 ## 16. Not in this plan
@@ -410,9 +416,9 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A fault that needs two threads** stays hidden in the normal tests. Somebody must run `--threads` from time to time, such as before a release.
 - **The order of a test changes with the program.** One more check in a function can move the place where a task gives way. A test with a hidden fault of the order can then fail after a change that has nothing to do with it. The failure comes
   again in each run, so an agent can find it.
-- **The time of a file.** Files have the real time, and a test has its own clock. A test that compares the two gives a wrong result. It must set the time of the file itself, or use `allow_outside!`.
+- **The time of a file.** Files have the real time, and a test has its own clock. A test that compares the two gives a wrong result. It must set the time of the file itself, or use `declares(outside_effect)`.
 - **An address as a number.** A test that prints or compares the address of a value can give another result in each run. Plan C makes `objectid` a counter, so most code never sees an address.
-- **`allow_outside!` in too many tests.** The store then keeps little. The answer counts these tests, so an agent sees the number grow.
+- **`declares(outside_effect)` in too many tests.** The store then keeps little. The answer counts these tests, so an agent sees the number grow.
 - **A C library with threads of its own** loses them in the backup. [The tools of an agent](the-tools-of-an-agent-are-functions.md) already names this limit.
 - **A stop in the middle of a change.** Code without `disable_sigint` can leave its data half changed. The stop undoes nothing. An agent has the backup, and a person who uses the editor does not.
 - **Faults of threads in the run process** come rarely and are hard to find. The second part of the proof looks for them with many more searches than a real program has.
@@ -481,7 +487,7 @@ loops, two locks, two channels, timers, yields, tasks that a task starts and wai
   "task 1 waits for a task; task 2 waits for a channel; task 3 waits for a lock".
 - **4,307 turns ended after 10,000 checks,** and the clock jumped 8,474 times. The clocks of the tests counted 43,893 s, in 3.1 s of real time.
 - **The example of section 9** ends with `done` after 0.2 s of its clock, in 0.001 ms of real time.
-- **A test that starts a program** fails with `{"use": "starts the program /usr/bin/true", "function": "test_program()"}`. With `allow_outside!`, it runs and the program ends with 0.
+- **A test that starts a program** fails with `{"use": "starts the program /usr/bin/true", "function": "test_program()"}`. With the permission of the test, it runs and the program ends with 0.
 
 ### The backup
 

@@ -2,8 +2,9 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). Step 1, the probe, is done, and
 > [section 9](#9-the-results-of-the-probe) has its results. The owner approved [the proposals 15 to 21](#96-the-proposals-15-to-21) that came from it, on
-> the same day. Step 2 is in work, on the branch `live-copy`. It is the plan of stage 5 of
-> [the roadmap](the-roadmap.md). Steps 2 and 3 need only step 1. Steps 4 and 5 need steps of plan E and of the plan of stage 4, which section 4 names.
+> the same day. Step 2, the copy of an instance of an agent, is done on the branch `live-copy`, and [section 10](#10-the-results-of-step-2) has its
+> results. It is the plan of stage 5 of [the roadmap](the-roadmap.md). Step 3 can start now. Steps 4 and 5 need steps of plan E and of the plan of stage 4,
+> which section 4 names.
 
 ## 1. The goal
 
@@ -321,11 +322,14 @@ stops the plan and asks the owner.
 
   *Done on 2026-12-22.* [Section 9](#9-the-results-of-the-probe) has the numbers. Measure 3 held when a part of the data changes, and not when all of it
   changes. The owner approved the proposals of section 9.6, which give this measure two limits.
-- [ ] **Step 2: the copy of an instance of an agent.** `copy-instance`, `update --branch`, `instances`, and the refusal when the memory is full.
+- [x] **Step 2: the copy of an instance of an agent.** `copy-instance`, `update --branch`, `instances`, and the refusal when the memory is full.
   *Done when* an agent makes five copies of an instance with a table that took 3 s to make, gives each one the program of another branch, and each answer is
   that of a new instance of this branch with the same table. The instance did not change. A kill at each test point leaves the instance as it was. An
   instance that gets no request for an hour ends, and its copy does not.
   *Needs* step 1. The instances of today have no tasks, so it waits for no step of another plan. Only the server in the language has instances.
+
+  *Done on 2026-12-22,* on the branch `live-copy`. [Section 10](#10-the-results-of-step-2) has the numbers and what the work found. One sentence of the
+  *Done when* holds only for a kill of the copy: a kill of the instance itself ends the instance, as at each other time, and leaves a whole copy or none.
 - [ ] **Step 3: the change of places.** Section 3.5 without tasks: the names, `--before`, `--then`, and the answers of a fault.
   *Done when* an agent updates an instance, goes back to the copy, and reads the newer values from the other process. A kill at each test point leaves two
   processes with two names, and each name leads to one of them.
@@ -397,7 +401,6 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **An agent forgets the tasks.** It continues all of them in a copy, and work is done two times. Decision C accepts this, and the field `outside` of the
   answer shows it.
 - **An automatic copy repeats work,** because nobody looks at the list first. The agent asks for it only where this does no harm.
-- **`InstanceRun.c` becomes Giulia in stage 3.** What steps 2 and 3 add there in C must be written again then.
 - **Steps 4 and 5 wait for many steps of other plans.** Their design can change until then. So step 4 starts with a look at sections 3.3 to 3.7.
 
 ## 8. Not in this plan
@@ -529,3 +532,50 @@ to 7 have them.
 | 19 | **An instance ends with `_exit`,** after it ran its own ends. | `exit`, as today. A copy with a graphics driver then stays for ever. |
 | 20 | **When `--then` fails and the program does not live any more, the copy keeps the name,** with all its tasks held. The command prints the fault. A request can then look at the data and correct it. | The names go back. The name then leads to nobody. |
 | 21 | **An application with cells has a function that gives its data without them,** and the agent calls it, as in `evaluate before 'get_content(document)'`. The system gets nothing new, and proposal 14 stays. | A print of the system that knows `Cell`. Or a print that calls a function of the application: this is a new mechanism, and the call in the request does the same. |
+
+## 10. The results of step 2
+
+An agent can copy an instance, give the copy the program of another branch, and ask it, while the instance does not change.
+[instance.md](../../documentation/package/runtime/instance.md#a-copy) says how it works, and
+[decision 125](../../documentation/design/architecture-decisions.md#125-a-copy-of-an-instance-is-an-instance) says why.
+
+**The *Done when*,** measured through the server, with the commands of an agent. The table has 200,000 rows, and its code needs 3.4 s:
+
+| | Time or memory |
+|---|---|
+| make the table one time | 3,445 ms |
+| each of five copies, from the command to its answer | 9 to 11 ms |
+| `update --branch` of each copy | 22 to 31 ms |
+| the question in each copy, with its compile | 14 to 30 ms |
+| the own memory of each copy after its question, beside a table of 15 MB | 2.0 MB |
+
+The five answers are those of five new instances of the same branches, each of which made its table again. The table of the instance did not change.
+
+With 8,000,000 rows and 308 MB, a copy takes requests after 140 to 150 ms, because it searches its memory first. The instance does not wait: a request that
+came 30 ms after the start of the copy got its answer in 17 to 25 ms. The copy then has 5 MB of its own.
+
+**The kills.** A build for the tests kills the instance or the copy at each of 6 new points. Through the server, 625 of 898 copies had a kill at a random
+time, of the command, of the process of the request, of the instance or of the copy. After each one, each socket file led to an instance with all its values.
+
+**What the work found:**
+
+- **The server makes the socket file of a copy, and not the request.** In the first design, the request made the file and then told the server. The kills
+  found the moment between these two steps: the file stayed, and its name was taken until the next start of the server. Now the server gives the socket its path,
+  and writes its row at the same time.
+- **`start` has the same fault, and had it before this plan.** There, the instance makes its file, and the server learns of it later. With a kill of the
+  request in each of 528 starts, 24 files stayed without an instance. The correction is the same: the server makes the file. It fits into step 3, which changes
+  the names of the files.
+- **The server knows a copy only by its pair of sockets.** The parent of a copy is the instance and not the server. The end of the pair says when the last
+  process of the copy ended, so the server needs no number of a process.
+- **The copy answers the request, and not the instance.** So the answer says that the copy takes requests, and the instance does not wait for the search of
+  the copy.
+- **The search kept the list of its work.** This list has 8 bytes for each value that waits, so it was 61 MB long for the 8,000,000 rows. A copy had these
+  pages as its own memory. Now it gives them back.
+- **An instance waits only for its own backup.** It waited for the end of any child before. A copy that lives on is a child too.
+- **`update --branch` also changes the variable `program`,** so that the code of the next requests reads and changes the new branch. This request runs on the
+  connection of the update, so no other request comes between them.
+- **A request that comes right after `update --branch`** can still go to the holder of the old branch for a moment. Its answer is right, because the instance
+  says its branch. Only an edit by code is refused then, and the agent sends the request again.
+
+**A choice of the assistant** that the plan did not have: the variable `GIULIA_COPY_RESERVE` of the server. It names megabytes that must stay free after a
+copy, and it is 0 without it. The test of the refusal also uses it.

@@ -6,7 +6,7 @@
 ## 1. The goal
 
 Giulia is a programming language, a compiler and an environment for programs that agents write and
-people only read. The long-term goal is that it runs the projectured editor and the omnet IDE.
+people only read. The long-term goal is that it runs the projectured editor and a simulation IDE.
 
 This plan builds the first prototype. It answers one question:
 
