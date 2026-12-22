@@ -87,7 +87,9 @@ The design starts from the store. The text of a command comes last (section 3.6)
 4. The server runs the command `giulia` of another store, as it runs `git` today
    ([LoadAnswer.gl](../../server/LoadAnswer.gl)).
 5. A stream of bytes with a form of its own between two stores.
-6. `collect` keeps versions for a reason outside of its own store.
+6. `collect` keeps versions for a reason outside of its own store, and it goes through the versions in the order of their origins. Today it goes from the largest number
+   to the smallest one, because an origin always has a smaller number ([Collect.gl](../../server/Collect.gl)). A copy ends this: an origin that comes later has a larger
+   number than the version that was made from it.
 7. A version gets a new origin after its row is written. Its name does not change (section 3.2).
 
 The store gets a new form. A store has no way from one form to the next one, so each store starts in a new folder and loads its programs from
@@ -221,9 +223,21 @@ time.
    `known`. It writes what an edit of the same parts writes about a content. It writes no check, no machine code and no result of a test.
 4. For each version of the stream, and for each version that its request named, it adds the origins that the stream has, but only an origin that the
    version does not reach already. So a version that the store had can get a new row of `origins`.
+   The number of such an origin can be larger than the number of the version, so no code can take the order of the numbers for the order of the origins.
 5. It changes nothing else of a version that it had, and it moves no branch.
 
 The compiler answers for a copied version at its first use, as it does for a store with a new compiler.
+
+**A program that goes by git and by a copy** gets two names, because git has no keys of the places (section 8.2). Without a rule, the merge of these two versions starts from
+an older version. It can give a conflict that no person made, and it can bring back an old value without a word. The correction of 2026-12-22 is a proposal of the
+assistant, and nobody tested it:
+
+- The stream gives the hash of the files of a version, when the store has it from a `save` or a `load`. The store that gets it writes this hash too, so a later `load` of the
+  commit finds the copied version and makes no second one.
+- When the `load` came first, the store has two versions with one hash. A merge then takes them as one version. The store writes no origin between them, because two
+  stores could write it in two directions, and a version would then be made from itself.
+- **Before step 4,** the model of the probe gets programs that go both ways in one history, and a number of its own for each version in each store. It must show no wrong
+  start but those of section 3.4.
 
 ### 3.6 The commands
 
@@ -269,13 +283,13 @@ design stops the plan and asks the owner.
 - [ ] **Step 4: the copy.** Sections 3.5 and 3.6: `giulia give`, `giulia copy`, `giulia stores`, the stream with its form 1, the check of each
   name, the records, the table `known`, and `<store>:<branch>` in the commands. The two stores are two folders of one machine.
   *Done when* a copy brings each version that the other store needs to give, with the same name and the same data. A second copy with no new
-  version writes nothing. The rows that the store had are equal before and after each copy, and a version that it had has only more origins. The case
+  version writes nothing. The rows that the store had are equal before and after each copy, and a version that it had has only more origins. A program that came by git and by a copy counts as one version in a merge. The case
   of Bob and Alice in section 3.5 starts from h1. A stream with one changed byte, at each place of a small stream, is refused, and the store is as
   before. A store tests, runs and merges `alice:main`, and no command moves it.
 - [ ] **Step 5: what a store keeps, and the other computer.** Section 3.4: `collect` with the table `known`, the merges that count as versions of
   it, and proposal 16. The address `<host>:<folder>`, `ssh`, and `GIULIA_REMOTE_SHELL`.
   *Done when* two stores, and then three, copy, merge and run `collect` at random times, and each merge finds the common versions that a store finds
-  which never ran `collect`. The case of section 3.4 has no conflict. A copy between two containers gives what a copy between two folders gives.
+  which never ran `collect`, also when an origin has a larger number than its version. The case of section 3.4 has no conflict. A copy between two containers gives what a copy between two folders gives.
   A store that meets its own identifier draws a new one.
 - [ ] **Step 6: the proof and the measures.** The random comparison `copies` in the list of the random comparisons
   ([testing-guide.md](../../documentation/guide/testing-guide.md#the-random-comparisons)), the measures of section 5 with 10,000 functions,
@@ -308,8 +322,8 @@ functions where the row names none.
 
 - **The branches that a store shares, and the request for a move of a branch.** They are stage 8 of the roadmap, which has
   [a plan of its own](a-team-has-a-common-program.md).
-- **A part of a program, and the results of another store.** They are stages 9 and 10. Stage 9 has
-  [a plan of its own](a-merge-brings-single-definitions.md).
+- **A part of a program, and the results of another store.** They are stages 9 and 10, and each has a plan of its own:
+  [the small merge](a-merge-brings-single-definitions.md) and [the test results](the-test-results-go-with-a-version.md).
 - **A way to forget the versions that another store no longer builds on,** and a store that is gone. The rows of `known` only grow in this plan.
 - **A file as the way of a copy.** The stream has a form with a number, so a file can carry it. No command of this plan reads or writes one.
 - **The name of a version as an argument of a command.** A command names a branch, or a branch of another store.
@@ -407,7 +421,8 @@ versions of `known` is equally exact, but its answer has 4.7 versions.
   meet, only 6 groups have two numbers.
 - **Git loses the keys of the places,** so no pair is equal through git. This is the reason for proposal 5.
 - **The load of one commit in two stores** gives equal keys for each of 50 commits. The store that made the commit has other keys than a store that
-  loaded it, for each of the 50. So a program that goes through git and through a copy has two names. No rule of the plan breaks.
+  loaded it, for each of the 50. So a program that goes through git and through a copy has two names. The probe did not
+  test a merge of the two, and section 3.5 has the rule for it.
 - **The 9 pairs that differ** with numbers that never meet:
   - 6 times, both sides made the same group, 5 times `main.gl`. Its long number comes from its name, so it is one thing with two small numbers.
   - 1 time, both sides moved one thing to two places, and each one keeps its place.

@@ -216,7 +216,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Needs* step 2 of plan B, the symbols of plan A, and the exceptions of plan C.
 - [ ] **Step 3: the names as values.** Sections 4 and 6.
   *Done when* each function of section 4 has a test that compares with stock Julia, and a new name repeats each test that went through the fields of the struct, and no other one.
-  *Needs* the plan of the macros for the field in a macro call.
+  A field in a macro call, such as `@reference ::SyntaxNode.children`, is not in this step. It comes with step 4 of
+  [the plan of the macros](the-macros-are-a-program-of-their-own.md), which starts after the JSON editor runs.
 - [ ] **Step 4: the own `getproperty`.** Section 7.
   *Done when* each rule of section 7 has a test that compares with stock Julia, and the machine code of `object.entries` has no call.
   *Needs* step 5 of plan B.

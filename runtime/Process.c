@@ -60,6 +60,14 @@ void *allocate(size_t count, size_t size) {
     return memory;
 }
 
+void *allocate_object(int64_t type, size_t size) {
+    char *memory = allocate(1, HEADER_SIZE + size);
+    *(int64_t *)memory = type;
+    return memory + HEADER_SIZE;
+}
+
+void free_object(void *object) { free((char *)object - HEADER_SIZE); }
+
 void *reallocate(void *memory, size_t size) {
     memory = realloc(memory, size);
     if (!memory) fail("cannot get memory");

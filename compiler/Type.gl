@@ -10,14 +10,82 @@ function get_element_type(names::TextTable, type::Int)
     return get_number!(names, get_text_part(text, 8, ncodeunits(text) - 1))
 end
 
-# The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Exception end`, and
-# `struct ErrorException <: Exception msg::String end`, which `error(text)` throws.
+# The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Exception end`, and a struct for each exception type
+# with the fields of Julia, such as `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
+# `ConditionError`: `kind` is `:requires` when the caller is wrong and `:provides` when the method is wrong, and `value` is what the method gave, or
+# `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
 function make_defined_type_tree(names::TextTable, name::Int)
+    children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
     if name == NAME_EXCEPTION
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])
+    elseif name == NAME_BOUNDS_ERROR
+        add_field!(children, names, "a", NAME_ANY)
+        add_field!(children, names, "i", NAME_INT)
+    elseif name == NAME_STRING_INDEX_ERROR
+        add_field!(children, names, "string", NAME_STRING)
+        add_field!(children, names, "index", NAME_INT)
+    elseif name == NAME_INEXACT_ERROR
+        add_field!(children, names, "func", NAME_SYMBOL)
+        add_field!(children, names, "args", NAME_ANY)
+    elseif name == NAME_DOMAIN_ERROR
+        add_field!(children, names, "val", NAME_ANY)
+        add_field!(children, names, "msg", NAME_STRING)
+    elseif name == NAME_ERROR_EXCEPTION || name == NAME_ARGUMENT_ERROR
+        add_field!(children, names, "msg", NAME_STRING)
+    elseif name == NAME_METHOD_ERROR
+        add_field!(children, names, "f", NAME_STRING)
+    elseif name == NAME_UNDEF_KEYWORD_ERROR
+        add_field!(children, names, "var", NAME_SYMBOL)
+    elseif name == NAME_CODE_POINT_ERROR
+        add_field!(children, names, "code", NAME_UINT32)
+    elseif name == NAME_INVALID_CHAR_ERROR
+        add_field!(children, names, "char", NAME_CHAR)
+    elseif name == NAME_CONDITION_ERROR
+        add_field!(children, names, "kind", NAME_SYMBOL)
+        add_field!(children, names, "value", NAME_ANY)
+        add_field!(children, names, "condition", NAME_INT)
     end
-    field = make_node(NODE_TYPED_NAME, get_number!(names, "msg"), [make_node(NODE_NAME, NAME_STRING, Node[])])
-    return make_node(NODE_STRUCT, name, [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[]), field])
+    return make_node(NODE_STRUCT, name, children)
+end
+
+function add_field!(children::Vector{Node}, names::TextTable, field::String, type::Int)
+    push!(children, make_node(NODE_TYPED_NAME, get_number!(names, field), [make_node(NODE_NAME, type, Node[])]))
+end
+
+# The number of the fields of a type that the print and `objectid` show. The last field of a `ConditionError` is the first number of its fault,
+# which names the condition by the slot of its method. Two stores give a method different slots, so no program sees this number.
+function count_shown_fields(type::Int, count::Int)
+    if type == NAME_CONDITION_ERROR
+        return count - 1
+    end
+    return count
+end
+
+# Why a program can not use a field of an exception, or "". Three fields of Julia hold a tuple or a function, which the language does not
+# have. Here they hold what the reason of the exception needs: the index, the number, and the text of the reason.
+function describe_missing_field(type::Int, field::String)
+    if type == NAME_BOUNDS_ERROR && field == "i" || (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "args"
+        return "is not in the language yet, because it is a tuple: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+    elseif type == NAME_METHOD_ERROR && (field == "f" || field == "world")
+        return "is not in the language yet, because it is for a function as a value: step 3 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+    elseif type == NAME_CONDITION_ERROR && field == "condition"
+        return "is not for a program: it names the broken condition for the reason of the run"
+    end
+    return ""
+end
+
+# The field that keeps a program from a call of an exception type as a constructor, or "".
+function get_missing_field(type::Int)
+    if type == NAME_BOUNDS_ERROR
+        return "i"
+    elseif type == NAME_INEXACT_ERROR
+        return "args"
+    elseif type == NAME_METHOD_ERROR
+        return "f"
+    elseif type == NAME_CONDITION_ERROR
+        return "condition"
+    end
+    return ""
 end
 
 # Whether a type has no definition in a program, and no type in it: a type of the language, also `Nothing`, `DataType` and `Any`.

@@ -150,7 +150,8 @@ their program table.
 ### GAR-RESULT-OF-JULIA
 
 **A program that the compiler accepts gives the result of stock Julia,** also when the run ends with an error. The compiler can reject a
-program of Julia. It can not accept one and give another result.
+program of Julia. It can not accept one and give another result. The only exceptions are the ones that
+[decision 1](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result) lists.
 
 - **Stands on:** [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs),
   [decision 1](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result).
@@ -161,7 +162,8 @@ program of Julia. It can not accept one and give another result.
 ### GAR-RESULT-DEPENDS-ON-CODE
 
 **The result of a test depends only on the code.** The stack always has the same size, the time limit counts processor time, and the memory is
-one region of a fixed size. A result that the machine can change is not kept.
+one region of a fixed size. A result that the machine can change is not kept. Planned: a file that a test reads is an input of its result, and the record holds its hash
+([decision 62](../design/architecture-decisions.md#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
 
 - **Stands on:** [decision 14](../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code),
   [decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic).

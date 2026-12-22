@@ -11,7 +11,7 @@ approved.
 
 ## 1. A subset of Julia, with the same result
 
-**Built. The syntax: the owner. The same result: a proposal, open. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
+**Built. The syntax: the owner. The same result: a proposal, in use. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
 reject a Julia program, but a Julia program that it accepts gives the result that stock Julia gives. The compatibility goes one way, as
 [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs) says: a program of Giulia can use names that stock Julia does not have.
 
@@ -20,6 +20,12 @@ reject a Julia program, but a Julia program that it accepts gives the result tha
 - **Rejected:** a new syntax, because agents have no examples of it. Equal syntax with another meaning,
   because an agent then makes errors that nobody sees.
 - **Cost:** the language can not correct a rule of Julia. It can only forbid its use.
+- **The decided exceptions:** the order of the entries of a dictionary ([decision 52](#52-a-dictionary-gives-its-entries-in-the-order-of-the-program)), the
+  numbers that `objectid` gives ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)), and the bits of a
+  `NaN` ([decision 58](#58-a-float-has-the-bits-that-it-has-in-julia)). A struct whose inner method does not call `new` keeps its default constructor
+  ([decision 110](#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). A program can also stop with a message where Julia goes on: at a use of the result of a method
+  without a `return`, and at a call for which only Julia finds a winner. A difference that is not in this list is a fault.
+- **Later:** when the editor runs in Giulia, the owner decides whether this rule stays ([the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md)).
 
 ## 2. The program is in a database
 
@@ -339,7 +345,7 @@ continues with its old code, and it takes a later edit that brings the old struc
 - **Why:** a step would read the values of the old state with the meaning of the new struct.
 - **Rejected:** a check of the places in memory only. Two fields that change their places have the same memory, so
   the program would take a speed for a position.
-- **Open:** a function that makes a new state from an old one. The agent must start the program again today.
+- **Planned:** the update converts the values of an old struct ([decision 51](#51-an-update-looks-at-the-real-values)). The agent must start the program again today.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
 ## 25. A step that breaks a limit does not end the program
@@ -488,8 +494,8 @@ empty array, a broken condition, too much memory, and a missing C function end t
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
 - **Rejected:** a crash by a signal, as in the prototype. It can not be told from a fault of the compiler.
 - **More:** the report of a fault (decision 8) gives the calls that waited when the run ended.
-- **Planned:** each of these reasons becomes an exception, but for full memory (decision 50). Without a `catch`, the run ends as now. `error`
-  is a throw of an `ErrorException` already.
+- **An exception:** each of these reasons is an exception that a `catch` can take, but for full memory
+  ([decision 50](#50-a-fault-is-an-exception)). A broken declaration is none. The answer names its type in the field `exception`.
 - **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl), which compares each such case with stock Julia.
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
@@ -701,8 +707,8 @@ with its type and its first value. Only `with` sets it, for the call inside. A n
 
 ## 50. A fault is an exception
 
-**Built in part** by part 1 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
-`finally`, `throw`, `rethrow()`, and `error` as a throw. The exceptions of the other faults, a full stack and the list of the calls are planned
+**Built in part** by parts 1 and 2 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
+`finally`, `throw`, `rethrow()`, `error` as a throw, and the exceptions of the faults. A full stack as an exception and the list of the calls are planned
 there. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
 full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
 
@@ -713,10 +719,21 @@ full stack. Full memory ends the process. An exception holds the list of the cal
   finds the frames is open until part 4 of step 3.
 - **Rejected, a proposal:** a frame pointer in each function, so that the list can follow the frames. It costs programs without a `try` up to 14 %
   more instructions: Fibonacci 501,497 and 573,139 for one round, BinaryTree 8.07 and 9.04 million.
-- **The types of the exceptions: the owner, 2026-12-20.** The compiler knows `Exception` and `ErrorException`, as it knows `Symbol`, so each
-  program has them and no program can define them.
-- **The reason without a `catch` is a proposal:** the type of the exception gives it: the text of an `ErrorException`, as for `error(text)`,
-  and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first throw.
+- **The types of the exceptions: the owner, 2026-12-20.** The compiler knows `Exception` and the exception types of Julia with their fields, as it knows
+  `Symbol`, so each program has them and no program can define them.
+- **The fields that are not in the language yet: the owner, 2026-12-22.** A fault throws its exception now, and the compiler refuses to read a field that
+  needs a tuple or a function as a value ([language.md](../package/compiler/language.md#the-exceptions-of-the-faults)).
+- **A broken condition: the owner, 2026-12-22.** A broken `requires` or `provides` throws a `ConditionError` with the fields `kind`, which says whether the
+  caller or the method is wrong, and `value`, what the method gave. A broken declaration still ends the run. **Rejected:** an `ErrorException` with
+  the text of the condition. The run process has no names, and a kept result of a test that reads such a text goes stale with each rename.
+- **The place of the condition is a hidden field, a proposal:** the exception holds the slot of the method and the place of the condition
+  ([decision 104](#104-a-broken-condition-is-data-until-something-shows-it)), so a `rethrow()` ends the run with the reason of the first throw. No program can read this field.
+- **The `catch` makes the exception, a proposal:** a check gives the kind of its fault and two numbers to the machine, and the code of the `catch` asks the machine
+  for the value. So a check costs what it costs without exceptions, and only a function with a `try` needs the types. **Rejected:** each check
+  makes the value, which puts the types into the code of each function with an index.
+- **The reason without a `catch` is a proposal:** the type of the exception and its fields give it: the text of an `ErrorException`, as for `error(text)`,
+  the reason of the fault for an exception of a fault, and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first
+  throw. The answer of a run that stopped names the type in the field `exception`. `giulia run` and an executable write only the reason.
 - **The declarations of a method are a proposal:** a `catch` and a `finally` make the declarations active that were active at the start of
   their `try` (decisions 122 and 123). A method that a throw leaves gets no check of what it declares to change, as it gets none of its
   `provides`, because it gives no result. So a method that changes a kept argument and then throws breaks its `reads_only`, and the run does
@@ -731,13 +748,13 @@ full stack. Full memory ends the process. An exception holds the list of the cal
 
 ## 51. An update looks at the real values
 
-**Planned** in the same plan. **The owner.** An update of a running program is refused while the program can reach a value of an old struct. The search of decision 47 counts
-these values, and the answer names the way to the first few. The system converts nothing. The agent does this.
+**Planned** in the same plan. **The owner.** An update of a running program looks at the values that the program can reach. The search of decision 47 counts
+the values of old structs, and the answer names the way to the first few. **The owner, 2026-12-22:** the update converts them. The system copies each field that
+stayed, and the agent writes an expression for the rest ([its plan](../../plan/pending/a-live-program-takes-a-changed-struct.md)). Until this plan is built, such an update is refused.
 
 - **Why:** a field can hold a value of any type. A check of the types alone would then refuse each update of a struct.
-- **Rejected:** a conversion by the system alone. No general rule says what the new data must be.
-- **Planned after it:** the update converts the old values, and does not refuse them. The system copies each field that stayed, and the agent writes an
-  expression for the rest ([its plan](../../plan/pending/a-live-program-takes-a-changed-struct.md), which the owner approved on 2026-12-22).
+- **Rejected:** a conversion by the system alone. No general rule says what the new data must be. So the agent asks for each update, and an update that needs an
+  expression gives a list first and changes nothing.
 - **Cost:** one full search for each update that changes a struct.
 
 ## 52. A dictionary gives its entries in the order of the program
@@ -893,6 +910,8 @@ temporary folder, and what is in it is no input.
 - **Why:** 107 of the 741 test files of projectured use files and nothing else from outside.
 - **Rejected:** a test that reads a file runs each time.
 - **Limit:** the system sees only files that the library of Giulia opens. A C library that opens a file is the outside.
+- **An input is no effect.** The owner confirmed it on 2026-12-22 for a file that the test reads through the library, for the clock of the test, and for its random numbers. So such a
+  test needs no `declares(outside_effect)` ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
 - **Shown by:** [count-outside.jl](../../probe/count-outside.jl).
 
 ## 63. The waits are our own code on the functions of Linux
@@ -1638,7 +1657,8 @@ end
 **Built in [LlvmText.gl](../../compiler/LlvmText.gl), [Machine.c](../../runtime/Machine.c), [Condition.gl](../../compiler/Condition.gl) and both
 servers** by step 3 of [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a fault
 is data, and that whoever shows it puts in the names: the owner, 2026-12-19. The form of the data: a proposal.** The code of a method checks each
-`requires` at its start and each `provides` before each `return`. A broken condition ends the run with the fault `FAULT_REQUIRES` or `FAULT_PROVIDES`.
+`requires` at its start and each `provides` before each `return`. A broken condition is the fault `FAULT_REQUIRES` or `FAULT_PROVIDES`. It ends the run when no `try` waits, and else
+a `catch` takes it as a `ConditionError` ([decision 50](#50-a-fault-is-an-exception)).
 The machine keeps each fault as data: its kind, two numbers and a text. For a condition, the first number is the slot of the method and the place of
 the condition in its part, and the text is the value of the method, which the run prints before its memory goes. Each run process that a server reads
 sends this data in its answer, and the server writes the reason with the names of now.
@@ -1650,12 +1670,10 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
 ```
 
 - **Why:** the store keeps data with long numbers and puts in the names only when it shows something, as `explain` does with its calls. So a new name
-  compiles nothing, and a running instance gives the new name at its next broken condition. When a fault becomes an exception
-  ([decision 50](#50-a-fault-is-an-exception)), the exception holds this data, and its text is made when the program shows it, as `showerror` of Julia
-  makes the text of a `BoundsError`.
-- **The value of a `provides`:** the code passes the address of a record in the stack: the type number of the type of the result, and the value
-  after it. A struct without fields and `nothing` have no value in memory, so their record has only the type number. `print_value` reads the
-  description and the name of the type through the program table
+  compiles nothing, and a running instance gives the new name at its next broken condition. The `ConditionError` holds this data too. It has no text for the program until
+  the language has `showerror`, which makes the text when the program shows it, as `showerror` of Julia makes the text of a `BoundsError`.
+- **The value of a `provides`:** the code passes the address of the result as a value of an open type, with the number of its type in the 8 bytes before
+  it. For a condition that does not name the result, it is the address of `nothing`. The print reads the description and the name of the type through the program table
   ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). So the code holds no name, and a new
   name of a struct or of a field compiles nothing.
 - **Rejected:** a table of the texts of the conditions in each run, which the server writes with the names of the start of the run. Its names go stale
@@ -1964,9 +1982,8 @@ plan.
   long number of a thing into its name of now. So these run processes get the names with the long numbers of the store. A rename changes no
   long number, so `update` gives no names, and a kept test result stays right. The run of a program, an executable and the seed print for the
   person, so they get the names that the person sees.
-- **A broken `provides`** puts a record in the stack: the type number of the type of the result, and the value after it. The record of a struct
-  without fields has only the type number, and that of a method that gives `nothing` the type number of `Nothing`. The print reads the value
-  through the table, as for the value of a request. The compiler in Julia gives each type the number 0, so its fault has no value.
+- **A broken `provides`** gives the address of the result as a value of an open type, and a method without a result gives that of `nothing`. The print reads
+  the value through the table, as for the value of a request. The compiler in Julia gives each type the number 0, so its fault has no value.
 - **The print** reads the descriptions through the program table, and the names through the machine at the start of the table. It reads the
   type number of a value in a place of an open type in the 8 bytes before the value. The answer of a request names the slot of the type of its
   value, and the request sends its number to the instance. `nothing` prints `nothing`, and a type prints its name, as `repr` of Julia.
@@ -2311,6 +2328,12 @@ that reaches C: the owner, 2026-12-19 and [decision 61](#61-each-test-is-determi
 test, and the word of the machine: a proposal.** The fact "no effect outside of the program" is a no when the method reaches a C function
 without the pure declaration of [decision 9](#9-a-library-is-a-definition). Files, processes, sockets and output all go through C.
 
+**What the system records or replaces is no effect outside (the owner, 2026-12-22). Planned,** with step 3 of
+[plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md): a file that the library reads, the clock of the test, and its random numbers. They
+are inputs of the result ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)). A process, the network, an environment variable, a write outside
+of the temporary folder, and each other C function without the pure declaration stay outside. Today the language has no function for a file or a clock, so the rule
+below is exact. When these functions come, each of them says that it is an input, and the form of this word is a part of the same step.
+
 ```julia
 function show_shape(shape::Shape)                    # unknown by the compiler: the call selects its method when the program runs
     declares(no_outside_effect)                      # yes by the declaration
@@ -2544,7 +2567,8 @@ of its own, and each command of an instance works on it. `giulia update <name> -
 | Question | Used now |
 | --- | --- |
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
-| Must an accepted program give the result of stock Julia? | Yes |
+| Must an accepted program still give the result of stock Julia when the editor runs in Giulia? | Yes, with the exceptions of [decision 1](#1-a-subset-of-julia-with-the-same-result) |
+| What does a request that fails leave in a program with a window? | Its changes stay, and the answer says so, because a copy closes the window. [GAR-ALL-OR-NOTHING](../rule/architecture-invariants.md#gar-all-or-nothing) has no such exception yet ([section 3.7 of the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)). |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
 | How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
 | How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |
