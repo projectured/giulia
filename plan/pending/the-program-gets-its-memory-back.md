@@ -934,7 +934,7 @@ call that it leaves. An exception that only one of the two runs has is a differe
     - **A function of the machine starts only with 128 KB of stack or more.** The section above says that a full stack in a C function ends the run. With this rule alone,
       a recursion that makes an array or a text can end its run, because the stack can become full in such a function. Now the code calls each function of the
       machine through an entry in assembler that uses no stack. Near the end of the stack, the entry throws the exception before the function starts. So "a full stack
-      in a C function" stays only for a C library that needs more than the reserve, such as `regcomp` with 1,000,000 parentheses in the test.
+      in a C function" stays only for a C library that needs more than the reserve, such as `regcomp` with 100,000 parentheses in the test.
     - **Rejected:** a page that opens for the functions of the machine and closes after them. The innermost `catch` left it open, and the next recursion then ended inside a C
       function.
     - **The exception is one value for the process,** outside of the region. So a throw needs no memory. A program can not see that two full stacks give the same value, but for

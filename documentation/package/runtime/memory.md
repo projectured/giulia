@@ -95,7 +95,7 @@ behind them, so a run uses only what it writes ([decision 91](../../design/archi
 when this is more ([machine-code.md](../compiler/machine-code.md#the-checks)). So a search also runs in a loop without calls and without new values.
 The test of the checks and the random comparison `memory` set it to 1. The tests do not set it for each run: a search costs as much time as many
 thousand checks, and it reads the whole stack, so with 100 a deep recursion reaches its time limit before its stack is full. The tests of a full
-stack set `GIULIA_SEARCH_EACH=10000` for the same reason.
+stack set `GIULIA_SEARCH_EACH=1000000` for the same reason.
 
 ## What a program sees of the memory
 

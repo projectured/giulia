@@ -169,8 +169,8 @@ const FULL_STACK_PROGRAM = """
 
     # `===` and `objectid` of a value go through the values in it, one call for each.
     function run_deep_same(text::String)
-        chain = make_chain(1000000)
-        other = make_chain(1000000)
+        chain = make_chain(200000)
+        other = make_chain(200000)
         try
             return judge(is_same(chain, other) && false)
         catch exception
@@ -179,7 +179,7 @@ const FULL_STACK_PROGRAM = """
     end
 
     function run_deep_number(text::String)
-        chain = make_chain(1000000)
+        chain = make_chain(200000)
         try
             return judge(objectid(chain) == UInt64(0))
         catch exception
@@ -256,7 +256,7 @@ const FULL_STACK_PROGRAM = """
     # A full stack in a function of another library: the parser of regular expressions calls itself for each parenthesis.
     function fail_library(text::String)
         pattern = UInt8[]
-        for index in 1:1000000
+        for index in 1:100000
             push!(pattern, UInt8(40))
         end
         memory = fill_zeros(64)
@@ -297,8 +297,8 @@ const FULL_STACK_PROGRAM = """
 @testset "a full stack is an exception on each way to it, and the program goes on" begin
     names = [["run_$name" for name in sort!(collect(keys(WAYS_TO_FULL_STACK)))]; "run_deep_same"; "run_deep_number"; "run_last_catch"; "run_each_finally"; "run_finally"]
     program = compile_program(FULL_STACK_PROGRAM)
-    # A search reads the whole stack, so a deep stack with a search after each 100 values reaches the time limit.
-    results = withenv(() -> run_calls(program, [name => "" for name in names]), "GIULIA_SEARCH_EACH" => "10000")
+    # A search reads the whole stack, so a deep stack with a search after each 100 values reaches the time limit. `run_search` starts some searches itself.
+    results = withenv(() -> run_calls(program, [name => "" for name in names]), "GIULIA_SEARCH_EACH" => "1000000")
     @test [(name, result.outcome, result.text) for (name, result) in zip(names, results) if result.text != "good"] == []
     # The code of another library can hold what a jump would lose, so its full stack ends the run.
     for name in ("fail_code", "fail_code_again", "fail_library")

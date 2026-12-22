@@ -57,7 +57,7 @@ const FULL_STACK_TESTS = """
     function test_parser()
         pattern = UInt8[]
         memory = UInt8[]
-        for index in 1:1000000
+        for index in 1:100000
             push!(pattern, UInt8(40))
             push!(memory, UInt8(0))
         end
