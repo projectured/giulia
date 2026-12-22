@@ -112,6 +112,8 @@ function make_function_edit(random, program, checks)
     # Most functions call only those that do not call them, so most tests end.
     can_make_circle = rand(random) < 0.1
     callees = sort!([callee for callee in keys(result_types) if can_make_circle || !(slot in find_reached_slots(checks, [callee]))])
+    # The generator takes one of the callees, so a function that can call itself mostly does.
+    can_make_circle && append!(callees, fill(slot, length(callees)))
     get_types(slot) = [argument.type for argument in program.definitions[slot].arguments]
     functions = [RandomFunction(program.definitions[callee].name, get_types(callee), result_types[callee]) for callee in callees]
     # A comparison that is no callee can call this function, so its operator is not in the new text.
@@ -125,7 +127,7 @@ function make_function_edit(random, program, checks)
     name = program.definitions[slot].name
     argument_types = choice < 0.4 && !takes_own_methods(name) ? [choose_type(generator) for _ in 1:rand(random, 0:4)] : get_types(slot)
     result_type = choice < 0.5 && !is_comparison_name(name) ? choose_type(generator) : result_types[slot]
-    return make_function(generator, name, argument_types, result_type)
+    return make_function(generator, name, argument_types, result_type; can_call_itself = can_make_circle)
 end
 
 "A text that gives a struct other fields. Mostly, it also changes the functions that use the struct."

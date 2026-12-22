@@ -1019,6 +1019,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("struct A\n b::B\nend\nstruct B\n a::A\nend\nstruct C\n a::A\nend\nstruct D\n x::Int\nend\nfunction f(c::C)\n return 1\nend") ==
               Dict("A" => [(1, "A holds itself")], "B" => [(1, "B holds itself")], "C" => "A", "f(C)" => "C")
         @test find_check_errors("struct A\n list::Vector{B}\nend\nstruct B\n list::Vector{A}\nend") == Dict("A" => [(1, "A holds itself")], "B" => [(1, "B holds itself")])
+        # `C` exists all the same, but no value of a type of its field does, so `A` stops the constructor and not `C`.
+        @test find_check_errors("struct A\n a::A\nend\nstruct B\nend\nstruct C\n x::Union{A,B}\n y::Union{Nothing,Bool}\nend\nfunction f(y::Union{Nothing,Bool})\n return C(B(), y)\nend") ==
+              Dict("A" => [(1, "A holds itself")], "f(Union{Nothing,Bool})" => "A")
         @test isempty(find_check_errors("struct A\n list::Vector{Vector{A}}\nend"))
         @test find_check_errors("const f = 1\nfunction f()\n return 1\nend") == Dict("f()" => [(1, "f is also the name of a constant")])
     end
@@ -1099,6 +1102,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             "g(Int)" => [(2, "g(Int) calls itself through h(Int), f(Int), and none of them has a written result type")],
             "h(Int)" => [(2, "h(Int) calls itself through f(Int), g(Int), and none of them has a written result type")],
             "k()" => "g(Int)")
+        # The circle goes through two operators that the language makes from `isless`, and only the definition has the error.
+        order = "struct Color\n red::Int\nend\nfunction Base.isless(a::Color, b::Color)\n return a > b\nend\nfunction f(a::Color)\n return a > a\nend\nfunction g(a::Color)\n return a < a\nend"
+        @test find_check_errors(order) == Dict(
+            "isless(Color, Color)" => [(2, "isless(Color, Color) calls itself through >(Color, Color), <(Color, Color), and none of them has a written result type")],
+            "f(Color)" => "isless(Color, Color)", "g(Color)" => "isless(Color, Color)", "language >(Color, Color)" => "isless(Color, Color)",
+            "language <(Color, Color)" => "isless(Color, Color)")
         program = make_program("function f(x::Int)\n if x < 2\n return 1\n end\n return x * g(x - 1)\nend\nfunction g(x::Int)::Int\n return f(x)\nend")
         @test find_result_types(program) == Dict("f(Int)" => "Int", "g(Int)" => "Int") == find_julia_result_types(program)
     end

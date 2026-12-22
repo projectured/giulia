@@ -112,8 +112,8 @@ function list_callers(bound::BoundProgram, slot::Int)
     return callers
 end
 
-# The definitions that call the function in a slot, now or before the edit, also through a slot that the compiler makes. For example, `a != b` calls
-# the method of `==`.
+# The definitions that call the function in a slot, now or before the edit, also through a method that the compiler makes. For example, `a != b`
+# calls the method of `==`. A function that selects the function only when it runs is no caller.
 function list_calling_definitions(bound::BoundProgram, slot::Int, is_old::Bool)
     found = Int[]
     slots = [slot]
@@ -125,9 +125,9 @@ function list_calling_definitions(bound::BoundProgram, slot::Int, is_old::Bool)
             callers = list_callers(bound, slots[place])
         end
         for caller in callers
-            if is_made_slot(bound.program.names, caller)
+            if has_made_tree(bound.program.names, caller)
                 add_number!(slots, caller)
-            else
+            elseif !is_made_slot(bound.program.names, caller)
                 add_number!(found, caller)
             end
         end

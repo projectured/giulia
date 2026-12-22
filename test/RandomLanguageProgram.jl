@@ -787,7 +787,7 @@ end
 
 """
 Whether two values without an own `==` are the same in each system. The bits of a `NaN` are not the same in each compiler (decision 9), so two structs with a
-float in them are not compared. Two arrays compare their elements, which can have an own `==`. The language refuses `==` of two types of numbers.
+float in them are not compared, and the language compares no struct with a field of an open type. Two arrays compare their elements, which can have an own `==`. The language refuses `==` of two types of numbers.
 """
 function can_be_same(generator, type, other)
     if is_array(type) && is_array(other)
@@ -797,7 +797,13 @@ function can_be_same(generator, type, other)
         is_number(name) = name in NUMBER_TYPES || name in FLOAT_TYPES || name == "Bool"
         return type == other || !(is_number(type) && is_number(other))
     end
-    return type != other || !has_float(generator, type)
+    return type != other || !has_float(generator, type) && !has_open_field(generator, type)
+end
+
+"Whether a struct that can not change has a field of an open type, also in a struct in it. The language compares no two values of such a struct with `===`."
+function has_open_field(generator, type)
+    owner = find_struct_of(generator, type)
+    return owner !== nothing && !owner.is_mutable && any(field -> is_open(field) || has_open_field(generator, field), owner.field_types)
 end
 
 "A change of a number into another type. Most often, the number fits."

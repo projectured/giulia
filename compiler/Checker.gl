@@ -254,9 +254,13 @@ function write_checked_function(program::Program, slot::Int, tree::Node)
     answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
                             checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages)
     if program.needed != 0
-        add_circle_error!(checker)
         answer.obstacle = 0
         answer.called_slots = Int[]
+        if has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
+            answer.obstacle = find_circle_method(program)
+        else
+            add_circle_error!(checker)
+        end
     elseif length(checker.error_nodes) == 0 && checker.obstacle == 0
         answer.result_type = checker.result_type
         answer.code = write_function_code(checker, false)
@@ -500,6 +504,17 @@ function get_method_text(checker::FunctionChecker)
     return get_text(names, get_positional_slot(names, checker.slot))
 end
 
+# The next method of the program in `program.circle`, for a method that the language makes, such as `language <(Color, Color)`. The error of the circle
+# belongs to the methods of the program, because an agent can edit only them.
+function find_circle_method(program::Program)
+    for index in 2:length(program.circle)
+        if !has_slot_start(program.names, program.circle[index], LANGUAGE_SLOT_START)
+            return program.circle[index]
+        end
+    end
+    return 0
+end
+
 # Say that the functions in `program.circle` wait for each other. The error is at the call that closes the circle for this function,
 # and it goes between the other errors in the order of the nodes.
 function add_circle_error!(checker::FunctionChecker)
@@ -531,8 +546,8 @@ function add_circle_error!(checker::FunctionChecker)
     checker.error_messages[place] = message
 end
 
-# The obstacle is a definition: for a slot that the compiler makes, the definition that blocks it, and for a default constructor, its struct. While a
-# function waits for an answer, the compiler checks it again later, so the slot stays.
+# The obstacle is a definition: for a slot that the compiler makes, the definition that blocks it. While a function waits for an answer, the compiler
+# checks it again later, so the slot stays.
 function set_obstacle!(checker::FunctionChecker, slot::Int, node::Node)
     program = checker.program
     if checker.obstacle == 0
@@ -540,9 +555,6 @@ function set_obstacle!(checker::FunctionChecker, slot::Int, node::Node)
             method = find_blocking_method(program, slot)
             if method != 0
                 slot = method
-            end
-            if has_slot_start(program.names, slot, NEW_SLOT_START)
-                slot = find_function_name(program, get_inner_slot(program.names, slot))
             end
         end
         checker.obstacle = slot

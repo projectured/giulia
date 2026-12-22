@@ -176,10 +176,13 @@ write_struct(name, fields; supertype = "Any") =
 name_helper(type) = "as_" * strip(replace(type, r"\W+" => "_"), '_')
 write_helper(type) = "function $(name_helper(type))(value::$type)::$type\n    return value\nend\n"
 
-"The text of a random function with a name, with the types of its arguments and with a result type. An open result type is written."
-function make_function(generator, name, argument_types, result_type; condition_chance = 0.0)
+"""
+The text of a random function with a name, with the types of its arguments and with a result type. An open result type is written. With
+`can_call_itself`, a call in the function can select the function, and then a run of it can have no end.
+"""
+function make_function(generator, name, argument_types, result_type; condition_chance = 0.0, can_call_itself = false)
     generator.call_count = 3
-    generator.method = RandomFunction(name, argument_types, result_type)
+    generator.method = can_call_itself ? RandomFunction("", [], "") : RandomFunction(name, argument_types, result_type)
     variables = Dict("a$index" => type for (index, type) in enumerate(argument_types))
     conditions = make_conditions(generator, variables, result_type, condition_chance)
     body, _ = make_block(generator, variables, result_type, 1, true)
@@ -288,7 +291,7 @@ function make_expression(generator, variables, type, depth)
             if generator.has_operations && !isempty(generator.structs)
                 left = first(rand(random, generator.structs))
                 right = rand(random) < 0.8 ? left : choose_type(generator)
-                operators = list_comparisons((type, other) -> true, generator, left, right)
+                operators = list_comparisons((type, other) -> type != other || !has_open_field(generator, type), generator, left, right)
                 isempty(operators) || append!(choices, fill(() -> write_call(rand(random, operators), [part(left), part(right)]), 3))
             end
         end
@@ -317,6 +320,7 @@ function make_open_expression(generator, variables, type, depth; is_exact = true
     depth > 0 && generator.call_count > 0 && !isempty(functions) && push!(choices, () -> make_random_call(generator, variables, rand(random, functions), depth))
     # An abstract type that an edit left without a struct has no value, so an edit of a program can give a wrong text.
     members = list_exact_members(generator, type)
+    depth > 0 || (members = find_smallest_members(generator, members))
     member_value() = make_expression(generator, variables, rand(random, members), max(depth - 1, 0))
     if !isempty(members)
         is_exact && push!(choices, member_value)
@@ -328,6 +332,29 @@ function make_open_expression(generator, variables, type, depth; is_exact = true
         end
     end
     return isempty(choices) ? "nothing" : rand(random, choices)()
+end
+
+"""
+The types among some exact types whose values need the fewest structs in each other. An edit can give a struct a field of a type that has the struct again, such
+as `Union{S1,S2}` in `S1`, and then only some of the types give a value with an end.
+"""
+function find_smallest_members(generator, members)
+    heights = Dict("Int" => 0, "Bool" => 0, "Nothing" => 0)
+    find_height(type) = is_open_type(generator, type) ? minimum(member -> get(heights, member, typemax(Int)), list_exact_members(generator, type); init = typemax(Int)) :
+                        get(heights, type, typemax(Int))
+    for _ in generator.structs, (name, fields) in generator.structs
+        height = maximum(field -> find_height(last(field)), fields; init = 0)
+        height == typemax(Int) || haskey(heights, name) || (heights[name] = height + 1)
+    end
+    smallest = minimum(find_height, members; init = typemax(Int))
+    return smallest == typemax(Int) ? String[] : filter(member -> find_height(member) == smallest, members)
+end
+
+"Whether a struct has a field of an open type, also in a struct in it. The language compares no two values of such a struct with `===`."
+function has_open_field(generator, type)
+    position = findfirst(==(type) ∘ first, generator.structs)
+    position === nothing && return false
+    return any(((_, field_type),) -> is_open_type(generator, field_type) || has_open_field(generator, field_type), last(generator.structs[position]))
 end
 
 "A random value of a type of the language, as a value of Julia."
