@@ -50,6 +50,12 @@ end
 describe_name(name) = (check(name isa Symbol && Base.isidentifier(name)); string(name))
 describe_variable(name) = (check(!(name in (:end, :begin, :Vector, :Ptr, :Union, :Cvoid))); describe_name(name))
 
+is_literal(value) = value isa Union{Int,Bool,String,Float64,Float32,Char} || is_symbol(value)
+
+"Whether a value is `ScopedValue(value)` or `ScopedValue{T}(value)` with a literal or `nothing`."
+is_scoped_value(value) = Meta.isexpr(value, :call, 2) && (value.args[1] === :ScopedValue || Meta.isexpr(value.args[1], :curly) && value.args[1].args[1] === :ScopedValue) &&
+                         (is_literal(value.args[2]) || value.args[2] === :nothing)
+
 function describe_definition(expression)
     check(expression isa Expr)
     (; head, args) = expression
@@ -58,7 +64,7 @@ function describe_definition(expression)
     elseif head === :abstract
         return join_parts("abstract", describe_head(only(args))...)
     elseif head === :const
-        check(Meta.isexpr(args[1], :(=), 2) && (args[1].args[2] isa Union{Int,Bool,String,Float64,Float32,Char} || is_symbol(args[1].args[2])))
+        check(Meta.isexpr(args[1], :(=), 2) && (is_literal(args[1].args[2]) || is_scoped_value(args[1].args[2])))
         return join_parts("const", describe_name(args[1].args[1]), describe_value(args[1].args[2]))
     elseif head === :function
         length(args) == 1 && return join_parts("function", describe_name(args[1]))
@@ -316,6 +322,8 @@ function describe_value(value)
         check(length(args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
         return join_parts(describe_type(args[1]), describe_value(args[2]))
     elseif !(args[1] isa Symbol)
+        # `ScopedValue{T}(value)` is the call with a value that has a type.
+        Meta.isexpr(args[1], :curly) && args[1].args[1] === :ScopedValue && return describe_typed_scoped_value(args)
         check(!Meta.isexpr(args[1], :curly) && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
         return join_parts("call", map(describe_value, args)...)
     end
@@ -343,6 +351,11 @@ function describe_value(value)
     check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Ptr, :Nothing, :DataType, :Any, :Union, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
+end
+
+function describe_typed_scoped_value(args)
+    check(length(args) == 2 && length(args[1].args) == 2 && !Meta.isexpr(args[2], (:kw, :parameters)))
+    return join_parts("ScopedValue", join_parts("::", describe_value(args[2]), describe_type(args[1].args[2])))
 end
 
 "The name of a keyword of a call: `name = value`, or `name` alone after the `;`."

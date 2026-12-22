@@ -1,6 +1,6 @@
 # Scoped values: the first value, the values of a `with`, and what comes back after it, compared with stock Julia.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("Example", "LanguageRun", "LanguageText", "NewServerUse")
 
 const SCOPED_TEXT = TEXT_FUNCTIONS * """
     struct Point
@@ -147,12 +147,19 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
         add_line!("lost")
         with(LOG => log) do
             add_line!("one")
-            inner = Log(String[], LOG[])
+            around = LOG[]
+            inner = Log(String[], nothing)
+            if around isa Log
+                inner.outer = around
+            end
             with(LOG => inner) do
                 add_line!("two")
-                outer = LOG[].outer
-                if outer !== nothing
-                    push!(outer.lines, "three")
+                current = LOG[]
+                if current isa Log
+                    outer = current.outer
+                    if outer isa Log
+                        push!(outer.lines, "three")
+                    end
                 end
             end
             add_line!(show_number(length(inner.lines)))
@@ -314,19 +321,6 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
             return show_number([1, 2][ncodeunits(text)])
         end
     end
-    function descend_forever(depth::Int)::Int
-        return with(() -> descend_forever(depth + 1), DEPTH => depth) + 1
-    end
-    function run_full_stack(text::String)
-        found = with(DEPTH => 4) do
-            try
-                return descend_forever(5)
-            catch
-                return DEPTH[]
-            end
-        end
-        return show_number(found * 10 + DEPTH[])
-    end
 
     # ---------------------------------------------------------------------------------------------------------------------------- the memory
 
@@ -362,4 +356,198 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
         @test find_differences(SCOPED_TEXT, calls; copy_limit) == []
     end
     @test find_differences(SCOPED_TEXT, calls; safety_level = 2) == []
+
+    # Stock Julia does not survive a full stack inside of its own `with`. The search for free memory reads the whole stack, so it is rare here.
+    @testset "a full stack takes the values of all `with`s back" begin
+        program = compile_program(TEXT_FUNCTIONS * """
+            const DEPTH = ScopedValue(0)
+            function descend_forever(depth::Int)::Int
+                return with(() -> descend_forever(depth + 1), DEPTH => depth) + 1
+            end
+            function run_full_stack(text::String)
+                found = with(DEPTH => 4) do
+                    try
+                        return descend_forever(5)
+                    catch
+                        return DEPTH[]
+                    end
+                end
+                return make_number_text(found * 10 + DEPTH[])
+            end
+            """)
+        withenv("GIULIA_SEARCH_EACH" => "1000000") do
+            @test [result.text for result in run_calls(program, ["run_full_stack" => "" for _ in 1:3])] == ["40", "40", "40"]
+        end
+    end
+
+    @testset "a read of a scoped value breaks `same_result`" begin
+        text = TEXT_FUNCTIONS * """
+            const DEPTH = ScopedValue(0)
+            function read_depth()
+                return DEPTH[]
+            end
+            function keep_same(action::Function)
+                declares(same_result)
+                return action()
+            end
+            function keep_inside(action::Function)
+                declares(no_outside_effect)
+                declares(reads_only)
+                return action()
+            end
+            function run_same(text::String)
+                return make_number_text(keep_same(() -> read_depth())::Int)
+            end
+            function run_other(text::String)
+                return make_number_text(keep_same(() -> with(() -> 5, DEPTH => 3))::Int)
+            end
+            function run_inside(text::String)
+                return make_number_text(keep_inside(() -> read_depth() + 1)::Int)
+            end
+            """
+        calls = [name => "" for name in ("run_same", "run_other", "run_inside")]
+        for copy_limit in (Compiler.COPY_LIMIT, 0)
+            @test find_differences(text, calls; copy_limit, safety_level = 2) == []
+        end
+        @test [result.text for result in run_calls(compile_program(text; safety_level = 2), calls)] ==
+              ["`keep_same(Function)` declares `same_result`, and its run called the function `getindex(ScopedValue)`", "5", "1"]
+    end
+end
+
+"The errors of the definition in a slot of a program, or those of the reader."
+function find_messages(text, slot)
+    try
+        return [error.message for error in check_program(make_program(text))[slot].errors]
+    catch exception
+        exception isa ReadException || rethrow()
+        return [error.message for error in exception.errors]
+    end
+end
+
+const WITH_FORM = ": write `with(NAME => value) do … end` or `with(f, NAME => value)`, where each NAME is a scoped value"
+const SCOPED_FORM = ": write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, where the value is a number, `true`, " *
+                    "`false`, a character, a symbol, a text or `nothing`"
+
+@testset "the errors of a scoped value" begin
+    constants = "const DEPTH = ScopedValue(0)\nconst NAMES = ScopedValue{Union{Vector{String}, Nothing}}(nothing)\nconst LIMIT = 5\n"
+    find_method_messages(body) = find_messages(constants * "function f(x::Int)\n $body\nend\nfunction g()\n return 1\nend", "f(Int)")
+    needs_index = "DEPTH is a scoped value; `DEPTH[]` is its value"
+    for (body, message) in (
+        "return DEPTH + 1" => needs_index, "return DEPTH" => needs_index, "return DEPTH[1]" => needs_index, "return isa(DEPTH, Int)" => needs_index,
+        "return with(() -> 1, DEPTH => \"a\")" => "the scoped value DEPTH needs Int, the value gives String",
+        "return with(() -> 1, DEPTH => nothing)" => "the scoped value DEPTH needs Int, nothing gives Nothing",
+        "return with(() -> 1, NAMES => [1])" => "the scoped value NAMES needs Union{Nothing,Vector{String}}, the value gives Vector{Int}",
+        "return with(() -> 1, LIMIT => 5)" => "there is no scoped value LIMIT", "return with(() -> 1, OTHER => 1)" => "there is no scoped value OTHER",
+        "return with(y -> 1, DEPTH => 5)" => "Closure{1, f(Int)} takes 1 values, the call gives 0", "return with(x, DEPTH => 5)" => "a call needs a function, x gives Int",
+        "return LIMIT[]" => "there is no type LIMIT", "return x[]" => "an index needs an array or a text, x gives Int",
+        "return with(() -> 1, x => 5)" => "`x => 5`" * WITH_FORM, "return with(() -> 1, DEPTH[] => 5)" => "`DEPTH[] => 5`" * WITH_FORM,
+        "return with()" => "`with()`" * WITH_FORM, "return with(() -> 1)" => "`with(() -> 1)`" * WITH_FORM, "return with(() -> 1, 5)" => "`5`" * WITH_FORM,
+        "return with(DEPTH => 5)" => "`with(DEPTH => 5)`" * WITH_FORM, "return with(() -> 1; DEPTH => 5)" => "`DEPTH => 5`" * WITH_FORM,
+        "return with(() -> 1, DEPTH => 1, DEPTH => 2)" => "`DEPTH => 2`: the `with` gives DEPTH two values", "return ScopedValue(1)" => "`ScopedValue(1)`" * SCOPED_FORM,
+        "y = with" => "with is a function of the language, which is no value; write a closure that calls it, such as `value -> with(value)`",
+        "DEPTH[] = 5" => "`DEPTH[] = 5`: only a variable, a field or an element can get a value, as `name = value`")
+        @test (body, find_method_messages(body)) == (body, [message])
+    end
+    @test only(find_method_messages("return 1 => 2")) |> startswith("`1 => 2`: the operators are ")
+    @test all(isempty ∘ find_method_messages, ("return with(g, DEPTH => 5)", "y = with(() -> x, DEPTH => 5)\n return y + DEPTH[]", "DEPTH = 5\n return DEPTH"))
+    for (value, message) in ("{Int}(1.5)" => "the scoped value A needs Int, its first value gives Float64", "{Other}(nothing)" => "there is no type Other",
+                             "{Vector{Int}}(nothing)" => "the scoped value A needs Vector{Int}, its first value gives Nothing")
+        @test (value, find_messages("const A = ScopedValue$value", "A")) == (value, [message])
+    end
+    for value in ("()", "(f(1))", "(1, 2)", "{Int}(x)", "([1])", "(nothing, 1)")
+        @test find_messages("const A = ScopedValue$value", "A") == ["`const A = ScopedValue$value`" * SCOPED_FORM]
+    end
+    for (text, slot) in ("function with(x::Int)\n return x\nend" => "with(Int)", "struct ScopedValue\n x::Int\nend" => "ScopedValue", "const with = 1" => "with")
+        @test only(find_messages(text, slot)) |> endswith(" is a function of the language")
+    end
+    @test find_messages("function f(x::ScopedValue)\n return 1\nend", "f(ScopedValue)") == ["there is no type ScopedValue"]
+end
+
+const SCOPED_PROGRAM = """
+    const DEPTH = ScopedValue(1)
+
+    const NAMES = ScopedValue{Union{Vector{String}, Nothing}}(nothing)
+
+    function read_depth()
+        return DEPTH[]
+    end
+
+    function add_name!(name::String)
+        names = NAMES[]
+        if names isa Vector{String}
+            push!(names, name)
+        end
+    end
+
+    function test_first()
+        return read_depth() == 1
+    end
+
+    function test_with()
+        return with(() -> read_depth() + 1, DEPTH => 6) == 7
+    end
+
+    function test_names()
+        names = String[]
+        with(NAMES => names) do
+            add_name!("a")
+        end
+        add_name!("b")
+        return length(names) == 1
+    end
+
+    function test_other()
+        return 1 + 1 == 2
+    end
+    """
+
+# The run of a test marks the function of a first value only when the test reads the first value.
+@testset "both servers know a scoped value" begin
+    with_both_servers() do ask
+        find_problems(answer) = [match[1] for match in eachmatch(r"\"test\": \"([^\"]*)\", \"outcome\": \"failed\"", answer)]
+        find_messages_of(answer) = [match[1] => match[2] for match in eachmatch(r"\"slot\": \"([^\"]*)\", \"line\": \d+, \"message\": \"([^\"]*)\"", answer)]
+        count_runs(answer) = parse(Int, match(r"\"ran_count\": (\d+)", answer)[1])
+        answer = ask("set"; input = SCOPED_PROGRAM)
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4") && count_runs(answer) == 4
+        # The program comes back as it was written, but for the order of the members of a union, which the store decides.
+        @test ask("show", "DEPTH", "test_with") |> contains("return with(() -> read_depth() + 1, DEPTH => 6) == 7")
+        @test ask("uses", "DEPTH") |> contains("""{"slot": "read_depth()", "lines": ["return DEPTH[]"]}, {"slot": "test_with()", "lines": ["return with(() -> read_depth() + 1, DEPTH => 6) == 7"]}""")
+        @test ask("uses", "NAMES") |> contains("""{"slot": "add_name!(String)", "lines": ["names = NAMES[]"]}, {"slot": "test_names()", "lines": ["with(NAMES => names) do"]}""")
+        # Only `test_first` reads the first value of DEPTH, and no code holds a copy of it.
+        answer = ask("set"; input = "const DEPTH = ScopedValue(2)")
+        @test count_runs(answer) == 1 && contains(answer, "\"compiled_count\": 1") && find_problems(answer) == ["test_first()"]
+        answer = ask("set"; input = "const NAMES = ScopedValue{Union{Vector{String}, Nothing, Int}}(nothing)")
+        @test count_runs(answer) == 0 && find_problems(answer) == ["test_first()"]
+        answer = ask("set"; input = "const DEPTH = ScopedValue(1.5)")
+        @test find_messages_of(answer) == ["test_first()" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Float64 and Int",
+                                           "test_with()" => "`+` needs two numbers of one type, it gets Float64 and Int", "test_with()" => "the scoped value DEPTH needs Float64, the value gives Int"]
+        answer = ask("set"; input = "const DEPTH = 1")
+        @test find_messages_of(answer) == ["read_depth()" => "DEPTH is no type", "test_with()" => "DEPTH is no scoped value"]
+        # The results from before are still in the store.
+        answer = ask("set"; input = "const DEPTH = ScopedValue{Int}(1)")
+        @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4") && count_runs(answer) == 0
+        ask("rename", "DEPTH", "LEVEL")
+        text = ask("show")
+        @test all(part -> contains(text, part), ("const LEVEL = ScopedValue{Int}(1)", "return LEVEL[]", "LEVEL => 6"))
+        @test contains(ask("test"), "\"passed\": 4")
+        @test find_messages_of(ask("delete", "LEVEL")) == ["read_depth()" => "LEVEL₁ was deleted", "test_with()" => "LEVEL₁ was deleted"]
+    end
+end
+
+@testset "the facts of a method that reads a scoped value" begin
+    with_new_server(mktempdir()) do send
+        @test first(send("set", "main"; input = SCOPED_PROGRAM)) == 0
+        read_fact(method, fact) = match(Regex("\"$fact\": {\"value\": \"(\\w+)\"(?:, \"cause\": \\[(.*?)\\]})?"), last(send("explain", "main", method, "--facts")))
+        find_steps(cause) = [found[1] for found in eachmatch(r"\"step\": \"([^\"]*)\"", cause)]
+        for (method, steps) in ("read_depth()" => ["`DEPTH[]` can give another result each time"], "add_name!(String)" => ["`NAMES[]` can give another result each time"],
+                                "test_with()" => ["calls closure 1 of test_with()()", "calls read_depth()", "`DEPTH[]` can give another result each time"])
+            value, cause = read_fact(method, "same_result")
+            @test (method, value, find_steps(cause)) == (method, "no", steps)
+            @test read_fact(method, "no_outside_effect")[1] == "yes"
+        end
+        # An array of a scoped value is no argument of the method, so the method can change what the compiler does not know.
+        value, cause = read_fact("add_name!(String)", "reads_only")
+        @test (value, find_steps(cause)) == ("unknown", ["`NAMES[]` gives an object that the compiler does not know"])
+        @test read_fact("read_depth()", "reads_only")[1] == read_fact("test_with()", "reads_only")[1] == read_fact("test_other()", "same_result")[1] == "yes"
+    end
 end

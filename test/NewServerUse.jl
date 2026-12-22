@@ -2,7 +2,7 @@
 
 using Giulia: build_server
 
-load_helpers("ServerUse")
+load_helpers("NamedProgram", "ServerUse")
 
 """
 The server, which each process of the tests uses. A run of all files gives its path in `GIULIA_TEST_SERVER`. Without the path, the first use builds the
@@ -45,4 +45,19 @@ function list_process_tree(process_id, depth = 1)
         end
     end
     return found
+end
+
+"Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal, and returns the answer."
+function with_both_servers(action)
+    with_server(; draw_seed = () -> UInt64(7)) do server
+        with_new_server(mktempdir(); seed = 7) do send
+            function ask(command, arguments...; input = "")
+                expected = ask_server(server, command, "main", arguments...; input)
+                code, text = send(command, "main", arguments...; input)
+                @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
+                return text
+            end
+            action(ask)
+        end
+    end
 end

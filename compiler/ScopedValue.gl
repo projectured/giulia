@@ -123,7 +123,7 @@ end
 
 # The type of `with(f, NAME => value)` is the one of the call of `f`, which becomes a node of its own: the first child of the `with`, with its number.
 # A pair targets the slot `first NAME()`.
-function find_with_type!(checker::FunctionChecker, node::Node)
+function find_with_type!(checker::FunctionChecker, node::Node)::Int
     program = checker.program
     names = program.names
     call = node.children[1]

@@ -56,7 +56,8 @@ level, the second argument, as the language does at level 2.
 
 The declaration `no_outside_effect` has the check of level 2 too: it is active while a method that declares it runs, and while a test runs that
 does not declare `outside_effect`. A `ccall` of a function without the pure declaration is then a `DeclarationError` with the reason of the
-language. The declaration `same_result` has this check too, and `objectid` of a value that can change is then such an exception.
+language. The declaration `same_result` has this check too, and `objectid` of a value that can change and a read of a scoped value are then such
+an exception.
 
 The declarations `reads_only` and `writes` have the check of level 2 too. The content of each argument that the declaration keeps gets a number
 before the first `requires` and after the last `provides`, and two different numbers are a `DeclarationError` with the reason of the language.
@@ -78,6 +79,7 @@ function add_condition_checks(expression)
     Meta.isexpr(expression, :function) && length(expression.args) == 2 && return add_method_checks(expression)
     is_c_call(expression) && return add_c_call_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     is_memory_call(expression) && return add_memory_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
+    is_scoped_read(expression) && return Expr(:call, GlobalRef(@__MODULE__, :read_scoped_value), expression.args[1])
     Meta.isexpr(expression, :try) && return pass_broken_declaration(Expr(:try, map(add_condition_checks, expression.args)...))
     return Expr(expression.head, map(add_condition_checks, expression.args)...)
 end
@@ -457,6 +459,15 @@ function check_memory_change(function_name::String)
     isempty(start) || throw(DeclarationError("$start `$function_name`"))
     function_name == "objectid" && is_same_result(ACTIVE_DECLARATION[]) && throw(DeclarationError("$(ACTIVE_DECLARATION[]) `$function_name`"))
     return nothing
+end
+
+"Whether an expression is `name[]`, which can be the read of a scoped value."
+is_scoped_read(expression) = Meta.isexpr(expression, :ref, 1) && expression.args[1] isa Symbol
+
+"The value of `name[]`. The value of a scoped value is no part of the arguments of a method, so its read breaks an active `same_result`."
+function read_scoped_value(value)
+    value isa Base.ScopedValues.ScopedValue && is_same_result(ACTIVE_DECLARATION[]) && throw(DeclarationError("$(ACTIVE_DECLARATION[]) `getindex(ScopedValue)`"))
+    return value[]
 end
 
 "Whether an expression is a call of a C function as the language writes it: `ccall((:name, LIBRARY), Result, (Type,), value)`."
