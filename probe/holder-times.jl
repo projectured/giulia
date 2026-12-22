@@ -1,4 +1,4 @@
-# The probe of a holder, step 1 of plan/pending/a-holder-keeps-the-program-of-a-branch.md. The server of probe/holder-server.patch keeps the newest program
+# The probe of a holder, step 1 of plan/done/a-holder-keeps-the-program-of-a-branch.md. The server of probe/holder-server.patch keeps the newest program
 # of the branch `main`, with each thing and its text, when the variable `GIULIA_PROBE_HOLD` is `main` at its start. Each request then starts from this
 # program. The probe measures each request of section 1 of the plan with and without it, in turns, with a program of 10,000 functions. An edit changes the
 # newest program, so the server starts again before each request after an edit. Last, the command `probe-chain` makes 100 edits in one copy of a holder,

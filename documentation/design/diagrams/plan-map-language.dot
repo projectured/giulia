@@ -29,6 +29,7 @@ digraph plan_map_language {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P1 [label="Port 1 · the converter\npart 1 of 3 is done\n(part 2 can start now)", group=P];
+  C4W [label="C4 · weak references\n(can start now)"];
   J3 [label="Operations 3 ·\nkeywords, invoke\n(can start now)"];
   J4 [label="Operations 4 · two\nkinds of numbers\n(can start now)"];
 
@@ -38,7 +39,8 @@ digraph plan_map_language {
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   B4 [label="B4 · type parameters", group=B];
-  C4 [label="C4 · scoped values,\ndictionaries", group=C];
+  C4S [label="C4 · scoped values", group=C];
+  C4D [label="C4 · dictionaries,\niterate", group=C];
   C5 [label="C5 · check before\nan update", group=C];
   A2 [label="A2 · plain tuples", group=A];
   A2N [label="A2 · tuples of each\nlength, named tuples", group=A];
@@ -60,18 +62,23 @@ digraph plan_map_language {
 
   // a step -> a step that needs it
   B1 -> B2 -> B3 -> B4;
-  C2 -> C3 -> C4 -> C5;
+  C2 -> C3;
+  C2 -> C4W;
+  C4S -> C5;
+  C4D -> C5;
   A1 -> A2 -> A2N -> A3 -> A4 -> A5;
   D1 -> D2 -> D3 -> D4 -> D5;
   B2 -> C3;
-  B3 -> C4;
-  B4 -> C4;
+  B3 -> C4S;
+  B4 -> C4D;
+  A2 -> C4D;
+  J2 -> C4D;
   B2 -> A2;
   B4 -> A2N;
   J3 -> A3;
   B3 -> A4;
   C3 -> A5;
-  C4 -> A5;
+  C4D -> A4;
   B2 -> D2;
   C3 -> D2;
   B4 -> D4;
@@ -86,8 +93,10 @@ digraph plan_map_language {
   J6 -> P4;
   P1 -> P3 -> P4;
   B4 -> P3;
-  C4 -> P3;
-  A2 -> P3;
+  C3 -> P3;
+  C4W -> P3;
+  C4S -> P3;
+  C4D -> P3;
   D4 -> P4;
   A5 -> P4;
   W1 -> W3 -> W4;

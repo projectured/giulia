@@ -409,7 +409,7 @@ of the owner.
   - A fault in the compiler that no test finds opens no issue. It is in the summary of the run.
   - The two open faults of the parser of step 5 are corrected: Giulia refuses `if kind"text"` and `if x || abstract type == y` now, as Julia does. The seeds
     6001, 6010 and 6028 of `reader` give no difference.
-  - [Decision 137](../../documentation/design/architecture-decisions.md#137-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work) has
+  - [Decision 138](../../documentation/design/architecture-decisions.md#138-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work) has
     the budget, the two counts and the night.
   - GitHub starts a workflow by hand only when its file is on `main`. So measures 7 and 8 come after the land.
   *Done when* measures 7 and 8 hold. Then this plan moves to `plan/done/`.
