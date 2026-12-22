@@ -67,6 +67,47 @@ function find_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_li
     return find_name_uses(bound, load_users!(bound, used), searched, groups, size_limit)
 end
 
+# The questions that the answer about the body of each caller of a function read: its result type, or only the methods of its name when the caller has an obstacle
+# before the call. A caller with an obstacle that calls a method of a function of the language read only the selection for the types of its call.
+function list_call_questions!(program::Program, slot::Int)
+    name = find_function_name(program, slot)
+    methods = get_question!(program, ASK_METHODS, name)
+    questions = [get_question!(program, ASK_RESULT_TYPE, slot), methods]
+    if takes_methods(name)
+        for reader in load_readers!(program, methods)
+            if program.questions[reader].kind == ASK_SELECTION
+                push!(questions, reader)
+            end
+        end
+    end
+    return questions
+end
+
+# The slots of the functions that call the function in a slot now.
+function list_callers(bound::BoundProgram, slot::Int)
+    program = bound.program
+    callers = Int[]
+    for read in list_call_questions!(program, slot)
+        for reader in load_readers!(program, read)
+            question = program.questions[reader]
+            if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) && !has_number(callers, question.name)
+                push!(callers, question.name)
+            end
+        end
+    end
+    return callers
+end
+
+# Whether the function with an answer about its body calls the function in a slot.
+function is_calling(program::Program, answer::Int, slot::Int)
+    text = get_answer_text!(program, answer)
+    if text == ""
+        return false
+    end
+    function_answer = read_function_answer(program, text)
+    return has_number(function_answer.called_slots, slot)
+end
+
 # The definitions that call a method of a function of the language. A content does not name such a method, as in `a + b`, so the answers of the compiler
 # about the callers find them. A definition can also call it through a slot that the compiler makes, as `a != b` calls `==`.
 function find_method_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, size_limit::Int)
@@ -75,14 +116,11 @@ function find_method_uses(bound::BoundProgram, index::Int, groups::Vector{Int}, 
     users = Int[]
     place = 1
     while place <= length(slots)
-        for reader in load_readers!(program, get_question!(program, ASK_RESULT_TYPE, slots[place]))
-            name = program.questions[reader].name
-            if program.questions[reader].kind != ASK_BODY
-                continue
-            elseif is_made_slot(program.names, name)
-                add_number!(slots, name)
-            elseif find_slot_thing(bound, name) != 0
-                add_number!(users, find_slot_thing(bound, name))
+        for caller in list_callers(bound, slots[place])
+            if is_made_slot(program.names, caller)
+                add_number!(slots, caller)
+            elseif find_slot_thing(bound, caller) != 0
+                add_number!(users, find_slot_thing(bound, caller))
             end
         end
         place = place + 1

@@ -92,26 +92,6 @@ function read_old_result_type(bound::BoundProgram, slot::Int)
     return read_result_type(program, get_answer_text!(program, stored.answer))
 end
 
-# The questions that the answer about the body of each caller of a function read: its result type, or only its name when the caller has an obstacle before the call.
-function list_call_questions!(program::Program, slot::Int)
-    return [get_question!(program, ASK_RESULT_TYPE, slot), get_question!(program, ASK_METHODS, find_function_name(program, slot))]
-end
-
-# The slots of the functions that call the function in a slot now.
-function list_callers(bound::BoundProgram, slot::Int)
-    program = bound.program
-    callers = Int[]
-    for read in list_call_questions!(program, slot)
-        for reader in load_readers!(program, read)
-            question = program.questions[reader]
-            if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) && !has_number(callers, question.name)
-                push!(callers, question.name)
-            end
-        end
-    end
-    return callers
-end
-
 # The definitions that call the function in a slot, now or before the edit, also through a method that the compiler makes. For example, `a != b`
 # calls the method of `==`. A function that selects the function only when it runs is no caller.
 function list_calling_definitions(bound::BoundProgram, slot::Int, is_old::Bool)
@@ -158,15 +138,6 @@ function list_old_callers(bound::BoundProgram, slot::Int)
         end
     end
     return callers
-end
-
-function is_calling(program::Program, answer::Int, slot::Int)
-    text = get_answer_text!(program, answer)
-    if text == ""
-        return false
-    end
-    function_answer = read_function_answer(program, text)
-    return has_number(function_answer.called_slots, slot)
 end
 
 # The slots of the functions that can reach the method in a slot when they run: each caller, and each function that calls `select f(T)` for a call

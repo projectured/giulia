@@ -115,6 +115,11 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
             @test contains(ask("show", "==(Paint, Paint)"), "function Base.:(==)(a::Paint, b::Paint)")
             ask("delete", "==(Paint, Paint)")
             @test contains(ask("test"), "\"passed\": 4")
+            # A function that waits for another one with an error asks for no other result type, but its call is a use.
+            ask("set"; input = "function get_wrong()\n    return missing_name\nend\nfunction count_items(stack::Stack)\n    first = get_wrong()\n    return length(stack)\nend")
+            @test contains(ask("uses", "length(Stack)"), "count_items(Stack)")
+            @test contains(ask("show", "length(Stack)"), "\"callers\": [\"count_items(Stack)\"]")
+            ask("delete", "count_items", "get_wrong")
             # A function that calls itself is one of its callers.
             ask("set"; input = "function count_down(x::Int)::Int\n    if x == 0\n        return 0\n    end\n    return count_down(x - 1)\nend")
             @test contains(ask("show", "count_down"), "\"callers\": [\"count_down(Int)\"]")
