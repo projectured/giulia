@@ -2544,6 +2544,28 @@ and its last 4,950 bytes, with whole UTF-8 characters.
 - **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
   shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
+## 125. The tests before a land have a budget, and GitHub does the heavy work
+
+**Built** in steps 2 to 5 of [the plan of the short tests](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
+of the night in its step 6. **The owner**, on 2026-12-20 and 2026-12-22: GitHub runs all test files after each push and the heavy random work each
+night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **Proposals of the assistant**, approved with the plan: the rest.
+
+- **Why:** each plan adds tests, and no single test is the cause when all of them are slow. On 2026-12-20, the test jobs of all sessions took 442
+  minutes, and 326 of them were random comparisons and runs with faults.
+- **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. A run of
+  all files over the budget does not pass, and only the owner changes the budget.
+- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and an agent runs it before a land. The count of a night
+  takes about 30 minutes on GitHub.
+- **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
+- **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
+  test finds is only in the summary of the run, because some faults change nothing that a program can see.
+- **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A runner on the machine of the agents, because a
+  pull request of a stranger can run code on it. The same seeds each night, because they test the same work again. An agent that starts for each
+  fault of a night.
+- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. GitHub can not count instructions,
+  so only the machine of the agents checks the budget.
+- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 and 15 of the plan for the measures.
+
 ## Open decisions
 
 | Question | Used now |

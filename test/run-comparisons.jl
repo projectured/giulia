@@ -5,6 +5,7 @@
 #   julia --project test/run-comparisons.jl questions 40               40 rounds, with the seeds 1000 to 1039
 #   julia --project test/run-comparisons.jl questions 1 --seed 1007    one of these rounds
 #   julia --project test/run-comparisons.jl questions --night          the rounds of a night on GitHub, about 30 minutes there
+#   julia test/run-comparisons.jl kinds                                the kinds as a list in JSON, for the workflow of the night
 #
 #   kind       one round
 #   proof      60 edits: the server, an empty store and stock Julia give the same outcome of each test
@@ -122,6 +123,8 @@ end
 
 if IS_PROCESS
     foreach(seed -> run_round(COMPARISONS[ARGS[2]].compare, parse(Int, seed)), ARGS[3:end])
+elseif ARGS == ["kinds"]
+    println("[", join(repr.(sort!(collect(keys(COMPARISONS)))), ", "), "]")
 else
     # A test that fills the memory has 4 GB before the run process stops it.
     options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 6000))
