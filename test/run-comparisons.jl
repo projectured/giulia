@@ -13,7 +13,8 @@
 #   collect    300 commands: a server that deletes gives the answers of a server that keeps all
 #   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
-#   language   20 programs that use the whole language give the results of stock Julia
+#   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
+#              of stock Julia gives
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
 #   questions  150 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and

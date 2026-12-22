@@ -24,7 +24,6 @@ digraph plan_map_language {
   C4W [label="C4 · weak references\n(in work)"];
   J2 [label="Operations 2 · brackets and\noperations of a struct\n(in work)", group=J];
   B3 [label="B3 · closures\npart 1 of 5 is done,\npart 2 is done on a branch", group=B];
-  B2 [label="B2 · abstract types\npart 6 of 6, before\nits land\n(in work)", group=B];
   C3 [label="C3 · exceptions\nparts 1 to 3 of 6 are\ndone, part 4 is in work", group=C];
 
   P1 [label="Port 1 · the converter\npart 1 of 3 is done,\npart 2 is in work", group=P];
@@ -33,6 +32,10 @@ digraph plan_map_language {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  B2 [label="B2 · abstract types\nparts 6.3 and 6.4, the\nmeasures, are open\n(can start now)", group=B];
+  B4 [label="B4 · type parameters\n(part 1 can start now)", group=B];
+  A2 [label="A2 · plain tuples\n(can start now)", group=A];
+  D2 [label="D2 · open uses\n(can start now)", group=D];
   J4 [label="Operations 4 · two\nkinds of numbers\n(can start now)"];
   A4F [label="A4 · small forms,\ntypes above others\n(can start now)"];
 
@@ -41,17 +44,14 @@ digraph plan_map_language {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  B4 [label="B4 · type parameters", group=B];
   C4S [label="C4 · scoped values", group=C];
   C4D [label="C4 · dictionaries,\niterate", group=C];
   C5 [label="C5 · check before\nan update", group=C];
-  A2 [label="A2 · plain tuples", group=A];
   A2N [label="A2 · tuples of each\nlength, named tuples", group=A];
   A3 [label="A3 · arguments\nwith tuples", group=A];
   A4R [label="A4 · ranges, lists\nfrom a rule", group=A];
   A4P [label="A4 · print"];
   A5 [label="A5 · library: arrays,\nfunctions, order", group=A];
-  D2 [label="D2 · open uses", group=D];
   D3 [label="D3 · names as values", group=D];
   D4 [label="D4 · own getproperty", group=D];
   D5 [label="D5 · lists for rename\nand merge", group=D];
