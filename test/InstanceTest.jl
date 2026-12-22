@@ -704,7 +704,7 @@ end
         for has_backup in (true, false)
             instance = start_instance(compiled; has_backup, memory_limit = 2^26)
             first_process = evaluate!(instance, "table = make_table(2)").process
-            for (code, outcome, reason) in [("go_deep(100000000)", Giulia.stack_full, ""), ("count_forever()", Giulia.time_over, ""),
+            for (code, outcome, reason) in [("go_deep(100000000)", Giulia.stack_full, "the stack is full"), ("count_forever()", Giulia.time_over, ""),
                                             ("fill_memory()", Giulia.stopped, "the run used")]
                 answer = evaluate!(instance, "push!(table.rows, 9)\n$code"; time_limit = 0.5)
                 @test (answer.outcome, startswith(answer.text, reason), answer.changed) == (outcome, true, [])
