@@ -97,7 +97,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | Structs, texts, arrays, loops, `Bool`, whole numbers of 8 to 64 bits, and calls of C | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 3; [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 2 |
 | ✅ | Floats with the bits of Julia, characters and symbols | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 2 |
 | ✅ | Default values of arguments, and keyword arguments. A new default value or a new keyword compiles no caller | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 3 |
-| ⬜ | Tuples, named tuples, `f(items...)` and `f(text; options...)`. Plain tuples such as `(3, 4)` wait only for the last part of the abstract types, and the others for the type parameters | [the values](plan/pending/the-language-gets-the-values-of-julia.md), steps 2 and 3 |
+| ✅ | Tuples with a known number of parts: `(3, 4)`, `pair[1]`, `a, b = get_pair()` and `for (a, b) in pairs`. A tuple whose types the code knows makes no value in memory | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 2, part 6.1 |
+| ⬜ | Tuples of each length, named tuples, `f(items...)` and `f(text; options...)`. The named tuples need no other step, and the others wait for the type parameters | [the values](plan/pending/the-language-gets-the-values-of-julia.md), steps 2 and 3 |
 | ✅ | Abstract types, `Any`, unions, `nothing`, `isa`, `===` and `typeof` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | A call with values of open types selects its method when the program runs. A method has one machine code for all types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | Methods of a type and `new`, also inside the struct, `hasmethod`, and a warning for two methods without a winner | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
@@ -116,7 +117,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | A `StackOverflowError` for a full stack, and the program goes on at its `catch` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 3 |
 | ✅ | The list of the calls that waited at a throw, each with its method and its expression, in the answers of `test`, `explain` and `evaluate`, and `catch_backtrace()` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 4 |
 | ⬜ | The report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 5 and 6 |
-| ⬜ | Weak references, scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4 |
+| ✅ | `@noinline`, for a function whose code no caller copies | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 1 |
+| ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 2 to 5 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
 | 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. It uses the forms of Julia for an address, which are `Ptr{T}` and `C_NULL`, and the names of the types of C, such as `Cint`. Open: `unsafe_load`, `unsafe_store!`, `unsafe_string` and `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
 
@@ -136,7 +138,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | | Feature | Plan |
 | --- | --- | --- |
 | ✅ | The run frees each page without a live value, moves the values of nearly empty pages, and gives pages back to the system. `GC.gc()` and `objectid` work | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 2 |
-| ⬜ | Weak references: `WeakRef` and `WeakKeyDict` | [the memory](plan/pending/the-program-gets-its-memory-back.md) |
+| ✅ | `WeakRef`, a reference that does not keep its value: a search for free memory empties it when nothing else holds the value | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 1 |
+| ⬜ | `WeakKeyDict` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 5 |
 | ⬜ | The check of the live values before the update of a running program | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 5 |
 | 🔶 | Tasks on one thread: `@async`, locks, channels, timers and the stop of a task. The first part, the places where a task can stop, is done | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 2 |
 | ⬜ | Deterministic tests: the order of the tasks, the clock, random numbers and files as inputs | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 3 |

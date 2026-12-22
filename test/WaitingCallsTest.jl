@@ -381,6 +381,19 @@ const WAITING_PROGRAM = """
     function call_leave(text::String)
         return name_number(leave_shared(ncodeunits(text)))
     end
+
+    function call_tuple(text::String)
+        first, second = (1, add_one(ncodeunits(text)))
+        return name_number(first + second)
+    end
+
+    function pick_part(parts::NTuple{2,Any}, place::Int)
+        return parts[place]
+    end
+
+    function call_part(text::String)
+        return name_number(pick_part((1, text), ncodeunits(text))::Int)
+    end
     """
 
 @testset "a run that ended has the calls that waited" begin
@@ -401,7 +414,8 @@ const WAITING_PROGRAM = """
             return "$slot: $(WAITING_PROGRAM[found.first:found.last])"
         end
         names = ["call_throw", "call_select", "call_divide", "call_default", "call_keyword", "call_deep", "call_forever", "call_values", "call_empty", "call_steps", "call_again",
-                 "call_twice", "call_other", "call_ends", "call_no_end", "call_operator", "call_brackets", "call_closure", "call_name", "call_local", "call_leave"]
+                 "call_twice", "call_other", "call_ends", "call_no_end", "call_operator", "call_brackets", "call_closure", "call_name", "call_local", "call_leave",
+                 "call_tuple", "call_part"]
         results = Dict(zip(names, run_calls(program, [name => "x" ^ 30 for name in names]; time_limit = 1.0)))
         show_calls(name) = show_call.(results[name].waiting.calls)
         @test results["call_throw"].exception == "Oops"
@@ -440,6 +454,9 @@ const WAITING_PROGRAM = """
                                              "call_closure(String): apply((x::Int) -> 1 + check(x + limit), ncodeunits(text))"]
         @test show_calls("call_name") == [thrown; "apply(Function, Int): f(x)"; "call_name(String): apply(add_one, ncodeunits(text))"]
         @test show_calls("call_local") == [thrown; "Closure{1, call_local(String)}(Int): add_one(x)"; "call_local(String): add(ncodeunits(text))"]
+        # A tuple of exact types is no value in memory, and one in the place of an open type is a value of the machine.
+        @test show_calls("call_tuple") == [thrown; "call_tuple(String): add_one(ncodeunits(text))"]
+        @test show_calls("call_part") == ["pick_part(Tuple{Any,Any}, Int): parts[place]", "call_part(String): pick_part((1, text), ncodeunits(text))"]
         # A `return` runs the `finally` block, whose shared variables get their boxes there.
         @test show_calls("call_leave") == [thrown; "leave_shared(Int): add_one(last)"; "call_leave(String): leave_shared(ncodeunits(text))"]
     end

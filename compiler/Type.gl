@@ -191,14 +191,20 @@ end
 # each exception type with the fields of Julia, such as `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
 # `ConditionError`: `kind` is `:requires` when the caller is wrong and `:provides` when the method is wrong, and `value` is what the method gave, or
 # `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
+# `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 function make_defined_type_tree(names::TextTable, name::Int)
+    if name == NAME_WEAK_REFERENCE
+        fields = Node[]
+        add_field!(fields, names, "value", NAME_ANY)
+        return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    elseif name == NAME_BACKTRACE
+        fields = Node[]
+        add_field!(fields, names, "calls", get_vector_type(names, NAME_INT))
+        return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    end
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
-    if name == NAME_BACKTRACE
-        children = Node[]
-        add_field!(children, names, "calls", get_vector_type(names, NAME_INT))
-        return make_node(NODE_MUTABLE_STRUCT, name, children)
-    elseif name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE
+    if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])
     elseif name == NAME_BOUNDS_ERROR
         add_field!(children, names, "a", NAME_ANY)
@@ -394,6 +400,10 @@ function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
         for member in get_member_types(names, type)
             collect_named_types!(found, names, member)
         end
+    elseif is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            collect_named_types!(found, names, part)
+        end
     elseif !is_plain_type(type) && !is_function_type(names, type) && !has_number(found, type)
         push!(found, type)
     end
@@ -411,6 +421,12 @@ function replace_named_type(names::TextTable, type::Int, from::Int, to::Int)::In
             push!(members, replace_named_type(names, member, from, to))
         end
         return make_union_type(names, members)
+    elseif is_tuple_type(names, type)
+        parts = Int[]
+        for part in get_part_types(names, type)
+            push!(parts, replace_named_type(names, part, from, to))
+        end
+        return make_tuple_type(names, parts)
     elseif type == from
         return to
     end

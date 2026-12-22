@@ -823,9 +823,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(declare("return objectid(values)"), "f(Vector{Int})") == errors((3, "`objectid` of a value that can change" * ending))
         @test find_messages(declare("return g(values)", "function g(values::Vector{Int})\n return objectid(values)\nend"), "f(Vector{Int})") ==
               errors((3, "g(Vector{Int})" * ending))
+        # A search can make a weak reference empty between two reads. Its other uses give the same result.
+        @test find_messages(declare("reference = WeakRef(values)\n return reference.value === nothing"), "f(Vector{Int})") ==
+              errors((4, "the value of a `WeakRef`" * ending))
         # The number of a value that can not change comes from its content, and the other functions of the memory of the run give no value.
         not_needed = (; errors = [], warnings = [(2, "the compiler finds that the method gives the same result each time, so this `declares` is not needed")])
-        for line in ("return objectid(length(values))", "GC.gc()", "fix_address!(values)\n free_address!(values)", "push!(values, 1)", "return values === values")
+        for line in ("return objectid(length(values))", "GC.gc()", "fix_address!(values)\n free_address!(values)", "push!(values, 1)", "return values === values",
+                     "reference = WeakRef(values)\n reference.value = nothing\n return reference === reference")
             @test find_messages(declare(line), "f(Vector{Int})") == not_needed
         end
         @test find_messages(libc * "const LIBC_getppid_is_pure = true\n" * declare("return ccall((:getppid, LIBC), Int32, ())"), "f(Vector{Int})") == not_needed

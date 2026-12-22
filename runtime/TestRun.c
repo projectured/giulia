@@ -3,11 +3,12 @@
 // The request and the answers are 64-bit numbers:
 //   request: the header, then a slot and an offset for each entry, then the names of the types among them (their count, and the slot, the
 //   size and the bytes of each name), then the slot of each test
-//   answer, one for each test when it ends: slot, outcome, signal, 1 when its stack was full, the kind of the fault and its two numbers, size of
-//   the text of the fault, number of marks, number of the numbers of the selections, marked slots, the selections, the calls that waited (the count
-//   of them, and the slot and the place of each one that `WaitingCalls` holds), and then the text of the fault, as bytes that fill whole
-//   numbers. A test that did not stop has no fault, of the kind 0. A test with a full stack has no fault either, but it has the calls. The stack
-//   of a test that passes was full when a `catch` took the exception.
+//   answer, one for each test when it ends: slot, outcome, signal, 1 when the test depends on the memory that its code uses, the kind of the
+//   fault and its two numbers, size of the text of the fault, number of marks, number of the numbers of the selections, marked slots, the
+//   selections, the calls that waited (the count of them, and the slot and the place of each one that `WaitingCalls` holds), and then the text of
+//   the fault, as bytes that fill whole numbers. A test that did not stop has no fault, of the kind 0. A test with a full stack has no fault
+//   either, but it has the calls. A test depends on the memory when its stack was full, also when a `catch` took the exception, and when a search
+//   made a weak reference empty.
 //
 // A selection is a row that a call with values of open types added to the table of selections: the slot of `select`, the number of the
 // places of the call, and the type at each place.
@@ -39,7 +40,7 @@ typedef struct {
     int64_t slot;
     char *marks;
     int64_t *selections;
-    struct { int64_t was_stack_full, kind, first, second, size; WaitingCalls calls; char bytes[FAULT_TEXT_LIMIT]; } *fault;
+    struct { int64_t depends_on_memory, kind, first, second, size; WaitingCalls calls; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
 
 static RequestHeader header;
@@ -55,7 +56,7 @@ _Noreturn static void run_copy(const TestCopy *copy) {
     record_selections(copy->selections, SELECTION_LIMIT);
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
-    copy->fault->was_stack_full = was_stack_full();
+    copy->fault->depends_on_memory = was_stack_full() || was_reference_emptied();
     const Fault *fault = get_fault();
     if (outcome == STOPPED || outcome == STACK_FULL) copy->fault->calls = fault->calls;
     if (outcome == STOPPED) {
@@ -91,7 +92,7 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     answer[0] = copy->slot;
     answer[1] = signal ? CRASHED : WEXITSTATUS(status);
     answer[2] = signal;
-    answer[3] = copy->fault->was_stack_full;
+    answer[3] = copy->fault->depends_on_memory;
     answer[4] = copy->fault->kind;
     answer[5] = copy->fault->first;
     answer[6] = copy->fault->second;

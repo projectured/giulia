@@ -4,7 +4,7 @@
 > the results of Julia for 220,000 random arguments, in at most 1.22 times its time. The probe found two limits, and the owner decided both on 2026-12-20: two `NaN`s are equal in the comparisons, and `sum`
 > of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
-> Since 2026-12-22, the plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) wait only for step 2 of plan B.
+> The plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) are done on 2026-12-22, with [how they are built](#how-part-61-is-built).
 > Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5). Part 4.1 needs nothing that is open.
 > Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
 > The first half of part 5.2 is done too: 40 functions for arrays, for functions that take a function, and for the order, compared in stock Julia ([what it found](#what-the-first-half-of-part-52-found)).
@@ -326,7 +326,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   decision of the owner.**
 - [ ] **Step 2: the values.** Floats, characters, symbols, tuples, named tuples, and the copies for floats. Started on 2026-12-20 on the branch
   `values-step-2`. [Section 13](#13-the-design-of-step-2) has its design and its parts. Parts 1 to 5 are on `main` since 2026-12-20: the
-  owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B.
+  owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B. Part 6.1, the plain tuples, is done on 2026-12-22. Part 6.3 needs nothing that is open.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
 - [ ] **Step 3: the arguments.** Section 6. Started on 2026-12-20 on the branch `values-step-3`, without the rows that need tuples. [Section 14](#14-the-design-of-step-3) has its design and its parts.
   Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, are parts 5 and 6. They wait for parts 6.2 and 6.3 of step 2.
@@ -693,13 +693,101 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Part 6.1: plain tuples.** The text, `Tuple{…}` and `NTuple{4,Int}` with a known number of parts, the form in a place of an open type, the search, `===`, `==`, `length`, the print, the
+- [x] **Part 6.1: plain tuples.** Done on 2026-12-22 ([how it is built](#how-part-61-is-built)). The text, `Tuple{…}` and `NTuple{4,Int}` with a known number of parts, the form in a place of an open type, the search, `===`, `==`, `length`, the print, the
   index, the assignment, the loop, and the names in an argument of a closure. *Done when* each rule above for these forms has a test that compares with stock Julia, a tuple with a known number of parts makes no value in memory, and a process that made
   10,000 tuples with different lists of types has the memory of one that made 100. *Needs* `open-types-proof` on `main`, and no other step.
 - [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
   fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
   selects a method by the form of a type.
 - [ ] **Part 6.3: named tuples.** *Done when* each rule above has a test that compares with stock Julia. *Needs* part 6.1.
+
+#### How part 6.1 is built
+
+Written on 2026-12-22 by the assistant, inside the approved design. Each point is a decision of the assistant.
+
+- **The rules of the types** are in [Tuple.gl](../../compiler/Tuple.gl). A tuple type is its text, as each other type, so no store and no question holds a new kind of data. Its layout comes from the text, without a
+  question, as that of a closure. 20,000 random tuple types gave the parts, the name, the subtype rule and the size of stock Julia.
+- **A tuple type with an open part is neither open nor exact.** `Tuple{Int,Any}` has a layout, but its value `(1, "a")` has the type `Tuple{Int,String}`. So a function for a constant `typeof` asks whether the type is exact, and
+  not whether it is open.
+- **One slot, `type Tuple`, is the type number before each form in a place of an open type.** The description of this slot has a kind of its own, because the size and the pointers are in the value and not in the
+  description. No type of a program has this name, so a process has one such description for all lists of types.
+- **The code makes the form when it knows the type of each part, and else the run process makes it.** With known types, the code stores the count, the types and the values at places that LLVM computes. With an
+  open part, it gives the run process each part as a value of an open type, where a number lies on the stack. The run process reads the type before each value. So `(1, x)` with an `x::Any` that holds 5 has the
+  same form as `(1, 5)`.
+- **The code reads a part at a constant place while the types before it are exact.** After an open part, it asks the run process for the place. A part that is a number in the form and a pointer in the type gets a box.
+- **One walk over the parts in the run process.** `find_next_part` in `Machine.c` gives each part with its type and its place. The search, the move, `===`, `objectid`, the number of the content, the print and the reason of a
+  fault use it. The alignment of a part comes from the sizes in the description of its type, so no description got a new field.
+- **An argument of a closure that is taken apart needs its type,** as in `((a, b)::Tuple{Int,Int},) -> a + b`. Without a type, its value is open, and `a, b = value` takes no value of an open type. The same is true for
+  `for (a, b) in values` with a `Vector{Any}`.
+- **The call of a function as a value** tests the types in a tuple when the function has one method for the count of the values. A function with two such methods that differ in a tuple type is refused as a value.
+- **A loop over `()` is refused,** because its variable has no type and the loop never runs.
+- **The loops convert each element.** A loop whose body gives its variable `nothing` keeps a variable of the type `Union{Nothing,Int}`. Before this part, the code stored the number of the element in the place of
+  this pointer, and the run crashed. The new code of the loops repairs this fault of `main`, and `run_changed_variables` of `TupleTest.jl` tests it.
+- **Two tuple types join and meet part by part.** `Tuple{Int,Nothing}` and `Tuple{Int,String}` join to `Tuple{Int,Union{Nothing,String}}`. Two counts do not join.
+- **Refused until part 6.2, with a message:** a call with a value of an open type when a method that can fit has a tuple type at this place. `typeof` of a value of an open type stops the run when the value is a
+  tuple.
+- **`a, b = "xy"`** is refused with a message, because the design takes a tuple or an array. Julia gives the two characters.
+- **`NTuple{n,T}` takes a written number from 0 to 100,** and the printer writes it for more than three equal parts. The limit keeps an edit from a type with a million parts.
+- **Two names of one argument of a closure are different.** Julia takes `((x, x),) -> x`, and the reader refuses it, as it refuses two arguments with one name. In an assignment, a name can stand two times, and the last part counts, as
+  in Julia.
+- **One limit against Julia:** `Tuple{Union{Int,Nothing}}` is below `Union{Tuple{Int},Tuple{Nothing}}` in Julia, and here it is not.
+
+- **A request gives the whole right side as its value,** as the REPL of Julia does: `a, b = 1, 2` shows `(1, 2)`. The variables of the instance that it uses follow the order of the places: in `x[i], i = 2, 9`, the request
+  uses `i` before it gives `i` a value.
+- **For the facts of a method, a tuple is a new object that holds its parts,** as a struct is. So a method that takes an array out of a tuple and changes it changes the argument that the array came from. A tuple of numbers
+  holds no object.
+- **The comparison of two runs has two kinds more.** A tuple whose type the code knows is a struct whose fields have the names 1, 2 and so on. A tuple in a place of an open type is compared with the types in it. The report writes a
+  part as `result[2]`.
+- **An update of an instance looks into tuples.** A struct that changed is found in `pair[2][1]` as in `box.point`.
+- **The state of `giulia run` holds no tuple yet.** The run process refuses it with the message for each other type that a state can not hold.
+- **The check of a call looks at the kind of a type first.** The first form asked for each value of each call whether its type is exact, which read the tree of the struct again. The compiler then needed 15 % more memory
+  for its own source. Now it needs 1.3 % more: 1,578 MB against 1,557 MB.
+- **`==` of two tuples is a tree that the compiler makes,** as `==` of two arrays, since the own methods of the operations are there. The first form was code of its own, which could not call an own `==` of a
+  part. The tree of two pairs is `return a[1] == b[1] && a[2] == b[2]`, and that of two tuples with different counts is `return false`. So the message about two parts that have no `==` is the one that these two parts
+  have alone.
+- **Each place on the left side takes each form that it has alone.** In `grid[1, 2], cell[], total = f()`, an own `setindex!` gets its part, and a variable that a closure shares gets it in its box.
+- **What the facts say about tuples:** `pair[2]` throws nothing, and `pair[place]` can throw a `BoundsError`. `a, b = values` can throw it for an array, and not for a tuple. `typeof` of a value of an open type can throw an
+  `ErrorException`, because the value can be a tuple. A loop over a tuple always ends, because no tuple grows.
+
+What stock Julia does, from a run on 2026-12-22, and what the tests compare:
+
+- `x[i], y[j] = v, w` computes `v` and `w` first, and then each place from left to right. So `i, x[i] = 2, 9` writes `x[2]`.
+- With another value on the right side, as in `x[i], i = f()`, each variable gets its part when the part is read, and the fields and the elements get theirs after the last part, from left to right. A `catch` sees the difference:
+  with `a, b = [7]`, `a` is 7 when the `BoundsError` comes.
+- An array of tuples gives its type to the print of each part: `[(true, 1)]` prints `Tuple{Bool, Int64}[(1, 1)]`, and `[(1, "a")]` prints without a type.
+- More than three equal types at the end of a tuple type print as one: `NTuple{4, Int64}` and `Tuple{String, Vararg{Int64, 4}}`.
+
+The steps of part 6.1:
+
+- [x] The rules of the types, compared with stock Julia. The list of the files of the compiler gets the file with the next step.
+- [x] The text: the parser, the reader, the printer, and the uses of a type. The reader agrees with the parser of Julia on a program with each form, and on 80 new pieces of text in each place of a program.
+- [x] The checker: 21 bodies with the type that it finds, and 27 with their messages.
+- [x] The code for a tuple with a known number of parts, compared with stock Julia.
+- [x] The form in a place of an open type: the search, `===`, `objectid`, `isa`, the print and the calls of values, compared with stock Julia. The results stay the same when a search starts after each value and at each
+  check of the code.
+- [x] The requests of an instance and the facts of a method. The types of 13 requests with tuples are those of stock Julia, and 28 requests show the text that it prints.
+- [x] The comparison of two runs and the values of an instance after an edit of a struct, in both servers.
+- [x] The random programs, and the measure of the memory with 100 and with 10,000 lists of types.
+
+What the last step showed:
+
+- **500 random programs with 3,000 calls give the results of stock Julia.** 60 % of the programs have tuple types. They make tuples, take them apart, run loops over them, and ask `isa`, `==`, `===` and `typeof`. About 1,800 programs
+  of the earlier versions of the generator also gave no difference.
+- **The random texts found one fault of the parser,** which is corrected. With a new line or a comment between the last comma and the `)`, as in `((left, right), # c` and `) -> left + right` in the next line, the parser did
+  not see the comma. The closure then had two arguments in place of one. `ReaderComparisonTest.jl` compares 16 such lists with seven texts after the comma. After the correction, 3,018 random layouts and 39,000 random texts gave
+  no difference.
+- **A tuple whose types the code knows makes no value in memory.** The code of three functions that make, return and take apart such tuples calls no function that gets memory.
+- **The memory does not grow with the lists of types.** After a search, the memory of an instance has 128 KB with 100 different lists, and 192 KB with 1,000, 3,000, 10,000 and 32,000 lists. The numbers are the same when all tuples
+  have one list of types, so the second page of 64 KB comes from the way of the search. The test allows this one page.
+- **Each command knows tuples.** Three programs with tuples went through all commands of both servers: edits, `uses`, `compare`, `rename`, `bind`, `delete`, `merge` with a conflict and with `--only`, `explain` and its facts,
+  `test` at each level, `save`, `load`, `collect`, `build`, a new start, and an instance with `update` and a copy. Each answer that both servers give is equal. The merge with the closures needed one more rule: an instance also
+  looks for a function in a tuple, so a request gets the code of now for it.
+- **The random edits of `QuestionTest.jl` have a new seed.** With the new generator, the old seed no longer reached each kind of fact.
+- **A program without tuples costs about 1 % more, and not 3 %.** The first form of this part had two avoidable costs. The writer of LLVM copied the body of each function one more time, to put the memory of a tuple at its start. Now it makes
+  this copy only for a function with such memory. And the code for a tuple stood inside the loops of the search for free memory, so the C compiler no longer put the small functions of the loop into it. Now this code has functions of its
+  own, with the mark `RARE`. The compiler on the source of `2bb1785`: 5.279 G instructions with the closures, 5.336 G now, before 5.402 G. A `load` of 10,000 functions: 29.63 G with the closures, 29.76 G now, before 30.04 G. The written code
+  of `2bb1785` is equal byte for byte.
+- **The new seed has 98 functions more,** 2,786 in 2,471,114 bytes, which is 5.1 % more. A clone with the old seed wrote it, and two more clones, each with the seed of the one before, wrote the same bytes.
 
 ### Part 7: the proof of the step
 
