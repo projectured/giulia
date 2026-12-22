@@ -208,11 +208,12 @@ is_same((outcome, text, exception), result::CallResult) =
 
 """
 Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`,
-which belongs to the program. A call that reaches a limit of its run is not compared, because Julia has no such limits.
+which belongs to the program. A call that reaches a limit of its run is not compared, because Julia has no such limits. `program_module` is the
+program in stock Julia. A test that compares one program more than one time gives it, because Julia then compiles the program one time.
 """
-function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, settings...)
+function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false,
+                          program_module = define_in_julia(text; known, is_interpreted), time_limit = 10.0, settings...)
     results = run_calls(compile_program(known_text * text; settings...), calls; time_limit)
-    program_module = define_in_julia(text; known, is_interpreted)
     return [(call, expected, result) for (call, result) in zip(calls, results) if !has_reached_limit(result)
             for expected in (run_in_julia(program_module, call...),) if !is_same(expected, result)]
 end

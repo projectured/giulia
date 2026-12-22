@@ -339,7 +339,7 @@ function describe_value(value)
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Bool, :Vector, :Ptr, :Nothing, :DataType, :Any, :Union, :nothing, :Cvoid, :begin, :end)))
+    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Ptr, :Nothing, :DataType, :Any, :Union, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
 end

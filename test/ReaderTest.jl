@@ -136,7 +136,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         end
         # One place with a type of the program is enough, and Julia has three texts for one name.
         for signature in ("Base.length(x::Row)", "Base.length(x::Union{Row,Shape})", "Base.push!(x::Vector{Int}, y::Row)", "Base.getindex(x::Row)", "Base.getindex(x::Row, y::Int, z)", "Base.setindex!(x::Row, y)",
-                          "Base.:(==)(x::Row, y::Row)", "Base.:-(x::Row)", "Base.:-(x::Int, y::Row)", "Base.:!(x::Row)", "Base.isless(x::Row, y::Row)", "Base.Int(x::Row)", "Base.String(x::Row)",
+                          "Base.:(==)(x::Row, y::Row)", "Base.:-(x::Row)", "Base.:-(x::Int, y::Row)", "Base.:!(x::Row)", "Base.isless(x::Row, y::Row)", "Base.Int(x::Row)", "Base.Bool(x::Row)", "Base.String(x::Row)",
                           "Base.length(x::Row; is_deep::Bool = false)")
             @test isempty(find_read_errors("function $signature\n return 1\nend"))
         end

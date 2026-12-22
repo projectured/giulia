@@ -103,6 +103,7 @@ Found by reading the code. Step 1 adds what it finds.
 | `find_slot_without_winner`, `Selection.gl` | the first list of types without a winner. It looks at 64 lists at most, so with more lists the order also decides which ones it sees. | gives all lists. With more than 64, the warning says that the compiler did not look at all of them, and names none. |
 | `find_winner` and `stop_selection`, `Machine.c` | the first two methods without a winner | names all of them |
 | the members of a `Union` in a shown text | nothing, but they come in the order of the numbers | the server puts them in the order of the alphabet |
+| `add_missing_function!` and `add_missing_method!`, `Checker.gl`: the methods of a name that no call fits | nothing, but they come in the order of the numbers | the server puts them in the order of the alphabet |
 
 Where a function has one obstacle today, it has a list of one afterwards. "After its first obstacle, a function asks for no other result type" stays: a function waits
 for one call, and this call can have many methods.

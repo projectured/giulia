@@ -502,6 +502,7 @@ operations in their programs too, where the kind makes programs, and none of the
 - A call that selects the default constructor of a struct when it runs, such as `Row(a)` with a value of an open type, named the struct as the obstacle. When the error is in the type of a field, such as `Union{Paint,Oil}` with a
   wrong `Paint`, the struct itself has no error, and the answer was "a fault in the server". Now the obstacle is `Paint`.
 - The reader took `Base.:==(a, b)` for the function `==`, where Julia reads `:=` and `=`.
+- The printer wrote `(!a) ^ 2` as `!a ^ 2`, which Julia and the reader take for `!(a ^ 2)`. Without an own `!`, no program without an error has this form. The random comparison `printer` found it before the land.
 
 **The merge with the open types of [plan B](a-call-selects-its-method-when-the-program-runs.md)** gave the random programs own operations and open types together. The arguments of an own operation have exact types, because an operation with a
 value of an open type waits for step 5. The random edits can make a function that calls itself again, and this found two faults: the one with the default constructor above, and a circle of calls that goes through an operator of the language,
