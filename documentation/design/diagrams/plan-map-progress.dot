@@ -32,7 +32,7 @@ digraph plan_map_progress {
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
   R [label="Restrictions\n0 of 4 done", group=R];
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
-  G [label="Measures\n0 of 7 done, 4 on a branch", group=G];
+  G [label="Measures\n4 of 7 done", group=G];
   Y [label="Short tests\n3 of 6 done", group=Y];
 
   // done, and on main
@@ -81,9 +81,6 @@ digraph plan_map_progress {
   Y1 [label="1 · probe", group=Y];
   Y3 [label="3 · probe on\nGitHub", group=Y];
   Y4 [label="4 · run after\neach push", group=Y];
-
-  // done only on a branch
-  node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
   G1 [label="1 · probe", group=G];
   G2 [label="2 · table and\ncommand", group=G];
   G3 [label="3 · programs", group=G];

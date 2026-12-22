@@ -10,7 +10,7 @@ digraph plan_map {
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
   F [label="Facts of a method\n3 of 12 steps\n(in work)"];
-  G [label="Measures\n4 of 7 steps on a branch\n(in work)"];
+  G [label="Measures\n4 of 7 steps\n(in work)"];
   Y [label="Short tests\n3 of 6 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(in work)"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 5 of 8, holder 4 of 5,\nno Julia 3 of 6 steps\n(in work)"];

@@ -5,7 +5,7 @@
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
 state of 2026-12-22, 14:55. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 25 open plans in [plan/pending/](../../plan/pending/) have 150 steps: 44 are done and on `main`, and 106 are open. The port of the editor is a
+The 25 open plans in [plan/pending/](../../plan/pending/) have 150 steps: 48 are done and on `main`, and 102 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -142,7 +142,7 @@ those of `main`.
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, waits for `open-types-proof`. |
 | `full-stack` | C3 | Parts 1 and 2 are on `main`: `try`, `catch`, `finally` and `throw`, and an exception for each fault of Julia and for a broken condition. Part 3, in which a full stack throws a `StackOverflowError`, started. |
 | `facts` | Facts 4 | All 4 parts are built: a condition calls only methods that end, and a method in a cycle of calls declares a measure. The last checks before the land run. |
-| `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The two corrections that the land waited for are on `main`, and the last tests before the land run. |
+| `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is open. |
 | `short-comparisons` | Short tests 5 | Built: each random comparison has the count of a short run and the count of a night. The owner approved the land, and the last tests run. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The comparison in a program of about 50 times the size is in work: the limit of the answers and the generator of the program are done. |
 | `live-copy` | Live copy 2 | On `main`: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. Step 3, the change of places, is next. |
