@@ -348,22 +348,6 @@ function is_pointer_type(program::Program, type::Int)
     return layout.is_mutable
 end
 
-# Whether a value of a type is such an address, or has one in its fields.
-function holds_pointer(program::Program, type::Int)::Bool
-    if is_pointer_type(program, type)
-        return true
-    elseif is_plain_or_address(program.names, type)
-        return false
-    end
-    layout = ask_layout(program, type)
-    for field_type in layout.field_types
-        if holds_pointer(program, field_type)
-            return true
-        end
-    end
-    return false
-end
-
 # Add the place and the size of each part of the fields of a struct that can not change, where a part is a number, a `Bool` or an address of C.
 # A field of a struct that can not change adds its parts. `llvm_type` and `path` are those of `add_places!`.
 function add_parts!(program::Program, parts::Vector{String}, type::Int, llvm_type::String, path::String)

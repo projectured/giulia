@@ -9,9 +9,9 @@ end
 
 @testset "the command of the faults" begin
     @testset "random faults of the reader" begin
-        # A fault that makes an endless loop runs until its time limit, which costs more than the rest of this file. The faults of these seeds end,
-        # and `ReaderTest` misses some of them.
-        answer, exit_code = run_faults("random", 6, "--seed", 7, "--in", "Reader", "--processes", 2, "--", "ReaderTest")
+        # A fault can make a loop without an end, and then `ReaderTest` runs until its limit: 14 s need 350 G instructions, and `ReaderTest` needs about 1 s.
+        # So the limit is short. `WorkersTest` tests what a process says that reaches its limit.
+        answer, exit_code = run_faults("random", 6, "--seed", 7, "--limit", 8, "--in", "Reader", "--processes", 2, "--", "ReaderTest")
         summary = match(r"^(\d+) different faults: (\d+) found, (\d+) missed, "m, answer)
         fault_count, found_count, missed_count = parse.(Int, summary.captures)
         @test fault_count == found_count + missed_count && 1 <= found_count && fault_count <= 6
