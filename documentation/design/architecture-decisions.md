@@ -309,8 +309,11 @@ The type of a closure is the slot of its method and its number in the text there
 - **Rejected:** a type that holds the text of the closure. The function that takes it was then compiled again
   after each edit. **Rejected:** the check of a closure as a question of its own, which asks for the types of the variables. The method asks for the result
   type of the closure, so the two wait for each other.
-- **Cost:** the number of a closure moves when a new closure comes before it. So an update of an instance is refused when a variable can hold a closure, until part 4
-  of the step compares the closures of the two programs.
+- **Cost:** the number of a closure moves when a new closure comes before it. So an update of an instance compares the closures of the two programs, and is refused
+  when a variable can hold a closure that moved ([instance.md](../package/runtime/instance.md#an-update)).
+- **A closure in a request** of an instance has no method in the program. Its type holds the text of the request in the place of the slot, so a later request and a
+  newer program can make its code again, and the store needs no new table. **Rejected:** the store or the instance keeps the texts of the requests, because each
+  question about the closure then needs one more input.
 - **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl), and [ClosureTest.jl](../../test/ClosureTest.jl), which compares programs with closures with stock Julia.
 
 ## 21. The use of a field reads only this field

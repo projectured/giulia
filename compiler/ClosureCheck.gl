@@ -88,10 +88,6 @@ end
 function find_closure_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
-    if checker.is_request
-        add_check_error!(checker, node, "a closure in a request is not in the language yet; write a function, and call it in the request")
-        return 0
-    end
     place = find_closure_place!(checker, node)
     has_error = false
     type = make_closure_type(names, checker.closure_number + place, checker.closure_method)

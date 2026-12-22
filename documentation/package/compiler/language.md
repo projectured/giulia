@@ -185,7 +185,7 @@ when they are one closure of the text with the same values of its variables.
 | the program uses the result, and the function gave none | none: the run ends, and no `catch` takes it. In Julia the result is `nothing` or the value of the last statement |
 
 **Not in the language yet:** a function of the language as a value, such as `length`, for which a program writes `text::String -> length(text)`; a type as a function,
-as in `map(Label, texts)`, for which it writes `text -> Label(text)`; keywords in a call of a value; and a closure in a request of an instance.
+as in `map(Label, texts)`, for which it writes `text -> Label(text)`; and keywords in a call of a value.
 
 ## The cases where the result of Julia needs care
 
@@ -332,7 +332,6 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
 | ``g calls itself and has no written result type`` | a local function that uses its own name, such as `g(n) = g(n - 1)` |
 | ``…; a closure can change it at each call, so copy it into another variable, …`` | a use of a shared variable of an open type, also behind a test with `isa` |
-| ``a closure in a request is not in the language yet; …`` | a closure in a request of an instance |
 | ``length is a function of the language, which is no value; …`` | a function of the language in the place of a value |
 | ``a call needs a function, size gives Int`` | a call of a value that is never a function |
 | ``closure 1 of f(Int) takes 1 values, the call gives 2`` | a call of a closure that the compiler knows, with another number of values. A value of a type that never fits gets ``the value 1 of closure 1 of f(Int) is Int, x gives String`` |

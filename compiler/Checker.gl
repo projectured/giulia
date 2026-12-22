@@ -143,6 +143,9 @@ end
 # result type of a method and the calls of a method come from it, and the facts can read them.
 function compute_body(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
+    if is_request_method(program.names, slot)
+        return write_checked_request(program, slot)
+    end
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
         return ""
@@ -409,8 +412,13 @@ end
 # first shared variables. Each check starts with the types and the closures that the last one found, and a type only grows, so this ends. After it, the
 # tree has no code that never runs, so the code and the facts of the function see only what runs.
 function check_function(program::Program, slot::Int, tree::Node)
-    checker = make_checker(program, slot, tree, false, Int[])
-    check_function_once!(checker)
+    return check_tree(program, slot, tree, false)
+end
+
+# The same for the code of a function or of a request.
+function check_tree(program::Program, slot::Int, tree::Node, is_request::Bool)
+    checker = make_checker(program, slot, tree, is_request, Int[])
+    check_tree_once!(checker)
     closure_count = 0
     shared_count = 0
     before = ""
@@ -419,9 +427,9 @@ function check_function(program::Program, slot::Int, tree::Node)
         shared_count = length(checker.shared_names)
         before = describe_closures(checker, closure_count)
         last = checker
-        checker = make_checker(program, slot, tree, false, last.variable_types)
+        checker = make_checker(program, slot, tree, is_request, last.variable_types)
         use_closures!(checker, last)
-        check_function_once!(checker)
+        check_tree_once!(checker)
     end
     if checker.has_dead_code
         cut_block!(checker, tree.children[3])
@@ -437,6 +445,14 @@ function has_grown_type(checker::FunctionChecker)
         end
     end
     return false
+end
+
+function check_tree_once!(checker::FunctionChecker)
+    if checker.is_request
+        check_request_once!(checker)
+    else
+        check_function_once!(checker)
+    end
 end
 
 function check_function_once!(checker::FunctionChecker)

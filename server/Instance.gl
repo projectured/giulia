@@ -444,6 +444,13 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     for index in 1:length(state.names)
         find_old_values!(old_values, String[], bound, newest.program, functions, state.names[index], state.types[index], state.names[index])
     end
+    for value in old_values
+        reason = find_closure_fault(newest, value.type)
+        if reason != ""
+            close_file(connection)
+            refuse_request(store, show_names(newest, combine_texts(["the update can not compare ", show_function_types(value.type), ", because ", reason])))
+        end
+    end
     if length(old_values) > 0
         close_file(connection)
         write_number_field!(writer, "program", shown)
@@ -611,6 +618,24 @@ function is_old_function(old::Program, type::Int, new::Program)
     return !has_same_fields(old, find_layout!(old, type), new, find_layout!(new, new_type)) || is_other_closure(old, type, new, new_type)
 end
 
+# Why the newer program of an update can not say whether it has a closure, or "". Its method, or a function that the method calls, has an error.
+function find_closure_fault(bound::BoundProgram, type::String)
+    program = bound.program
+    name = get_number!(program.names, type)
+    if !is_closure_type(program.names, name)
+        return ""
+    end
+    method = get_closure_method(program.names, name)
+    if !is_request_method(program.names, method)
+        return find_run_obstacle(program, find_obstacles(bound, list_faults(bound)), method)
+    end
+    text = find_question_text!(program, ASK_BODY, method)
+    if text == "" || read_function_answer(program, text).obstacle == 0
+        return ""
+    end
+    return combine_texts(["the request calls ", get_text(program.names, read_function_answer(program, text).obstacle), ", which can not run"])
+end
+
 # Whether the number of a closure belongs to another closure of its method in a newer program. The type of a closure has only its number in the text of
 # the method, so a value of it would run the code of the other one. A closure whose text is at its number is the same one. A closure whose text is at
 # another number moved. When the text is gone, an edit changed it, and the closure is the same one only when the method has as many closures as before.
@@ -640,7 +665,8 @@ end
 function has_function(program::Program, type::Int)
     if is_closure_type(program.names, type)
         method = get_closure_method(program.names, type)
-        return has_number(list_methods(program, find_function_name(program, method)), method) && find_question_text!(program, ASK_CLOSURE, type) != ""
+        is_method = is_request_method(program.names, method) || has_number(list_methods(program, find_function_name(program, method)), method)
+        return is_method && find_question_text!(program, ASK_CLOSURE, type) != ""
     end
     return length(list_methods(program, get_named_function(program.names, type))) > 0
 end
@@ -704,6 +730,17 @@ function can_hold_function(bound::BoundProgram, state::InstanceState, request::R
         end
     end
     return false
+end
+
+# Whether a function can stay in a place of an open type after a request: in a variable that it uses, or in one that it gives back.
+function can_keep_function(bound::BoundProgram, state::InstanceState, request::RequestAnswer)
+    walked = Int[]
+    for type in request.result_types
+        if can_type_hold_function(walked, bound, type)
+            return true
+        end
+    end
+    return can_hold_function(bound, state, request)
 end
 
 # The same for a value of a type. `walked` has each type that the walk went into.
@@ -1108,7 +1145,11 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
         append_word!(bytes, use.places[index])
     end
     append_slot_names!(bytes, make_type_names(program, reached, use.numbers))
-    for word in [place, time_limit, layout.argument_size, length(request.arguments)]
+    can_keep = 0
+    if can_keep_function(bound, state, request)
+        can_keep = 1
+    end
+    for word in [can_keep, place, time_limit, layout.argument_size, length(request.arguments)]
         append_word!(bytes, word)
     end
     for index in 1:length(request.arguments)

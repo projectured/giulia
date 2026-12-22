@@ -914,7 +914,7 @@ end
 
 # The tree in a slot. The text of a program can be read, because the store takes no other text. The compiler makes the tree of a type that it
 # defines, the tree of a default constructor from the fields of its struct, and the tree of a method of default values, of a slot with keywords and of
-# the code of a closure from the definition of its method.
+# the code of a closure from the definition of its method. The name of the method of a request holds its text.
 function compute_tree(program::Program, slot::Int)
     bytes = UInt8[]
     if has_keyword_part(program.names, slot)
@@ -937,6 +937,12 @@ function compute_tree(program::Program, slot::Int)
         return make_text(bytes)
     elseif is_closure_slot(program.names, slot)
         tree = make_closure_tree(program, slot)
+        if tree.kind == NODE_FUNCTION
+            append_tree!(bytes, program.names, tree)
+        end
+        return make_text(bytes)
+    elseif is_request_method(program.names, slot)
+        tree = make_request_tree(program, slot)
         if tree.kind == NODE_FUNCTION
             append_tree!(bytes, program.names, tree)
         end

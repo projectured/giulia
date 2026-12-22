@@ -165,12 +165,18 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
     append_text!(writer.bytes, "{\nstart:\n")
     write_variable_memory!(writer)
     for index in 1:length(layout.results)
+        # A closure can give a value to a variable of the instance that the request shares with it.
+        flag = "false"
+        if layout.results[index] <= length(layout.argument_offsets) && is_shared(checker, layout.results[index])
+            flag = "true"
+        end
         add_line!(writer, [get_flag(index), " = alloca i1"])
-        add_line!(writer, ["store i1 false, ptr ", get_flag(index)])
+        add_line!(writer, ["store i1 ", flag, ", ptr ", get_flag(index)])
     end
     write_question_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
     mark_volatile_variables!(writer, checker.tree.children[3], false)
+    write_boxes!(writer, 0)
     for index in 1:length(layout.argument_offsets)
         type = checker.argument_types[index]
         value = "zeroinitializer"
@@ -884,6 +890,7 @@ function write_statement!(writer::LlvmWriter, node::Node)::Bool
     elseif node.kind == NODE_CLOSURE && node.target != 0
         value = write_closure!(writer, node)
         write_store_variable!(writer, node.target, write_converted!(writer, value, node.type, writer.checker.variable_types[node.target]))
+        set_request_flag!(writer, node.target)
     else
         keep_request_value!(writer, node, write_value!(writer, node))
     end

@@ -395,8 +395,8 @@ static Names take_names(Reader *reader) {
     return names;
 }
 
-// The slots of the types of functions that the code of the requests reached. A variable can hold only a function whose type is here, because the code that
-// makes a value of an open type reaches the type of the value.
+// The slots of the types of functions that the code of a request reached when a variable could keep one after the request. A place of an open type in a
+// variable can hold only a function whose type is here, because the code that makes a value of an open type reaches the type of the value.
 static int64_t *function_types;
 static int64_t function_type_count;
 
@@ -416,10 +416,10 @@ static void add_function_type(int64_t slot) {
     function_types[function_type_count++] = slot;
 }
 
-// Give each slot its name. The slots are in the table.
-static void set_names(Names *names) {
+// Give each slot its name. The slots are in the table. `can_keep` says whether a variable can keep a function after the request.
+static void set_names(Names *names, bool can_keep) {
     for (int64_t index = 0; index < names->count; index++) {
-        if (is_function_type_name(names->texts[index])) add_function_type(names->slots[index]);
+        if (can_keep && is_function_type_name(names->texts[index])) add_function_type(names->slots[index]);
         set_name(&program, names->slots[index], names->texts[index]);
         names->texts[index] = NULL;
     }
@@ -450,6 +450,7 @@ static const char *take_entries(Reader *reader) {
     const char *entries = reader->bytes + reader->place;
     reader->place += entry_count * 2 * 8;
     Names names = take_names(reader);
+    bool can_keep = take_number(reader) != 0;
     const char *refusal = NULL;
     if (!reader->is_short && slot_count > SLOT_LIMIT) refusal = "the request has too many slots";
     if (slot_count < program.slot_count) slot_count = program.slot_count;
@@ -461,7 +462,7 @@ static const char *take_entries(Reader *reader) {
             memcpy(entry, entries + index * sizeof entry, sizeof entry);
             program.table[entry[0]] = (char *)get_code(&program, entry[1]);
         }
-        set_names(&names);
+        set_names(&names, can_keep);
     }
     free_names(&names);
     return refusal;

@@ -1688,8 +1688,8 @@ tests of the new server give the same program with closures to both servers and 
 [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) has the requests and the refused update. So part 4 has less to do: the facts, the record of a test, the calls of closures in
 a report, and an executable work.
 
-**Left for part 4:** the comparison of the closures of two programs in an update (done, see [what part 4 decided](#what-part-4-decided)), a closure in the text of a request, and the text of an
-expression in a closure in a report. A report also writes a call with a `do` block of many lines in one line, which is hard to read.
+**Left for part 4:** the comparison of the closures of two programs in an update, and a closure in the text of a request (both done, see [what part 4 decided](#what-part-4-decided)), and the
+text of an expression in a closure in a report. A report also writes a call with a `do` block of many lines in one line, which is hard to read.
 
 ### What part 3 decided
 
@@ -1713,6 +1713,25 @@ These points are decisions of the assistant. They complete the design above.
 each kind of value, closures of a loop, of a `try` and of a closure, calls after the end of the method, and searches for free memory between them.
 [QuestionTest.jl](../../test/QuestionTest.jl) has the facts, [CheckerTest.jl](../../test/CheckerTest.jl) the messages, and [NewServerTest.jl](../../test/NewServerTest.jl) the
 answers of both servers. This comparison found that the server in Julia told the run process that a box is an array.
+
+### What part 4 decided
+
+The part is not complete. These points are decisions of the assistant.
+
+**The comparison of the closures** follows the design above. The text of a closure is its tree, so a comment is no change. An update also walks into the variables of a closure that stays,
+because one of them can hold a struct that changed. A method with an error in the newer program has no closures to compare. The update is then refused with this reason, and not with the
+list of the old values: the agent must correct the error, and not forget its variables.
+
+**A closure in the text of a request.** The design left open whether this works, because the closure can stay in a variable after its request. It works without a new table and without a new
+input: the closures of a request belong to a method whose name is the text of the request, with two letters for each byte. So `ASK_TREE` and `ASK_BODY` can answer for this method in each
+later request and in each newer program. Only a request with a closure gets such a name. The name has the variables that the request uses, and not the other ones of the instance. A closure whose
+variable is a closure of an older request holds the text of both, and each such level doubles the letters of the levels in it.
+
+**The instance keeps fewer functions.** Each request with a closure makes a new type. When the instance keeps each one, a request with a variable of an open type brings the code of
+all of them. So a request adds its functions only when a variable that it uses or gives back can hold one. `keep((x::Int) -> x > 2, values)` adds none.
+
+**Two differences from the REPL of Julia** come from the rule that a request is a function: a closure keeps the value of a variable, and an assignment in a closure changes the variable of the
+request. [instance.md](../../documentation/package/runtime/instance.md) names them.
 
 ### The type of a value
 
