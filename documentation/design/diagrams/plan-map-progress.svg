@@ -939,7 +939,7 @@
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M954,-667.2C954,-667.2 873.6,-667.2 873.6,-667.2 867.6,-667.2 861.6,-661.2 861.6,-655.2 861.6,-655.2 861.6,-636 861.6,-636 861.6,-630 867.6,-624 873.6,-624 873.6,-624 954,-624 954,-624 960,-624 966,-630 966,-636 966,-636 966,-655.2 966,-655.2 966,-661.2 960,-667.2 954,-667.2"/>
 <text xml:space="preserve" text-anchor="middle" x="913.8" y="-655.23" font-family="Helvetica,sans-Serif" font-size="10.00">7 · comparison</text>
 <text xml:space="preserve" text-anchor="middle" x="913.8" y="-642.48" font-family="Helvetica,sans-Serif" font-size="10.00">with agents</text>
-<text xml:space="preserve" text-anchor="middle" x="913.8" y="-629.73" font-family="Helvetica,sans-Serif" font-size="10.00">(100 runs tonight)</text>
+<text xml:space="preserve" text-anchor="middle" x="913.8" y="-629.73" font-family="Helvetica,sans-Serif" font-size="10.00">(on a branch)</text>
 </g>
 <!-- T6&#45;&gt;T7 -->
 <g id="edge109" class="edge">
@@ -1160,7 +1160,7 @@
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M721.2,-1239.2C721.2,-1239.2 640.8,-1239.2 640.8,-1239.2 634.8,-1239.2 628.8,-1233.2 628.8,-1227.2 628.8,-1227.2 628.8,-1208 628.8,-1208 628.8,-1202 634.8,-1196 640.8,-1196 640.8,-1196 721.2,-1196 721.2,-1196 727.2,-1196 733.2,-1202 733.2,-1208 733.2,-1208 733.2,-1227.2 733.2,-1227.2 733.2,-1233.2 727.2,-1239.2 721.2,-1239.2"/>
 <text xml:space="preserve" text-anchor="middle" x="681" y="-1227.22" font-family="Helvetica,sans-Serif" font-size="10.00">5 · library</text>
 <text xml:space="preserve" text-anchor="middle" x="681" y="-1214.47" font-family="Helvetica,sans-Serif" font-size="10.00">1 of 3 parts done</text>
-<text xml:space="preserve" text-anchor="middle" x="681" y="-1201.72" font-family="Helvetica,sans-Serif" font-size="10.00">(part 2 in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="681" y="-1201.72" font-family="Helvetica,sans-Serif" font-size="10.00">(half of part 2)</text>
 </g>
 <!-- A6 -->
 <g id="node106" class="node">

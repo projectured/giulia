@@ -25,7 +25,7 @@ digraph plan_map_language {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  A5 [label="A5 · library: arrays,\nfunctions, order\n(in work)", group=A];
+  A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
   A4F [label="A4 · small forms,\ntypes above others\n(in work)"];
   D2 [label="D2 · open uses\n(in work)", group=D];
