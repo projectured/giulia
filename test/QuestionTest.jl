@@ -1562,24 +1562,6 @@ end
     end
 end
 
-# A small round. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
-@testset "a kept answer is the one of a new computation" begin
-    counts = compare_questions(MersenneTwister(11), 50)
-    @test counts.different == 0
-    # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
-    @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
-    @test counts.changes >= 10 && counts.effects >= 30 && counts.unknown >= 30 && counts.functions >= counts.unknown + 500
-    @test counts.declared_yes >= 8 && counts.declared_no >= 5
-    # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
-    @test counts.field_changes >= 10 && counts.declared_reads >= 5 && counts.declared_writes >= 5
-    # The fact "the same result each time" has a no without an effect outside of the program, and a yes that comes from `same_result`.
-    @test counts.other_results >= counts.effects + 10 && counts.declared_same >= 2 && counts.unordered == 0
-    # The fact "ends" has a yes, an unknown, and a yes that comes from the measures of a cycle of calls or from the measure of a loop.
-    @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 10 && counts.loop_ends >= 5
-    # The fact "throws nothing" has a yes, and a yes and a no that come from `throws_nothing` and from `throws`.
-    @test counts.throw_nothing >= 100 && counts.declared_nothing >= 10 && counts.declared_throws >= 10
-end
-
 # The kept program still has the questions about the slots that the compiler made for `Point`, and the next program has no `Point`.
 @testset "a kept program asks about a struct that an edit took away" begin
     # The call has a value of an open type, so it selects among the methods of `Point` and its default constructor when the program runs.

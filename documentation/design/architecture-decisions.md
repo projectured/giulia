@@ -412,7 +412,7 @@ functions that find another answer on the way do not belong to the record of the
 - **Why:** the record is then the same each time. An edit of one function of the compiler computes only the answers that
   used it.
 - **Rejected:** all functions that ran. The record then depended on which answers were there before.
-- **Shown by:** [QuestionTest.jl](../../test/QuestionTest.jl), which compares the records too.
+- **Shown by:** [ProofTest.jl](../../test/ProofTest.jl), which compares the records too.
 
 ## 29. The text for LLVM is the key of the machine code
 
