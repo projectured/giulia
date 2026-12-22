@@ -91,12 +91,12 @@ const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&"
 "The tokens of a text, and whether each one is a comment."
 split_comments(text) = [(String(codeunits(text)[token.range]), JuliaSyntax.kind(token) == JuliaSyntax.K"Comment") for token in JuliaSyntax.tokenize(text)]
 
-"The lines of code that are too long and have a place for a new line."
+"The lines of code that are too long and have a place for a new line. The names in `for (a, b) in values` stay together, so they have no such place."
 function find_wrong_lines(text)
     wrong_lines, line, has_place, previous = String[], "", false, ""
     for (token, is_comment) in [split_comments(text); ("\n", false)]
         is_comment && continue
-        has_place |= previous in BREAK_TOKENS && token == " "
+        has_place = token != "in" && (has_place || previous in BREAK_TOKENS && token == " ")
         previous = token
         parts = split(token, '\n')
         line *= parts[1]
