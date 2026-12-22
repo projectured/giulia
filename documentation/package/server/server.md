@@ -119,7 +119,9 @@ this program, and reads from the store only what the holder does not have.
   functions. The blocks go into the code file behind the last one ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
   [CodeBlock.gl](../../../server/CodeBlock.gl)).
 - **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit
-  says why under `tests`. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran.
+  says why under `tests`. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran. With `--again`, the copy runs
+  also the tests with a kept result. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
+  writes the new ones ([TestRun.gl](../../../server/TestRun.gl)).
 
 ## The commands that need more than one request
 

@@ -12,7 +12,7 @@ load_helpers("InstanceUse", "LanguageRun", "LanguageText", "NewServerUse", "Rand
 "What stock Julia does in the place of a crash of the run process."
 struct CrashException <: Exception end
 
-const INSTANCE_EXTRAS = """
+const SPIN_FUNCTION = """
     function spin(count::Int)::Int
         total = 0
         for index in 1:count
@@ -45,7 +45,8 @@ const MODEL_TOOLS = """
     end
     """
 
-const INSTANCE_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
+# Julia compiles these functions, and interprets the program of a model. The count of a `spin` is for machine code, so an interpreted one takes seconds.
+const INSTANCE_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS * SPIN_FUNCTION)
 
 """
 The program of an instance in stock Julia. A request runs in a new module that has the names of the program and the variables of the instance, so the
@@ -380,7 +381,7 @@ hold.
 function compare_instances(random, count)
     program_text, _, generator = make_language_program(random)
     tests = join("function test_$index()::Bool\n    return rem(ncodeunits(run_$index(\"héllo\")), 2) == 0\nend\n" for index in 1:3)
-    julia_text = program_text * INSTANCE_EXTRAS * tests
+    julia_text = program_text * tests
     counts = Dict(name => 0 for name in ("requests", "passed", "stopped", "crashed", "edits", "agent_edits", "updates", "kills", "killed_instances",
                                           "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences",
                                           "long_prints", "different"))
@@ -388,7 +389,7 @@ function compare_instances(random, count)
         server = start_new_server(folder; seed = rand(random, 1:2^30))
         try
             send(arguments...; input = "") = send_command(folder, arguments...; input)
-            answer = ask_json(send, "set", "main"; input = "# group main.gl\n" * TEXT_FUNCTIONS * julia_text * CRASH_FUNCTION)
+            answer = ask_json(send, "set", "main"; input = "# group main.gl\n" * TEXT_FUNCTIONS * SPIN_FUNCTION * julia_text * CRASH_FUNCTION)
             answer["code"] == 0 || error("the program is refused: $answer\n$julia_text")
             instance_count = 1
             name = "work1"
