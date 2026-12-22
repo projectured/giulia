@@ -330,7 +330,7 @@ agreed that the table leaves this plan, because it needs functions as values (10
   agreed, and the proof of 200 rounds then has no difference, see 10.10. Parts 1 to 3 landed on 2026-12-22. The limits of
   `list` in measure 1 and of measure 5 do not hold. The owner kept both on 2026-12-22, and step 4 of
   [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. The ten tasks of part 4 are written, see
-  10.11, and so are the command that runs the agents and the texts for them, see 10.12. The run of the agents waits for the word of the owner.
+  10.11, and so are the command that runs the agents and the texts for them, see 10.12. A trial with four runs of a model worked, see 10.13. The full run waits for the word of the owner.
 
 ### 10.1 What step 1 gave
 
@@ -1417,6 +1417,31 @@ as a project of Julia in a git repository. It starts Claude Code there, counts, 
 
 **The proposal for the run:** 3 runs for each task and way, so 60 runs, with `claude-opus-5-6` and the effort `high`, 4 at the same time, and at most 20 minutes for each one. The
 runs then take at most about 5 hours.
+
+### 10.13 The trial with four runs
+
+On 2026-12-22 the owner agreed to a trial with a model: tasks 3 and 7, one time in each way, with `claude-opus-5-6` and the effort `high`, all four at the same time. Its
+purpose was to check the command, the counts and the texts. One run for each way does not compare the two ways.
+
+| Task | Way | Solved | Requests | Characters sent | Characters read | Seconds |
+|---|---|---|---|---|---|---|
+| 3, find-cause | tools | yes | 4 | 1,262 | 21,847 | 12 |
+| 3, find-cause | files | yes | 3 | 1,204 | 15,427 | 9 |
+| 7, coupons | tools | yes | 4 | 8,608 | 69,362 | 34 |
+| 7, coupons | files | yes | 4 | 6,245 | 50,185 | 26 |
+
+- **The command works with a model.** The four agents came to their end, no request had an error, and nothing was denied. A separate script counted the same
+  numbers.
+- **The agents understood the texts.** The agent with the tools used `explain`, `uses`, `set` with `--from`, and an instance for the errors that a test can not
+  catch.
+- **A run is short:** 9 to 34 s, and not minutes. At this pace, 60 runs with 4 at the same time take about 5 to 10 minutes.
+- **The program is small enough to read as a whole.** In task 7, both agents read nearly all of it before their one edit. So the queries had nothing to save, and
+  the agent with the tools read 38 % more in task 7 and 42 % more in task 3.
+- **What cost characters with the tools:** the first text, 3,530 characters more; the answer of `test`, which names each function that a failed test
+  used, 2 to 3 KB for two tests; the help of `giulia` and a search in `commands.md` and `language.md`; and whole definitions in an edit in place of the changed lines.
+
+**The proposal of the assistant:** first the 60 runs with this program, because they are short and show how much the runs of one task differ. Then the same tasks in a
+program that is too large to read as a whole, because only this shows what the queries save.
 
 ## 11. The proof and the measures
 
