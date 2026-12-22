@@ -2,7 +2,9 @@
 # union. Each other type is exact. A value of an open type is the address of a value with the number of its type before it.
 
 function is_abstract_type(program::Program, type::Int)
-    if is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type)
+    if is_language_supertype(type)
+        return true
+    elseif is_plain_or_address(program.names, type) || is_vector_type(program.names, type) || is_union_type(program.names, type)
         return false
     end
     return ask_tree(program, type).kind == NODE_ABSTRACT_TYPE
@@ -22,7 +24,7 @@ end
 # type, and before a type that it already holds.
 function find_supertypes(program::Program, type::Int)
     found = Int[]
-    if is_plain_type(type)
+    if is_plain_type(type) || is_language_supertype(type)
         supertype = get_language_supertype(type)
         while supertype != NAME_ANY
             push!(found, supertype)

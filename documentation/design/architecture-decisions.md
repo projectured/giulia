@@ -3089,10 +3089,12 @@ have no value.
 - **Why the address 0:** the memory of a new array is 0 already, no value has this address, and a search for free memory skips it. So the array needs no list beside it.
 - **Why a check at the read:** the type of an array does not say whether an element has no value, so each read of an address from an array has the check, also in a program without `undef`. An
   element that is a number has none.
-- **Cost:** 2.1 % more bytes of machine code for the sources of the compiler (1,204,049 to 1,228,881 bytes). The run of this code had no difference outside its noise of about 3 %.
+- **Cost:** 2.1 % more bytes of machine code for the sources of the compiler (1,204,049 to 1,228,881 bytes), and 1.8 % more instructions when the compiler
+  compiles a fixed source. The program `Bodies`, whose rounds read 10,000 structs from an array, needs 6.6 % more instructions. A time showed no difference outside its noise of about 3 %.
 - **What it changes in the facts:** a method that reads an address from an array can throw an `UndefRefError`, so the fact "throws nothing" is unknown for it, as it is for the index.
 - **Rejected:** a type of its own for an array that can have such elements. Julia has one type, so a call with the array selects the same method.
 - **Rejected:** a value of each type for the elements, such as an empty text. Julia throws, and a wrong value hides the fault.
+- **Rejected:** no check while no code of the program makes an array with `undef`. The first line with `undef` would then make each function that reads such an element compile again.
 - **Rejected:** the check at the end of the function that made the array. The array can leave the function before, and Julia permits it.
 - **Shown by:** [SmallFormTest.jl](../../test/SmallFormTest.jl), also with a search for free memory at each new value, [InstanceTest.jl](../../test/InstanceTest.jl) for the print, and the comparison `language`.
 

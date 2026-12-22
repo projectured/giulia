@@ -105,7 +105,7 @@ end
 # Whether a type exists.
 function has_type(program::Program, type::Int)::Bool
     names = program.names
-    if is_plain_type(type)
+    if is_plain_type(type) || is_language_supertype(type)
         return true
     elseif is_vector_type(names, type)
         return has_type(program, get_element_type(names, type))

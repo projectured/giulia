@@ -315,8 +315,8 @@ address, and the address 0 means that the element has no value. For a struct tha
 `Nothing` and types that hold only numbers gets the address of `nothing` in each element instead.
 
 A read of an element whose type has such an address checks it: `values[index]`, `pop!` and each pass of a `for` over the array. An element of another type has no check. The check is
-one comparison and one jump that the processor predicts. It costs 2.1 % more bytes of machine code for the compiler itself, and its time showed no difference
-([decision 153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)). A search for free memory, the print, the comparison of two runs and the
+one comparison and one jump that the processor predicts. It costs 2.1 % more bytes of machine code for the compiler itself, and 6.6 % more instructions for a program
+that does little else than to read structs from an array ([decision 153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)). A search for free memory, the print, the comparison of two runs and the
 content of an argument know the address 0 too.
 
 ## A loop with a step

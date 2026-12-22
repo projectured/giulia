@@ -1100,10 +1100,17 @@ need part 4.4 too.
   for the closures.
 - **An element without a value is the address 0,** and each read of an address from an array checks it ([decision 153](../../documentation/design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)).
   This costs 2.1 % more bytes of machine code for the compiler. A method that reads a text or an array from an array is not known to throw nothing any more.
+- **The compiler knows the eight types above the types of the language by their numbers,** so `is_abstract_type`, `has_type` and `find_supertypes` ask no question about them. An `evaluate` computes its questions in a
+  copy of the holder, so each one computed the trees of `Signed`, `Integer`, `Real` and `Number` again, and needed 5.7 % more instructions. Now it needs 3.3 % more, for the descriptions of the four types.
 - **A program has the descriptions of the types above its types.** An executable that uses `String` and `UInt8` has five more of them: `AbstractString`, `Unsigned`, `Integer`, `Real` and `Number`.
 - **`pop!` checks the element before it takes it away,** so the array keeps its length after an `UndefRefError`, as in Julia.
 
 **What the tests found in the first text of the change:** the rule of the common spaces, `pop!`, a new array with a struct in its type that a new name of the struct did not reach, and `y[1, 2] = x`, which the reader took.
+
+**The exact measures.** Of the 91 rows, 22 break a rule, and 12 are more than 3 % worse than their records: `Bodies` 6.6 %, the first build of the compiler 6.4 %, the machine code and the size of the compiler 5.0 % to
+5.4 %, the compiler on its own source 4.7 % and 5.1 %, the functions of the first build 3.7 % (42 more functions), a build without an edit and after an edit 3.4 % and 3.0 %, and `evaluate` 3.0 % and 3.3 %.
+**The bounds that the owner approved on 2026-12-22:** up to 7 % for `Bodies` and for the size, the builds and the speed of the compiler, up to 4 % for `evaluate`, and up to 3 % for each other row. A row
+that is worse than its bound after the last merge needs the word of the owner again.
 
 **A new seed is necessary with the land.** The new check changes the code of most functions of the compiler, so a clone compiles itself one time more with the old seed. `CloneTest` then needs 13.2 % of the budget, against 7.2 %
 before, and a file has at most 13 %. The clone itself becomes stable.
