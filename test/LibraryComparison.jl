@@ -12,7 +12,7 @@ const LIBRARY_TEXT = join((text for (_, text) in sort!(collect(read_library_grou
 
 # The random arguments
 
-const TEXT_PIECES = ["a", "b", "ab", ",", ", ", " ", "\n", "0", "9", "é", "€", "😀", "\xc3", "\xa9", "\xe2\x82", "\xff", "\xf0\x9f", "\xe9", "\xc0\x80", "\0"]
+const TEXT_PIECES = ["a", "b", "ab", "A", "Z", ",", ", ", " ", "\n", "0", "9", "é", "É", "ß", "ǅ", "Σ", "日", "\u301", "€", "😀", "\xc3", "\xa9", "\xe2\x82", "\xff", "\xf0\x9f", "\xe9", "\xc0\x80", "\xc1\x81", "\0"]
 const SPECIAL_NUMBERS = [0, 1, -1, 2, -2, typemax(Int), typemin(Int), typemax(Int) - 1, typemin(Int) + 1]
 const SPECIAL_FLOATS = [0.0, -0.0, Inf, -Inf, NaN, -NaN, 0.5, -0.5, 1.0, -1.0, 1.5, 2.5, -2.5, floatmin(Float64), floatmax(Float64), -floatmax(Float64), nextfloat(0.0),
                         prevfloat(-0.0), 0.49999999999999994, 4503599627370495.5, 4503599627370497.0, 9007199254740993.0, 1.0e308, -1.0e-308]
@@ -21,6 +21,9 @@ draw_pieces(random, limit) = join(rand(random, TEXT_PIECES, rand(random, 0:limit
 draw_text(random) = draw_pieces(random, rand(random) < 0.9 ? 12 : 200)
 draw_pattern(random) = draw_pieces(random, 3)
 draw_character(random) = first(rand(random, TEXT_PIECES))
+"A text whose characters all have a code point in most cases, because one without a code point has no other case and is an error."
+draw_cased_text(random) = rand(random) < 0.2 ? draw_text(random) : join(draw_any_case(random) for _ in 1:rand(random, 0:20))
+draw_any_case(random) = Char(rand(random) < 0.5 ? rand(random, 0:0x7f) : rand(random) < 0.9 ? rand(random, 0:0x24ff) : rand(random, 0:0x10ffff))
 draw_texts(random) = [draw_pieces(random, 4) for _ in 1:rand(random, rand(random) < 0.9 ? (0:5) : (0:60))]
 
 function draw_number(random)
@@ -53,6 +56,10 @@ end
 
 draw_character_of(random, text) = isempty(text) || rand(random) < 0.4 ? draw_character(random) : rand(random, collect(text))
 draw_place(random, text) = rand(random) < 0.05 ? draw_number(random) : rand(random, -1:ncodeunits(text)+2)
+"A character of the pieces, or one of any code point."
+draw_any_character(random) = rand(random, Bool) ? draw_character(random) : Char(rand(random) < 0.5 ? rand(random, 0:0x24ff) : rand(random, 0:0x10ffff))
+"The size and the text of a pad. A text without a width is an error."
+draw_pad(random) = (rand(random, -2:30), rand(random) < 0.1 ? "\u301" : draw_pattern(random))
 "A character with a code point that has these bytes. The language can not read the bytes of another character yet."
 draw_valid_character(random) = rand(random, ['a', ',', ' ', '\n', '\0', '\x7f', '\u80', 'é', '\u7ff', '\u800', '€', '\uffff', '\U10000', '😀', '\U10ffff'])
 
@@ -89,6 +96,12 @@ const LIBRARY_CALLS = [
     LibraryCall("endswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : last(text)))),
     LibraryCall("occursin", ["String", "String"], "Bool", with_text((random, text) -> (draw_part(random, text), text))),
     LibraryCall("occursin", ["Char", "String"], "Bool", with_text((random, text) -> (draw_character_of(random, text), text))),
+    LibraryCall("isletter", ["Char"], "Bool", random -> (draw_any_character(random),)),
+    (LibraryCall("textwidth", [type], "Int", random -> (draw(random),)) for (type, draw) in (("Char", draw_any_character), ("String", draw_text)))...,
+    (LibraryCall(name, [type], type, random -> (draw(random),)) for name in ("lowercase", "uppercase") for (type, draw) in (("Char", draw_any_character), ("String", draw_cased_text)))...,
+    (LibraryCall(name, ["String", "Int"], "String", random -> (draw_text(random), rand(random, -2:30)); is_short = false) for name in ("lpad", "rpad"))...,
+    (LibraryCall(name, ["String", "Int", "String"], "String", random -> (draw_text(random), draw_pad(random)...); is_short = false) for name in ("lpad", "rpad"))...,
+    (LibraryCall(name, ["String", "Int", "Char"], "String", random -> (draw_text(random), rand(random, -2:30), draw_valid_character(random)); is_short = false) for name in ("lpad", "rpad"))...,
     LibraryCall("isdigit", ["Char"], "Bool", random -> (rand(random, Bool) ? rand(random, '*':'?') : draw_character(random),)),
     LibraryCall("join", ["Vector{String}"], "String", random -> (draw_texts(random),)),
     LibraryCall("join", ["Vector{String}", "String"], "String", random -> (draw_texts(random), draw_pattern(random))),
@@ -199,6 +212,14 @@ function write_result!(bytes::Vector{UInt8}, value::String)
     write_text!(bytes, value)
 end
 
+function write_result!(bytes::Vector{UInt8}, value::Char)
+    if Char(Int(value)) != value
+        error("the bytes of the character are not the UTF-8 of its code point")
+    end
+    push!(bytes, UInt8(6))
+    write_bits!(bytes, UInt64(Int(value)))
+end
+
 function write_exception!(bytes::Vector{UInt8}, exception)
     push!(bytes, UInt8(5))
     if exception isa BoundsError
@@ -216,9 +237,36 @@ function write_exception!(bytes::Vector{UInt8}, exception)
         write_text!(bytes, "InexactError")
     elseif exception isa DomainError
         write_text!(bytes, "DomainError")
+    elseif exception isa ErrorException
+        write_text!(bytes, "ErrorException")
     else
         write_text!(bytes, "another exception")
     end
+end
+
+function describe_characters(text::String)::String
+    bytes = UInt8[]
+    is_letter = false
+    width = -1
+    lower = 0
+    upper = 0
+    for code in 0:2097151
+        character = Char(code)
+        new_lower = Int(lowercase(character)) - code
+        new_upper = Int(uppercase(character)) - code
+        if isletter(character) != is_letter || textwidth(character) != width || new_lower != lower || new_upper != upper
+            is_letter = isletter(character)
+            width = textwidth(character)
+            lower = new_lower
+            upper = new_upper
+            write_bits!(bytes, UInt64(code))
+            write_result!(bytes, is_letter)
+            write_result!(bytes, width)
+            write_result!(bytes, lower)
+            write_result!(bytes, upper)
+        end
+    end
+    return String(copy(bytes))
 end
 """
 
@@ -272,6 +320,7 @@ function read_result(io)
     kind == 2 && return ntoh(read(io, Int))
     kind == 3 && return reinterpret(Float64, ntoh(read(io, UInt64)))
     kind == 4 && return read_text(io)
+    kind == 6 && return Char(ntoh(read(io, Int)))
     name = read_text(io)
     return ThrownException(name, name == "StringIndexError" ? ntoh(read(io, Int)) : 0)
 end
@@ -313,6 +362,17 @@ function compare_library_calls(random, count)
         end
     end
     return (; calls, thrown, different, other_nan_bits)
+end
+
+"""
+Compare the class, the width and the cases of each character in Giulia with those of Julia, also of each number above the last code point. Return the
+number of the characters where one of them changes, and whether there is a difference. Then the tables of the library need `make-character-tables.jl` again.
+"""
+function compare_characters()
+    answer = only(run_calls(get_library_program(), ["describe_characters" => ""]))
+    answer.outcome == Giulia.passed || error("the look at each character ends with $(answer.text)")
+    expected = Base.invokelatest(() -> get_base_module().describe_characters(""))
+    return (; changes = div(ncodeunits(expected), 37), is_different = answer.text != expected)
 end
 
 const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [], call.result_type) for call in LIBRARY_CALLS if call.is_short]

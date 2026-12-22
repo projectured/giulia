@@ -159,11 +159,6 @@ function occursin₁₅(character::Char, text::String)
     return false
 end
 
-# Whether a character is one of the digits from 0 to 9.
-function isdigit₁₆(character::Char)
-    return character >= '0' && character <= '9'
-end
-
 function join₁₇(texts::Vector{String})
     return join(texts, "", "")
 end
@@ -198,26 +193,11 @@ end
 
 # The bytes of a character as a text. The language gives only the code point of a character, so a character whose bytes are not the UTF-8 of one ends the run.
 function get_character_text₁₉(character::Char)
-    code = Int(character)
-    if Char(code) != character
+    if Char(Int(character)) != character
         error("the library has no text yet for a character whose bytes are not the UTF-8 of its code point")
     end
     bytes = UInt8[]
-    if code < 128
-        push!(bytes, UInt8(code))
-    elseif code < 2048
-        push!(bytes, UInt8(192 + div(code, 64)))
-    elseif code < 65536
-        push!(bytes, UInt8(224 + div(code, 4096)))
-        push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
-    else
-        push!(bytes, UInt8(240 + div(code, 262144)))
-        push!(bytes, UInt8(128 + rem(div(code, 4096), 64)))
-        push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
-    end
-    if code >= 128
-        push!(bytes, UInt8(128 + rem(code, 64)))
-    end
+    append_character!(bytes, character)
     return String(copy(bytes))
 end
 
@@ -236,4 +216,107 @@ end
 
 function repeat₂₀(character::Char, count::Int)
     return repeat(get_character_text(character), count)
+end
+
+# The number of columns that a text takes in a terminal.
+function textwidth₄₆(text::String)
+    width = 0
+    for character in text
+        width = width + textwidth(character)
+    end
+    return width
+end
+
+function lowercase₄₇(text::String)
+    bytes = UInt8[]
+    for character in text
+        append_character!(bytes, lowercase(character))
+    end
+    return String(copy(bytes))
+end
+
+function uppercase₄₈(text::String)
+    bytes = UInt8[]
+    for character in text
+        append_character!(bytes, uppercase(character))
+    end
+    return String(copy(bytes))
+end
+
+# The text with spaces before it, so that it takes at least this number of columns.
+function lpad₅₄(text::String, width::Int)
+    return lpad(text, width, " ")
+end
+
+function lpad₅₄(text::String, width::Int, pad::Char)
+    return lpad(text, width, get_character_text(pad))
+end
+
+function lpad₅₄(text::String, width::Int, pad::String)
+    missing_width = width - textwidth(text)
+    if missing_width <= 0
+        return text
+    end
+    return join([make_pad(pad, missing_width), text])
+end
+
+# The text with spaces after it, so that it takes at least this number of columns.
+function rpad₅₅(text::String, width::Int)
+    return rpad(text, width, " ")
+end
+
+function rpad₅₅(text::String, width::Int, pad::Char)
+    return rpad(text, width, get_character_text(pad))
+end
+
+function rpad₅₅(text::String, width::Int, pad::String)
+    missing_width = width - textwidth(text)
+    if missing_width <= 0
+        return text
+    end
+    return join([text, make_pad(pad, missing_width)])
+end
+
+# Copies of a text that take this number of columns. The last copy ends with the character that fills the rest, and a wide one can take a column more.
+function make_pad₅₆(pad::String, width::Int)
+    pad_width = textwidth(pad)
+    if pad_width == 0
+        throw(ArgumentError("the text that fills the columns has no width"))
+    end
+    bytes = UInt8[]
+    left = width
+    while left >= pad_width
+        append_bytes!(bytes, pad)
+        left = left - pad_width
+    end
+    place = 1
+    while left > 0
+        next = nextind(pad, place)
+        for index in place:(next - 1)
+            push!(bytes, codeunit(pad, index))
+        end
+        left = left - textwidth(pad[place])
+        place = next
+    end
+    return String(copy(bytes))
+end
+
+# Add the UTF-8 of the code point of a character.
+function append_character!₅₇(bytes::Vector{UInt8}, character::Char)
+    code = Int(character)
+    if code < 128
+        push!(bytes, UInt8(code))
+        return nothing
+    elseif code < 2048
+        push!(bytes, UInt8(192 + div(code, 64)))
+    elseif code < 65536
+        push!(bytes, UInt8(224 + div(code, 4096)))
+        push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
+    else
+        push!(bytes, UInt8(240 + div(code, 262144)))
+        push!(bytes, UInt8(128 + rem(div(code, 4096), 64)))
+        push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
+    end
+    push!(bytes, UInt8(128 + rem(code, 64)))
+    return nothing
 end

@@ -1,4 +1,5 @@
-# The time of each function of the library in Giulia beside stock Julia, with 10 and with 10,000 bytes, texts or copies:
+# The time of each function of the library in Giulia beside stock Julia, with 10 and with 10,000 bytes, texts or copies. For a character,
+# 10 means a letter of ASCII, and 10,000 means another one:
 #
 #   julia --project probe/library-times.jl
 #
@@ -34,6 +35,10 @@ end
 
 function weigh(value::Float64)
     return Int(reinterpret(UInt64, value) >>> 1)
+end
+
+function weigh(value::Char)
+    return Int(value)
 end
 
 function weigh(value::String)
@@ -97,6 +102,10 @@ function make_arguments(random, call, size)
         return [make_text(random, 8) for _ in 1:size], (type == "Char" ? ',' : ", " for type in types[2:end])...
     elseif call.name == "repeat"
         return types[1] == "Char" ? ' ' : "ab", size
+    elseif call.name in ("lpad", "rpad")
+        return make_text(random, 10), size, (type == "Char" ? '0' : "ab" for type in types[3:end])...
+    elseif types == ["Char"]
+        return (rand(random, size == 10 ? ('a':'z') : ('é', 'ő', 'É', 'Σ', '日')),)
     elseif call.name == "clamp"
         return types[1] == "Int" ? (rand(random, -100:200), 0, 100) : (randn(random), 0.0, 1.0)
     end
@@ -104,7 +113,7 @@ function make_arguments(random, call, size)
     return Tuple(make_value(type) for type in types)
 end
 
-has_size(call) = call.name in ("startswith", "endswith", "occursin", "join", "repeat")
+has_size(call) = call.name in ("startswith", "endswith", "occursin", "join", "repeat", "textwidth", "lowercase", "uppercase", "isletter", "lpad", "rpad")
 
 const TIMER_TEXT = DRIVER_FUNCTIONS * CLOCK_FUNCTIONS * join((make_timer(number, call) for (number, call) in enumerate(LIBRARY_CALLS)), "\n")
 const PROGRAM = compile_program(LIBRARY_TEXT * "\n" * TIMER_TEXT)

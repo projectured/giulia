@@ -37,6 +37,8 @@ end
         @test symdiff(list_library_methods(), describe_call.(LIBRARY_CALLS)) == []
         result = compare_library_calls(MersenneTwister(1), 100)
         @test result.different == 0
+        characters = compare_characters()
+        @test !characters.is_different && characters.changes > 3000
         @test result.calls == 100 * length(LIBRARY_CALLS) && result.thrown > 50
     end
 

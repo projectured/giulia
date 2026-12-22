@@ -297,7 +297,8 @@ each function has such a test.
 | dates | `stdlib/Dates/` | MIT |
 
 Each copy has its notice and its version of Julia in `THIRD-PARTY.md`. The read of a float uses the function `strtod` of C, as Julia does. Regular expressions come from
-PCRE2. The classes of characters, such as "is a letter", wait for a decision: the C library utf8proc of a system can not give the results of Julia ([what part 5.1 found](#what-part-51-found)).
+PCRE2. The classes of characters, such as "is a letter", are
+tables of our own, because the C library utf8proc of a system can not give the results of Julia ([what part 5.1 found](#what-part-51-found)).
 
 **The test of a function** runs it with 10,000 random arguments in Giulia and in stock Julia. The random arguments include empty lists, the smallest and the largest numbers, `NaN`, texts with characters of more
 than one byte, and an index that is outside. The two results must be equal, also the type of an exception. The seed of the random numbers is in the report, so each fault can come again.
@@ -1081,32 +1082,32 @@ need part 4.4 too.
 
 ### What part 5.1 found
 
-The library is in the folder [library/](../../library/), with 23 functions of Julia in 41 methods. [library.md](../../documentation/package/library/library.md) describes it. `giulia load` brings it from a clone
+The library is in the folder [library/](../../library/), with 29 functions of Julia in 54 methods. [library.md](../../documentation/package/library/library.md) describes it. `giulia load` brings it from a clone
 with 784 commits into a new store in 0.95 s. The comparison `library` made
-80,000 random calls of each method, 3,280,000 in total, and no result differs from Julia. 37,015 results were a `NaN` with other bits than in Julia, which decision 9 allows. The arguments reach each line of the library but one:
+50,000 random calls of each method, 2,700,000 in total, and no result differs from Julia. 23,046 results were a `NaN` with other bits than in Julia, which decision 9 allows. The arguments reach each line of the library but one:
 the error for a character whose bytes are not the UTF-8 of its code point, which has a test of its own.
 
-**Two functions more than the table:** `prevind`, which the editor calls in 34 places, and `thisind`, which `nextind` and `prevind` need.
+**Three functions more than the table:** `prevind`, which the editor calls in 34 places, `thisind`, which `nextind` and `prevind` need, and `textwidth`, which `lpad` and `rpad` need.
 
 **The functions of the table that are not in it:**
 
 | Function | Places in the editor | It waits for |
 |---|---|---|
-| `strip`, `rstrip`, `split` | | a part of a text, `SubString`: part 4.2 |
-| `replace` | | `a => b`, a pair, which needs the type parameters |
-| `divrem` | | the plain tuples: part 6.1 of step 2 |
-| `lowercase`, `uppercase`, `isletter`, `lpad`, `rpad` | 103, 22, 10, 32, 15 | the decision below |
+| `strip`, `rstrip`, `split` | 202, 47, 144 | a part of a text, `SubString`: part 4.2 |
+| `replace` | 78 | `a => b`, a pair, which needs the type parameters |
+| `divrem` | 10 | the plain tuples: part 6.1 of step 2 |
 
-**Kinds of values that are missing:** `floor(Int, number)` and `ceil(Int, number)` (27 and 33 places, they need a type as an argument), `max` and `min` of four values (3 places), an `Int` together with a `Float64`, and
-`join` of a list that has other values than texts. The compiler names the methods that exist, so none of them gives a wrong result.
+**Kinds of values that are missing:** `floor(Int, number)` and `ceil(Int, number)` (27 and 33 places, they need a type as an argument), `max` and `min` of four values (3 places), an `Int` together with a `Float64`,
+`join` of a list that has other values than texts, and `lpad` and `rpad` of a number, such as `lpad(minutes, 2, '0')`. The last one waits for `string` of a number. The compiler names the methods that exist, so none of them gives a wrong result.
 
-**Open, for the owner: where the classes and the widths of characters come from.** Julia has them from its own copy of the C library utf8proc, with the version 18 of Unicode. The plan said that Giulia calls this library too. That does
-not work: this machine does not have it, and the package of its system has the version 2.10 of utf8proc with an older Unicode. So the result of a program would depend on the machine, and differ from Julia for new characters.
+**The classes, the cases and the widths of characters are tables of our own. The owner decided this on 2026-12-22.** Julia has them from its own copy of the C library utf8proc, with the version 18 of Unicode. The plan said
+before that Giulia calls this library too. That does not work: this machine does not have it, and the package of its system has the version 2.10 of utf8proc with an older Unicode. So the result of a program would depend on the
+machine, and each executable would need the library.
 
-| | Way | For | Against |
-|---|---|---|---|
-| 1 | tables of our own in the library, made from the utf8proc of Julia. **The recommendation of the assistant.** | It gives the result of Julia for each of the 1,114,112 code points, and a test can check all of them. | About 2,600 ranges: 694 for letters, 482 for the widths, 697 for `lowercase` and 714 for `uppercase`. With one entry for each run of pairs such as `A a B b`, the last two need 195 and 214. A new version of Julia makes the tables again. |
-| 2 | the C library utf8proc | no tables | Each machine needs the library in the version of Julia, and so does each executable. |
+- **The tables** are five texts of 18 KB together, in the group `library/character.gl` of their own, so an agent that reads the functions for texts does not get them. `test/make-character-tables.jl` writes them from the
+  functions of Julia.
+- **The proof:** the test compares each number up to 2,097,151 with Julia, also those above the last code point. All of them were equal at the first run.
+- **A new version of Julia** that knows more characters makes the test fail, and the script writes the tables again.
 
 **What the comparison found in the first text of the library:** `nextind` with a very large count must stop at the largest `Int`, and `ceil(-0.5)` is `-0.0`.
 
@@ -1139,6 +1140,12 @@ The branch `open-types-proof` has the correction in `finish_module!` and `add_fu
 | `join` of 10 / 10,000 texts | 0.12 to 0.19 / 75 to 130 us | 1.0 to 1.5 / 1.7 to 2.3 |
 | `repeat` of a text, 10 / 10,000 times | 17 ns / 10 us | 2.5 to 2.8 / 1.9 to 2.2 |
 | `repeat` of a character, 10 / 10,000 times | 9 ns / 0.13 us | 6.4 / 112 to 123 |
+| `isletter`, `lowercase`, `uppercase` of a character, ASCII / other | 1.7 to 4.5 / 7.8 to 9.7 ns | 0.4 to 1.0 / 3.0 to 4.0 |
+| `textwidth` of a character, ASCII / other | 1.9 / 6.4 ns | 0.9 / 8.6 |
+| `lowercase` and `uppercase` of a text with 10 / 10,000 characters | 75 to 115 ns / 33 to 59 us | 1.0 to 1.5 / 2.1 to 3.2 |
+| `textwidth` of a text with 10 / 10,000 characters | 15 ns / 15 us | 8.7 / 9.7 |
+| `lpad` and `rpad` to 10 / 10,000 columns | 16 to 29 ns / 0.3 to 12 us | 4.8 to 12 / 1.8 to 86 |
 
-- **`join` and `repeat`** write one byte after the other into a list that grows, and `String` needs a copy of it. `Vector{UInt8}(undef, n)` of part 4.1 removes both.
+- **A character that is not of ASCII** needs a search in a table with up to 11 steps, and `textwidth` needs two. Julia reads its place in a table directly.
+- **`join`, `repeat`, `lpad`, `rpad` and the case of a text** write one byte after the other into a list that grows, and `String` needs a copy of it. `Vector{UInt8}(undef, n)` of part 4.1 removes both.
 - **`endswith`** compares one byte after the other, because the language can not give C an address inside of a text. `startswith` uses `memcmp`. The limit of 1.5 belongs to measure 4 of step 6.

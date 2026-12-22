@@ -14,15 +14,28 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `startswith`, `endswith`, `occursin` | a `String` with a `String` or a `Char` |
 | | `join` | a `Vector{String}` with no separator, with a `String` or a `Char`, or with two `String`s, of which the second one stands before the last text |
 | | `repeat` | a `String` or a `Char` with an `Int` |
-| | `isdigit` | a `Char` |
+| | `lowercase`, `uppercase`, `textwidth` | a `String` |
+| | `lpad`, `rpad` | a `String` and the number of columns, with no pad, with a `String` or with a `Char` |
+| [library/character.gl](../../../library/library/character.gl) | `isdigit`, `isletter`, `lowercase`, `uppercase`, `textwidth` | a `Char` |
 | [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two or three values of the type `Int`, or of the type `Float64` |
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven` | `Int` |
 
-The other functions of the two files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
+The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
 A function throws the exception of Julia in each case where the one of Julia throws. The text of a message can be another one.
+
+## The tables of characters
+
+Which character is a letter, which other case it has and how many columns it takes comes from Unicode. Julia has this in its own copy of the C library utf8proc. The library has it in five
+constants of `library/character.gl`, which are texts of 18 KB together. [make-character-tables.jl](../../../test/make-character-tables.jl) writes them from the functions of Julia.
+
+- **Why no C library:** each machine and each executable would need utf8proc, and another version of it knows other characters. So a result would depend on the machine
+  ([decision 56](../../design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies)).
+- **The form:** a table is a list of ranges in their order, and each number has five digits. So `find_table_entry` halves the table until one entry is left, and it reads the text in its place. ASCII needs no table.
+- **The test** compares each number up to 2,097,151 with Julia. The last code point of Unicode is 1,114,111, and Julia answers for the numbers above it too. When a new version of Julia knows more characters, the
+  test fails, and the script writes the tables again.
 
 ## A program takes the library
 
@@ -44,7 +57,8 @@ giulia merge library main --only min         # one function
 
 ## Add or change a function
 
-1. Load the library into a store, and change the branch `library` with `giulia set`, as each other program. A new function goes into the group of its kind of value.
+1. Load the library into a store, and change the branch `library` with `giulia set`, as each other program. A new function goes into the group of its kind of value. `giulia load` reads the last commit of
+   the clone and not its files, so commit a change before you load again.
 2. Write our own simple code for the kinds of values that a program needs now ([decision 56](../../design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies)). A kind that is missing is an error. It must never give a wrong
    result. Code that follows a file of Julia line by line needs a row in [THIRD-PARTY.md](../../../THIRD-PARTY.md).
 3. Write the program back with `giulia save library <clone>/library`. Do not change the files with an editor: the numbers of the definitions and the file `hash` must fit to the text ([git.md](../server/git.md)).
@@ -67,16 +81,14 @@ Each kind of call gets the same random arguments in three ways, and the three re
 - **Random programs of the whole language** also call the functions of the library, so each function is copied into other code and runs beside it.
 - **The short comparison** before a land gives each kind of call 20,000 random arguments ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
-[LibraryFunctionTest.jl](../../../test/LibraryFunctionTest.jl) makes 100 calls of each kind in the three ways, without the random programs. It also loads the folder into a new store, writes it
+[LibraryFunctionTest.jl](../../../test/LibraryFunctionTest.jl) makes 100 calls of each kind in the three ways, without the random programs. It compares each character with Julia. It also loads the folder into a new store, writes it
 again and compares the files, and merges the library into a program that has a `max` of its own.
 
 ## Limits of today
 
 - **Functions that wait for the language:** `strip`, `rstrip` and `split` give a part of a text, `replace` takes `a => b`, and `divrem` gives a tuple. The language has none of these three.
-- **Functions that wait for a decision:** `lowercase`, `uppercase`, `isletter`, `lpad` and `rpad` need the classes and the widths of all characters. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-part-51-found) has
-  the ways to get them.
-- **Kinds of values that are missing:** other numbers than `Int` and `Float64`, an `Int` together with a `Float64`, more than three values for `max` and `min`, `floor(Int, number)` and `ceil(Int, number)`, and
-  `join` of a list that has other values than texts. The compiler names the methods that exist.
-- **A `Char` whose bytes are not the UTF-8 of its code point** throws an error in `join` and in `repeat`, because the language has no way to read its bytes.
-- **Time:** `join` and `repeat` write one byte after the other and copy the result once, and `endswith` compares one byte after the other. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-part-51-found) has the
+- **Kinds of values that are missing:** other numbers than `Int` and `Float64`, an `Int` together with a `Float64`, more than three values for `max` and `min`, `floor(Int, number)` and `ceil(Int, number)`,
+  `join` of a list that has other values than texts, and `lpad` and `rpad` of a number or a character. The compiler names the methods that exist.
+- **A `Char` whose bytes are not the UTF-8 of its code point** throws an error in `join`, `repeat`, `lpad` and `rpad` when it is the separator, the text or the pad, because the language has no way to read its bytes.
+- **Time:** `join`, `repeat`, `lpad`, `rpad` and the functions for the case of a text write one byte after the other and copy the result once, and `endswith` compares one byte after the other. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-part-51-found) has the
   time of each function beside that of Julia.
