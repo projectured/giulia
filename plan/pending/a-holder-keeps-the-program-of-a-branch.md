@@ -487,17 +487,63 @@ pause: 18 rounds of `servers` and `store`, no difference.
 **The results,** with `main` merged (761d704): the whole suite passes, 41 files, 29,069 checks, 74.5 s, 98.8 % of the budget. HolderTest needs 2.3 % of it, and 1.2 % before the tests of
 the memory. The kinds `servers`, `store` and `instances` of `test/run-comparisons.jl` find no difference: 26 rounds before the last change of the search, and 8 after the merge.
 
-## 11. Risks
+## 11. What step 5 gave
+
+Step 5 ran on 2026-12-22. All its mechanisms are proposals of the assistant, and
+[decision 137](../../documentation/design/architecture-decisions.md#137-a-process-of-a-holder-can-end-at-each-place) has their reasons.
+
+**The faults.** What a process gives to others goes through a call of the system. So a process of a holder got `SIGKILL` before each of its system calls, one in each
+request. [KillAtCall.c](../../test/KillAtCall.c) follows the processes of a server with `ptrace` and sends the signal, and
+[HolderKills.jl](../../test/HolderKills.jl) checks the agent, the store and the server after it. It has nine cases:
+
+| Case | The process that ends | Kills, about |
+|---|---|---|
+| `read`, `list`, `save` | the holder, while it answers `show`, `list` and `save` | 49, 51 and 77 |
+| `slow` | the holder, while it answers a large `show` for an agent that takes no bytes | 67 |
+| `rest` | the copy that then gives this agent the rest of the answer | 5 |
+| `copy` | the holder, while it makes the copy for an edit | 9 |
+| `edit` | the copy of the holder for an edit | 234 |
+| `next` | the holder that the copy of an edit makes | 9 |
+| `start` | the holder that the server makes, for a `show` | 166 |
+
+After each kill these rules must hold: the agent gets one answer; the store has the whole edit or nothing of it; it has the edit after a good answer; one process at most did the
+request; the next request gets an answer; and the server has the files and the processes from before. The first run broke them in four ways:
+
+1. **Two answers.** A process ended after the last byte of its answer and before its own end. Then the agent got the good answer, and the fault behind it in the same text. Now the
+   server sends a zero byte before the fault, and the command `giulia` takes the fault alone. A program that runs with `giulia run` took the fault for a message, and ended with
+   `cannot get memory`. It prints the fault now.
+2. **An edit that ran two times.** A holder ended after it made the copy for an edit and before it told the server. Then the copy did the edit, and the server gave the same request
+   to a copy of its own. Now the holder tells the server before it makes the copy.
+3. **A lost answer.** When the server closes a connection whose request it did not read to the end, the system gives the client an error after the last byte. The command then ended with
+   `cannot read`, and printed nothing of the fault. This was so before the holders. Now it prints the answer.
+4. **An answer without an end.** An agent that takes no bytes gets a part of the answer, and no fault, because the server waits for no agent. The command took this part for a good
+   answer. Now each answer ends with a line end, and without it the command ends with `the server gave only a part of the answer` and the exit code 100.
+
+One thing stays: a copy whose holder ended before it told the number of the copy has no watch. It ends its work, but the server does not end it when its agent leaves, and the system
+keeps its number until the server ends.
+
+**The tests.** The kind `kills` of `test/run-comparisons.jl` has about 90 kills in each round, in all nine cases. HolderTest runs the cases `read` and `copy` with a kill before each call, and
+a server that sends an answer in parts and closes the connection early. NewServerTest ends the request of a program that runs. Without the zero byte the case `read` fails, and without
+the message before the copy the case `copy` fails.
+
+**The proof.** The kinds `servers` and `store` found no difference in 10 rounds each with the normal settings, and in 10 rounds each with `GIULIA_HOLDERS=2` and `GIULIA_HOLDER_PAUSE=1`.
+8 rounds of `kills` with 684 kills, and 8 rounds of `instances`, found none.
+
+@MEASURES@
+
+## 12. Risks
 
 - `save` can stay above 50 ms because of the SHA-256 of the language, which needs about 40 ms for the text of 10,000 functions.
 - The lists of readers in memory make a holder larger. Step 2 measures how much.
 - The reads of a branch wait for each other, because its holder answers them one after the other. The longest one with 10,000 functions is `save`.
 - A fault that is no exception, such as a signal in a C function, ends the holder during a read. The next request of its branch waits for a new holder.
+- A holder and a next holder end their read of the store with `COMMIT`, without the write of the new versions of the libraries. This is correct only while a holder makes no
+  code, as now: it answers the reads, and a copy runs `test` and `explain`.
 - The pass of a connection is a new way into a process. The server keeps its own copy of the connection until the read or the copy ends, so it can still
   send the answer about a fault.
 - A copy must not use a connection to SQLite that another process opened. Each copy of an edit connects again, as the copies for the tests do.
 - The server reads the arguments before a process gets them. An agent that sends its arguments slowly holds a file of the server, but no process.
 - Each copy reads the texts that the store got since its holder read the program. A holder that gets only reads for a long time, while other branches write,
-  reads more texts for each request. The pause of 10 minutes bounds it. Step 5 measures it.
+  reads more texts for its next request. The pause of 10 minutes bounds it. After 200 edits of another branch, the next read of a program of 10,000 functions took 0.9 to 1.9 ms.
 - A request that read its program before a `collect`, and writes after it, writes with the lines from before. This holds without holders too, and no test
   shows it. The count of collects can refuse such a write. This plan does not change it.
