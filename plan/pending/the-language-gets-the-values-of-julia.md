@@ -4,6 +4,7 @@
 > the results of Julia for 220,000 random arguments, in at most 1.22 times its time. The probe found two limits, and the owner decided both on 2026-12-20: two `NaN`s are equal in the comparisons, and `sum`
 > of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+> Since 2026-12-22, the plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) wait only for step 2 of plan B.
 
 ## 1. The goal
 
@@ -39,6 +40,7 @@ threads.
 | 8 | Print works as in Julia, but a name has no module. | the same |
 | 9 | Two `NaN`s are equal in a comparison with Julia, and a `NaN` with other bits shows in a count of its own. Each other float has the bits of Julia. | the owner, 2026-12-20, "yes" to the proposal of step 1 |
 | 10 | `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on each machine. On a processor with AVX2, the result differs from Julia in the last bits. | the owner, 2026-12-20, "I agree" to the proposal of step 1 |
+| 11 | A tuple whose types only the run knows carries the types of its parts, and makes no new type. So a program that runs for days does not collect types. | the owner, 2026-12-22, "yes" |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -210,7 +212,7 @@ gives no rule for the bits of a `NaN` that an operation makes (decision 9).
 A process that starts as a copy keeps the numbers. The numbers never go into the store or into a result, and `hash` and the order of symbols come from their texts.
 
 **Tuples.** A tuple whose types are known is a struct with the fields `1`, `2` and so on. A small one lies in registers and needs no memory. A tuple whose types only the run knows is one
-pointer to memory that starts with the number of its type, as each value of unknown type in plan B. A named tuple has its names in its type, so `size.width` is as fast as the field of
+pointer to memory that holds the count, the types of its parts, and the values (decision 11). [Part 6 of step 2](#part-6-tuples-and-named-tuples) has the form. A named tuple has its names in its type, so `size.width` is as fast as the field of
 a struct. Its names are no fields of the database, so a new name of a field does not change them.
 
 **Print.** A struct prints as `Label(2)`, with its name and its values. Julia writes the module before the name, and Giulia has no modules. The comparison with Julia removes the modules.
@@ -320,7 +322,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
 - [ ] **Step 3: the arguments.** Section 6. Started on 2026-12-20 on the branch `values-step-3`, without the rows that need tuples. [Section 14](#14-the-design-of-step-3) has its design and its parts.
-  Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, wait for part 6 of step 2.
+  Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, are parts 5 and 6. They wait for parts 6.2 and 6.3 of step 2.
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
 - [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4, with regular expressions.
   [Another plan](a-program-prints-values-and-reads-numbers.md) brings a part of these rows earlier: `"$name"`, `string`, `print` and `println` for plain values, and `parse`.
@@ -380,8 +382,8 @@ These points are proposals of the assistant, written on 2026-12-20 before the co
 symbols in a place of an open type have the boxes of plan B.
 
 **The order of the parts.** The parts that need no later step of plan B come first. Tuples and named tuples come last, because their types have
-parameters, such as `Tuple{Int,String}`, and step 4 of plan B gives the parameters of a type. If step 4 of plan B is not on `main` when part 6 starts,
-the step stops for a decision of the owner.
+parameters, such as `Tuple{Int,String}`, and step 4 of plan B gives the parameters of a type. The design of 2026-12-22 changes this order: the plain tuples, part 6.1, need no type
+parameters, and only the parts after it do.
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
@@ -390,7 +392,7 @@ the step stops for a decision of the owner.
 - [x] **Part 3:** the print of a float, which is the copy from Julia. Done on 2026-12-20.
 - [x] **Part 4:** characters. Done on 2026-12-20.
 - [x] **Part 5:** symbols. Done on 2026-12-20.
-- [ ] **Part 6:** tuples and named tuples.
+- [ ] **Part 6:** tuples and named tuples, in three parts: 6.1 plain tuples, 6.2 tuples of each length, 6.3 named tuples.
 - [ ] **Part 7:** 3,000 random programs with all these values, and the decisions.
 
 ### Part 1: whole numbers of 8 and 16 bits, and `-x`
@@ -611,8 +613,85 @@ What the implementation found, and the choices of the assistant in it:
 
 ### Part 6: tuples and named tuples
 
-The design of this part comes after step 4 of plan B, which gives the parameters of a type. Section 5 has the rules that stay: a tuple of known
-types is a struct without a name, and a named tuple has its names in its type.
+Written on 2026-12-22, before the code. **The owner decided one point on this day** (decision 11): a tuple whose types only the run knows carries the types of its parts, and makes no new type. All
+other points are proposals of the assistant, which the owner approved with the design on the same day.
+
+**What the editor uses.** A count in the text of its 934 source files on 2026-12-22, without comments and docstrings. It searches for patterns in the text, so the numbers are not exact.
+
+| Form | Count |
+|---|---|
+| more than one variable in one assignment, `a, b = get_pair()` / of these, with the values written on the right side | 2,064 / 202 |
+| `for (a, b) in pairs` / of these, over `enumerate`, `zip` or `pairs` | 886 / 394 |
+| a value in the list of a call, `f(items...)` / in an array / in a tuple | 561 / 113 / 76 |
+| keywords from a value, `f(text; options...)` | 357 |
+| a method with a variable number of arguments or keywords | 292 |
+| `Tuple{…}` / `NTuple{…}` / `::Tuple` without braces | 575 / 229 / 83 |
+| `NamedTuple` | 137 |
+| names in names, `a, (b, c) = …` / `(; a, b) = …` / `a, rest... = …` | 1 / 1 / 0 |
+
+**The cells need only the simplest form.** The 10 files of `source/kernel/cell` have one tuple and one `Tuple{…}`. Their 5 test files have about 20 tuples, 18 assignments with more than one variable, and one loop over a
+tuple. None of them has `f(items...)`, a named tuple or a variable number of arguments. So part 6.1 is enough for the cells.
+
+**Part 6.1 does not need the type parameters.** `Tuple{Int,String}` is a type of the language with rules of its own, as `Vector{T}`, `Ptr{T}` and `Union{…}` are. The type parameters could not give these rules later: a
+tuple type has any number of parts, and `Tuple{Int}` is below `Tuple{Any}`, but `Box{Int}` is not below `Box{Any}`. So no work occurs two times.
+
+**The types.**
+
+| Type | What it accepts | In memory |
+|---|---|---|
+| `Tuple{Int,String}` | a tuple with these two types | its parts, as the fields of a struct that can not change |
+| `Tuple{Int,Any}` | each tuple with two parts, whose first one is an `Int` | its parts: the `Int`, and one pointer for the open part |
+| `NTuple{4,Int}` | the same as `Tuple{Int,Int,Int,Int}` | its parts |
+| `Tuple{}` | only `()` | nothing |
+| `Tuple`, `Tuple{Vararg{Item}}` | tuples of each length | one pointer |
+
+- **A tuple with a known number of parts needs no memory of its own,** also when a part has an open type. So `return (count, item)` with `item::Any` makes no value.
+- **In a place of an open type,** such as a field `Any`, a tuple is one pointer to this form. It is the same for each tuple, also for one with known types:
+
+  ```
+  "tuple" and the bytes of the search | count: 2 | Int, String | 3 | the pointer to "a"
+  ```
+
+  The first word is that of each value behind a pointer. Then come the count, the number of the type of each part in 4 bytes, and the values, each at the place that a struct gives it. A part that is
+  a tuple too is a pointer to its own form.
+- **The run process reads this form** in the search for free memory, in `===`, `objectid`, `isa` and the print. `x isa Tuple{Int,Any}` compares the count and then each part.
+- **`typeof(pair)` and `Box(pair)`** need the type itself. When the compiler knows it, it is a constant. When only the run knows it, the run process makes it as each other type that only the run
+  makes ([section 19 of plan B](a-call-selects-its-method-when-the-program-runs.md#the-general-code)), and it stays until the process ends.
+
+**Rejected, by the owner:** the number of the tuple type before the values, as this plan said first. Each new list of types then makes a description that stays until the process ends, and an editor
+that runs for days collects them without an end. **Rejected:** a box for each part. A tuple of four `Int` then has five values in memory.
+
+**The forms.**
+
+- **`pair[2]`** with a written number reads this part. A number outside of the tuple is an error of the edit, because Julia throws a `BoundsError` in each run. `pair[place]` has the type that all parts have, or `Any`.
+- **`a, b = value`** takes a tuple or an array. The left side can have variables, fields and elements, as `x[1], point.y = 1, 2`, and `_` for a value that nobody uses. With too few parts, it is
+  an error of the edit when the count is known, and a `BoundsError` in the run when it is not. The parts that are too many are lost, as in Julia.
+- **`a, b = b, a`** makes no tuple. The code computes both values and then writes them.
+- **`for (a, b) in pairs`** takes each element apart in the same way. `for part in (1, "a")` runs over the parts. The loop over `enumerate`, `zip` and `pairs` comes with `iterate` in step 4.
+- **`(a, b) == (c, d)`, `length(pair)`, `isless` and `hash`** have methods of the language, by
+  [the plan of the operations](an-operation-is-a-call-of-a-function.md#4-the-rule).
+- **The text.** The printer writes `return (a, b)` with parentheses, `a, b = f()` without them, and `(1,)` for one part.
+- **Refused, with a message:** `a, rest... = items`, and `(; width, height) = size`. The editor has one of them.
+
+**Named tuples.**
+
+- **`(width = 3, height = 4)`** is a tuple with a list of names in its type. `size.width` reads the part as a field of a struct, `size[1]` reads it by its number, and `(; width, height)` takes
+  the names of the variables.
+- **In a place of an open type** it has the form above with one more word, the list of the names. A process keeps each list of names one time. The text of the program names almost all of them, so they do not grow with the
+  data.
+- **The type in the text** is `@NamedTuple{width::Int, height::Int}`, or `NamedTuple` for each named tuple. The printer writes these forms.
+- **`merge(size, options)`, `keys`, `values`, `haskey` and `get`** are functions of the library in step 5. The language gives them the read by a name that is a value, as `getfield(size, name)`.
+- **The names are no fields of the store,** as section 5 says. A new name of a field changes no named tuple.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit or more.
+
+- [ ] **Part 6.1: plain tuples.** The text, `Tuple{…}` and `NTuple{4,Int}` with a known number of parts, the form in a place of an open type, the search, `===`, `==`, `length`, the print, the
+  index, the assignment, the loop, and the names in an argument of a closure. *Done when* each rule above for these forms has a test that compares with stock Julia, a tuple with a known number of parts makes no value in memory, and a process that made
+  10,000 tuples with different lists of types has the memory of one that made 100. *Needs* `open-types-proof` on `main`, and no other step.
+- [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
+  fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
+  selects a method by the form of a type.
+- [ ] **Part 6.3: named tuples.** *Done when* each rule above has a test that compares with stock Julia. *Needs* part 6.1.
 
 ### Part 7: the proof of the step
 
@@ -809,3 +888,36 @@ with keywords or default values is no test, also when it has no positional argum
     of 3,000 MB; alone it passes with this cap in the branch and in main. The comparisons `proof` 10, `language` 100, `questions` 20,
     `memory` 10, `printer` 4, `reader` 4 and `executables` 2 gave no difference. `servers` 20 differs in the seeds 1003, 1009, 1015 and
     1016, and `store` 10 in 1003 and 1009, with the same texts in main 2b3d62c: faults of main, not of this branch.
+
+### The two rows that need tuples
+
+Written on 2026-12-22, before the code. These points are proposals of the assistant, which the owner approved on the same day.
+
+**A method with a variable number of arguments,** as `function count_cells(title::String, cells::Cell...)`, gets the values after `title` as one tuple of the type `Tuple{Vararg{Cell}}`. So it has one code for all
+calls. With `cells::T...` and `where {T}`, it also has an exact code for each `T` that the text names.
+
+**A call with a list,** as `count_cells(title, row...)`:
+
+| The compiler knows | What the call is |
+|---|---|
+| the number of the parts, because `row` is a tuple with a known count | the call `count_cells(title, row[1], row[2])` |
+| not the number, as for an array or a `Tuple` | a call that selects its method when the program runs. The run process counts the values, and looks at the type of each one. |
+
+- **Such a call never fills the table of selections with lists of types.** When only one method can take this number of values, the run process compares each value with the types of this method, and writes no row. When there are more
+  methods, a row holds the types only for the places where these methods differ. This is decision 11 for the table: 10,000 lists with different types leave nothing behind.
+- **The record of a test** gets one row for the function, with the list of its methods. So a new method of `count_cells` runs each test again that made such a call. This is more than necessary, but
+  it is simple, and no test keeps a wrong result.
+- **A list in an array or in a tuple,** as `[header, rows...]` and `(steps..., step)`, uses the same loop over the values, and selects nothing.
+- **More than one list in a call** is one list of all values, as in Julia.
+
+**Keywords from a value,** as `draw(text; options...)`:
+
+- **With a named tuple whose names the compiler knows,** it is the call with these keywords. A keyword that stands behind it wins, as `size` in `draw(text; options..., size = 3)`.
+- **With other names,** the call gives the list of the names and the values to a small general code of the method. It finds each name in the list, computes the default value for each other one, and calls the body. A
+  name that the method does not have throws the `MethodError` of Julia.
+- **`function draw(text; options...)`** gets the keywords without an own name as one named tuple. In Julia, `typeof(options)` is `Base.Pairs`, and here it is a named tuple. This is a limit.
+
+- [ ] **Part 5:** a variable number of arguments, and a call with a list. *Done when* each rule has a test that compares with stock Julia, and 10,000 calls with lists of different types leave the memory of the process
+  as it was after 100 calls. *Needs* part 6.2 of step 2.
+- [ ] **Part 6:** keywords from a value. *Done when* each rule has a test that compares with stock Julia, and a new keyword compiles no caller. *Needs* part 6.3 of step 2, and step 3 of
+  [the operations](an-operation-is-a-call-of-a-function.md#7-a-call-with-keywords).
