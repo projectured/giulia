@@ -218,6 +218,7 @@ what it printed, and each other one names the file with what it printed. The sec
 | `store` | 300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
 | `exchange` | 60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange | `save`, `load`, the merge |
 | `instances` | 15 requests to an instance, with edits by code, edits by the agent with `update`, crashes and kills: the variables and the branch are both from before or both from after each request, the outcome and the value are those of the REPL of Julia, and an edit by code gives the program and the test results of `set` | the instances, the tools of an agent, the request of the compiler |
+| `kills` | about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or nothing of it, one process at most did the request, and the server goes on. 8 rounds reach nearly each call | the messages between the server and a holder, the end of a request |
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia | the checker, the machine code |

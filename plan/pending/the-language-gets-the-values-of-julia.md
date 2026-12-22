@@ -192,7 +192,7 @@ a tuple of floats in the registers.
 | arguments | a default value `f(a, b = 2)`, keywords `f(a; b = 2)`, a variable number `f(items...)`, also in the call |
 | texts | `"$name: $count"`, `"""..."""`, `string(...)`, a part of a text without a copy |
 | lists from a rule | `[width(item) for item in items if is_shown(item)]`, the same without brackets in a call, and `f.(items)` |
-| a loop over each value that can give its parts | `for item in items`, with the function `iterate` of Julia |
+| a loop over each value that can give its parts | `for item in items`, with the function `iterate` of Julia. Part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) brings it, and `enumerate`, `zip` and `pairs` come in step 4 of this plan. |
 | print | `print(io, x)`, `show(io, x)`, `repr`, `sprint`, and a method of `Base.show` for a struct |
 | regular expressions | `r"[a-z]+"`, `match`, `eachmatch`, `replace`, `occursin` |
 
@@ -326,7 +326,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
 - [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4, with regular expressions.
   [Another plan](a-program-prints-values-and-reads-numbers.md) brings a part of these rows earlier: `"$name"`, `string`, `print` and `println` for plain values, and `parse`.
-  *Done when* each row has a test that compares with stock Julia. *Needs* the closures and the type parameters of plan B.
+  *Done when* each row has a test that compares with stock Julia. *Needs* the closures and the type parameters of plan B, and `iterate` from part 3 of step 4 of plan C for `enumerate`, `zip` and `pairs`.
 - [ ] **Step 5: the library.** The branch `library` with each function that the thin chain of the port needs, so the 157 names that it uses.
   *Done when* the converter finds no missing function in the methods of the thin chain, and each function has its test. *Needs* the exceptions and the dictionaries of plan C.
 - [ ] **Step 6: the proof and the measures.** Section 10, with a report in this plan.

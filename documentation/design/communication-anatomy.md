@@ -13,7 +13,7 @@ Two forms cover each message:
 
 | Form | Where | What it is |
 | --- | --- | --- |
-| text | between an agent and a server | The request is the arguments of the command line, and the input when the command reads it. The answer is one byte, `0`, `1` or `r`, and then JSON or a text. |
+| text | between an agent and a server | The request is the arguments of the command line, and the input when the command reads it. The answer is one byte, `0`, `1` or `r`, and then JSON or a text, which ends with a line end. When the process of a request ends too early, the server sends a zero byte and the answer with the fault, which takes the place of all before it. |
 | numbers | between a server and a run process, and between the processes of a server | 64-bit numbers. A text is the number of its bytes and then the bytes. The head of the C file or of the `.gl` file of the receiver lists the numbers. |
 
 ## Who talks to whom
