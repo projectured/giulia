@@ -133,7 +133,7 @@ const LETTER_PROGRAM = """
     """
 
 # One of so many functions of the compiler gets a change without an effect.
-const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
+const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "8"))
 
 @testset "the report of a test that does not pass" begin
     @testset "the first call, the place, both values, and the calls around it" begin

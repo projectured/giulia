@@ -273,7 +273,7 @@ definitions by code against `set`.
 | `GIULIA_SEARCH_EACH_CHECKS` | a search at the checks of the code, for the test of the checks and the random comparison `memory` |
 | `GIULIA_SEED` | gives the server in the language the random numbers of the server in Julia, for the comparisons |
 | `GIULIA_EXECUTABLES` | a folder into which the comparison `executables` writes each file and each call |
-| `GIULIA_HARMLESS_STEP` | in `ExplanationTest`: one of so many functions of the compiler gets a change without an effect. The default is 4. |
+| `GIULIA_HARMLESS_STEP` | in `ExplanationTest`: one of so many functions of the compiler gets a change without an effect. The default is 8. |
 | `GIULIA_TEST_POINTS` | the points at which a build of `giulia` for the tests stops an instance |
 
 The tests of the holders and of the instances also set variables of the server, such as `GIULIA_HOLDERS`, `GIULIA_HOLDER_PAUSE` and
