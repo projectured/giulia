@@ -905,7 +905,7 @@ function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
         token = get_token(parser)
         if !is_adjacent(parser)
             return node
-        elseif token.kind == TOKEN_TEXT && node.kind == NODE_NAME
+        elseif token.kind == TOKEN_TEXT && (node.kind == NODE_NAME || node.kind == NODE_FIELD)
             take_token!(parser)
             node = finish_other(parser, start, NOT_IN_LANGUAGE)
         elseif token.kind != TOKEN_SIGN
@@ -1211,7 +1211,7 @@ end
 
 function parse_value!(parser::Parser)::Node
     start = get_token(parser)
-    if start.kind == TOKEN_NAME
+    if start.kind == TOKEN_NAME && !((start.name == NAME_ABSTRACT || start.name == NAME_PRIMITIVE) && is_block_start(parser))
         take_token!(parser)
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.kind == TOKEN_INTEGER

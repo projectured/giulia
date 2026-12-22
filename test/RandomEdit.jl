@@ -30,12 +30,17 @@ end
 
 """
 A random definition for a program. It mostly uses definitions that exist, so most functions are valid,
-and an edit gives new types, new circles of calls, and names that are missing. `operation_chance` is the chance that a function is an own method of an
-operator or of a function of the language, and that a value is a comparison of two structs. Without a chance, it draws no number.
+and an edit gives new types, new circles of calls, names that are missing, and methods that change a selection. `operation_chance` is the chance that a
+function is an own method of an operator or of a function of the language, and that a value is a comparison of two structs. Without a chance, it draws
+no number.
 """
 function make_random_definition(random, program; operation_chance = 0.0)
+    if rand(random) < 0.1
+        text = make_narrower_method(random, program)
+        text === nothing || return text
+    end
     definitions = [program.definitions[slot] for slot in sort!(collect(keys(program.definitions)))]
-    structs, functions = filter(is_struct, definitions), filter(!is_struct, definitions)
+    structs, functions = filter(is_struct, definitions), filter(definition -> definition isa Giulia.FunctionDefinition, definitions)
     type() = isempty(structs) || rand(random) < 0.7 ? rand(random, ("Int", "Int", "Int", "Bool")) : rand(random, ("A", "B", "C"))
     if rand(random) < 0.2
         # In some programs a struct and a function have the same name, which is an error.
@@ -72,43 +77,108 @@ end
 
 is_struct(definition) = definition isa StructDefinition
 
+"""
+A method of a function for a type below the type of an argument of one of its methods, with the body of that method where the first small number after
+the conditions is one larger. A call with a value of this type then selects the new method, so the edit changes a selection, and mostly a result too. The text always
+reads. `nothing` when no method without keywords and default values has an argument of an open type.
+"""
+function make_narrower_method(random, program)
+    definitions = [program.definitions[slot] for slot in sort!(collect(keys(program.definitions)))]
+    supertypes = Dict(definition.name => definition.supertype for definition in definitions if is_struct(definition))
+    function list_narrower_types(type)
+        type == "Any" && return ["Bool"; "Int"; sort!(collect(keys(supertypes)))]
+        startswith(type, "Union{") && return sort!(split(type[7:end-1], r", ?"))
+        return sort!([name for (name, other) in supertypes if other == type])
+    end
+    places = [(definition, place, narrower) for definition in definitions
+              if definition isa Giulia.FunctionDefinition && isempty(definition.keywords) && !contains(definition.text, r"[₀-₉]") &&
+                 !contains(first(split(definition.text, '\n')), '=')
+              for (place, argument) in enumerate(definition.arguments) for narrower in list_narrower_types(argument.type)]
+    isempty(places) && return nothing
+    definition, place, narrower = rand(random, places)
+    arguments = join(("$(argument.name)::$(index == place ? narrower : argument.type)" for (index, argument) in enumerate(definition.arguments)), ", ")
+    written = definition.result_type === nothing ? "" : "::$(definition.result_type)"
+    body = replace(definition.text, r"^function [^\n]*\n" => ""; count = 1)
+    # The conditions stay as they are, because a number there can be the level of the condition.
+    conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match
+    body = conditions * replace(chopprefix(body, conditions), r"(?<![\w.])\d{1,3}(?![\w.])" => (number -> string(parse(Int, number) + 1)); count = 1)
+    return "function $(definition.name)($arguments)$written\n$body"
+end
+
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
 function make_tested_program(random; condition_chance = 0.0, operation_chance = 0.0)
     program = make_program(make_random_program(random; function_count = 12, condition_chance, operation_chance))
     julia_module = load_in_julia(program)
     parts = [definition.text for (_, definition) in sort!(collect(program.definitions); by = first)]
-    # A condition makes the checker add the type `String` of its reason, which is no function of the program.
-    functions = sort!([slot => type for (slot, type) in find_result_types(program) if haskey(program.definitions, slot)])
-    for (index, (slot, type)) in enumerate(functions), call_index in 1:3
+    # The compiler has slots of its own too, such as `select f(T)`, which no test calls, and a condition makes the checker add the type `String` of its
+    # reason. Neither is a function of the program.
+    result_types = sort!([slot => type for (slot, type) in find_result_types(program) if haskey(program.definitions, slot)]; by = first)
+    for (index, (slot, type)) in enumerate(result_types), call_index in 1:3
         test = make_test(random, program, julia_module, "test_$(index)_$call_index", slot, type)
         test === nothing || push!(parts, test)
     end
     return join(parts, "\n")
 end
 
-"A test of one call of a function with random values, or `nothing` when its result has no `Int` and no `Bool`."
+"""
+A test of one call of a function with random values, or `nothing` when a type has no value, when the call stops in Julia, or when its result has no `Int`
+and no `Bool`. A value of an open type mostly goes through the function `as_<type>` of the program, so the call selects its method when the program runs.
+A result of an open type goes into a variable, because the checker narrows a variable, and the test asks for the type that Julia gives.
+"""
 function make_test(random, program, julia_module, name, slot, type)
+    structs = Dict(definition.name => definition for definition in values(program.definitions) if is_struct(definition))
+    is_exact(type) = type in ("Int", "Bool", "Nothing") || haskey(structs, type)
+    function list_exact_types(type)
+        type == "Any" && return ["Bool"; "Int"; "Nothing"; sort!(collect(keys(structs)))]
+        startswith(type, "Union{") && return sort!(split(type[7:end-1], r", ?"))
+        return sort!([name for (name, definition) in structs if definition.supertype == type])
+    end
+    has_helper(type) = any(definition -> definition isa Giulia.FunctionDefinition && definition.name == name_helper(type), values(program.definitions))
     function make_value(type)
         type == "Int" && return string(rand(random, (-1, 0, 1, 2, 100)))
         type == "Bool" && return string(rand(random, Bool))
-        return "$type($(join((make_value(field.type) for field in program.definitions[type].fields), ", ")))"
+        type == "Nothing" && return "nothing"
+        if haskey(structs, type)
+            fields = [make_value(field.type) for field in structs[type].fields]
+            return any(isnothing, fields) ? nothing : "$type($(join(fields, ", ")))"
+        end
+        types = list_exact_types(type)
+        value = isempty(types) ? nothing : make_value(rand(random, types))
+        return value === nothing || !has_helper(type) || rand(random) < 0.3 ? value : "$(name_helper(type))($value)"
+    end
+    # The reads of fields down to an `Int` or a `Bool`, with the value that Julia gives, or `nothing`.
+    function find_reads(text, type, value)
+        while !(type in ("Int", "Bool"))
+            haskey(structs, type) || return nothing
+            fields = filter(field -> is_exact(field.type) && field.type != "Nothing", structs[type].fields)
+            isempty(fields) && return nothing
+            field = rand(random, fields)
+            text, type, value = "$text.$(field.name)", field.type, getfield(value, Symbol(field.name))
+        end
+        return text, value
     end
     definition = program.definitions[slot]
-    call = write_call(definition.name, [make_value(argument.type) for argument in definition.arguments])
-    while !(type in ("Int", "Bool"))
-        fields = program.definitions[type].fields
-        isempty(fields) && return nothing
-        field = rand(random, fields)
-        call, type = "$call.$(field.name)", field.type
-    end
-    expected = try
+    arguments = [make_value(argument.type) for argument in definition.arguments]
+    any(isnothing, arguments) && return nothing
+    call = write_call(definition.name, arguments)
+    value = try
         Core.eval(julia_module, Meta.parse(call))
     catch exception
+        exception isa MethodError && return nothing
         # A call that breaks a condition or a declaration stops in each system, so the test compares with any value of its type.
         exception isa ConditionError || exception isa ErrorException && is_broken_declaration(exception.msg) || rethrow()
-        type == "Int" ? 0 : false
+        type in ("Int", "Bool") && return "function $name()\n return $call == $(type == "Int" ? 0 : false)\nend"
+        return "function $name()\n value = $call\n return true\nend"
     end
-    return "function $name()\n return $call == $expected\nend"
+    if !is_exact(type)
+        exact = value isa Bool ? "Bool" : value isa Int ? "Int" : value === nothing ? "Nothing" : string(nameof(typeof(value)))
+        exact == "Nothing" && return "function $name()\n value = $call\n return value === nothing\nend"
+        reads = find_reads("value", exact, value)
+        test = reads === nothing ? "true" : "$(first(reads)) == $(last(reads))"
+        return "function $name()\n value = $call\n if value isa $exact\n  return $test\n end\n return false\nend"
+    end
+    reads = find_reads(call, type, value)
+    return reads === nothing ? nothing : "function $name()\n return $(first(reads)) == $(last(reads))\nend"
 end
 
 "Whether the reason of a run is that of a broken condition."

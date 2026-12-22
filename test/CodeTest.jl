@@ -23,10 +23,13 @@ function compare_with_julia(store, program, make_value; call_count = 5)
     @test differences == 0
 end
 
-"Compare random programs with Julia. All programs use one store."
+"""
+Compare random programs with Julia. All programs use one store. The code runs in the test process without the pages of a run process, so it has
+no room for a box, and the programs have exact types only.
+"""
 function compare_random_programs(store, random, count)
     for _ in 1:count
-        program = make_program(make_random_program(random))
+        program = make_program(make_random_program(random; open_types = false))
         @test find_result_types(program) == find_julia_result_types(program)
         compare_with_julia(store, program, (get_type, type) -> make_random_value(random, get_type, type))
     end

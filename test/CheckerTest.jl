@@ -3,9 +3,11 @@
 load_helpers("Example", "JuliaComparison")
 
 "The errors and the blocks of a program, by slot: `(line, message)` for an error, a slot for a block."
-function find_check_errors(text)
+find_check_errors(text::String) = find_check_errors(make_program(text))
+
+function find_check_errors(program)
     errors = Dict{String,Any}()
-    for (slot, check) in check_program(make_program(text))
+    for (slot, check) in check_program(program)
         is_valid(check) && continue
         errors[slot] = isempty(check.errors) ? check.blocked_by : [(error.line, error.message) for error in check.errors]
     end
@@ -184,10 +186,19 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             "function f()\n return Union{Box,Circle}\nend" => ("f()", 2, "a union is no value in the language; write each of its types"),
             "function f(flag::Bool)\n x = nothing\n if flag\n  x = Box(1)\n end\n return x.size\nend" =>
                 ("f(Bool)", 6, "the field size needs a value of an exact type, x gives Union{Nothing,Box}; test it with `isa` first"),
+            "function f(x::Union{Nothing,Box}, y::Union{Nothing,Box})\n if x !== y\n  return x.size\n end\n return 0\nend" =>
+                ("f(Union{Nothing,Box}, Union{Nothing,Box})", 3, "the field size needs a value of an exact type, x gives Union{Nothing,Box}; test it with `isa` first"),
+            "struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Holder)\n return x === y\nend" =>
+                ("f(Holder, Holder)", 2, "`===` compares no struct with a field of an open type, and Holder has one"),
             "struct Wrong <: Box\n size::Int\nend" => ("Wrong", 1, "Box is a struct, so it can not be a supertype"),
             "abstract type Loop <: Loop end" => ("Loop", 1, "Loop is above itself in its supertypes"),
             "function f()\n items = Shape[]\n push!(items, 1)\n return 0\nend" => ("f()", 3, "this array needs Shape, the value gives Int"),
-            "function f(x::Shape)::Box\n return x\nend" => ("f(Shape)", 2, "the result of f(Shape) is Box, x gives Shape")]
+            "function f(x::Shape)::Box\n return x\nend" => ("f(Shape)", 2, "the result of f(Shape) is Box, x gives Shape"),
+            # A `finally` can start after each statement of the block and of the `catch`.
+            "function f(x::Union{Int,Nothing})\n x === nothing && return 0\n y = 0\n try\n x = nothing\n finally\n y = x + 1\n end\n return y\nend" =>
+                ("f(Union{Nothing,Int})", 7, "`+` needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first"),
+            "function f(x::Union{Int,Nothing})\n x === nothing && return 0\n y = 0\n try\n y = x\n catch\n x = nothing\n finally\n y = x + 1\n end\n return y\nend" =>
+                ("f(Union{Nothing,Int})", 9, "`+` needs a value of an exact type, x gives Union{Nothing,Int}; test it with `isa` first")]
         for (text, (slot, line, message)) in refused
             @test find_check_errors(shapes * text) == Dict(slot => [(line, message)])
         end
@@ -200,10 +211,209 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             "function f(x::Shape)\n while x isa Box\n  return x.size\n end\n return 0\nend",
             "function f(x::Box)::Shape\n return x\nend",
             "function f(x, y::Shape)\n return x === y\nend",
+            "struct Holder\n shape::Shape\nend\nfunction f(x::Holder, y::Box)\n return x === nothing || y === x\nend",
             "function f(x)\n return objectid(x)\nend"]
         for text in accepted
             @test find_check_errors(shapes * text) == Dict()
         end
+    end
+
+    @testset "a branch whose test can never hold has no check and no result" begin
+        shapes = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Circle <: Round\n color::Int\nend\n"
+        program = make_program(shapes * """
+            function dead_if(x::Box)
+                if x isa Circle
+                    return x.color
+                end
+                return "text"
+            end
+            function dead_else(x::Box)
+                if x isa Shape
+                    return 1
+                else
+                    return "text"
+                end
+            end
+            function dead_rest(x::Union{Box,Circle})
+                if x isa Box
+                    return x.size
+                elseif x isa Circle
+                    return x.color
+                end
+                return "text"
+            end
+            function dead_guard(x::Box)
+                x isa Box || return "text"
+                return x.size
+            end
+            function dead_and(x::Box)
+                return x isa Circle && x.color > 1
+            end
+            function dead_or(x::Box)
+                return !(x isa Circle) || x.color > 1
+            end
+            function dead_while(x::Box)
+                while x isa Circle
+                    y = x.color
+                    for z in 1:y
+                        x.color == z && return "text"
+                    end
+                end
+                return x.size
+            end
+            function dead_nothing(x::Box)
+                y = x
+                y === nothing && return y.size + 1
+                return nothing !== y
+            end
+            function dead_abstract(x::Round)
+                x isa Union{Box,Int} && return "text"
+                return x isa Circle
+            end
+            function dead_variables(x::Box)
+                if x isa Circle
+                    y = x.color
+                    z = "text"
+                else
+                    z = x.size
+                    y = z
+                end
+                return y + z
+            end
+            function grows_in_loop(x::Box)
+                y = nothing
+                sum = 0
+                for number in 1:3
+                    if y isa Box
+                        z = y.size
+                        sum = sum + z
+                    end
+                    w = sum
+                    y = x
+                    sum = w + 1
+                end
+                return sum
+            end
+            function narrows_to_member(x::Union{Int,Shape})
+                x isa Union{Int,Box} || return 0
+                x isa Int && return x
+                return x.size
+            end
+            function grows_in_chain(x::Box)
+                a = nothing
+                b = nothing
+                c = nothing
+                d = nothing
+                e = nothing
+                f = nothing
+                for number in 1:9
+                    a = b
+                    b = c
+                    c = d
+                    d = e
+                    e = f
+                    f = x
+                end
+                a === nothing && return 0
+                return a.size
+            end
+            """)
+        find_types(program) = filter(((slot, _),) -> !Giulia.is_made_slot(slot), find_result_types(program))
+        @test find_check_errors(program) == Dict()
+        @test find_types(program) == find_julia_result_types(program)
+        # The blocks of a `try`, and a branch that ends with a `throw`.
+        trying = make_program(shapes * """
+            function dead_try(x::Box)
+                if x isa Circle
+                    try
+                        y = x.color
+                        throw(ErrorException(string(y)))
+                    catch exception
+                        z = x.color
+                        return exception
+                    finally
+                        z = x.color + 1
+                    end
+                end
+                y = 1
+                z = "text"
+                return y
+            end
+            function dead_throw(x::Box)
+                if x isa Box
+                    return x.size
+                else
+                    throw(ErrorException(x.color))
+                end
+            end
+            function dead_in_try(x::Box)
+                y = 0
+                try
+                    if x isa Circle
+                        throw(ErrorException(x.color))
+                    end
+                    y = x.size
+                catch exception
+                    exception isa ErrorException || rethrow()
+                    x isa Box || throw(x.color)
+                    y = 1
+                finally
+                    x isa Box || error(x.color)
+                end
+                return y
+            end
+            function dead_after_try(x::Box)
+                try
+                    x isa Box && return x.size
+                catch exception
+                    x isa Shape && return 0
+                end
+                return "text"
+            end
+            function dead_catch(x::Box)
+                exception = nothing
+                if x isa Circle
+                    try
+                        y = x.color
+                    catch exception
+                    end
+                end
+                return exception
+            end
+            """)
+        @test find_check_errors(trying) == Dict()
+        @test find_types(trying) == find_julia_result_types(trying)
+        # A method whose text has a result that it never reaches gives no value, as a method that ends with `error`. Its methods for keywords and
+        # default values give none too.
+        ending = shapes * """
+            function end_here(x::Box, count::Int = 1; name::String = "a")
+                x isa Box && error(name)
+                return count
+            end
+            function f()
+                end_here(Box(1))
+                end_here(Box(1), 2)
+                end_here(Box(1); name = "b")
+            end
+            """
+        @test find_check_errors(ending) == Dict()
+        @test find_types(make_program(ending)) == Dict("end_here(Box, Int)" => "nothing", "f()" => "nothing")
+        ending_finally = shapes * """
+            function dead_after_finally(x::Box)
+                try
+                    y = x.size
+                finally
+                    x isa Shape && error("the end")
+                end
+                return "text"
+            end
+            """
+        @test find_check_errors(ending_finally) == Dict()
+        @test find_types(make_program(ending_finally)) == Dict("dead_after_finally(Box)" => "nothing")
+        @test find_check_errors(ending * "function g()\n return end_here(Box(1), 1; name = \"b\")\nend") ==
+              Dict("g()" => [(2, "end_here(Box, Int; name::String) gives no value")])
+        # A type without a value decides no test, so the function has the error or the obstacle of the type.
+        @test find_check_errors("struct Wrong\n self::Wrong\nend\nfunction f(x::Int)\n x isa Wrong && return 1\n return 0\nend")["f(Int)"] == "Wrong"
     end
 
     @testset "a new method changes only the calls where it wins" begin
@@ -362,6 +572,28 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         procedure = "function put(list::Vector{Int}, x::Int)\n if x < 1\n return\n end\n push!(list, x)\nend\n"
         @test isempty(find_check_errors(procedure * "function f()\n put([1], 2)\nend"))
         @test find_check_errors(procedure * "function f()\n x = put([1], 2)\nend") == Dict("f()" => [(2, "put(Vector{Int}, Int) gives no value")])
+        # A call with a value of an open type gives no value when one of its methods can come back without one. The call alone is a statement.
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Ring <: Shape\n size::Int\nend\n"
+        visits = shapes * "function visit(sizes::Vector{Int}, shape::Box)\n push!(sizes, shape.size)\nend\n" *
+                 "function visit(sizes::Vector{Int}, shape::Ring)\n return shape.size\nend\n"
+        @test isempty(find_check_errors(visits * "function f(sizes::Vector{Int}, shape::Shape)\n visit(sizes, shape)\n return visit(sizes, Ring(2))\nend"))
+        @test find_check_errors(visits * "function f(sizes::Vector{Int}, shape::Shape)\n return visit(sizes, shape) === nothing\nend") ==
+              Dict("f(Vector{Int}, Shape)" => [(2, "visit(Vector{Int}, Shape) gives no value; a method that can fit has no `return` with a value")])
+        # A method that never comes back to its caller adds nothing to the result type.
+        for ending in ("error(\"no area\")", "throw(shape)", "if shape isa Ring\n error(\"a ring\")\n else\n throw(shape)\n end", "while true\n end",
+                       "try\n error(\"no area\")\n finally\n push!([1], 1)\n end", "try\n push!([1], 1)\n finally\n error(\"no area\")\n end",
+                       "try\n error(\"no area\")\n catch\n throw(shape)\n end", "shape isa Any && error(\"no area\")\n return \"text\"")
+            areas = shapes * "function area(shape::Box)\n return shape.size\nend\nfunction area(shape)\n $ending\nend\n" *
+                    "function f(shape::Shape)\n return area(shape)\nend"
+            @test find_check_errors(areas) == Dict()
+            @test find_result_types(make_program(areas))["f(Shape)"] == "Int"
+        end
+        for ending in ("shape isa Ring && error(\"a ring\")", "shape isa Ring && return\n error(\"no ring\")", "try\n error(\"no area\")\n catch\n end",
+                       "while true\n break\n end", "for x in 1:2\n error(\"no area\")\n end")
+            areas = shapes * "function area(shape::Box)\n return shape.size\nend\nfunction area(shape)\n $ending\nend\n" *
+                    "function f(shape::Shape)\n return area(shape)\nend"
+            @test find_check_errors(areas) == Dict("f(Shape)" => [(2, "area(Shape) gives no value; a method that can fit has no `return` with a value")])
+        end
     end
 
     @testset "a condition is a Bool, and a `provides` names the result" begin
@@ -772,6 +1004,16 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
 
     @testset "a type exists, and a struct does not hold itself" begin
         @test find_check_errors("function f(x::A)::B\n return x\nend") == Dict("f(A)" => [(1, "there is no type A"), (1, "there is no type B")])
+        # A test with a type that does not exist narrows nothing.
+        @test find_check_errors("function f(x)\n x isa A || return 0\n return x.size\nend") == Dict("f(Any)" => [(2, "there is no type A"),
+              (3, "the field size needs a value of an exact type, x gives Any; test it with `isa` first")])
+        # A test with a type of which no value can exist narrows nothing too, so no check reads the fields of the type, and the method has its
+        # obstacle.
+        box = "struct Box\n part::Part\nend\n"
+        @test find_check_errors(box * "function f(x)\n if x isa Box\n  return x === x\n end\n return false\nend") ==
+              Dict("Box" => [(2, "there is no type Part")], "f(Any)" => "Box")
+        @test find_check_errors(box * "function f(x::Int)\n provides(result -> result == Box)\n if x isa Box\n  return x\n end\n return 8\nend") ==
+              Dict("Box" => [(2, "there is no type Part")], "f(Int)" => "Box")
         @test find_check_errors("struct A\n x::Int\n b::B\nend") == Dict("A" => [(3, "there is no type B")])
         @test find_check_errors("struct A\n a::A\nend") == Dict("A" => [(1, "A holds itself")])
         @test find_check_errors("struct A\n b::B\nend\nstruct B\n a::A\nend\nstruct C\n a::A\nend\nstruct D\n x::Int\nend\nfunction f(c::C)\n return 1\nend") ==

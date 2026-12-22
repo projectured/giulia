@@ -155,6 +155,8 @@ language has this command.
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
   branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A decision about a conflict puts no constant in the place of a struct with the same name, because a name keeps its kind in an edit. An agent
+  deletes the struct in the target first, and merges again.
 - The files for git do not say from which program a definition came. So after a small merge, a later merge in the store of another clone can ask a
   question about this definition that an agent decided already.
 - `set` can change the comment of a group, but only `set --whole` can remove it.

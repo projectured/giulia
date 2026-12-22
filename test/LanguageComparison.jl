@@ -13,7 +13,7 @@ const FORM_RULES = r"write each argument as|write a function (as|inside)|an argu
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
 # has its `*`, `!` stands in the line of its value and before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
 # an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator.
-const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function|global|import)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/%<>=!&|^$:]|\bstruct \w+\s*=>|[-+*/%&|^]==\("
+const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(baremodule|begin|break|const|continue|do|export|for|function|global|if|import|let|local|macro|module|quote|return|struct|try|using|while)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/%<>=!&|^$:]|\bstruct \w+\s*=>|[-+*/%&|^]==\("
 # A condition or a declaration is a statement of its own, so nothing follows it in its line.
 const CONDITION_IN_VALUE = r"\b(requires|provides|declares)\(.*\)[^\n;#]*[^\s;#)]"
 # After the comma of a condition stands its level.
@@ -170,18 +170,154 @@ end
 
 const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
 
-"Run `count` random programs of the whole language, and compare each call with stock Julia."
+"""
+Run `count` random programs of the whole language, and compare each call with stock Julia. Also compare the selections of the methods of the
+families of each program with stock Julia.
+"""
 function compare_language_programs(random, count)
-    calls = different = 0
+    calls = different = no_winner = selections = 0
     for _ in 1:count
         text, runs = make_language_program(random)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
         differences = find_differences(text, program_calls; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE, is_interpreted = true, time_limit = 0.02)
         calls += length(program_calls)
+        program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
+        limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
+        no_winner += length(limits)
+        differences = setdiff(differences, limits)
         different += length(differences)
         isempty(differences) || println("These calls differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
+        counts = compare_selections(random, text, program_module)
+        selections += counts.compared
+        no_winner += counts.no_winner
+        different += counts.different
     end
-    return (; calls, different)
+    return (; calls, different, no_winner, selections)
+end
+
+"""
+Whether a call stops for two methods without a winner where stock Julia can select a method: a list of exact types fits the types of the call
+and both methods, and `which` of Julia finds a winner for it, which can be a third method. This is the limit of section 4 of the plan of the
+selection: for some pairs of methods, only Julia finds a winner. Julia then continues its run, so its outcome tells nothing. Where Julia finds no
+winner for each such list, it stops at the same call, and the outcomes must be the same.
+"""
+is_no_winner(program_module, result::CallResult) = result.outcome == Giulia.stopped && is_no_winner(program_module, result.text)
+
+function is_no_winner(program_module, reason::AbstractString)
+    found = match(r"^the call (\w+)\((.*)\) fits (.+?\)) and (.+\)) with the types of its values, and none of them accepts fewer types$", reason)
+    found === nothing && return false
+    return Base.invokelatest() do
+        function_value = getglobal(program_module, Symbol(found[1]))
+        named = Set(normalize_signature.(found.captures[3:4]))
+        pair = [method for method in methods(function_value) if write_julia_signature(found[1], method) in named]
+        length(pair) == 2 || error("stock Julia has not the two methods of the text: $reason")
+        call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(found[2])]
+        choices = [filter(type -> type <: call_type, list_exact_types(program_module)) for call_type in call_types]
+        for types in Iterators.product(choices...)
+            signature = Tuple{typeof(function_value),types...}
+            all(method -> signature <: method.sig, pair) || continue
+            winner = try
+                which(function_value, Tuple{types...})
+            catch exception
+                exception isa ErrorException || rethrow()
+                nothing
+            end
+            winner === nothing || return true
+        end
+        return false
+    end
+end
+
+"The exact types of the values of a program of the generator: its structs, and the types of the language that a value of an open type can have."
+function list_exact_types(program_module)
+    types = Any[Nothing, Int, String, Bool, Float64, Symbol, Vector{Int}, Vector{String}]
+    for name in names(program_module; all = true)
+        value = getglobal(program_module, name)
+        value isa DataType && isconcretetype(value) && !(value <: Function) && parentmodule(value) === program_module && push!(types, value)
+    end
+    return types
+end
+
+"""
+Compare the selection of the compiler with stock Julia for the methods of the families of a program, with some lists of exact types. For each
+list, the answer of `ASK_SELECTION` must name the method that `which` of Julia gives, no method when Julia finds none, and two methods or more
+when Julia finds two without a winner. Where Julia finds a winner and the compiler two methods without one, among them the winner of Julia, the
+list counts as a `no_winner`, the limit of section 4 of the plan of the selection.
+"""
+function compare_selections(random, text, program_module)
+    compared = no_winner = different = 0
+    families = Dict(found[1] => length(collect(eachmatch(r"\ba\d+\b", found[2]))) for found in eachmatch(r"^function (h\d+)\((.*)\)::"m, text))
+    isempty(families) && return (; compared, no_winner, different)
+    program = ask_about(TEXT_FUNCTIONS * text)
+    exact_types = [[found[1] for found in eachmatch(r"^(?:mutable )?struct (S\d+)"m, text)]; "Int"; "String"; "Nothing"]
+    for (name, argument_count) in sort!(collect(families))
+        for _ in 1:8
+            types = [rand(random, exact_types) for _ in 1:argument_count]
+            call = "$name($(join(types, ", ")))"
+            selected = Set(normalize_signature.(filter(!isempty, split(get_answer(program, Compiler.ASK_SELECTION, call), '\n'))))
+            winner, fitting = find_julia_selection(program_module, name, types)
+            compared += 1
+            expected = winner === nothing ? Set{String}() : Set([write_julia_signature(name, winner)])
+            if selected == expected || winner === nothing && !isempty(fitting) && length(selected) > 1
+                continue
+            elseif winner !== nothing && length(selected) > 1 && only(expected) in selected
+                no_winner += 1
+            else
+                different += 1
+                println("The selection for $call differs: the compiler gives $(sort!(collect(selected))), stock Julia $(sort!(collect(expected))) of ",
+                        "$(sort!([write_julia_signature(name, method) for method in fitting])), in the program:\n$text\n")
+            end
+        end
+    end
+    return (; compared, no_winner, different)
+end
+
+"""
+The method that stock Julia selects for a call of a function of a module with values of some types, or `nothing`, and the methods that fit the
+call. The module is newer than the world of the caller.
+"""
+function find_julia_selection(program_module, name, types)
+    return Base.invokelatest() do
+        get_type(type) = type == "Int" ? Int : type == "String" ? String : type == "Nothing" ? Nothing : getglobal(program_module, Symbol(type))
+        function_value, signature = getglobal(program_module, Symbol(name)), Tuple{get_type.(types)...}
+        winner = try
+            which(function_value, signature)
+        catch exception
+            exception isa ErrorException || rethrow()
+            nothing
+        end
+        # `methods` with the types of a call gives no method when the call fits two methods without a winner.
+        return winner, [method for method in methods(function_value) if Tuple{typeof(function_value),signature.parameters...} <: method.sig]
+    end
+end
+
+"The text of the slot of a method of stock Julia, as the compiler writes it, with the members of a union in the order of their names."
+function write_julia_signature(name, method)
+    write_type(type) = type === Any ? "Any" : type === Int ? "Int" : type isa Union ? "Union{$(join(sort!(write_type.(Base.uniontypes(type))), ","))}" :
+                       string(nameof(type))
+    return "$name($(join(write_type.(fieldtypes(method.sig)[2:end]), ", ")))"
+end
+
+"The text of the slot of a method, with the members of a union in the order of their names."
+function normalize_signature(text)
+    found = match(r"^([^(]*)\((.*)\)$", strip(text))
+    found === nothing && return String(strip(text))
+    normalize_type(type) = (type = strip(type); startswith(type, "Union{") ? "Union{$(join(sort!(normalize_type.(split_top_level(type[7:end-1]))), ","))}" : String(type))
+    return "$(found[1])($(join(normalize_type.(split_top_level(found[2])), ", ")))"
+end
+
+"The parts of a list of types, split at each comma outside of braces."
+function split_top_level(text)
+    parts, depth, start = String[], 0, 1
+    for (index, character) in pairs(text)
+        depth += (character == '{') - (character == '}')
+        if character == ',' && depth == 0
+            push!(parts, text[start:prevind(text, index)])
+            start = nextind(text, index)
+        end
+    end
+    isempty(strip(text)) || push!(parts, text[start:end])
+    return parts
 end
 
 """
@@ -217,7 +353,7 @@ function compare_memory_settings(random, count)
             end
             expected = run_in_julia(program_module, call...)
             is_equal = all(result -> (result.outcome, result.text) == (results_of_call[1].outcome, results_of_call[1].text), results_of_call)
-            is_equal && is_same(expected, results_of_call[1]) && continue
+            is_equal && (is_same(expected, results_of_call[1]) || is_no_winner(program_module, results_of_call[1])) && continue
             different += 1
             given = join(("$name: $(result.outcome) $(repr(result.text))" for ((name, _), result) in zip(MEMORY_SETTINGS, results_of_call)), ", ")
             println("The call $call gives $given, and stock Julia $expected, in the program:\n$text\n")

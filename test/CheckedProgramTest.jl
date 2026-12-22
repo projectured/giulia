@@ -92,8 +92,9 @@ end
         @test all(index -> obstacles["use_$index()"] == minimum(names[[index, index + 10]]) * "()", 1:10)
     end
 
-    @testset "a slot with keywords or of default values that is not valid is blocked by the definition of its method" begin
+    @testset "a slot without a definition that is not valid is blocked by the definition that it comes from" begin
         bad = "function bad()\n return nothing_here()\nend\n"
+        box = "struct Box <: Shape\n size::Int\nend\n"
         cases = [
             # The body waits for `bad()`, so the slot of the call has no result type.
             bad * "function f(a::Int; j::Int = 1, k::Int = 2)\n return a + j + k + bad()\nend\nfunction g()\n return f(1; k = 3)\nend\n" => "bad()",
@@ -105,7 +106,10 @@ end
             # A default value with an error. The definition has the error also when the call gives that keyword.
             "function f(a::Int; j::Int = 1, k::Int = nothing_here())\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
             "function f(a::Int; j::Int = nothing_here(), k::Int = 2)::Int\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
-            "function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n" => "f(Int, Int)"]
+            "function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n" => "f(Int, Int)",
+            # A default constructor has no definition of its own, so its struct has the error, also when the call selects it when the program runs.
+            box * "function g()\n return Box(1)\nend\n" => "Box",
+            box * "function keep(x)::Any\n return x\nend\nfunction g()\n return Box(keep(1))\nend\n" => "Box"]
         for (text, error_slot) in cases
             checks = check_program(make_program(text))
             @test Giulia.find_obstacles(checks)["g()"] == error_slot

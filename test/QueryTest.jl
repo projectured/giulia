@@ -92,6 +92,10 @@ end
             @test find_users("compute_price") == ["compute_price(Order)", "compute_income(Shop)", "test_income()"]
             @test find_users("compute_price(Order)") == ["compute_income(Shop)"]
             @test find_users("compute_price(Int)") == ["compute_price(Order)", "test_income()"]
+            # A call in code that never runs calls no method, so only the name of the function finds it.
+            ask("set", "main", "dead.gl"; input = "function guess_price(count::Int)\n if count isa Order\n  return compute_price(count)\n end\n return count\nend")
+            @test "guess_price(Int)" in find_users("compute_price") && !("guess_price(Int)" in find_users("compute_price(Int)"))
+            ask("delete", "main", "guess_price"), ask("delete", "main", "dead.gl")
             # Only some groups.
             @test ask("uses", "main", "compute_price", "add_order!", "--in", "test.gl") == string(
                 """{"uses": [{"thing": "compute_price", "definitions": [{"slot": "test_income()", "lines": ["return compute_income(shop) == compute_price(1) + shop.count"]}]}, """,
