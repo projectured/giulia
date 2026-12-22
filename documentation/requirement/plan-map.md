@@ -26,9 +26,9 @@ Nobody works on these steps, and they wait for no other step:
 | the open uses of a field: `x.a` where only the run knows the type of `x` | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md), step 2 |
 | two kinds of numbers in one operation, such as `1.5 + 1`, and a number that converts at a place with a type | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 4 |
 | the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. The type parameters are not needed for it | [the values](../../plan/pending/the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5), part 4.1 |
+| the store commits each move of a branch to a git branch, with the list of the commits that wait, `giulia branches` and `giulia branch-settings` | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md), step 2 |
 
-Each other step is in work, or it waits for another step or for a decision of the owner. Step 2 of [the common program](../../plan/pending/a-team-has-a-common-program.md)
-waits for the owner: its probe found seven corrections.
+Each other step is in work, or it waits for another step or for a decision of the owner.
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
 The scoped values, part 2 of step 4 of plan C, wait only for part 2 of the closures.

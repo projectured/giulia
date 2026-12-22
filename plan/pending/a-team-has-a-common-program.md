@@ -1,7 +1,7 @@
 # A team has a common program
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 15 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its results, and
-> seven corrections that wait for the owner. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 15 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its results. The owner
+> approved its seven corrections on the same day, and sections 2 to 5 have them. No other step started. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
 > with many agents. Step 4 waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
 
 ## 1. The goal
@@ -39,15 +39,16 @@ reaches another one through its command `giulia`, with `ssh` for another compute
 makes the merge and asks again.
 
 All other choices are proposals of the assistant. The owner approved proposals 1 to 14 with the plan on 2026-12-22, and proposal 15 on the same day.
+The owner also approved the seven corrections of the probe on 2026-12-22 ([section 9.4](#94-what-the-results-mean-for-the-next-steps)). Sections 2 to 5 have them.
 
 | | Proposal | Rejected |
 |---|---|---|
 | 1 | **A branch has settings,** which `giulia branch-settings` shows and changes. No setting has a value that somebody did not choose, and a branch without settings works as today. Only a command in the store of the branch changes them. | One command for each setting. Also rejected: a setting that comes with a name such as `main`. |
 | 2 | **The setting `tests` has two values.** `no-worse`: each test that passed before passes, each new test passes, and no definition has a new error. `all-pass`: each test passes, and there is no error. | Only `all-pass`. A new version of a C library on the computer of the team can then stop each member. Also rejected: a function of the program that decides. A fault in it closes the branch, and nothing needs it now. |
-| 3 | **"Before" means the old version, tested now.** The server runs only the tests that do not pass in the new version, and only these, in the old version too. It compares by the thing, and not by the name, so a renamed test is the same test. | The result that the old version had at its own move. A new library changes the result, and the member did not. |
+| 3 | **"Before" means the old version, tested now.** The server runs only the tests that do not pass in the new version, and only these, in the old version too. This run takes no kept result (correction 6 of the probe). It compares by the thing, and not by the name, so a renamed test is the same test. | The result that the old version had at its own move. A new library changes the result, and the member did not. |
 | 4 | **A test that goes away stops no move, but the answer and the commit name it.** | A refusal. A definition and its tests often go together. Also rejected: no word about it, because an agent can delete a test to make its edit pass. |
 | 5 | **One move at a time for each branch with the setting `tests` or `git`.** The requests wait at a lock file, which Linux gives free when a process ends. | Each request tests alone, and starts again when another one was faster, as a merge does today. A request with slow tests then never ends. Also rejected: a test of many requests together. One bad edit then stops the good ones. |
-| 6 | **The commit comes after the move, from a list in the store.** The move and the entry of the list are one transaction. | The commit first. A crash then leaves a commit of a version that the branch does not have. Also rejected: no list. A crash between the two loses the text of the member. |
+| 6 | **The commit comes after the move, from a list in the store.** The move and the entry of the list are one transaction. A commit is on the disk before the list loses its entry (correction 5 of the probe). | The commit first. A crash then leaves a commit of a version that the branch does not have. Also rejected: no list. A crash between the two loses the text of the member. |
 | 7 | **The store writes with `git fast-import` into the repository,** without a folder of files. It refuses a git branch that a folder has open. | `giulia save` into a folder, and `git commit`. The folder is a place where a person changes files, and the save is then refused. |
 | 8 | **The author of a commit is the member who asked,** with the name and the address from the settings of git on their computer. The committer is the store. | Only the store. `git blame` then names nobody. |
 | 9 | **When a branch has a git branch, only the store commits to its files.** A commit of another writer stops the commits, and not the moves. The answer and `giulia branches` say so. | A refusal of the move. A commit of one person then stops the team. |
@@ -115,6 +116,9 @@ giulia merge agent-a main --message "round prices up, as the tax law says"
 | does not pass | no refusal; the answer has it under `failed_before` |
 | is not there, or was no test | refused: a new test must pass |
 
+**The run in the version before takes no kept result.** A test near the limit of the time can pass at a quiet moment, and get `time_over` beside other work. When both
+versions run now, such a test refuses no good edit with `no-worse`.
+
 The same table holds for an error of a definition. When each test passes and there is no error, the version before is not looked at.
 
 ### 3.3 The git branch that follows
@@ -142,7 +146,13 @@ Author:  Bob <bob@example.com>
 - **When another writer changed the files of the program,** the commits wait. The reason is in the answer of each move and in `giulia branches`. An agent brings
   the change in with `load` and `merge`, and the commits then go on.
 - **A crash loses no commit.** The list keeps each commit until git has it. The next move of the branch and the next start of the server go on with the list. A
-  second try gives the same commit, because its parent, its time and its text are in the list.
+  second try gives the same commit, because its parent, its time and its text are in the list. The parent goes into the list before git starts.
+- **When git refuses a second try, the store first looks if the git branch has the commit already.** Another writer can have a commit on top of it. Only when the
+  branch does not have it, the store takes the newest commit as the new parent.
+- **The text for git starts with `feature done` and ends with `done`.** So git makes no commit from a text that ends too early.
+- **A stop of the server does not stop git.** Git reads the text to its end, or it finds that the text ends too early. It leaves no lock file in both cases.
+- **A loss of power loses no commit.** The store writes its log to the disk before git starts. Git runs with `core.fsync=all`. After it, the store writes the folder
+  of the git branch to the disk, and then the entry leaves the list.
 - **The table `commits`** gets a row for each commit, so `load` of this commit finds the version that the store has.
 - **The store pushes nothing.** The team lets git send the commits to another place, for example with the hook `reference-transaction`.
 
@@ -159,15 +169,17 @@ Author:  Bob <bob@example.com>
 | a hook that sends each commit to a second repository | works |
 | 300 commits, each with a kill of git at a random time, and then a second try | 300 good commits. **13 kills left a lock file of git, and it must go away before the second try.** |
 
-So the store can not repair one case alone: a crash of the computer in the middle of a commit. Another git can hold this lock, so the store does not delete it.
-The commits wait, and `giulia branches` names the file.
+**A lock file of git** stays after a crash of the computer or a kill of git. Its name is `refs/heads/<branch>.lock` or `HEAD.lock`, and nothing in it says whose it is.
+
+- **The store deletes it when it is older than the last start of the computer,** and the repository is on a disk of this computer. No process of that time runs.
+- **Each other lock file stays,** because another git can hold it. The commits wait, and `giulia branches` names the file.
 
 ### 3.4 What a person sees
 
 - **The common program** is in git after each move, with its history. A person reads it on a web page of git.
 - **The work of an agent** is there too, when its branch has the setting `git`.
 - **`giulia branches`** lists each branch of the store: its version, its settings, the number of its tests that do not pass, its newest commit, and the commits
-  that wait, with the reason.
+  that wait, with the reason and the name of a lock file.
 
 ### 3.5 The branches that a store shares
 
@@ -275,7 +287,8 @@ and asks the owner.
 - [ ] **Step 2: the git branch that follows.** Section 3.3, the setting `git`, the lock, the list of commits, `--message`, `giulia branch-settings` and
   `giulia branches`. It comes first, because it answers the main concern of the owner.
   *Done when* 16 agents edit one branch at the same time, and git has one commit for each move, in the order of the moves, with its text. `giulia load` of each commit
-  gives the version that the store had. Kills at random times lose no commit. A commit of another writer to the files of the program stops the commits, and they go
+  gives the version that the store had. Kills at random times lose no commit and make none two times, also a kill of git that leaves a lock file,
+  a text for git that ends too early, and a commit of another writer between two tries. A commit of another writer to the files of the program stops the commits, and they go
   on after `load` and `merge`.
 - [ ] **Step 3: what the tests must show.** Section 3.2: the candidates, `no-worse`, `all-pass`, and `collect`.
   *Done when* each command that moves a branch has a test with an edit that passes and with one that is refused, for both values. Each row of the table of section 3.2
@@ -298,7 +311,8 @@ and asks the owner.
 ## 5. The proof and the measures
 
 **The proof.** A new random comparison `moves` ([testing-guide.md](../../documentation/guide/testing-guide.md#the-random-comparisons)). Some agents, and from step 5 on some
-stores, make random edits and move one common branch at the same time. Some edits break a test, some have a conflict, and a C library changes at random times. After each
+stores, make random edits and move one common branch at the same time. Some edits break a test, some have a conflict, and a C library changes at random times. Kills
+leave lock files and texts that end too early, and another writer makes commits between two tries. After each
 move, four things must hold:
 
 1. the branch has all edits of each move that passed;
@@ -312,7 +326,7 @@ move, four things must hold:
 |---|---|---|
 | 1 | the time that a commit adds to a move | 60 ms |
 | 2 | the time that `no-worse` adds to a merge, when each test passes | 10 ms |
-| 3 | ten merges at the same time into one branch, each with one function and one test: the last answer | 12 times one merge alone |
+| 3 | ten merges at the same time into one branch, each with one function and one test: the last answer | 15 times one merge alone |
 | 4 | a request for a move from another store, between two folders | 300 ms more than the same merge in one store |
 | 5 | edits that a move lost | 0 |
 | 6 | moves without a commit after the last request, with kills | 0 |
@@ -486,7 +500,8 @@ branches edit one function each, `main` gets an edit too, and then ten `giulia m
 
 ### 9.4 What the results mean for the next steps
 
-The corrections are proposals of the assistant, and the owner did not decide them yet.
+The corrections were proposals of the assistant. The owner approved all seven on 2026-12-22, and sections 2 to 5 have them. In this section, "section 3.3", "proposal 3" and
+"measure 3" are the texts from before the corrections.
 
 | | Correction | Step | Reason |
 |---|---|---|---|
@@ -500,13 +515,13 @@ The corrections are proposals of the assistant, and the owner did not decide the
 
 **What this means for each step:**
 
-- **Step 2** can start with the design of section 3.3. The list, the recorded parent and the second try work. It needs corrections 1 to 5, and its tests need a kill of git with a lock file, a cut text,
+- **Step 2** can start. The list, the recorded parent and the second try of section 3.3 work. It has corrections 1 to 5, and its tests need a kill of git with a lock file, a cut text,
   and another writer between two tries.
 - **Step 3** can use the results of the tests as they are. Measure 8 of section 5 has its limit, 0, so the owner has no decision to make about it. The store keeps only the outcomes `passed` and `failed`, and no result of a
-  test that reaches a C function without the pure declaration. So all other tests run again at each move, also when the edit does not reach them. It needs
+  test that reaches a C function without the pure declaration. So all other tests run again at each move, also when the edit does not reach them. It has
   correction 6. The tests run while the branch has its lock, so ten small edits need 0.2 s, and ten edits that reach 1,000 tests need 1 to 5 s. Proposal 5, one move at a time, can stay.
 - **Step 4** does not change.
 - **Step 5** gets the times of section 9.3 for each member who waits, and the time of the connection. One thing is new there: the results of the tests do not go with a version before stage 10. So the
   store of the team compiles the edit and runs its tests, also in the case of the first row.
-- **Step 6** gets the corrected limit of measure 3. Its proof `moves` also needs the three cases that step 2 tests: a lock file, a cut text, and another writer between two tries. Measure 1 has much
+- **Step 6** has the corrected limit of measure 3. Its proof `moves` also has the three cases that step 2 tests: a lock file, a cut text, and another writer between two tries. Measure 1 has much
   room: the commit, the log and the read of the parent take 7 ms together, and the limit is 60 ms.

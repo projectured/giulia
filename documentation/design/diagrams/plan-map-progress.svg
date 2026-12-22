@@ -399,7 +399,7 @@
 </g>
 <!-- S&#45;&gt;G -->
 <!-- S1 -->
-<g id="node100" class="node">
+<g id="node101" class="node">
 <title>S1</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M255.6,-147.2C255.6,-147.2 175.2,-147.2 175.2,-147.2 169.2,-147.2 163.2,-141.2 163.2,-135.2 163.2,-135.2 163.2,-116 163.2,-116 163.2,-110 169.2,-104 175.2,-104 175.2,-104 255.6,-104 255.6,-104 261.6,-104 267.6,-110 267.6,-116 267.6,-116 267.6,-135.2 267.6,-135.2 267.6,-141.2 261.6,-147.2 255.6,-147.2"/>
 <text xml:space="preserve" text-anchor="middle" x="215.4" y="-128.85" font-family="Helvetica,sans-Serif" font-size="10.00">1 · probe</text>
@@ -443,7 +443,7 @@
 <polygon fill="#999999" stroke="#999999" points="272.46,-1167.35 277.46,-1165.6 272.46,-1163.85 272.46,-1167.35"/>
 </g>
 <!-- B2 -->
-<g id="node99" class="node">
+<g id="node100" class="node">
 <title>B2</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M372,-1395.2C372,-1395.2 291.6,-1395.2 291.6,-1395.2 285.6,-1395.2 279.6,-1389.2 279.6,-1383.2 279.6,-1383.2 279.6,-1364 279.6,-1364 279.6,-1358 285.6,-1352 291.6,-1352 291.6,-1352 372,-1352 372,-1352 378,-1352 384,-1358 384,-1364 384,-1364 384,-1383.2 384,-1383.2 384,-1389.2 378,-1395.2 372,-1395.2"/>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-1383.22" font-family="Helvetica,sans-Serif" font-size="10.00">2 · abstract types</text>
@@ -498,7 +498,7 @@
 <polygon fill="#999999" stroke="#999999" points="272.46,-1271.35 277.46,-1269.6 272.46,-1267.85 272.46,-1271.35"/>
 </g>
 <!-- D2 -->
-<g id="node101" class="node">
+<g id="node102" class="node">
 <title>D2</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M372,-1239.2C372,-1239.2 291.6,-1239.2 291.6,-1239.2 285.6,-1239.2 279.6,-1233.2 279.6,-1227.2 279.6,-1227.2 279.6,-1208 279.6,-1208 279.6,-1202 285.6,-1196 291.6,-1196 291.6,-1196 372,-1196 372,-1196 378,-1196 384,-1202 384,-1208 384,-1208 384,-1227.2 384,-1227.2 384,-1233.2 378,-1239.2 372,-1239.2"/>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-1220.85" font-family="Helvetica,sans-Serif" font-size="10.00">2 · open uses</text>
@@ -603,12 +603,12 @@
 <polygon fill="#999999" stroke="#999999" points="388.86,-439.35 393.86,-437.6 388.86,-435.85 388.86,-439.35"/>
 </g>
 <!-- U2 -->
-<g id="node104" class="node">
+<g id="node99" class="node">
 <title>U2</title>
-<path fill="#f7d3e3" stroke="#a83f6f" stroke-width="1.6" d="M372,-407.2C372,-407.2 291.6,-407.2 291.6,-407.2 285.6,-407.2 279.6,-401.2 279.6,-395.2 279.6,-395.2 279.6,-376 279.6,-376 279.6,-370 285.6,-364 291.6,-364 291.6,-364 372,-364 372,-364 378,-364 384,-370 384,-376 384,-376 384,-395.2 384,-395.2 384,-401.2 378,-407.2 372,-407.2"/>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M372,-407.2C372,-407.2 291.6,-407.2 291.6,-407.2 285.6,-407.2 279.6,-401.2 279.6,-395.2 279.6,-395.2 279.6,-376 279.6,-376 279.6,-370 285.6,-364 291.6,-364 291.6,-364 372,-364 372,-364 378,-364 384,-370 384,-376 384,-376 384,-395.2 384,-395.2 384,-401.2 378,-407.2 372,-407.2"/>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-395.23" font-family="Helvetica,sans-Serif" font-size="10.00">2 · git branch</text>
-<text xml:space="preserve" text-anchor="middle" x="331.8" y="-382.48" font-family="Helvetica,sans-Serif" font-size="10.00">(waits for</text>
-<text xml:space="preserve" text-anchor="middle" x="331.8" y="-369.73" font-family="Helvetica,sans-Serif" font-size="10.00">the owner)</text>
+<text xml:space="preserve" text-anchor="middle" x="331.8" y="-382.48" font-family="Helvetica,sans-Serif" font-size="10.00">that follows</text>
+<text xml:space="preserve" text-anchor="middle" x="331.8" y="-369.73" font-family="Helvetica,sans-Serif" font-size="10.00">(can start now)</text>
 </g>
 <!-- U1&#45;&gt;U2 -->
 <g id="edge140" class="edge">
@@ -1289,7 +1289,7 @@
 <polygon fill="#999999" stroke="#999999" points="272.75,-959.35 277.75,-957.6 272.75,-955.85 272.75,-959.35"/>
 </g>
 <!-- J4 -->
-<g id="node102" class="node">
+<g id="node103" class="node">
 <title>J4</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M604.8,-1187.2C604.8,-1187.2 524.4,-1187.2 524.4,-1187.2 518.4,-1187.2 512.4,-1181.2 512.4,-1175.2 512.4,-1175.2 512.4,-1156 512.4,-1156 512.4,-1150 518.4,-1144 524.4,-1144 524.4,-1144 604.8,-1144 604.8,-1144 610.8,-1144 616.8,-1150 616.8,-1156 616.8,-1156 616.8,-1175.2 616.8,-1175.2 616.8,-1181.2 610.8,-1187.2 604.8,-1187.2"/>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-1175.22" font-family="Helvetica,sans-Serif" font-size="10.00">4 · two kinds</text>
@@ -1347,6 +1347,19 @@
 <path fill="none" stroke="#999999" d="M384.64,-1269.6C386.25,-1269.6 387.86,-1269.6 389.47,-1269.6"/>
 <polygon fill="#999999" stroke="#999999" points="389.15,-1271.35 394.15,-1269.6 389.15,-1267.85 389.15,-1271.35"/>
 </g>
+<!-- U3 -->
+<g id="node162" class="node">
+<title>U3</title>
+<path fill="#eeeeee" stroke="#777777" d="M488.4,-407.2C488.4,-407.2 408,-407.2 408,-407.2 402,-407.2 396,-401.2 396,-395.2 396,-395.2 396,-376 396,-376 396,-370 402,-364 408,-364 408,-364 488.4,-364 488.4,-364 494.4,-364 500.4,-370 500.4,-376 500.4,-376 500.4,-395.2 500.4,-395.2 500.4,-401.2 494.4,-407.2 488.4,-407.2"/>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-388.85" font-family="Helvetica,sans-Serif" font-size="10.00">3 · what the tests</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-376.1" font-family="Helvetica,sans-Serif" font-size="10.00">must show</text>
+</g>
+<!-- U2&#45;&gt;U3 -->
+<g id="edge141" class="edge">
+<title>U2&#45;&gt;U3</title>
+<path fill="none" stroke="#999999" d="M384.64,-385.6C386.25,-385.6 387.86,-385.6 389.47,-385.6"/>
+<polygon fill="#999999" stroke="#999999" points="389.15,-387.35 394.15,-385.6 389.15,-383.85 389.15,-387.35"/>
+</g>
 <!-- B2&#45;&gt;B3 -->
 <g id="edge29" class="edge">
 <title>B2&#45;&gt;B3</title>
@@ -1392,7 +1405,7 @@
 <polygon fill="#999999" stroke="#999999" points="621.95,-1167.35 626.95,-1165.6 621.95,-1163.85 621.95,-1167.35"/>
 </g>
 <!-- A4 -->
-<g id="node103" class="node">
+<g id="node104" class="node">
 <title>A4</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M604.8,-1291.2C604.8,-1291.2 524.4,-1291.2 524.4,-1291.2 518.4,-1291.2 512.4,-1285.2 512.4,-1279.2 512.4,-1279.2 512.4,-1260 512.4,-1260 512.4,-1254 518.4,-1248 524.4,-1248 524.4,-1248 604.8,-1248 604.8,-1248 610.8,-1248 616.8,-1254 616.8,-1260 616.8,-1260 616.8,-1279.2 616.8,-1279.2 616.8,-1285.2 610.8,-1291.2 604.8,-1291.2"/>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-1279.22" font-family="Helvetica,sans-Serif" font-size="10.00">4 · texts, print</text>
@@ -1404,19 +1417,6 @@
 <title>A4&#45;&gt;A5</title>
 <path fill="none" stroke="#999999" d="M617.44,-1269.6C618.89,-1269.6 620.33,-1269.6 621.78,-1269.6"/>
 <polygon fill="#999999" stroke="#999999" points="621.6,-1271.35 626.6,-1269.6 621.6,-1267.85 621.6,-1271.35"/>
-</g>
-<!-- U3 -->
-<g id="node162" class="node">
-<title>U3</title>
-<path fill="#eeeeee" stroke="#777777" d="M488.4,-407.2C488.4,-407.2 408,-407.2 408,-407.2 402,-407.2 396,-401.2 396,-395.2 396,-395.2 396,-376 396,-376 396,-370 402,-364 408,-364 408,-364 488.4,-364 488.4,-364 494.4,-364 500.4,-370 500.4,-376 500.4,-376 500.4,-395.2 500.4,-395.2 500.4,-401.2 494.4,-407.2 488.4,-407.2"/>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-388.85" font-family="Helvetica,sans-Serif" font-size="10.00">3 · what the tests</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-376.1" font-family="Helvetica,sans-Serif" font-size="10.00">must show</text>
-</g>
-<!-- U2&#45;&gt;U3 -->
-<g id="edge141" class="edge">
-<title>U2&#45;&gt;U3</title>
-<path fill="none" stroke="#999999" d="M384.64,-385.6C386.25,-385.6 387.86,-385.6 389.47,-385.6"/>
-<polygon fill="#999999" stroke="#999999" points="389.15,-387.35 394.15,-385.6 389.15,-383.85 389.15,-387.35"/>
 </g>
 <!-- B6 -->
 <g id="node106" class="node">

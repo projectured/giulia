@@ -23,9 +23,9 @@ digraph plan_map_two_stores {
   M3 [label="Small merge 3 · what is\nmissing, and a library\n(in work)", group=M];
   I1 [label="New version 1 · the two\nkinds of tables\n(in work)", group=I];
 
-  // waits for a decision of the owner
-  node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  T2 [label="Team 2 · the git branch\nthat follows\n(waits for the owner)", group=T];
+  // can start now, and nobody works on it
+  node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  T2 [label="Team 2 · the git branch\nthat follows\n(can start now)", group=T];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
