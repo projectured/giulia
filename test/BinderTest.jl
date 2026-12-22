@@ -205,6 +205,38 @@ const MOTION = """
         @test isempty(check.errors) && check.result_type == after.checks[slot].result_type
     end
 
+    @testset "a struct behind an address of C" begin
+        # Its name stands in the type of a field, an argument, a variable, an array, a conversion and a call of C, and as a value.
+        text = """
+            struct Row
+                next::Ptr{Row}
+                size::Int32
+            end
+
+            function find_row(row::Ptr{Row}, places::Vector{Ptr{Row}})
+                next = ccall((:next_row, LIBRARY), Ptr{Row}, (Ptr{Row}, Ptr{Ptr{Row}}), row, places)
+                push!(places, Ptr{Row}(C_NULL))
+                rows = Ptr{Row}[]
+                push!(rows, next)
+                return rows[1] == Ptr{Row}(C_NULL + 8) && typeof(rows) === Vector{Ptr{Row}}
+            end
+            """
+        checked = start_program("const LIBRARY = \"librows.so\"\n" * text)
+        rename(name) = replace(text, "Row}" => "$name}", "struct Row" => "struct $name")
+        method(text) = chomp(last(split(text, "\n\n")))
+        @test get_errors(checked) == []
+        @test show_thing(checked, "find_row(Ptr{Row}, Vector{Ptr{Row}})") == method(text)
+        renamed, edited = change(checked, "rename", "Row", "Line")
+        @test count_parts(edited) == 1 && get_errors(renamed) == []
+        shown = show_thing(renamed, "find_row(Ptr{Line}, Vector{Ptr{Line}})")
+        @test show_thing(renamed, "Line") * "\n\n" * shown * "\n" == rename("Line")
+        # The shown text leads back to the same program.
+        @test count_parts(last(change(renamed, "set"; input = shown))) == 0
+        # The struct goes away, so each use of it is an error.
+        deleted, _ = change(checked, "delete", "Row")
+        @test !isempty(get_errors(deleted)) && all(message -> contains(message, "Row"), get_errors(deleted))
+    end
+
     @testset "a name that no thing has" begin
         checked = start_program("function use(a::Int)\n return add(a) + LATER + a.count\nend\nfunction other(p::Pair)\n return p.first\nend")
         @test length(get_errors(checked)) == 4
