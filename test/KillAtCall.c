@@ -1,8 +1,11 @@
 // Runs a server and kills one of its processes before its n-th system call. What a process gives to other processes goes through a system call, so the kills
 // before each call show each state that a kill can leave to them. `HolderKills.jl` uses it: `KillAtCall <file> <command> <arguments>...`.
 //
-// The file has 8 numbers of 8 bytes, which the tests and this program map. The tests write the kind of the target and the number of the call, and then the
-// number of the order. This program answers with the process that it killed and the call.
+// The file has 9 numbers of 8 bytes, which the tests and this program map. The tests write the kind of the target and the number of the call, and then the
+// number of the order. This program answers with the process that it killed and the call, or says that the target did its work without this call.
+//
+// The calls of a new process count from its start. Those of a holder that was there count from the end of the `recvmsg` that gives it the request to the next
+// `recvmsg`. Before that, the holder can still end the request before the order, or search for free memory, and the number of these calls is not always the same.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -20,7 +23,7 @@
 #include <linux/ptrace.h>
 #include <unistd.h>
 
-// A holder that was there before the order; the copy of a holder for a request; the holder that such a copy makes; a copy of the server.
+// The holder that was there before the order; the copy of a holder for a request; the holder that such a copy makes; a copy of the server.
 enum Target { HOLDER = 1, REQUEST, NEXT_HOLDER, SERVER_COPY };
 
 struct Orders {
@@ -28,6 +31,7 @@ struct Orders {
     volatile int64_t done, process, killed_call; // to the tests: the order whose kill was done, the process, and the number of the call in the system
     volatile int64_t count;                      // the calls of the target until now
     volatile int64_t found;                      // the target of the order, or 0
+    volatile int64_t finished;                   // the order whose target did its work and did not get the signal
 };
 
 #define PROCESS_ROOM 4194304
@@ -37,6 +41,7 @@ static struct Process {
     bool is_known, is_waiting;               // it had its first stop; it waits after its first stop until the event of the process that made it
     enum Origin origin;
     int64_t order;                           // the last order before this process started
+    int64_t call;                            // its last system call
 } processes[PROCESS_ROOM];
 
 static void read_name(pid_t process, char *name, size_t size) {
@@ -88,6 +93,7 @@ int main(int count, char **arguments) {
         order = orders->order;
         if (WIFEXITED(status) || WIFSIGNALED(status)) {
             processes[process] = (struct Process){0};
+            if (orders->found == process && orders->done != order) orders->finished = order;
             if (process == root) return 0;
             continue;
         }
@@ -102,7 +108,7 @@ int main(int count, char **arguments) {
             enum Origin origin = process == root ? FROM_ROOT : !is_beside ? OTHER : !strcmp(name, "holder") ? FROM_HOLDER :
                                  !strcmp(name, "request") ? FROM_REQUEST : OTHER;
             bool is_waiting = processes[made].is_waiting;
-            processes[made] = (struct Process){is_waiting, false, origin, order};
+            processes[made] = (struct Process){is_waiting, false, origin, order, 0};
             if (is_waiting) ptrace(PTRACE_SYSCALL, made, 0, 0);
         } else if (stop_signal == (SIGTRAP | 0x80)) {
             struct ptrace_syscall_info info;
@@ -111,16 +117,14 @@ int main(int count, char **arguments) {
                 if (orders->found == 0) {
                     bool is_target = false, is_new = processes[process].order == order;
                     enum Origin origin = processes[process].origin;
-                    if (orders->target == HOLDER && !is_new && process != root) {
-                        char name[32];
-                        read_name(process, name, sizeof name);
-                        is_target = !strcmp(name, "holder");
-                    } else if (orders->target == REQUEST) is_target = is_new && origin == FROM_HOLDER;
+                    if (orders->target == REQUEST) is_target = is_new && origin == FROM_HOLDER;
                     else if (orders->target == NEXT_HOLDER) is_target = is_new && origin == FROM_REQUEST;
                     else if (orders->target == SERVER_COPY) is_target = is_new && origin == FROM_ROOT;
                     if (is_target) orders->found = process;
                 }
-                if (orders->found == process && ++orders->count == orders->call) {
+                if (orders->found == process && orders->target == HOLDER && info.entry.nr == SYS_recvmsg) {
+                    orders->finished = order;
+                } else if (orders->found == process && orders->finished != order && ++orders->count == orders->call) {
                     orders->process = process;
                     orders->killed_call = info.entry.nr;
                     kill(process, SIGKILL);
@@ -128,7 +132,13 @@ int main(int count, char **arguments) {
                     orders->done = order;
                     continue;
                 }
+            } else if (info.op == PTRACE_SYSCALL_INFO_EXIT && processes[process].call == SYS_recvmsg && info.exit.rval > 0 && order != 0 &&
+                       orders->target == HOLDER && orders->found == 0 && orders->done != order && processes[process].order != order) {
+                char name[32];
+                read_name(process, name, sizeof name);
+                if (!strcmp(name, "holder")) orders->found = process;
             }
+            if (info.op == PTRACE_SYSCALL_INFO_ENTRY) processes[process].call = info.entry.nr;
         } else if (stop_signal == SIGSTOP && !processes[process].is_known) {
             processes[process].is_known = true;
             if (processes[process].origin == UNKNOWN) {

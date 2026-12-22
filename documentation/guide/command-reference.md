@@ -36,6 +36,7 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia stop <name>` | ends an instance |
 | `giulia instances` | gives the state of each instance: its branch, program, memory and variables, and for a copy its origin and its own memory |
 | `giulia merge <from> <into> [<thing>...] [-]` | brings the edits of one branch into another one |
+| `giulia merge <from> <into> [<thing>...] --only <definition>... [-]` | brings only the edits of the named definitions; only the server in the language |
 | `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
@@ -218,6 +219,7 @@ of an agent.
 | `run` | [runtime.md](../package/runtime/runtime.md#a-program-that-runs) |
 | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
 | `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |
+| `merge --only` | [program.md](../package/compiler/program.md#a-merge-of-single-definitions) |
 | `save`, `load` | [git.md](../package/server/git.md) |
 | `collect` | [store.md](../package/server/store.md#what-collect-deletes) |
 | `write-seed` | [seed.md](../package/server/seed.md) |

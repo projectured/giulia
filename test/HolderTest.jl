@@ -160,7 +160,9 @@ end
             count_files() = length(list_open_files(getpid(server)))
             before = count_files()
             slow = start_request(folder, "show", "main")
-            @test contains(last(send("show", "main", "wrap")), "function wrap") && list_holders(server) == [holder]
+            @test contains(last(send("show", "main", "wrap")), "function wrap")
+            # The copy of the holder that waits for the slow agent has the name `holder` until it runs.
+            @test wait_until(() -> list_holders(server) == [holder])
             @test String(read(slow)) == "0" * shown
             for request in (("show", "main"), ("list", "main"), ("show", "main", "wrap"))
                 close(start_request(folder, request...))
@@ -172,9 +174,9 @@ end
     end
 
     @testset "a holder that gets SIGKILL before a system call gives the agent one answer, and the store one edit or none" begin
-        # Four calls of a read lie between the last byte of its answer and the word that it is done.
-        for (case, step) in ("read" => 3, "copy" => 1)
-            (; counts, differences) = check_kills(case; step)
+        # Only one call of a read lies between the last byte of its answer and the word that it is done, so the test takes each call.
+        for case in ("read", "copy")
+            (; counts, differences) = check_kills(case)
             @test differences == String[]
             @test counts["the fault"] > 0 && counts["a good answer"] > 0
         end
