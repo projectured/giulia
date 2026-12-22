@@ -17,6 +17,7 @@ digraph plan_map_language {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  A4F [label="A4 · small forms,\ntypes above others\n(done on a branch)"];
   A2 [label="A2 · plain tuples\n(done on a branch)", group=A];
   J3 [label="Operations 3 ·\nkeywords, invoke\n(done on a branch)"];
   C4W [label="C4 · weak references\n(done on a branch)"];
@@ -27,7 +28,6 @@ digraph plan_map_language {
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
   P1 [label="Port 1 · the converter\nparts 1 and 2 of 3 are done,\npart 3 is in work", group=P];
-  A4F [label="A4 · small forms,\ntypes above others\n(in work)"];
   D2 [label="D2 · open uses\n(in work)", group=D];
   B2 [label="B2 · abstract types\npart 6.3 is on a branch,\n6.4 needs a quiet machine\n(in work)", group=B];
   J2 [label="Operations 2 · brackets and\noperations of a struct\n(in work)", group=J];
