@@ -1096,8 +1096,8 @@ need part 4.4 too.
 - **The note of a text holds it without its common spaces.** So a text that moves to another place gets the spaces of this place, and its bytes stay the same
   ([decision 39](../../documentation/design/architecture-decisions.md#39-a-comment-stands-beside-the-tree)).
 - **`Item[a, b]` and `values[index]` are one node of the parser,** because only the program knows whether a name is a type. The checker makes the array from it.
-- **`end` is a node of its own** that reads the array again. An array that is no variable gets a variable without a name, so `make_values()[end]` calls the function one time. `end` in a closure in the index waits
-  for the closures.
+- **`end` is a node of its own** that reads the array again. An array that is no variable gets a variable without a name, so `make_values()[end]` calls the function one time. An `end` in a closure that stands
+  in the index itself is not in the language. A closure can use `end` in an index of its own.
 - **An element without a value is the address 0,** and each read of an address from an array checks it ([decision 153](../../documentation/design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)).
   This costs 2.1 % more bytes of machine code for the compiler. A method that reads a text or an array from an array is not known to throw nothing any more.
 - **The compiler knows the eight types above the types of the language by their numbers,** so `is_abstract_type`, `has_type` and `find_supertypes` ask no question about them. An `evaluate` computes its questions in a
