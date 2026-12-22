@@ -22,7 +22,8 @@ reject a Julia program, but a Julia program that it accepts gives the result tha
 - **Cost:** the language can not correct a rule of Julia. It can only forbid its use.
 - **The decided exceptions:** the order of the entries of a dictionary ([decision 52](#52-a-dictionary-gives-its-entries-in-the-order-of-the-program)), the
   numbers that `objectid` gives ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)), and the bits of a
-  `NaN` ([decision 58](#58-a-float-has-the-bits-that-it-has-in-julia)). A program can also stop with a message where Julia goes on: at a use of the result of a method
+  `NaN` ([decision 58](#58-a-float-has-the-bits-that-it-has-in-julia)). A struct whose inner method does not call `new` keeps its default constructor
+  ([decision 110](#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). A program can also stop with a message where Julia goes on: at a use of the result of a method
   without a `return`, and at a call for which only Julia finds a winner. A difference that is not in this list is a fault.
 - **Later:** when the editor runs in Giulia, the owner decides whether this rule stays ([the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md)).
 
