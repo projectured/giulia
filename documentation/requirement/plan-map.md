@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 11:46. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 12:30. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 21 open plans in [plan/pending/](../../plan/pending/) have 132 steps: 37 are done and on `main`, and 95 are open. The port of the editor is a
+The 21 open plans in [plan/pending/](../../plan/pending/) have 132 steps: 38 are done and on `main`, and 94 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -17,12 +17,13 @@ picture does not show which other plan.
 
 ## What can start now
 
-Nobody works on these three steps, and they wait for no other step:
+Nobody works on these four steps, and they wait for no other step:
 
 | Step | Plan |
 | --- | --- |
 | the probe of the small merge: the origin of each definition, and what a definition needs from its program | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 1 |
 | the probe of the common program: git after a crash, tests with two outcomes, and the time that ten members wait | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md), step 1 |
+| the change of places of an instance and its copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md), step 3 |
 | the converter, which puts the Julia program of the editor into a store | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
@@ -134,7 +135,7 @@ those of `main`.
 | `github-probe` | Short tests 4 | On `main`: GitHub runs all test files after each push. The first five green runs in a row are open. Step 5, the two counts of each comparison, is next. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The design of the comparison in a large program waits for the owner. |
 | `addresses` | Window 2 | Started: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. |
-| `live-copy` | Live copy 2 | Started: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. |
+| `live-copy` | Live copy 2 | On `main`: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. Step 3, the change of places, is next. |
 
 ## How to change the map
 

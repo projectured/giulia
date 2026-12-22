@@ -441,7 +441,8 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
   variables, and a changed struct with a conversion. A conversion that fails changes nothing.
 - [ ] **Stage 5: the copy of a live program.** Section 5.2: the try, the way back and the question.
   *Plans:* [an agent works on a copy of a live program](an-agent-works-on-a-copy-of-a-live-program.md), approved by the owner on 2026-12-22. Its
-  probe is done: the change of places works, and a window opens in a copy when the program closed its own before.
+  probe is done: the change of places works, and a window opens in a copy when the program closed its own before. Step 2 is done too: an agent
+  copies an instance, and gives the copy the program of another branch.
   *Done when* an agent tries an edit on a copy of the program of stage 4, goes back to the copy after an update that gave a wrong result, and N
   copies of one program run N versions with only the memory of the pages that they write.
 - [ ] **Stage 6: the editor is developed from within.** The three examples of section 1.1, in the live editor, with an agent that the

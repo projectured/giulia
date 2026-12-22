@@ -2517,6 +2517,28 @@ and its last 4,950 bytes, with whole UTF-8 characters.
 - **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
   shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
+## 125. A copy of an instance is an instance
+
+**Built** in step 2 of [the plan of the copy](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md)
+([InstanceRun.c](../../runtime/InstanceRun.c), [Instance.gl](../../server/Instance.gl), [instance.md](../package/runtime/instance.md#a-copy)). **The owner**,
+on 2026-12-22, on proposals of the assistant. `giulia copy-instance <name> <new name>` makes a copy of an instance with all its variables. The copy has a name
+of its own, and each command of an instance works on it. `giulia update <name> --branch <branch>` gives an instance the program of another branch.
+
+- **How:** the instance makes a copy of its process with `fork`, as it does for the backup before each request. The copy takes a socket file and a control
+  socket of its own, which the request made and gave to the instance. It searches its memory, and then answers the request. The instance does not wait for it.
+- **Why:** a table that took 3 s to make can then serve five versions of a function, each in a process of its own. An edit that is wrong ends or changes
+  only the copy. A copy costs only the pages that one of the two processes writes.
+- **The life:** a copy ends with `giulia stop`, with its branch or with the server. It has no pause of one hour, because the copy can be the way back to older
+  data. `giulia instances` shows its origin and its own memory.
+- **The memory:** a copy is refused when the machine has less free memory than the process of the instance uses. The system ends no copy to make room, because a copy
+  can hold the only values that are right.
+- **Rejected:** commands of their own for a try and for a question, because they repeat `copy-instance`, `evaluate` and `stop` with all their options. Also
+  rejected: the branch as an option of `copy-instance`, because the program of an instance then changes in two ways.
+- **Cost:** a search moves no value out of a page that both processes have, so while a copy lives, the instance can keep pages with few values
+  ([decision 97](#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). A copy that nobody stops keeps this memory.
+- **Shown by:** the tests of [InstanceTest.jl](../../test/InstanceTest.jl) with a copy, one of them with a kill at each point, and the test "five copies of an
+  instance run the programs of five branches, and the instance stays as it was" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+
 ## Open decisions
 
 | Question | Used now |
