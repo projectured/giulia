@@ -4,7 +4,7 @@
 
 This document says what Giulia does today, what is in work, and what comes next. It is written from the plans in
 [plan/done/](../../plan/done/) and [plan/pending/](../../plan/pending/). A plan holds the steps, the measures and the reasons, and each line here
-names its plan.
+names its plan. [The map of the plans](plan-map.md) shows in pictures which step needs which other one.
 
 ## Built
 
@@ -54,6 +54,9 @@ checks. An executable keeps the checks of its level, and the compiler checks the
 **The memory of a run.** A run frees each page without a live value, moves the values of nearly empty pages, and gives pages back to the system
 ([the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md), steps 1 and 2).
 
+**Exceptions.** `try`, `catch`, `finally`, `throw` and `rethrow()` work as in Julia, and `error` throws an `ErrorException`
+([the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md), part 1 of step 3).
+
 **An executable.** `giulia build` writes one file that runs a function of a program on a machine without Giulia, with only the code of a run
 ([a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md), steps 1 to 4;
 [an-executable-carries-only-the-code-of-a-run.md](../../plan/done/an-executable-carries-only-the-code-of-a-run.md)).
@@ -72,7 +75,7 @@ Each line names the plan that carries it, and how far the plan is.
 | The proof, the measures and the comparison of the tools of an agent | [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md) | 6 steps of 7. The proof and the measures of step 7 are done. The comparison with agents is open. |
 | The reads in the holder itself | [a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) | 3 steps of 5. Step 4 also measures two limits of the tools of an agent again. |
 | The tests and the server without Julia | [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md) | 3 steps of 6 |
-| Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6 |
+| Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6; part 1 of the 6 parts of step 3: `try`, `catch`, `finally`, `throw` and `rethrow()` |
 | A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 to 5 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, the calls that select when the program runs, the methods of a type, also inside their struct, `hasmethod`, the warning for two methods without a winner, an instance with open values, and the report of a fault with open values. Part 6, the random programs and the comparisons with stock Julia, is next. |
 | Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | step 1 of 6, the probe; parts 1 to 5 of the 7 parts of step 2: whole numbers of 8 and 16 bits, floats, characters and symbols; parts 1 to 4 of step 3: default values and keywords. Tuples and named tuples, which are part 6 of step 2, and the two rows of step 3 that need them, wait for the type parameters of step 4 of the plan of the calls. |
 | Tasks, files, processes and threads, with deterministic tests | [a-program-has-tasks-files-and-processes.md](../../plan/pending/a-program-has-tasks-files-and-processes.md) | step 1 of 7, the probe, and part 1 of step 2: the checks, the places where a task can stop. Part 2 of step 2 waits for the closures of the plan of the calls, and for the exceptions and scoped values of the plan of the memory. |
@@ -86,8 +89,9 @@ These plans have the approval of the owner, and only their probe or no step is d
 | --- | --- | --- |
 | A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
-| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | step 1 of 12 in work, on a branch |
+| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | 3 steps of 12. Step 4 is in work, on a branch. |
 | Two stores copy the versions of a program directly: a name of a version that is equal in each store, an identifier of a store in the small number of a thing, and a copy that only adds | [a-store-copies-the-versions-of-another-store.md](../../plan/pending/a-store-copies-the-versions-of-another-store.md) | no step. Steps 2 to 6 wait for step 6 of the plan of the compiler. |
+| A live program keeps its data when its structs change: the system copies each field that stayed, the agent writes an expression for the rest, and a program that a person starts is an instance | [a-live-program-takes-a-changed-struct.md](../../plan/pending/a-live-program-takes-a-changed-struct.md) | no step. Step 1 is a probe and waits for nothing. Steps 2 to 7 wait for steps of the plans of the calls, the memory and the tasks. |
 | A table of the measures, programs that stock Julia runs too, a guard before each land and a guard of each day, and rounds until the system is as good as Julia | [the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) | steps 1 to 4 of 7; step 5 is in work on a branch |
 | A budget for the time of all test files, a short comparison before a land, and GitHub runs all test files after each push and the heavy random work each night | [the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) | step 1 of 6 in work, the probe |
 
@@ -102,7 +106,7 @@ and 2026-12-20.
 | Stages | At their end | Plans that are not written yet |
 | --- | --- | --- |
 | 1 to 3 | Agents develop the compiler, the server and the plain parts of the run process through the server. | the plain parts of the run process as a program of Giulia |
-| 4 to 6 | A live program takes an update and keeps its state, and the editor is developed from within. | the conversion of the values of an old struct in an update; the copy of a live program as a tool of an agent |
+| 4 to 6 | A live program takes an update and keeps its state, and the editor is developed from within. | the copy of a live program as a tool of an agent |
 | 7 to 10 | Two stores share their programs, and no copy changes what it copies. | the common program of a team; a part of a program; the results that go with a version |
 
 Git stays the text form of a program, and a second way between two stores.

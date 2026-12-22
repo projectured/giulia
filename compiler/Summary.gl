@@ -12,6 +12,7 @@ const STEP_HOLD = 5                          # the objects that the method made 
 const STEP_CALL = 6                          # the target, which can be 0, is the result of a call of a method with some values
 const STEP_RETURN = 7                        # the result can be the objects of the source
 const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function
+const STEP_CATCH = 9                         # the target is the exception that a `catch` gets
 
 # An object of the solution is an argument, the parts of an argument, or the objects that the method made. The object `n` is the bit `n - 1` of a
 # number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the objects that the method made are the last
@@ -353,6 +354,13 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
         end
     elseif kind == NODE_FOR
         add_for_steps!(facts, checker, statement)
+    elseif kind == NODE_TRY
+        if statement.target != 0
+            add_step!(facts, STEP_CATCH, statement.target, 0, statement)
+        end
+        for block in statement.children
+            add_block_steps!(facts, checker, block)
+        end
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])
@@ -961,6 +969,12 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         return add_value_bits!(solution, target, MADE_BIT)
     elseif kind == STEP_HOLD
         return add_contents!(solution, MADE_BIT, solution.values[source])
+    elseif kind == STEP_CATCH
+        # The steps do not follow a thrown value. A method can throw only what it reaches, so the exception is a new object or an object of an
+        # argument, and it can hold each one of them.
+        reached = solution.arguments | MADE_BIT
+        is_changed = add_contents!(solution, MADE_BIT, reached)
+        return add_value_bits!(solution, target, reached) || is_changed
     end
     result = solution.result | solution.values[source]
     is_changed = result != solution.result
@@ -1336,7 +1350,7 @@ end
 # does not have is an error at this step, and so is a step that changes the memory of the run. The rule reads what the steps of the method show.
 # A call of a method that declares changes what this method declares, and a call about which nothing is known changes nothing here. The result
 # of each of the two is a new value for the rule, and the call puts no object into another one: the compiler can not say more, and the run of
-# level 2 checks it. A `declares` that the compiler does not need, because it finds no more changes than the declared ones, gets a warning.
+# level 2 checks it. The exception that a `catch` gets is a new value for the rule for the same reason. A `declares` that the compiler does not need, because it finds no more changes than the declared ones, gets a warning.
 function check_declared_writes!(checker::FunctionChecker)
     program = checker.program
     tree = checker.tree
@@ -1371,6 +1385,8 @@ function check_declared_writes!(checker::FunctionChecker)
             end
             push!(summaries, summary)
             facts.places[step] = length(summaries)
+        elseif facts.kinds[step] == STEP_CATCH
+            facts.kinds[step] = STEP_NEW
         end
     end
     solution = make_fact_solution(facts)

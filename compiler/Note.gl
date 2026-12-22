@@ -56,7 +56,8 @@ end
 
 # The notes of a definition, a field or a statement. `limit` is the place of the next one, or of the end of the block.
 function read_statement_notes!(reader::NoteReader, node::Node, limit::Int)
-    if is_struct(node) || node.kind == NODE_FUNCTION || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE
+    if is_struct(node) || node.kind == NODE_FUNCTION || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE ||
+       node.kind == NODE_TRY
         # A comment behind the `end` belongs to the last block.
         read_construct_notes!(reader, node, find_line_stop(reader, node.last, limit))
     else
@@ -84,6 +85,8 @@ function read_construct_notes!(reader::NoteReader, node::Node, stop::Int)
         read_block_notes!(reader, block, stop)
     elseif node.kind == NODE_IF
         read_if_notes!(reader, node, stop)
+    elseif node.kind == NODE_TRY
+        read_try_notes!(reader, node, stop)
     elseif node.kind == NODE_FUNCTION
         head = node.children[1]
         if node.children[2].kind != NODE_NONE
@@ -120,6 +123,22 @@ function read_if_notes!(reader::NoteReader, node::Node, stop::Int)
         add_note!(reader, else_block, NOTE_BEHIND, join_lines(take_comments!(reader, else_block.first)))
         read_block_notes!(reader, else_block, stop)
     end
+end
+
+# A block ends before the `catch`, the `finally` or the `end` after it. The comment behind `catch` or `finally` belongs to the block after it, as
+# the one behind `else`.
+function read_try_notes!(reader::NoteReader, node::Node, stop::Int)
+    block = node.children[1]
+    read_head_notes!(reader, node, node.first + 2, get_start(block, block.last))
+    for index in 2:3
+        next = node.children[index]
+        if next.kind == NODE_BLOCK
+            read_block_notes!(reader, block, block.last)
+            add_note!(reader, next, NOTE_BEHIND, join_lines(take_comments!(reader, next.first)))
+            block = next
+        end
+    end
+    read_block_notes!(reader, block, stop)
 end
 
 # The place of the first statement of a block, or of its end.

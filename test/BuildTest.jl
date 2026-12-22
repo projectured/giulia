@@ -133,6 +133,19 @@ make_ends_program(library) = """
         return make_mark(5).place
     end
 
+    # A `catch` takes the exception of `error`, and a throw without a `catch` ends the run with the print of the value.
+    function throw_mark()::Int
+        count = 0
+        try
+            error("taken")
+        catch exception
+            if exception isa ErrorException
+                count = ncodeunits(exception.msg)
+            end
+        end
+        throw(Mark(count, ["thrown"]))
+    end
+
     # LLVM makes a loop of `go_deep(depth + 1) + 1`, because an addition is associative and commutative. A subtraction keeps the calls.
     function go_deep(depth::Int)::Int
         return depth - go_deep(depth + 1)
@@ -521,6 +534,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test run_file(`$path notes`) == (1, "", "read_outside: the index 5 is outside, the number of elements is 1\n" * origin)
                 path, origin = build("break_provides()")
                 @test run_file(`$path`) == (1, "", "break_provides: `make_mark(Int)` broke its `mark.place < 3`, with mark = Mark(5, [\"far\"])\n" * origin)
+                path, origin = build("throw_mark()")
+                @test run_file(`$path`) == (1, "", "throw_mark: Mark(5, [\"thrown\"])\n" * origin)
                 path, origin = build("fill_stack()")
                 @test run_file(`$path`) == (1, "", "fill_stack: the stack is full\n" * origin)
                 # The region gets the half of the largest size that the limit gives: more than a quarter of the limit, and at most its half.

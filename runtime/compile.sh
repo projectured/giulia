@@ -8,6 +8,7 @@
 # `ExecutableBytes.S` puts the small run process into it. The server calls functions of `giulia` by name, so `giulia` exports its names.
 #
 # The C compiler joins no two operations on floats into one, so a float has the same bits on each processor, as in Julia.
+# Each function keeps its frame pointer, so that `throw` can walk the frames of the run.
 
 set -e
 path=$1
@@ -15,7 +16,7 @@ shift
 folder=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-options="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -ffp-contract=off"
+options="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -ffp-contract=off -fno-omit-frame-pointer"
 
 processes=""
 for source in "$folder"/*.c; do
