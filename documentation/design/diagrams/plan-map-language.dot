@@ -24,12 +24,12 @@ digraph plan_map_language {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P1 [label="Port 1 · the converter\npart 1 of 3 is done\n(part 2 can start now)", group=P];
   W3 [label="Window 3 · the\nmemory of C\n(can start now)", group=W];
+  J2 [label="Operations 2 · brackets and\noperations of a struct\n(can start now)", group=J];
   J3 [label="Operations 3 ·\nkeywords, invoke\n(can start now)"];
+  J4 [label="Operations 4 · two\nkinds of numbers\n(can start now)"];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  J2 [label="Operations 2 · brackets and\noperations of a struct\n(waits for the owner)", group=J];
-  J4 [label="Operations 4 · two\nkinds of numbers\n(waits for the owner)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];

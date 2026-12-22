@@ -28,7 +28,9 @@ Nobody works on these steps, and they wait for no other step:
 | the small merge: `giulia merge alice main --only wrap`, with an origin for each definition | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 2 |
 | a test runs again although it has a kept result, with `giulia test main --again` | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md), step 2 |
 | the memory of C: `unsafe_load`, `unsafe_store!` and `unsafe_string` | [a program opens a window](../../plan/pending/a-program-opens-a-window.md), step 3 |
+| methods of a program for brackets and operations, such as `c[]` and an own `==` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 2 |
 | calls with keywords that select their method when the program runs, and `invoke` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 3 |
+| two kinds of numbers in one operation, such as `1.5 + 1`, and a number that converts at a place with a type | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 

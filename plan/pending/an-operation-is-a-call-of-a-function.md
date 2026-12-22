@@ -1,7 +1,8 @@
 # An operation is a call of a function
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
-> (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). Its seven corrections C1 to C7 wait for the owner. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
+> (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). The owner approved its seven
+> corrections C1 to C7 on the same day, and the rules below have them. Steps 2, 3 and 4 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -58,7 +59,7 @@ All other choices are proposals of the assistant, which the owner approved with 
 |---|---|---|
 | P1 | **A method of an operation needs a type of the program.** At one place or more, it accepts only structs or abstract types of the program (section 4). | A method for each type, as in Julia. One edit can then change what `values[1]` means for an array in the whole program. |
 | P2 | **The language has the methods of Julia for its own types, and a list shows what is missing.** For a pair of types that only Julia accepts, such as `2 * [1, 2]`, the run stops with a message of its own, and not with a `MethodError` (section 6). | A `MethodError`. A `catch` can take it, and the program then goes on in another way than in Julia. |
-| P3 | **An operation without its own method has the fallback of Julia:** `a == b` is `a === b` for two structs, `a != b` is `!(a == b)`, `a > b` is `b < a`, and `a < b` is `isless(a, b)`. | An error at `==` of two structs. The editor needs the fallback, and an edit with an open type can not know it. |
+| P3 | **An operation without its own method has the fallback of Julia:** `a == b` is `a === b` for two structs, `a != b` is `!(a == b)`, `a < b` is `isless(a, b)`, `a > b` is `b < a`, `a <= b` is `(a < b) \| (a == b)`, and `a >= b` is `b <= a` (with correction C4). | An error at `==` of two structs. The editor needs the fallback, and an edit with an open type can not know it. |
 | P4 | **`Bool` and `Char` calculate as in Julia:** `true + 1` is `2`, and `'a' + 1` is `'b'`. | They stay errors. With an open type, the run then stops where Julia goes on. |
 | P5 | **The code that fills in the default values of keywords calls the body of its own method,** and selects nothing (section 7). | It calls the function as any caller does. A method with an open argument then selects a second time, and it can reach another method. |
 | P6 | **A test that asked for the name of a type runs again when the type gets another name** (section 9). | The name in the machine code. A new name then compiles functions again. |
@@ -174,7 +175,7 @@ a value of the program goes to the table with the types in the row. *Test in the
 - **Measure 3 holds:** a keyword costs 0.1 to 1.3 ns more. The limit is 2 ns.
 - **Measure 4 holds:** both calls are the same direct call.
 
-**Seven corrections, proposals of the assistant. The owner did not decide them yet:**
+**Seven corrections, proposals of the assistant, which the owner approved on 2026-12-22.** Sections 4 to 6 have them as rules. The column "Why" speaks about the text before the corrections.
 
 | | Correction | Why |
 |---|---|---|
@@ -195,7 +196,8 @@ a value of the program goes to the table with the types in the row. *Test in the
 | `x[]`, `x[i]`, `x[i, j]` | `getindex(x)`, `getindex(x, i)`, `getindex(x, i, j)` |
 | `x[] = v`, `x[i] = v` | `setindex!(x, v)`, `setindex!(x, v, i)` |
 | `a + b`, `-x`, `a == b`, `a < b`, `!x` and the other operators | the function with the name of the operator |
-| `length(x)`, `push!(x, v)`, `pop!(x)`, `copy(x)`, `div(a, b)`, `sqrt(x)`, `round(x)` and the other functions of the language | the function |
+| `length(x)`, `push!(x, v)`, `pop!(x)`, `copy(x)`, `isless(a, b)`, `div(a, b)`, `sqrt(x)`, `round(x)` and the other functions of the language | the function |
+| `Int(x)`, `Float64(x)` and the other changes of a type | the function with the name of the type |
 
 `===`, `!==`, `isa`, `&&` and `||` stay forms of the language. In Julia, a program can not add a method to them either.
 
@@ -215,6 +217,8 @@ end
 - **A method needs a type of the program (P1).** At one place or more, each type that it accepts is a struct or an abstract type of the program. `Base.length(x::CellTable)` is right.
   `Base.length(x::Any)`, `Base.length(x::Vector{Color})` and `Base.length(x::Union{Nothing,CellTable})` are refused, with a message that says why. In the
   loaded editor, each of the 269 methods of these functions has such a place.
+- **An own method of an operator has one or two arguments,** as the operator (C7). In Julia, `a + b + c` is one call with three arguments. In Giulia it is `(a + b) + c`, and a
+  method of `+` with three arguments is refused.
 - **So a call with only types of the language never changes.** No edit can give `1 + 2` or `values[1]` another method. The compiler asks no question for such a call, the
   record of a test gets no row for it, and its machine code stays as it is today.
 
@@ -224,6 +228,10 @@ call. The compiler copies a small method into its caller, so `c[]` becomes one r
 
 **The fallbacks of Julia (P3)** are methods of the language with the type `Any`. When a program adds `==` for `Color`, the callers that compare two colors
 compile again, as for each new method that wins.
+
+- **The order of two structs** comes from one method of `isless` (C4): `<`, `>`, `<=` and `>=` reach it. Without a method of `isless` or `<`, `a < b` throws the `MethodError` of Julia.
+- **`==` of two arrays** has its own method in the language, for all types of elements (C3). It compares the lengths, and then each pair of elements with `==`. So `[1] == [1.0]` is `true`, and
+  `[Color(1, 2, 3)] == [Color(1, 2, 3)]` calls the own `==` of `Color`. `===` of two arrays still asks if they are the same array.
 
 **Rejected:** a special form for each type that needs brackets. Four plans need brackets on a value that is no array: a dictionary and a scoped value of
 [plan C](the-program-gets-its-memory-back.md), `Ref` of [the window](a-program-opens-a-window.md), and the cells of [plan D](a-field-is-found-by-its-name.md). With this rule,
@@ -267,8 +275,13 @@ with this cost in view.
 | the result of a method with a written type | `return 1` in `function f()::Float64` |
 
 - **A number that does not fit** throws the `InexactError` of Julia, such as `1.5` for a field `Int`. A whole number that a float can not hold exactly gets the nearest float, as in Julia.
+- **A `Bool` and a `Char` convert too,** as in Julia (C5): `true` goes into a `Float64` as `1.0`, `'a'` into an `Int` as `97`, and `1` into a `Bool` as `true`.
 - **A place with `Union{Nothing,Float64}`** converts a number to a `Float64`.
-- **A value of an open type** is tested and then converted. So `sizes[1] = value` with `value::Any` is accepted. A value that is no number throws the `MethodError` of Julia. With exact types, the edit is refused.
+- **A value of an open type** is tested and then converted. So `sizes[1] = value` with `value::Any` is accepted.
+- **A value that Julia converts and Giulia does not** stops the run with the message of P2 (C5), such as a `Vector{Int}` for a field `Vector{Any}`. No `catch` takes this stop. A value that Julia does
+  not convert either, such as a text for an `Int`, throws the `MethodError` of Julia. With exact types, the edit is refused in both cases.
+- **An index of an array** can have each type of whole numbers (C5), such as `items[Int8(1)]`. Each other value of the language, and each struct, throws the `ArgumentError` of Julia (C6), also a `Bool`:
+  `items["a"]`, `items[1.0]`, `items[true]`. An array as the index is on the list of P2. With exact types, the edit is refused.
 - **An argument and a keyword convert nothing,** as in Julia. The type of an argument selects the method, and a keyword of another type throws a `TypeError`.
 
 A variable that gets an `Int` and later a `Float64` stays an error, as today, because it has no written type.
@@ -282,7 +295,7 @@ can fit also has the methods of the language:
 | The value | The method |
 |---|---|
 | a struct of the program | its own method, or the fallback |
-| an array | one method for all arrays. It reads the type of the elements in the description of the array. An element goes into a box when it is no address. |
+| an array | one method for all arrays. It reads the type of the elements in the description of the array. An element goes into a box when it is no address. An index follows the rules of section 5. |
 | two numbers | one method for all numbers, with the table of section 5 |
 | a text, a character, a symbol, `nothing` | the method of the language for this type |
 
@@ -295,7 +308,13 @@ can fit also has the methods of the language:
 - **A function of the language as a value,** as in `map(length, items)`, is then a function as each other. Step 3 of
   [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md) refuses it today.
 
-**The speed.** An addition with open types needs a test of two types, and a box for its result. Step 1 measured where this test must stand: in the code of the slot, and not in the caller (correction C1).
+**The speed.** An addition with open types needs a test of two types, and a box for its result. Step 1 measured two rules:
+
+- **The code of the slot tests for values of the language, before it asks the table of selections** (C1). So `select +(Any, Any)` first tests for two `Int`, then for two other numbers, and asks the table only for a value
+  of the program. The caller tests nothing. P1 makes this right for each program.
+- **A row of the table of selections holds up to four types itself** (C2). A call with more types uses the second array of types, as today. This rule is for each call with open types, and not only for an operation.
+
+**Rejected:** a test for two `Int` in the caller. It saves 1 ns more, but only for two `Int`, and it adds 33 to 64 bytes to each operation.
 
 **The strict rule stays available.** A reader does not see that `a + b` is slow. A method that keeps the restriction `exact_types` of
 [the plan of the restrictions](a-function-keeps-a-set-of-restrictions.md) gets an error at each such operation, because it is a call that selects its method when the program runs.
@@ -407,13 +426,14 @@ The number of steps is fixed. Each step ends with its tests green, the documents
      them are in `*`, `==`, `-`, `+`, `copy`, `getindex` and `length`.
 
   *Done when* this plan has the list and the numbers. **If a limit does not hold, or a method of the editor does not fit a rule, the plan stops for a decision of the owner.**
-- [ ] **Step 2: brackets and operations of a struct, with exact types.** Section 4: the names with `Base.`, the methods in the store, P1 and the fallbacks.
+- [ ] **Step 2: brackets and operations of a struct, with exact types.** Section 4: the names with `Base.`, the methods in the store, P1, the fallbacks, and `==` of two arrays with the same type of elements.
   *Done when* each form of section 4 has a test with a struct that compares with stock Julia, a program without such a method has the machine code of today, and the first two rows of section 10 come from the real server.
 - [ ] **Step 3: keywords and `invoke`.** Sections 7 and 8.
   *Done when* each rule of the two sections has a test that compares with stock Julia, also the ones that throw. *Needs* no more than `main` has.
-- [ ] **Step 4: two kinds of numbers, with exact types.** Section 5, the operations and the places with a type.
+- [ ] **Step 4: two kinds of numbers, with exact types.** Section 5: the operations, the places with a type, the index, and `==` of two arrays with
+  different numbers, such as `[1] == [1.0]`.
   *Done when* each pair of types and each operation gives the bits and the type of stock Julia for 10,000 random pairs of values, with the limits of each type among them. *Needs* no other step.
-- [ ] **Step 5: operations with open types.** Section 6, and a value of an open type that goes into a place with a type.
+- [ ] **Step 5: operations with open types.** Section 6 with the two rules for the speed, and a value of an open type that goes into a place with a type.
   *Done when* the random programs of the language use operations with open types, and 3,000 of them give the result of stock Julia or stop with the message of P2. *Needs* steps 2 and 4. An index of an array of unknown elements
   needs the general code of step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md), and a function of the language as a value needs its step 3.
 - [ ] **Step 6: questions about types.** Section 9.
@@ -435,7 +455,7 @@ the backends of an editor in the methods of a function.
 
 One difference stops the plan until its cause is known.
 
-**The measures.** The limits are proposals of the assistant. Step 1 measured 2 to 4 with a C program in the form of the plan, and they hold with the corrections C1 and C2.
+**The measures.** The limits are proposals of the assistant. Step 1 measured 2 to 4 with a C program that has the rules C1 and C2 of section 6, and they hold.
 
 | | Measure | Limit |
 |---|---|---|
@@ -453,7 +473,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 - **The compiler:** the names of the operations become functions with methods in [Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl) and
   [Selection.gl](../../compiler/Selection.gl). [Keyword.gl](../../compiler/Keyword.gl) gives the entries of a block, and [LlvmOperation.gl](../../compiler/LlvmOperation.gl) the methods of the language for open types.
-- **The run process:** the operations of two numbers and of an array whose types only the run knows, the names of now, and the stop of P2.
+- **The run process:** the table of selections with the types in its rows, the operations of two numbers and of an array whose types only the run knows, the names of now, and the stop of P2.
 - **The record of a test:** the rows `name T` and the rows with a list.
 - **The store:** a method can belong to a function of the language. The seed is made again.
 - **The documents:** [language.md](../../documentation/package/compiler/language.md) gets the forms, and three of its limits go away: a call with keywords, a function of the library that only takes a float, and a value of an open type for the default constructor. Decision 1 gets P2 as an exception: a program can stop where Julia goes on.
@@ -463,7 +483,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 ## 14. Not in this plan
 
 - **`iterate`, `isempty`, `hash`, `isequal`, `string` and each other function of the library.** They are ordinary functions, so a program can add a method already when the library has them (step 5 of plan A).
-- **Methods of `convert`.** The editor has 10, such as one from a number to a `Spacing`. A place with a type converts only numbers. Step 3 of the port needs none of them, and the owner decides about them before the JSON editor.
+- **Methods of `convert`.** The editor has 10, such as one from a number to a `Spacing`. A place with a type converts only a number, a `Bool` and a `Char`. Step 3 of the port needs none of them, and the owner decides about them before the JSON editor.
 - **`x[end]`.** Step 4 of plan A brings it. On a struct it calls `lastindex(x)`, with the rule of section 4.
 - **Arithmetic of arrays,** such as `[1, 2] + [3, 4]`. It comes into the library when a program needs it.
 - **`which`, modules, and the documentation of the Julia program.** These places of the editor get another form in the port.

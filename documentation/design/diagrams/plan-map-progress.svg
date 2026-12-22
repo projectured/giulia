@@ -411,12 +411,12 @@
 </g>
 <!-- Y&#45;&gt;Y1 -->
 <!-- J2 -->
-<g id="node93" class="node">
+<g id="node92" class="node">
 <title>J2</title>
-<path fill="#f7d3e3" stroke="#a83f6f" stroke-width="1.6" d="M372,-1135.2C372,-1135.2 291.6,-1135.2 291.6,-1135.2 285.6,-1135.2 279.6,-1129.2 279.6,-1123.2 279.6,-1123.2 279.6,-1104 279.6,-1104 279.6,-1098 285.6,-1092 291.6,-1092 291.6,-1092 372,-1092 372,-1092 378,-1092 384,-1098 384,-1104 384,-1104 384,-1123.2 384,-1123.2 384,-1129.2 378,-1135.2 372,-1135.2"/>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M372,-1135.2C372,-1135.2 291.6,-1135.2 291.6,-1135.2 285.6,-1135.2 279.6,-1129.2 279.6,-1123.2 279.6,-1123.2 279.6,-1104 279.6,-1104 279.6,-1098 285.6,-1092 291.6,-1092 291.6,-1092 372,-1092 372,-1092 378,-1092 384,-1098 384,-1104 384,-1104 384,-1123.2 384,-1123.2 384,-1129.2 378,-1135.2 372,-1135.2"/>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-1123.22" font-family="Helvetica,sans-Serif" font-size="10.00">2 · brackets and</text>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-1110.47" font-family="Helvetica,sans-Serif" font-size="10.00">operations</text>
-<text xml:space="preserve" text-anchor="middle" x="331.8" y="-1097.72" font-family="Helvetica,sans-Serif" font-size="10.00">(waits for the owner)</text>
+<text xml:space="preserve" text-anchor="middle" x="331.8" y="-1097.72" font-family="Helvetica,sans-Serif" font-size="10.00">(can start now)</text>
 </g>
 <!-- J1&#45;&gt;J2 -->
 <g id="edge51" class="edge">
@@ -1233,32 +1233,32 @@
 <polygon fill="#999999" stroke="#999999" points="505.55,-1011.35 510.55,-1009.6 505.55,-1007.85 505.55,-1011.35"/>
 </g>
 <!-- J3 -->
-<g id="node92" class="node">
+<g id="node93" class="node">
 <title>J3</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M488.4,-1135.2C488.4,-1135.2 408,-1135.2 408,-1135.2 402,-1135.2 396,-1129.2 396,-1123.2 396,-1123.2 396,-1104 396,-1104 396,-1098 402,-1092 408,-1092 408,-1092 488.4,-1092 488.4,-1092 494.4,-1092 500.4,-1098 500.4,-1104 500.4,-1104 500.4,-1123.2 500.4,-1123.2 500.4,-1129.2 494.4,-1135.2 488.4,-1135.2"/>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-1123.22" font-family="Helvetica,sans-Serif" font-size="10.00">3 · keywords,</text>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-1110.47" font-family="Helvetica,sans-Serif" font-size="10.00">invoke</text>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-1097.72" font-family="Helvetica,sans-Serif" font-size="10.00">(can start now)</text>
 </g>
+<!-- J2&#45;&gt;J3 -->
+<g id="edge52" class="edge">
+<title>J2&#45;&gt;J3</title>
+<path fill="none" stroke="#999999" d="M384.64,-1113.6C386.09,-1113.6 387.53,-1113.6 388.98,-1113.6"/>
+<polygon fill="#999999" stroke="#999999" points="388.8,-1115.35 393.8,-1113.6 388.8,-1111.85 388.8,-1115.35"/>
+</g>
 <!-- J4 -->
 <g id="node94" class="node">
 <title>J4</title>
-<path fill="#f7d3e3" stroke="#a83f6f" stroke-width="1.6" d="M604.8,-1135.2C604.8,-1135.2 524.4,-1135.2 524.4,-1135.2 518.4,-1135.2 512.4,-1129.2 512.4,-1123.2 512.4,-1123.2 512.4,-1104 512.4,-1104 512.4,-1098 518.4,-1092 524.4,-1092 524.4,-1092 604.8,-1092 604.8,-1092 610.8,-1092 616.8,-1098 616.8,-1104 616.8,-1104 616.8,-1123.2 616.8,-1123.2 616.8,-1129.2 610.8,-1135.2 604.8,-1135.2"/>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M604.8,-1135.2C604.8,-1135.2 524.4,-1135.2 524.4,-1135.2 518.4,-1135.2 512.4,-1129.2 512.4,-1123.2 512.4,-1123.2 512.4,-1104 512.4,-1104 512.4,-1098 518.4,-1092 524.4,-1092 524.4,-1092 604.8,-1092 604.8,-1092 610.8,-1092 616.8,-1098 616.8,-1104 616.8,-1104 616.8,-1123.2 616.8,-1123.2 616.8,-1129.2 610.8,-1135.2 604.8,-1135.2"/>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-1123.22" font-family="Helvetica,sans-Serif" font-size="10.00">4 · two kinds</text>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-1110.47" font-family="Helvetica,sans-Serif" font-size="10.00">of numbers</text>
-<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1097.72" font-family="Helvetica,sans-Serif" font-size="10.00">(waits for the owner)</text>
+<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1097.72" font-family="Helvetica,sans-Serif" font-size="10.00">(can start now)</text>
 </g>
 <!-- J3&#45;&gt;J4 -->
 <g id="edge53" class="edge">
 <title>J3&#45;&gt;J4</title>
 <path fill="none" stroke="#999999" d="M501.04,-1113.6C502.49,-1113.6 503.93,-1113.6 505.38,-1113.6"/>
 <polygon fill="#999999" stroke="#999999" points="505.2,-1115.35 510.2,-1113.6 505.2,-1111.85 505.2,-1115.35"/>
-</g>
-<!-- J2&#45;&gt;J3 -->
-<g id="edge52" class="edge">
-<title>J2&#45;&gt;J3</title>
-<path fill="none" stroke="#999999" d="M384.64,-1113.6C386.09,-1113.6 387.53,-1113.6 388.98,-1113.6"/>
-<polygon fill="#999999" stroke="#999999" points="388.8,-1115.35 393.8,-1113.6 388.8,-1111.85 388.8,-1115.35"/>
 </g>
 <!-- J5 -->
 <g id="node111" class="node">

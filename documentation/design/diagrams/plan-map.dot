@@ -24,7 +24,7 @@ digraph plan_map {
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n1 of 6 steps\n(step 2 can start now)"];
   S10 [label="Stage 10 · the test results\ngo with a version\n1 of 5 steps\n(step 2 can start now)"];
   W [label="Window, C libraries\n2 of 4 steps\n(step 3 can start now)"];
-  J [label="Operations\n1 of 7 steps\n(step 3 can start now)"];
+  J [label="Operations\n1 of 7 steps\n(steps 2 to 4 can start now)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
