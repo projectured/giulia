@@ -63,22 +63,28 @@
 # Only a function with a `try` keeps its frame pointer, because its handler holds the address of the frame.
 const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\" }\n"
 
-# Why a run ended. `runtime/Machine.c` has the same numbers.
+# Why a run ended. `runtime/Runtime.h` has the same numbers.
+const FAULT_ERROR = 1                        # `error(text)`
 const FAULT_INDEX = 2                        # an index outside of an array: the index, and the address of the array
 const FAULT_DIVISION = 3
 const FAULT_NUMBER = 4                       # the number that does not fit, and 1 when its type has as many bits as the other type
 const FAULT_EMPTY_ARRAY = 5                  # `pop!` of an array without elements
 const FAULT_REQUIRES = 6                     # a `requires` that is false; the first number is the slot of the method and the place of the condition
 const FAULT_PROVIDES = 7                     # a `provides` that is false; the same, and the second number is the value that the method gives
+const FAULT_C_FUNCTION = 9                   # a C function or its library that the system does not have
 const FAULT_FLOAT = 12                       # a float that is not whole or does not fit: its bits as a `Float64`, and two times the place of the
                                              # other type after `FIRST_TYPE`, and 1 more for a `Float32`
 const FAULT_SQRT = 13                        # `sqrt` of a negative number: its bits as a `Float64`, and 1 for a `Float32`
+const FAULT_EXPONENT = 14                    # a negative exponent of a whole number that is not 1 or -1
 const FAULT_CODE_POINT = 15                  # `Char(n)` of a number that is no code point
 const FAULT_CHARACTER = 16                   # the code point of a character whose bytes are not UTF-8: its bits
 const FAULT_TEXT_INDEX = 17                  # an index in the middle of a character of a text: the index, and the address of the text
+const FAULT_SYMBOL = 18                      # the text of a symbol with a byte 0
 const FAULT_DECLARES = 19                    # a broken declaration: the word of the machine, and the address of the name of the function that
                                              # the run called, or the word with the place of the argument that the run changed, and 0
+const FAULT_THROWN = 20                      # an exception that no `catch` took and that no other kind describes: the number of its type
 const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the index, and the address of the text
+const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 # number of a broken declaration, which is the word of the machine, is the slot of the method, and the number of the fact times this number.

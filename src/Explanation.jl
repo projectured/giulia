@@ -79,7 +79,7 @@ function answer_explanation!(server::Server, branch::String, reference::String)
 end
 
 function describe_outcome(checked::CheckedProgram, result::TestResult)
-    result.outcome == stopped && return (; outcome = string(stopped), reason = describe_run_fault(checked, result.fault))
+    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)...)
     result.outcome == crashed && return (; outcome = string(crashed), result.signal)
     return (; outcome = string(result.outcome))
 end
@@ -380,7 +380,7 @@ function describe_run(report::RunReport)
         call = first(report.fault_calls.calls)
         # The report has the callers of the call that differs already.
         common = report.state == 1 ? find_common_call(report) : nothing
-        ended = (; reason = describe_end_of_run(program, report.fault, call), call = describe_call(call), expression = get_expression(program, call),
+        ended = (; describe_stop(program.checked, report.fault, describe_end_of_run(program, report.fault, call))..., call = describe_call(call), expression = get_expression(program, call),
                    describe_callers(program, report.fault_calls, something(common, length(report.fault_calls.calls)))...)
         parts = (; parts..., ended)
     end

@@ -201,11 +201,11 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
         answer = explain_edits("test_count()", TABLE_PROGRAM, replace(TABLE_PROGRAM, "1:length(table.names)" => "0:length(table.names)"))
         reason = "the index 0 is outside, the number of elements is 0"
         @test read_difference(answer) == ("find_place(Table(String[], Int[], \\\"\\\"), \\\"a\\\")", nothing, "0", reason)
-        @test contains(answer, "\"ended\": {\"reason\": \"$reason\", \"call\": \"find_place(Table(String[], Int[], \\\"\\\"), \\\"a\\\")\", \"expression\": \"table.names[index]\"")
+        @test contains(answer, "\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"$reason\", \"call\": \"find_place(Table(String[], Int[], \\\"\\\"), \\\"a\\\")\", \"expression\": \"table.names[index]\"")
         # The call that stops can be another one than the call that differs.
         answer = explain_edits("test_count()", TABLE_PROGRAM, replace(TABLE_PROGRAM, "return 0" => "return 5"))
         @test read_difference(answer)[2:4] == ("result", "0", "5")
-        @test contains(answer, "\"ended\": {\"reason\": \"the index 5 is outside, the number of elements is 0\", \"call\": \"count_name!(")
+        @test contains(answer, "\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"the index 5 is outside, the number of elements is 0\", \"call\": \"count_name!(")
 
         answer = explain_edits("test_half()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "div(number, 2)" => "div(number, 1)"); time_limit = 0.1)
         @test startswith(answer, "{\"test\": \"test_half()\", \"outcome\": \"time_over\", \"passed_in\": 2")
@@ -281,7 +281,7 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
             end
             """
         answer = explain_edits("test_second()", second)
-        @test contains(answer, "\"ended\": {\"reason\": \"the index 2 is outside, the number of elements is 1, in the `requires` `values[place] > 0` " *
+        @test contains(answer, "\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"the index 2 is outside, the number of elements is 1, in the `requires` `values[place] > 0` " *
                                "of `get_second(Vector{Int}, Int)`\", \"call\": \"get_second([50], 2)\", \"expression\": \"values[place]\"")
         # A new name compiles nothing, and the next reason has it.
         with_server() do server

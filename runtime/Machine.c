@@ -77,11 +77,12 @@ static struct {
     int64_t kind, first, second;
 } thrown;
 
-// Whether a fault is an exception in Julia. The others are the limits of the language, and the broken conditions and declarations.
-static bool is_exception(int64_t kind, int64_t second) {
+// Whether a fault is an exception in Julia. The others are the limits of the language, and the broken conditions and declarations. Julia computes the
+// power of a float with each exponent. `get_exception_type` of `compiler/Condition.gl` has the types.
+static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
-    case FAULT_REQUIRES: case FAULT_PROVIDES: case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED: return false;
-    case FAULT_EXPONENT: return !second;            // Julia computes the power of a float with each exponent
+    case FAULT_REQUIRES: case FAULT_PROVIDES: case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
+    case FAULT_FLOAT_EXPONENT: return false;
     default: return true;
     }
 }
@@ -101,7 +102,7 @@ _Noreturn static void jump_to_handler(Machine *machine) {
 // the number of the fact, and its text is the name of the function that the run called, or "" when the run changed an argument.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
-    if (machine->handler && is_exception(kind, second)) {
+    if (machine->handler && is_exception(kind)) {
         thrown.kind = kind;
         thrown.first = first;
         thrown.second = second;
@@ -137,12 +138,10 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         set_fault(sprintf(fault_text, "`sqrt` of the negative number %s", number));
         break;
     }
-    case FAULT_EXPONENT:
-        if (second)
-            set_fault(sprintf(fault_text, "the exponent %" PRId64 " of a float is outside of -4096 to 24576, where Julia computes the power with "
-                              "`log` and `exp`, which the language does not have", first));
-        else
-            set_fault(sprintf(fault_text, "the negative exponent %" PRId64 " of a whole number that is not 1 or -1", first));
+    case FAULT_EXPONENT: set_fault(sprintf(fault_text, "the negative exponent %" PRId64 " of a whole number that is not 1 or -1", first)); break;
+    case FAULT_FLOAT_EXPONENT:
+        set_fault(sprintf(fault_text, "the exponent %" PRId64 " of a float is outside of -4096 to 24576, where Julia computes the power with "
+                          "`log` and `exp`, which the language does not have", first));
         break;
     case FAULT_CODE_POINT: set_fault(sprintf(fault_text, "the code point %" PRId64 " is too large for a character", first)); break;
     case FAULT_CHARACTER: {
@@ -156,13 +155,6 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first));
         break;
     case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
-    case FAULT_KEYWORD: {
-        const Text *name = (const Text *)first;
-        set_fault(snprintf(fault_text, sizeof fault_text, "the call gives no value for the keyword %.*s", (int)name->count, name->bytes));
-        if (fault.size >= (int64_t)sizeof fault_text) fault.size = sizeof fault_text - 1;
-        fault.first = 0;
-        break;
-    }
     case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
@@ -188,7 +180,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         print_open_value(table, (const char *)&first, &printed_value, &size);
         fault.text = printed_value;
         fault.size = (int64_t)size;
-        fault.first = 0;
+        fault.first = *(const int32_t *)((const char *)first - HEADER_SIZE);
         break;
     }
     }
@@ -243,7 +235,7 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         const Text *message = (const Text *)fields[1];
         if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float64")) stop(table, FAULT_SQRT, *(const int64_t *)value, 0);
         if (has_text(message, SQRT_MESSAGE) && has_type_name(table, value, "Float32")) stop(table, FAULT_SQRT, read_bits(*(const float *)value), 1);
-        if (has_type_name(table, value, "Int")) {
+        if (has_type_name(table, value, "Int64")) {
             char exponent_message[EXPONENT_MESSAGE_ROOM];
             write_exponent_message(exponent_message, *(const int64_t *)value);
             if (has_text(message, exponent_message)) stop(table, FAULT_EXPONENT, *(const int64_t *)value, 0);
@@ -253,8 +245,6 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) stop(table, FAULT_SYMBOL, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
         stop(table, FAULT_METHOD, fields[0], 0);
-    } else if (has_type_name(table, exception, "UndefKeywordError")) {
-        stop(table, FAULT_KEYWORD, fields[0], 0);
     } else if (has_type_name(table, exception, "Base.CodePointError{UInt32}")) {
         stop(table, FAULT_CODE_POINT, *(const uint32_t *)exception, 0);
     } else if (has_type_name(table, exception, "Base.InvalidCharError{Char}")) {
@@ -275,12 +265,12 @@ _Noreturn static void throw_exception(char **table, char *exception) {
 static bool is_squared_exponent(int64_t n) { return n >= -4096 && n <= 24576; }
 
 static double raise_float(char **table, double x, int64_t n) {
-    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_EXPONENT, n, 1);
+    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_FLOAT_EXPONENT, n, 0);
     return compute_float_power(x, n);
 }
 
 static float raise_single(char **table, float x, int64_t n) {
-    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_EXPONENT, n, 1);
+    if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_FLOAT_EXPONENT, n, 0);
     return compute_single_power(x, n);
 }
 

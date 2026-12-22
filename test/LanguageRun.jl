@@ -16,10 +16,11 @@ struct CompiledProgram
     caller_offset::Int
 end
 
-"What a call of a function gave. `text` is its result, or why the run ended."
+"What a call of a function gave. `text` is its result, or why the run ended, and `exception` the type of the exception that ended it."
 struct CallResult
     outcome::Giulia.TestOutcome
     text::String
+    exception::String
     used_slots::Set{String}
 end
 
@@ -62,6 +63,8 @@ function find_errors(program)
     return errors
 end
 
+const TEXT_SLOT = Compiler.TYPE_SLOT_START * "String"
+
 # The blocks of code by their texts for LLVM, because many programs have the same functions.
 const CODE_BLOCKS = Dict{String,Vector{UInt8}}()
 make_block(llvm_text) = get!(() -> make_code_block(with_target_machine(machine -> compile_llvm_text(llvm_text, machine))), CODE_BLOCKS, llvm_text)
@@ -82,7 +85,8 @@ function compile_program(text::String; settings...)
             write(file, make_block(llvm_text))
             return offset
         end
-        slots = filter(endswith(')'), get_slots(program))
+        # Each argument is a text, so the run process needs the number of its type.
+        slots = [filter(endswith(')'), get_slots(program)); TEXT_SLOT]
         for slot in slots
             code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
             numbers = [number_slot!(program.names.texts[name]) for name in code.slots]
@@ -102,7 +106,7 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
     write_number(number) = write(request, Int64(number))
     write_text(text) = (write_number(ncodeunits(text)); write(request, text))
     foreach(write_number, (length(program.slot_numbers), length(program.offsets), length(calls), program.caller_offset,
-                           round(Int, 1e6 * time_limit), memory_limit))
+                           round(Int, 1e6 * time_limit), memory_limit, program.slot_numbers[TEXT_SLOT]))
     for (slot, offset) in program.offsets
         write_number(get!(() -> length(program.slot_numbers) + 1, program.slot_numbers, slot))
         write_number(offset)
@@ -127,7 +131,7 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         used_slots = Set(slots[read(answer, Int64)] for _ in 1:read(answer, Int64))
         kind, first, _ = read(answer, Int64), read(answer, Int64), read(answer, Int64)
         text = describe_fault(program, slots, kind, first, String(read(answer, read(answer, Int64))))
-        CallResult(outcome, signal == 0 ? text : "signal $signal", used_slots)
+        CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first), used_slots)
     end
 end
 
@@ -142,26 +146,46 @@ function describe_fault(program::CompiledProgram, slots, kind, first, text)
     return Compiler.describe_method_fault(program.questions, definition, slot, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
 end
 
-"What stock Julia gives for a call, in the form of a `CallResult`: the outcome and the text."
+"""
+The type of the exception that ended a run, as stock Julia names it. In the tests, Julia uses `error` for a fault that is no exception: a broken condition,
+a broken declaration, and `free_address!` of a value that is not fixed.
+"""
+function find_exception_name(program::CompiledProgram, slots, kind, first)
+    kind == 0 && return ""
+    (; names) = program.questions
+    kind == Compiler.FAULT_THROWN && return Compiler.get_julia_type_name(program.questions, Compiler.get_slot_type(names, Compiler.get_number!(names, slots[first])))
+    exception = Compiler.get_exception_name(names, kind, 0)
+    return isempty(exception) ? "ErrorException" : exception
+end
+
+"What stock Julia gives for a call, in the form of a `CallResult`: the outcome, the text and the type of the exception."
 function run_in_julia(program_module::Module, name, argument)
     try
-        return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String
+        return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String, ""
     catch exception
-        exception isa ErrorException && return Giulia.stopped, exception.msg
-        exception isa BoundsError && return Giulia.stopped, "the index "
-        exception isa StringIndexError && return Giulia.stopped, "the byte "
-        exception isa Base.CodePointError && return Giulia.stopped, "the code point "
-        exception isa Base.InvalidCharError && return Giulia.stopped, "the character "
-        exception isa DivideError && return Giulia.stopped, "a division by zero"
-        exception isa InexactError && return Giulia.stopped, "the number "
-        exception isa DomainError && return Giulia.stopped, occursin("sqrt", string(exception.msg)) ? "`sqrt` of the negative number " : "the negative exponent "
-        exception isa ArgumentError && return Giulia.stopped, startswith(exception.msg, "Symbol name") ? "the text of a symbol " : "`pop!`"
-        # The message reads the functions of the program, which are newer than the world of a test set.
-        exception isa MethodError && return Giulia.stopped, occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
-        exception isa StackOverflowError && return Giulia.stack_full, ""
-        # Another exception is a value of the program, and the reason is its print.
-        return Giulia.stopped, repr(exception; context = :module => program_module)
+        exception isa StackOverflowError && return Giulia.stack_full, "", ""
+        type = replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
+        return Giulia.stopped, describe_in_julia(exception, program_module), type
     end
+end
+
+"The start of the reason that the language gives for an exception of stock Julia."
+function describe_in_julia(exception, program_module::Module)
+    exception isa ErrorException && return exception.msg
+    exception isa BoundsError && return "the index "
+    exception isa StringIndexError && return "the byte "
+    exception isa Base.CodePointError && return "the code point "
+    exception isa Base.InvalidCharError && return "the character "
+    exception isa DivideError && return "a division by zero"
+    exception isa InexactError && return "the number "
+    exception isa DomainError && startswith(exception.msg, "sqrt was called") && return "`sqrt` of the negative number "
+    exception isa DomainError && startswith(exception.msg, "Cannot raise") && return "the negative exponent "
+    exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
+    exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
+    # The message reads the functions of the program, which are newer than the world of a test set.
+    exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
+    # Another exception is a value of the program, and the reason is its print.
+    return repr(exception; context = :module => program_module)
 end
 
 "Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler."
@@ -178,8 +202,8 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false)
 end
 
 "Whether a call gives the same as in stock Julia."
-is_same((outcome, text), result::CallResult) =
-    outcome == result.outcome && (outcome == Giulia.passed ? text == result.text : startswith(result.text, text))
+is_same((outcome, text, exception), result::CallResult) =
+    outcome == result.outcome && exception == result.exception && (outcome == Giulia.passed ? text == result.text : startswith(result.text, text))
 
 """
 Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`,

@@ -7,6 +7,13 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
                              "run_throw_in_finally", "run_without_catch", "run_rethrow_after_throw", "run_throw_again", "run_made_error", "run_deep_catch",
                              "run_catch_argument", "run_catch_scopes"]
 
+# The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
+# language yet.
+const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "zero", "point", "bytes",
+                "missing", "library", "error", "none"]
+const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
+const MADE_EXCEPTIONS = ["string index", "divide", "domain", "argument", "keyword", "error"]
+
 # The functions that get an argument, with the arguments. Each other one gets an empty text.
 const LANGUAGE_ARGUMENTS = Dict(
     "fail_index" => ["1", "3", "4", "0", "-1", "9223372036854775807"],
@@ -19,7 +26,10 @@ const LANGUAGE_ARGUMENTS = Dict(
     "fail_type_method" => ["0", "1"],
     "fail_inner_method" => ["0", "1"],
     "fail_hasmethod" => ["0", "1"],
-    (name => ["", "error", "custom", "number"] for name in EXCEPTION_FUNCTIONS)...)
+    (name => ["", "error", "custom", "number"] for name in EXCEPTION_FUNCTIONS)...,
+    (name => [FAULTS; FAULTS_WITH_MISSING_FIELD] for name in ["run_fault", "fail_fault", "fail_fault_again"])...,
+    "fail_caught" => FAULTS,
+    (name => MADE_EXCEPTIONS for name in ["run_made_exception", "fail_made_exception"])...)
 
 "The calls of the functions of the language program that get a text."
 function make_language_calls()
@@ -32,6 +42,17 @@ end
     for copy_limit in (Compiler.COPY_LIMIT, 0)
         @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit) == []
     end
+end
+
+# Three fields of the exceptions of Julia hold a tuple or a function. The print shows what they hold here: the index, the number and the reason.
+@testset "the print of an exception with a field that is not in the language" begin
+    prints = Dict(
+        "index" => "BoundsError([5, 2, 3], 6)", "write" => "BoundsError([5, 2, 3], 0)", "Int8" => "InexactError(:trunc, 304)",
+        "UInt64" => "InexactError(:convert, -1)", "Int32" => "InexactError(:convert, 4294967045)", "half" => "InexactError(:Int64, 4.5)",
+        "single" => "InexactError(:UInt8, 6.5f0)", "method" => "MethodError(\"no method fits the call join_parts(Part, Part) with the types of its values\")")
+    calls = ["fail_caught" => fault for fault in keys(prints)]
+    results = run_calls(compile_program(LANGUAGE_PROGRAM), calls)
+    @test [fault => result.text for ((_, fault), result) in zip(calls, results) if result.text != "Caught($(prints[fault]))"] == []
 end
 
 # Stock Julia gives `false` for two methods without a winner. The rule of the language finds no winner for some pairs where Julia finds one, so
@@ -222,7 +243,7 @@ end
     results = run_calls(compile_program(text), calls)
     program_module = define_in_julia(text)
     # The language has no modules, so its print names no module.
-    expected = [(outcome, replace(reason, "Main.Program." => "")) for (outcome, reason) in (run_in_julia(program_module, call...) for call in calls)]
+    expected = [(outcome, replace(reason, "Main.Program." => ""), exception) for (outcome, reason, exception) in (run_in_julia(program_module, call...) for call in calls)]
     @test all(is_same.(expected, results))
     @test endswith(results[2].text, "with share = Share(Part(3), [\"a\", \"b\"], Part(1))")
 end
@@ -621,7 +642,7 @@ end
         end
         """)
     @test [(result.outcome, result.text) for result in run_calls(program, ["make_symbol" => "ab\0c"])] ==
-          [(Giulia.stopped, "the text of a symbol has the byte 0 at 3")]
+          [(Giulia.stopped, "the text of a symbol has a byte 0")]
 end
 
 @testset "the limits of a run" begin
@@ -1116,7 +1137,8 @@ const C_SOURCE = """
     results = run_calls(compile_program(program), ["run_types" => "d", "fail_library" => "library", "fail_library" => "function"])
     @test issubset(["ccall((:add_small, SMALL))", "ccall((:sum, SMALL))"], results[1].used_slots)
     @test results[2].outcome == results[3].outcome == Giulia.stopped
-    @test startswith(results[2].text, "libnothing.so: cannot open") && contains(results[3].text, "undefined symbol: nothing")
+    @test startswith(results[2].text, "could not load library \"libnothing.so\"\nlibnothing.so: cannot open")
+    @test startswith(results[3].text, "could not load symbol \"nothing\":\n") && endswith(results[3].text, "undefined symbol: nothing")
 
     questions = ask_about(program)
     is_pure(slot) = Compiler.is_c_function_pure(questions, Compiler.get_number!(questions.names, slot))

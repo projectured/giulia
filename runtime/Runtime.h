@@ -175,19 +175,18 @@ typedef struct {
 //   FAULT_FLOAT                                        the bits of the float as a `Float64`, and two times the place of the other type after
 //                                                      `FIRST_TYPE`, and 1 more for a `Float32`
 //   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
-//   FAULT_EXPONENT                                     the exponent, and 1 for the power of a float
+//   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character
 //   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it
-//   FAULT_KEYWORD                                      the address of the symbol of a keyword without a value
 // The fault that a run gives has the number of the elements or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
 // `CONDITION_PLACE_UNIT` is added, and the second number is 0. Else the second number is the address of the name of the function that the run
 // called: a C function, or a function of the language that changes the memory of the run. `FAULT_THROWN` has the address of an exception that no
-// `catch` took, whose print is the reason.
+// `catch` took, whose print is the reason. The fault that a run gives has the number of its type in place of the address.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
-             FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_KEYWORD };
+             FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -292,6 +291,10 @@ int64_t read_number(void);
 Text *read_text(void);
 void write_bytes(int file, const void *bytes, size_t size);
 void *allocate(size_t count, size_t size);
+// An object with its header outside of the region, for a value that a call gets from outside. `type` is the number of its type in the program,
+// which the maker of the request or of the executable gives.
+void *allocate_object(int64_t type, size_t size);
+void free_object(void *object);
 void *reallocate(void *memory, size_t size);
 void *map_memory(size_t size, int protection, int flags);
 _Noreturn void fail(const char *message);

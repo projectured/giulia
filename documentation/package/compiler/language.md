@@ -58,7 +58,8 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | `Nothing` | the type of the value `nothing` |
 | `DataType` | the type of a type, such as the value of `typeof(value)` |
 | `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
-| `ErrorException` | the exception of `error(text)`, with the field `msg::String` |
+| `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
+| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `UndefKeywordError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
 | the name of an abstract type | each value of a struct below it |
 | `Any` | each value |
 | `Union{A,B}` | each value of one of the types |
@@ -126,9 +127,9 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 
 - A throw that no `catch` takes ends the run in both systems. The reason is the text of an `ErrorException`, and the print of another value,
   such as `NotFound("the key")`.
-- An index outside an array, a division by zero, a number that does not fit and a `pop!` of an empty array end the run in both systems. Today
-  they end the run also inside a `try`, while Julia throws an exception that a `catch` can take. Part 2 of step 3 of
-  [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) gives each of them its exception.
+- An index outside an array, a division by zero, a number that does not fit and each other fault of Julia throws the exception of Julia
+  ([below](#the-exceptions-of-the-faults)). Without a `catch` it ends the run in both systems, and the reason is a text of Giulia, such as
+  `the index 4 is outside, the number of elements is 3`.
 - Each block of a `try` is a scope, as a loop is, so a variable that gets its first value inside a `try`, a `catch` or a `finally` has no value
   after the `try`. A `catch exception` with the name of a variable of the function gives the exception to this variable, as in Julia.
 - A throw that leaves a method skips the check of its `provides` and of what it declares to change, because the method gives no result.
@@ -159,6 +160,32 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 - `String(bytes)` empties the array in Julia. So the language accepts only `String(copy(bytes))`.
 - A name has only ASCII letters, digits, `_` and `!`
   ([decision 30](../../design/architecture-decisions.md#30-names-have-only-ascii-letters-and-the-reader-is-our-own)).
+
+
+## The exceptions of the faults
+
+A `catch` takes the same exception as in stock Julia 1.14, with the same type and the same fields:
+
+| Fault | Exception | Fields |
+| --- | --- | --- |
+| an index outside of an array or of a text | `BoundsError` | `a` is the array or the text |
+| an index in the middle of a character | `StringIndexError` | `string`, `index` |
+| a division by zero, and the smallest number divided by -1 | `DivideError` | |
+| a number that does not fit into a type | `InexactError` | `func`: `:convert` when both types have the same number of bits, else `:trunc`, and for a float the name of the type, such as `:Int8` |
+| `sqrt` of a negative number, a negative exponent of a whole number | `DomainError` | `val`, `msg` |
+| `pop!` of an empty array, `Symbol` of a text with a byte 0 | `ArgumentError` | `msg` |
+| `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
+| `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
+| a call that selects its method and finds none, or two without a winner | `MethodError` | |
+| a C function or its library that the system does not have | `ErrorException` | `msg` |
+
+- **Three fields are not in the language yet:** `i` of a `BoundsError` and `args` of an `InexactError` or a `MethodError` are tuples, and `f` of a
+  `MethodError` is a function as a value. The compiler refuses to read them and names the plan that gives them. A program can not make a value of these three
+  types itself. The print of such an exception shows what the field holds now: `BoundsError([5, 2, 3], 6)`, where Julia prints `BoundsError([5, 2, 3], (6,))`.
+- **`UndefKeywordError`** is only for a `throw` of the program. The compiler finds each call that does not give a keyword without a default value.
+- **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, and the exponent of a float outside of -4096 to 24576. A broken
+  condition, a broken declaration and a full stack end the run too, until parts 2 and 3 of step 3 of
+  [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) give them their exceptions.
 
 ## What the compiler says about a text that it rejects
 
@@ -213,7 +240,9 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``a `finally` block runs to its end, so that it does not hide an exception`` | a `return`, `break` or `continue` that leaves the block of a `finally` |
 | ``` `rethrow()` is only in a `catch` block``` | `rethrow()` outside of a `catch` |
 | ``` `rethrow` takes no value; write `throw(exception)` for a new exception``` | `rethrow(value)` |
-| ``ErrorException is a type of the language`` | a definition with the name `Exception` or `ErrorException` |
+| ``ErrorException is a type of the language`` | a definition with the name `Exception` or of an exception type of Julia |
+| ``the field i of BoundsError is not in the language yet, because …`` | a read of a field of an exception that needs a tuple or a function as a value |
+| ``BoundsError takes no values yet: the field i …`` | `BoundsError(…)`, `InexactError(…)` or `MethodError(…)`, whose values need these fields |
 | ``the operators are `+`, `-`, …`` | another operator |
 | ``write a constant as `const NAME = value`, …`` | a constant with a computed value |
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
@@ -245,7 +274,7 @@ Each of them has a plan:
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | tuples, dictionaries, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
-| weak references, the exceptions of the faults of the language, a full stack as an exception, `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
+| weak references, a full stack as an exception, a broken condition as an exception, `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
 [delivery-roadmap.md](../../requirement/delivery-roadmap.md) gives the state of each plan.
 

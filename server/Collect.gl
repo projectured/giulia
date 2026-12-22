@@ -113,6 +113,9 @@ function find_kept_work(store::Store, instances::Vector{Int})
         for signature in list_executable_signatures()
             keep_answer!(work, find_question_answer!(program, ASK_CALLER, get_number!(program.names, signature)))
         end
+        for slot in list_argument_slots(program.names)
+            keep_answer!(work, find_question_answer!(program, ASK_CODE, slot))
+        end
         count = load_things!(bound)
         made_slots = make_number_map()
         waiting = Int[]

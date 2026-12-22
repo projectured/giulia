@@ -897,6 +897,18 @@ call that it leaves. An exception that only one of the two runs has is a differe
     - **What stock Julia 1.14 gives beyond the table above:** `func` of an `InexactError` is `:convert` when both types have the same number of bits, else `:trunc`, and for a
       float the name of the type, such as `:Int8`. An index of a text gives `i` as a number and an index of an array as a tuple. The `val` of a negative exponent is the
       exponent.
+  - **Built on 2026-12-22, without the exception of a broken condition,** which waits for the answer to question 3. What the work found:
+    - **Each fault gives the type, the fields and the texts of stock Julia 1.14.** The language program has 32 faults, in a `catch`, without one and after a `rethrow()`, and
+      each comparison with stock Julia now compares the type of the exception too. The print of an exception with a field that is not ready differs, as planned.
+    - **A text from outside had no type.** The arguments of the command line and those of the tests lie outside of the region, and nothing wrote the number of their type before them. So
+      `isa` and the print of such a text in a place of an open type read a wrong number, and a run could crash. This was also so on main. The build and the tests now give
+      the numbers of the types to the run process, and `collect` keeps the code of these two types.
+    - **No fault gives an `UndefKeywordError`.** The checker refuses each call that can reach a method without its keyword, also a call that selects its method when the program runs.
+      So only a `throw` of the program gives this exception.
+    - **The exponent of a float has a fault kind of its own,** 23, because it is a limit of Giulia, and the kind then says the exception. A thrown value of the kind 20 has the
+      number of its type as the first number.
+    - **The answers name the type in the field `exception`,** in both servers: `test`, `explain` with its `ended`, and `evaluate`. Proposals of the assistant: a limit and a broken
+      condition have no such field, and `giulia run` and an executable write only the reason.
 - [ ] **Part 3: a full stack throws a `StackOverflowError`.** *Done when* a test catches it and goes on, a full stack in a C function ends the run, and the store keeps no
   result of either test.
 - [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.

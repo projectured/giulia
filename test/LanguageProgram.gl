@@ -1605,3 +1605,249 @@ end
 function run_deep_catch(text::String)
     return describe(catch_deep(10, text))
 end
+
+# ---------------------------------------------------------------------------------------------------------- the exceptions of the faults
+
+# A fault of the language throws the exception of Julia. `cause_fault` has each fault, with values that the compiler does not know, and
+# `describe_exception` gives the type and the fields of the exception that a `catch` takes.
+
+struct Caught <: Exception
+    value::Any
+end
+
+abstract type Part end
+struct Wheel <: Part
+    size::Int
+end
+struct Bolt <: Part
+    size::Int
+end
+function join_parts(first::Wheel, second::Bolt)
+    return 1
+end
+function join_parts(first::Bolt, second::Part)
+    return 2
+end
+function join_parts(first::Part, second::Bolt)
+    return 3
+end
+function make_part(size::Int)::Part
+    if size > 0
+        return Wheel(size)
+    end
+    return Bolt(size)
+end
+const FAULT_LIBRARY = "libc.so.6"
+const MISSING_LIBRARY = "libmissing.so"
+
+function cause_fault(text::String)::Any
+    count = ncodeunits(text)
+    numbers = [count, 2, 3]
+    if text == "index"
+        return numbers[count + 1]
+    elseif text == "write"
+        numbers[count - 5] = 1
+    elseif text == "text"
+        return codeunit(text, count + 1)
+    elseif text == "chär"
+        return text[4]
+    elseif text == "character"
+        return text[count + 1]
+    elseif text == "divide"
+        return div(count, count - 6)
+    elseif text == "rem"
+        return rem(count, count - 3)
+    elseif text == "smallest"
+        return div(count - 8 - 9223372036854775807 - 1, count - 9)
+    elseif text == "Int8"
+        return Int8(count + 300)
+    elseif text == "UInt8"
+        return UInt8(count - 6)
+    elseif text == "UInt64"
+        return UInt64(count - 7)
+    elseif text == "UInt32"
+        return UInt32(Int32(count - 7))
+    elseif text == "Int32"
+        return Int32(UInt32(count + 4294967040))
+    elseif text == "wide"
+        return UInt32(Int8(count - 5))
+    elseif text == "half"
+        return Int(Float64(count) + 0.5)
+    elseif text == "single"
+        return UInt8(Float32(count) + 0.5f0)
+    elseif text == "round"
+        return round(Int32, Float64(count) * 1e30)
+    elseif text == "sqrt"
+        return sqrt(Float64(count) - 10.0)
+    elseif text == "root"
+        return sqrt(Float32(count) - 10.0f0)
+    elseif text == "power"
+        return count^(count - 8)
+    elseif text == "empty"
+        empty = Int[]
+        return pop!(empty)
+    elseif text == "zero"
+        bytes = UInt8[]
+        push!(bytes, UInt8(97))
+        push!(bytes, UInt8(count - 4))
+        return Symbol(String(copy(bytes)))
+    elseif text == "point"
+        return Char(count + 2097152)
+    elseif text == "minus"
+        return Char(count - 6)
+    elseif text == "bytes"
+        bytes = UInt8[]
+        push!(bytes, UInt8(255))
+        broken = String(copy(bytes))
+        return Int(broken[1])
+    elseif text == "method"
+        return join_parts(make_part(count), make_part(count))
+    elseif text == "two"
+        return join_parts(make_part(count - 3), make_part(count - 3))
+    elseif text == "missing"
+        return ccall((:missing_function, FAULT_LIBRARY), Int, ())
+    elseif text == "library"
+        return ccall((:other_function, MISSING_LIBRARY), Int, ())
+    elseif text == "error"
+        error("a reason")
+    end
+    return count
+end
+
+function describe_exception(exception::Any)
+    texts = String[]
+    exception isa Exception || return "no exception"
+    if exception isa BoundsError
+        push!(texts, "BoundsError")
+        array = exception.a
+        if array isa Vector{Int}
+            push!(texts, describe(length(array)))
+        elseif array isa String
+            push!(texts, array)
+        end
+    elseif exception isa StringIndexError
+        push!(texts, "StringIndexError")
+        push!(texts, exception.string)
+        push!(texts, describe(exception.index))
+    elseif exception isa DivideError
+        push!(texts, "DivideError")
+    elseif exception isa InexactError
+        push!(texts, "InexactError")
+        exception.func === :trunc && push!(texts, "trunc")
+        exception.func === :convert && push!(texts, "convert")
+        exception.func === :Int64 && push!(texts, "Int64")
+        exception.func === :Int32 && push!(texts, "Int32")
+        exception.func === :UInt8 && push!(texts, "UInt8")
+    elseif exception isa DomainError
+        push!(texts, "DomainError")
+        push!(texts, exception.msg)
+        value = exception.val
+        if value isa Int
+            push!(texts, describe(value))
+        elseif value isa Float64
+            push!(texts, describe(round(Int, value)))
+        elseif value isa Float32
+            push!(texts, "single")
+            push!(texts, describe(round(Int, value)))
+        end
+    elseif exception isa ArgumentError
+        push!(texts, "ArgumentError")
+        push!(texts, exception.msg)
+    elseif exception isa MethodError
+        push!(texts, "MethodError")
+    elseif exception isa UndefKeywordError
+        push!(texts, "UndefKeywordError")
+        exception.var === :factor && push!(texts, "factor")
+    elseif exception isa ErrorException
+        push!(texts, "ErrorException")
+        push!(texts, exception.msg)
+    else
+        push!(texts, "another")
+    end
+    return join_texts(texts, ",")
+end
+
+function run_fault(text::String)
+    try
+        cause_fault(text)
+    catch exception
+        return describe_exception(exception)
+    end
+    return "no fault"
+end
+
+# The fault itself ends the run.
+function fail_fault(text::String)
+    cause_fault(text)
+    return "no fault"
+end
+
+# An exception that a `catch` or a `finally` throws again ends the run with the same reason.
+function fail_fault_again(text::String)
+    try
+        try
+            cause_fault(text)
+        finally
+            text = "after"
+        end
+    catch exception
+        text == "after" || return "no finally"
+        rethrow()
+    end
+    return "no fault"
+end
+
+# The print of an exception, for the types that a program can not name.
+function fail_caught(text::String)
+    try
+        cause_fault(text)
+    catch exception
+        throw(Caught(exception))
+    end
+    return "no fault"
+end
+
+# A program makes the exceptions of Julia itself.
+function make_exception(text::String)::Any
+    if text == "string index"
+        return StringIndexError(text, 3)
+    elseif text == "divide"
+        return DivideError()
+    elseif text == "domain"
+        return DomainError(ncodeunits(text), "the domain")
+    elseif text == "argument"
+        return ArgumentError("the argument")
+    elseif text == "keyword"
+        return UndefKeywordError(:factor)
+    end
+    return ErrorException(text)
+end
+
+function run_made_exception(text::String)
+    try
+        throw(make_exception(text))
+    catch exception
+        return describe_exception(exception)
+    end
+end
+
+function fail_made_exception(text::String)
+    throw(make_exception(text))
+end
+
+# The handler takes the exception of a fault in a function that the `try` calls, and the variables have their last values.
+function run_fault_in_loop(text::String)
+    numbers = [1, 2, 3]
+    total = 0
+    count = 0
+    for index in 1:6
+        try
+            total = total + numbers[index]
+            total = total + div(6, index)
+        catch exception
+            exception isa BoundsError || error("another exception")
+            count = count + 1
+        end
+    end
+    return join_texts([describe(total), describe(count)], ",")
+end

@@ -24,6 +24,11 @@ function list_executable_signatures()
     return ["nothing", "Int", "nothing\nVector{String}", "Int\nVector{String}"]
 end
 
+# The slots of the types of the arguments: a text and an array of texts. The run process makes these values, so each executable with arguments has them.
+function list_argument_slots(names::TextTable)
+    return [get_type_slot(names, NAME_STRING), get_type_slot(names, get_number!(names, "Vector{String}"))]
+end
+
 # The bytes of an executable, and what the answer says about it, or the reason why there is none.
 struct Executable
     bytes::Vector{UInt8}
@@ -97,7 +102,13 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     if result == "Int"
         form = form + FORM_GIVES_NUMBER
     end
-    reached = find_reached_slots(program, [start])
+    starts = [start]
+    if arguments != ""
+        for slot in list_argument_slots(names)
+            push!(starts, slot)
+        end
+    end
+    reached = find_reached_slots(program, starts)
     image = make_code_image(program, reached, [signature], get_general_target(program.store.store))
     if image.fault != ""
         return refuse_executable(image.fault)
@@ -111,9 +122,15 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_type_names!(type_names, show_type_names(bound, make_type_names(program, reached, image.slot_numbers)))
     bytes = read_run_process()
     list_place = length(bytes)
-    code_place = round_to_page(list_place + 9 * 8 + 16 * length(image.numbers) + length(type_names) + ncodeunits(source) + length(conditions))
+    text_type = 0
+    array_type = 0
+    if arguments != ""
+        text_type = image.slot_numbers[2]
+        array_type = image.slot_numbers[3]
+    end
+    code_place = round_to_page(list_place + 11 * 8 + 16 * length(image.numbers) + length(type_names) + ncodeunits(source) + length(conditions))
     for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
-                 length(conditions)]
+                 length(conditions), text_type, array_type]
         append_word!(bytes, word)
     end
     for index in 1:length(image.numbers)

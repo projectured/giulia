@@ -482,8 +482,8 @@ empty array, a broken condition, too much memory, and a missing C function end t
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
 - **Rejected:** a crash by a signal, as in the prototype. It can not be told from a fault of the compiler.
 - **More:** the report of a fault (decision 8) gives the calls that waited when the run ended.
-- **Planned:** each of these reasons becomes an exception, but for full memory (decision 50). Without a `catch`, the run ends as now. `error`
-  is a throw of an `ErrorException` already.
+- **An exception:** each of these reasons is an exception that a `catch` can take, but for full memory and, until question 3 of the plan has an answer, a
+  broken condition ([decision 50](#50-a-fault-is-an-exception)). The answer names its type in the field `exception`.
 - **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl), which compares each such case with stock Julia.
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
@@ -695,8 +695,8 @@ with its type and its first value. Only `with` sets it, for the call inside. A n
 
 ## 50. A fault is an exception
 
-**Built in part** by part 1 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
-`finally`, `throw`, `rethrow()`, and `error` as a throw. The exceptions of the other faults, a full stack and the list of the calls are planned
+**Built in part** by parts 1 and 2 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
+`finally`, `throw`, `rethrow()`, `error` as a throw, and the exceptions of the faults. A full stack as an exception and the list of the calls are planned
 there. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
 full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
 
@@ -707,10 +707,16 @@ full stack. Full memory ends the process. An exception holds the list of the cal
   finds the frames is open until part 4 of step 3.
 - **Rejected, a proposal:** a frame pointer in each function, so that the list can follow the frames. It costs programs without a `try` up to 14 %
   more instructions: Fibonacci 501,497 and 573,139 for one round, BinaryTree 8.07 and 9.04 million.
-- **The types of the exceptions: the owner, 2026-12-20.** The compiler knows `Exception` and `ErrorException`, as it knows `Symbol`, so each
-  program has them and no program can define them.
-- **The reason without a `catch` is a proposal:** the type of the exception gives it: the text of an `ErrorException`, as for `error(text)`,
-  and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first throw.
+- **The types of the exceptions: the owner, 2026-12-20.** The compiler knows `Exception` and the exception types of Julia with their fields, as it knows
+  `Symbol`, so each program has them and no program can define them.
+- **The fields that are not in the language yet: the owner, 2026-12-22.** A fault throws its exception now, and the compiler refuses to read a field that
+  needs a tuple or a function as a value ([language.md](../package/compiler/language.md#the-exceptions-of-the-faults)).
+- **The `catch` makes the exception, a proposal:** a check gives the kind of its fault and two numbers to the machine, and the code of the `catch` asks the machine
+  for the value. So a check costs what it costs without exceptions, and only a function with a `try` needs the types. **Rejected:** each check
+  makes the value, which puts the types into the code of each function with an index.
+- **The reason without a `catch` is a proposal:** the type of the exception and its fields give it: the text of an `ErrorException`, as for `error(text)`,
+  the reason of the fault for an exception of a fault, and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first
+  throw. The answer of a run that stopped names the type in the field `exception`. `giulia run` and an executable write only the reason.
 - **The declarations of a method are a proposal:** a `catch` and a `finally` make the declarations active that were active at the start of
   their `try` (decisions 122 and 123). A method that a throw leaves gets no check of what it declares to change, as it gets none of its
   `provides`, because it gives no result. So a method that changes a kept argument and then throws breaks its `reads_only`, and the run does

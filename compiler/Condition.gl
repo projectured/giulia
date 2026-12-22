@@ -199,6 +199,50 @@ function has_fault_method(kind::Int)
     return is_condition_fault(kind) || kind == FAULT_DECLARES
 end
 
+# Whether the first number of a fault names a slot: that of a method, or that of the type of an exception.
+function has_fault_slot(kind::Int)
+    return has_fault_method(kind) || kind == FAULT_THROWN
+end
+
+# The type of the exception that Julia throws for a kind of fault, or 0 for a fault that is no exception: a limit of the language, and a broken
+# condition or declaration. `is_exception` of `runtime/Machine.c` has the same kinds. An exception of the kind `FAULT_THROWN` has its type in its slot.
+function get_exception_type(kind::Int)
+    if kind == FAULT_ERROR || kind == FAULT_C_FUNCTION
+        return NAME_ERROR_EXCEPTION
+    elseif kind == FAULT_INDEX || kind == FAULT_TEXT_BOUNDS
+        return NAME_BOUNDS_ERROR
+    elseif kind == FAULT_TEXT_INDEX
+        return NAME_STRING_INDEX_ERROR
+    elseif kind == FAULT_DIVISION
+        return NAME_DIVIDE_ERROR
+    elseif kind == FAULT_NUMBER || kind == FAULT_FLOAT
+        return NAME_INEXACT_ERROR
+    elseif kind == FAULT_SQRT || kind == FAULT_EXPONENT
+        return NAME_DOMAIN_ERROR
+    elseif kind == FAULT_EMPTY_ARRAY || kind == FAULT_SYMBOL
+        return NAME_ARGUMENT_ERROR
+    elseif kind == FAULT_CODE_POINT
+        return NAME_CODE_POINT_ERROR
+    elseif kind == FAULT_CHARACTER
+        return NAME_INVALID_CHAR_ERROR
+    elseif kind == FAULT_METHOD
+        return NAME_METHOD_ERROR
+    end
+    return 0
+end
+
+# The name of the type of the exception that ended a run, or "" for a fault that is no exception. `slot` is the slot of the fault.
+function get_exception_name(names::TextTable, kind::Int, slot::Int)
+    type = get_exception_type(kind)
+    if kind == FAULT_THROWN
+        type = get_slot_type(names, slot)
+    end
+    if type == 0
+        return ""
+    end
+    return get_text(names, type)
+end
+
 # The reason of a fault that names a method, from the data of the fault: the kind, the place, and the text. `definition` is the text of the
 # method, and `method` its name as the reason shows it.
 function describe_method_fault(program::Program, definition::String, method::String, kind::Int, place::Int, text::String)
