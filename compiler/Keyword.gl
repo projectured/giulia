@@ -183,7 +183,7 @@ end
 function compute_keyword_result_type(program::Program, slot::Int)
     names = program.names
     call = get_positional_slot(names, slot)
-    if ask_tree(program, call).kind != NODE_FUNCTION
+    if ask_tree_kind(program, call) != NODE_FUNCTION
         return NO_FUNCTION
     end
     method = find_keyword_method(program, call)

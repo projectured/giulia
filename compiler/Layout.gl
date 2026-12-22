@@ -98,7 +98,7 @@ function add_field_type!(program::Program, layout::Layout, field::Node, type::In
     if is_plain_or_address(names, type) || is_open_type(program, type) || is_vector_type(names, type)
         layout.has_data = layout.has_data || type != NAME_NOTHING_TYPE
         return ask_llvm_type(program, type)
-    elseif ask_tree(program, type).kind == NODE_MUTABLE_STRUCT
+    elseif ask_tree_kind(program, type) == NODE_MUTABLE_STRUCT
         layout.has_data = true
         return "ptr"
     end
@@ -259,7 +259,7 @@ function has_layout(program::Program, name::Int)
         return false
     end
     text = ask(program, ASK_LAYOUT, name)
-    return text != "" && !read_layout(program, text).is_abstract
+    return text != "" && !read_layout_start!(TextReader(text, 1), program).is_abstract
 end
 
 # The layout of a struct that exists, or of the type of a function.
@@ -277,6 +277,17 @@ end
 
 # Read a layout from the place of a reader on.
 function read_layout_part!(reader::TextReader, program::Program)
+    layout = read_layout_start!(reader, program)
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(layout.field_names, read_name_field!(reader, program))
+        push!(layout.field_types, read_name_field!(reader, program))
+    end
+    return layout
+end
+
+# Read the parts of a layout before its fields.
+function read_layout_start!(reader::TextReader, program::Program)
     layout = make_layout(false)
     read_errors!(reader, layout.error_nodes, layout.error_messages)
     layout.obstacle = read_name_field!(reader, program)
@@ -284,11 +295,6 @@ function read_layout_part!(reader::TextReader, program::Program)
     layout.fields_type = read_field!(reader)
     layout.has_data = read_number_field!(reader) == 1
     layout.is_abstract = read_number_field!(reader) == 1
-    count = read_number_field!(reader)
-    for index in 1:count
-        push!(layout.field_names, read_name_field!(reader, program))
-        push!(layout.field_types, read_name_field!(reader, program))
-    end
     return layout
 end
 

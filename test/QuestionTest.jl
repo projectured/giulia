@@ -1728,3 +1728,29 @@ end
     program.needed = 0
     program.circle = Int[]
 end
+
+@testset "the kind and the supertype of a definition are the ones of its whole tree" begin
+    program = ask_about("""
+        const LIMIT = 10
+        abstract type Shape end
+        abstract type Round <: Shape end
+        struct Circle <: Round
+            size::Int
+        end
+        mutable struct Counter
+            count::Int
+        end
+        struct Empty end
+        function count_up!(counter::Counter)
+            counter.count = counter.count + LIMIT
+            return Circle(counter.count)
+        end
+        """)
+    slots = Compiler.get_number!.(Ref(program.names), ["LIMIT", "Shape", "Round", "Circle", "Counter", "Empty", "count_up!(Counter)", "Missing"])
+    trees = Compiler.ask_tree.(Ref(program), slots)
+    @test Compiler.ask_tree_kind.(Ref(program), slots) == [tree.kind for tree in trees]
+    @test Compiler.ask_supertype.(Ref(program), slots) == Compiler.get_supertype.(trees)
+    @test allunique(Compiler.ask_tree_kind.(Ref(program), slots[[1, 2, 4, 5, 7, 8]]))
+    @test program.names.texts[Compiler.ask_supertype.(Ref(program), slots[2:5])] == ["Any", "Shape", "Round", "Any"]
+    @test Compiler.has_layout.(Ref(program), slots) == [false, false, false, true, true, true, false, false]
+end
