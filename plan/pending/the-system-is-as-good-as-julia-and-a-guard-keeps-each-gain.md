@@ -214,6 +214,7 @@ A round removes one cost. It has the same parts each time:
 |---|---|---|---|---|
 | 1, 2026-12-22 | the size of a file that only gives a number | 151,643 bytes | 114,779 bytes | the text of an operator stands in its entry of the table |
 | 2, 2026-12-23 | instructions of a round of `Shapes` and `GrownArray` | 117,379 and 1,503,297 | 26,175 and 662,054 | on the branch `measures`, section 21 |
+| 3, 2026-12-23 | memory of `Shapes`, `GrownArray`, `TextWork` and `BinaryTree` | 266 to 268 MB | 66, 67, 66 and 102 MB | on the branch `measures`, section 22 |
 
 **Round 1** came early, because the report of the searches (18.4) made each executable 8,536 bytes larger: two segments of the file were almost full,
 and each took one more page. The table `operators` had a pointer to the text of each of its 1,318 operators, and each pointer needs 24 bytes in
@@ -1093,3 +1094,61 @@ The time in turns with stock Julia: `Shapes` 5.42 to 1.77 µs, and Julia needs 1
   program, and `questions` compares the kept answers of both.
 - **Test files:** LanguageTest, QuestionTest, BuildTest, NewServerTest, InstanceTest, ProgramRunTest, ExplanationTest, TestRunTest, SeedTest, OperationServerTest, MeasureProgramTest, NamesTest and
   DocumentationTest pass. The complete run waits for the land.
+
+## 22. Round 3: the limit of the search follows the live values
+
+Built on 2026-12-23, after the same word of the owner. [Decision 162](../../documentation/design/architecture-decisions.md#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb)
+has the rule and the alternatives.
+
+### 22.1 What the work found
+
+The rule of section 20 was not enough: a search after 32 times the live bytes, from 64 MB to 256 MB. It needs the live bytes of the last search, and before the first search nobody knows them. A run of the
+compiler that takes 64 to 256 MB then has a search that it did not have, at a time when almost all of its memory lives. The table has the instructions against the records of `main`. The direct calls of
+section 21 are in each column.
+
+| Row | First search at 256 MB | At 128 MB | At 64 MB | At 64 and 128 MB, each gives up | **At 64 MB, gives up** |
+|---|---|---|---|---|---|
+| a build without an edit | +2.4 % | +9.3 % | +4.1 % | +5.9 % | **+2.5 %** |
+| a build after an edit of one function | +2.1 % | +8.8 % | +3.3 % | +5.7 % | **+2.2 %** |
+| the compiler as a file compiles its source | +1.4 % | +2.8 % | +2.5 % | +2.0 % | **+1.7 %** |
+
+So the first search gives up when more than 2 MB live. A bound of 1 MB costs the same, and with 0.5 MB `BinaryTree` keeps its 268 MB.
+
+### 22.2 The numbers
+
+The complete exact run with both rounds, against the records of `main`:
+
+| Row | Before | After | Change |
+|---|---|---|---|
+| memory of the work of `Shapes`, `GrownArray`, `TextWork` | 266 to 267 MB | 66 to 67 MB | 75 % less |
+| memory of the work of `BinaryTree` | 268 MB | 102 MB | 62 % less |
+| `BinaryTree`, instructions of a round | 8.07 million | 8.22 million | 1.9 % more |
+| `GrownArray`, instructions of a round | 1,503,297 | 669,762 | 55 % fewer |
+| `Shapes`, instructions of a round | 117,379 | 26,276 | 78 % fewer |
+| **a build without an edit** | 625.5 million | 641.2 million | **2.5 % more** |
+| **a build after an edit of one function** | 705.5 million | 721.7 million | **2.3 % more** |
+| the size of the compiler as a file | 1,138,657 bytes | 1,158,945 bytes | 1.8 % more |
+| the compiler as a file compiles its source | 8,358 million | 8,491 million | 1.6 % more |
+| an edit of 100 definitions by code | 1,268 million | 1,282 million | 1.1 % more |
+| the edits of an agent, five rows | | | 0.4 to 0.8 % more |
+
+Two rows are above the 2 % that one land can lose without a question. The memory limit has 0.2 % of it, and the direct calls the rest. These rows also move with each change of the text of the server,
+also of code that a build does not run: with the old text of `Collect.gl`, a build without an edit needed 644.3 million, and with the new one 641.2 million.
+
+The time in turns with stock Julia, the least of 3 runs: `Shapes` 6.3 to 1.9 µs with Julia at 1.7 µs, `GrownArray` 124 to 65 µs with Julia at 45 µs, `TextWork` 30 to 31 µs with Julia at 108 µs. For
+`BinaryTree`, 4 runs in turns gave 922 ms before and 952 ms after as the least time, with 27 % fewer page faults. It has 25 searches in place of 6, and the longest one needs 4.0 ms in place of 7.1 ms.
+
+**The checks:** BuildTest, LanguageTest, InstanceTest, HolderTest, ProgramRunTest, QuestionTest, SelfCompileTest, NamesTest and DocumentationTest pass. The random comparisons `memory` with 12 rounds,
+`language` with 12, `executables` with 6, `instances` with 6 and `store` with 4 give no difference. The four programs give the same number with the old and the new executable.
+
+### 22.3 A row that is not exact
+
+"from an edit of an older program to its results, 1 edits by others, instructions" has two values: 427.6 million and 464 million, which is 9 % more. All five samples of one run have the same one. Both came
+with a first search after 256 MB and with one after 64 MB: 427.6 in 7 runs, and 464 in 6 runs of this evening. So `exact` can stop a branch that changed nothing. The cause is not known. The row with 20 edits by others had
+the smaller value in each run.
+
+### 22.4 What is missing: a profile with names
+
+The work of this evening needed three questions that no tool of the project answers: which part of a search costs the time, why a build needs 0.5 % more after a change of code that it does not run, and what the two states of 22.3 do differently.
+`perf` takes samples of the server and of an executable, but it shows only addresses, and the code has no frame pointers, so it can not follow the calls. The owner asked for the tools in the same evening.
+**A proposal, not decided:** a command that builds the server or a program with frame pointers, takes samples of a request or of a run, and names each sample with its function and its callers.

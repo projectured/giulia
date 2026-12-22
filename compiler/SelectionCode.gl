@@ -386,18 +386,11 @@ function write_direct_caller(checker::FunctionChecker, method::Int)
     if !can_have_call(checker, get_slot_types(checker.program.names, method), method_result)
         return ""
     end
-    result = get_result_type(checker, method_result)
-    number = combine_texts(["\$", make_number_text(add_slot!(checker, method))])
     llvm_types = String[]
     for type in get_slot_types(checker.program.names, method)
         push!(llvm_types, get_llvm_type!(checker, type))
     end
-    call = UInt8[]
-    append_text!(call, combine_texts([result, " %f(ptr %table"]))
-    append_arguments!(call, llvm_types)
-    append_text!(call, ")")
-    entry = combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", number, "\n  %f = load ptr, ptr %e\n"])
-    return write_caller_function(result, number, llvm_types, entry, make_text(call))
+    return write_method_caller(get_result_type(checker, method_result), make_number_text(add_slot!(checker, method)), llvm_types)
 end
 
 # Tell the machine the end of the call, in traced code.
@@ -460,14 +453,19 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
         end
         add_line!(writer, ["ret ", entry_result, " ", value])
     end
+    callers = [write_method_caller(method_result, target, llvm_types)]
+    return write_slot_module(program, slot, checker, writer, entry_result, pointers, callers, is_traced)
+end
+
+# The code that calls a method through the program table. `target` is the number of its slot in the text.
+function write_method_caller(result::String, target::String, llvm_types::Vector{String})
     number = combine_texts(["\$", target])
     entry = combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", number, "\n  %f = load ptr, ptr %e\n"])
-    method_call = UInt8[]
-    append_text!(method_call, combine_texts([method_result, " %f(ptr %table"]))
-    append_arguments!(method_call, llvm_types)
-    append_text!(method_call, ")")
-    callers = [write_caller_function(method_result, number, llvm_types, entry, make_text(method_call))]
-    return write_slot_module(program, slot, checker, writer, entry_result, pointers, callers, is_traced)
+    call = UInt8[]
+    append_text!(call, combine_texts([result, " %f(ptr %table"]))
+    append_arguments!(call, llvm_types)
+    append_text!(call, ")")
+    return write_caller_function(result, number, llvm_types, entry, make_text(call))
 end
 
 # The text of the code of a slot, with a copy of each small function that it calls, a caller of each other one, and the helpers. `callers`
