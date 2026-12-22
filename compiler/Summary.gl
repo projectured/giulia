@@ -1013,18 +1013,26 @@ end
 
 # Whether each type of a list is one of the types of another list or under one of them.
 function is_each_type_under(program::Program, types::Vector{String}, others::Vector{String})
+    numbers = Int[]
+    for other in others
+        push!(numbers, get_number!(program.names, other))
+    end
     for type in types
-        is_under = false
-        for other in others
-            if type == other || is_subtype(program, get_number!(program.names, type), get_number!(program.names, other))
-                is_under = true
-            end
-        end
-        if !is_under
+        if !is_under_one_of(program, get_number!(program.names, type), numbers)
             return false
         end
     end
     return true
+end
+
+# Whether a type is one of some types or under one of them.
+function is_under_one_of(program::Program, type::Int, others::Vector{Int})
+    for other in others
+        if is_subtype(program, type, other)
+            return true
+        end
+    end
+    return false
 end
 
 # The value of a fact that is a no when a step shows it, with its cause. A no is stronger than a call about which nothing is known. A declaration
@@ -2116,7 +2124,7 @@ function is_declaration_place(place::Int)
     if fact == FACT_ENDS
         return place > DECLARATION_ARGUMENT_UNIT
     end
-    return place >= 1 && (fact == FACT_READS_ONLY || place == FACT_NO_OUTSIDE_EFFECT || place == FACT_SAME_RESULT)
+    return place >= 1 && (fact == FACT_READS_ONLY || place == FACT_NO_OUTSIDE_EFFECT || place == FACT_SAME_RESULT || place == FACT_THROWS_NOTHING)
 end
 
 # The place of a broken measure. `kind` is `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`. `loop` is the place of the loop among those with a measure in
@@ -2150,7 +2158,7 @@ function describe_broken_measure(definition::String, tree::Node, method::String,
 end
 
 # The reason of a run that broke the declaration of a method, from the data of its fault: the place of the declaration, and the name of the
-# function that the run called, or "" for a run that changed an argument. `definition` is the text of the method, and `method` its name as the
+# function that the run called or of the type of the exception that left the method, or "" for a run that changed an argument. `definition` is the text of the method, and `method` its name as the
 # reason shows it. A method without the statement `no_outside_effect` is a test. Without an argument and without the name of a function, the
 # reason ends before this name, and an executable adds the name.
 function describe_broken_declaration(program::Program, definition::String, method::String, place::Int, function_name::String)
@@ -2168,6 +2176,15 @@ function describe_broken_declaration(program::Program, definition::String, metho
         reason = combine_texts([reason, ", and its run called the C function"])
     elseif fact == FACT_SAME_RESULT
         reason = combine_texts(["`", method, "` declares `", SAME_RESULT_WORD, "`, and its run called the function"])
+    elseif fact == FACT_THROWS_NOTHING
+        words = [THROWS_NOTHING_WORD]
+        if find_declared_value(program.names, tree.children[3], fact) == FACT_NO
+            words = [THROWS_WORD]
+        end
+        for type in list_declared_exceptions(program.names, tree.children[3])
+            push!(words, get_text(program.names, type))
+        end
+        reason = combine_texts(["`", method, "` declares `", join_texts(words, ", "), "`, and its run threw"])
     else
         word = READS_ONLY_WORD
         if find_declared_value(program.names, tree.children[3], fact) == FACT_NO

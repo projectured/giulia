@@ -79,6 +79,9 @@ mutable struct LlvmWriter
     measure_record::String                   # when the run checks the measure of the method: the address of its record in the frame, else ""
     measure_address::String                  # the address of the word of the machine for the measures of the group of the method
     outer_measure::String                    # and the value that the word had at the start of the method
+    throws_record::String                    # when the run checks which exceptions leave the method: the address of its record in the frame, else ""
+    throws_address::String                   # when the body runs: the address of the word of the machine for these records, else ""
+    outer_throws::String                     # and the value that the word had at the start of the body
 end
 
 function make_writes_check()
@@ -87,7 +90,7 @@ end
 
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
     writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", false, false, "", "",
-                        make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "")
+                        make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "", "", "", "")
     arguments = checker.tree.children[1].children
     append_text!(writer.bytes, "{\nstart:\n")
     if is_traced
@@ -100,6 +103,9 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     if has_active_measure(checker.program, checker.tree)
         # The record lies in the start block, so the frame has it one time.
         writer.measure_record = add_value!(writer, ["alloca ", MEASURE_RECORD_TYPE])
+    end
+    if has_active_throws(checker.program, checker.tree)
+        writer.throws_record = add_value!(writer, ["alloca ", THROWS_RECORD_TYPE])
     end
     write_loop_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
@@ -114,6 +120,7 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     write_writes_start!(writer)
     write_measure_start!(writer)
     write_conditions!(writer, checker.tree.children[3])
+    write_throws_start!(writer)
     if write_statements!(writer, checker.tree.children[3])
         write_end!(writer, NAME_NOTHING, "")
     end
@@ -150,7 +157,7 @@ end
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
     writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false, false, "", "",
-                        make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "")
+                        make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "", "", "", "")
     append_text!(writer.bytes, "{\nstart:\n")
     write_variable_memory!(writer)
     for index in 1:length(layout.results)
@@ -329,6 +336,9 @@ function write_end!(writer::LlvmWriter, type::Int, value::String)
     if writer.measure_address != ""
         add_line!(writer, ["store ptr ", writer.outer_measure, ", ptr ", writer.measure_address])
     end
+    if writer.throws_address != ""
+        add_line!(writer, ["store ptr ", writer.outer_throws, ", ptr ", writer.throws_address])
+    end
     has_value = has_data(writer.checker, type)
     if writer.is_traced
         if has_value
@@ -453,6 +463,63 @@ function write_measure_start!(writer::LlvmWriter)
     outer_place = add_value!(writer, ["getelementptr ", MEASURE_RECORD_TYPE, ", ptr ", writer.measure_record, ", i32 0, i32 2"])
     add_line!(writer, ["store ptr ", writer.outer_measure, ", ptr ", outer_place])
     add_line!(writer, ["store ptr ", writer.measure_record, ", ptr ", writer.measure_address])
+end
+
+# Whether the run checks which exceptions leave the method of a tree: at the safety level 2, for a method that declares `throws_nothing` or
+# `throws`. Each exception can leave a method that declares `throws, Any`. The answer comes from the text of the method, as that of
+# `find_active_declaration`.
+function has_active_throws(program::Program, tree::Node)
+    requires(tree.kind == NODE_FUNCTION)
+    body = tree.children[3]
+    return find_declared_value(program.names, body, FACT_THROWS_NOTHING) != 0 && get_safety_level(program) == 2 &&
+           !has_number(list_declared_exceptions(program.names, body), NAME_ANY)
+end
+
+# Tell the run which exceptions can leave the method, after its measure and each `requires`, whose exceptions are a fault of the caller. The method
+# has a record in its frame: the address of a constant with its declaration, and the address of the record before it. Each end of the function
+# writes back the value that the word of the machine had. The machine reads the records only when something throws.
+function write_throws_start!(writer::LlvmWriter)
+    if writer.throws_record == ""
+        return
+    end
+    write_throws_declaration!(writer)
+    writer.throws_address = get_machine_entry!(writer, ACTIVE_THROWS_PLACE)
+    writer.outer_throws = add_value!(writer, ["load ptr, ptr ", writer.throws_address])
+    add_line!(writer, ["store ptr @t\$0, ptr ", writer.throws_record])
+    outer_place = add_value!(writer, ["getelementptr ", THROWS_RECORD_TYPE, ", ptr ", writer.throws_record, ", i32 0, i32 1"])
+    add_line!(writer, ["store ptr ", writer.outer_throws, ", ptr ", outer_place])
+    add_line!(writer, ["store ptr ", writer.throws_record, ", ptr ", writer.throws_address])
+end
+
+# The constant with the declaration of the method, `ThrowsDeclaration` of `runtime/Runtime.h`: the slot, a bit for each kind of fault whose exception
+# can leave the method, and the numbers of the declared types. A declaration says nothing about a full stack, so its bit is always there.
+function write_throws_declaration!(writer::LlvmWriter)
+    checker = writer.checker
+    program = checker.program
+    types = Int[]
+    for type in list_declared_exceptions(program.names, checker.tree.children[3])
+        if is_union_type(program.names, type)
+            for member in get_member_types(program.names, type)
+                push!(types, member)
+            end
+        else
+            push!(types, type)
+        end
+    end
+    kinds = 0
+    for kind in 1:FAULT_KIND_COUNT
+        exception = get_exception_type(kind)
+        if kind == FAULT_STACK || exception != 0 && is_under_one_of(program, exception, types)
+            kinds = kinds + (1 << kind)
+        end
+    end
+    numbers = String[]
+    for type in types
+        push!(numbers, combine_texts(["i64 ", get_type_number!(writer, type)]))
+    end
+    list_type = combine_texts(["[", make_number_text(length(numbers)), " x i64]"])
+    append_text!(writer.constants, combine_texts(["@t\$0 = private unnamed_addr constant { i64, i64, i64, ", list_type, " } { i64 \$0, i64 ",
+        make_number_text(kinds), ", i64 ", make_number_text(length(numbers)), ", ", list_type, " [", join_texts(numbers, ", "), "] }, align 8\n"]))
 end
 
 # The loops whose measure the run checks: at the safety level 2, each loop with a measure.

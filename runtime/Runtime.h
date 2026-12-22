@@ -111,6 +111,20 @@ typedef struct MeasureRecord {
     const struct MeasureRecord *outer;  // the record of the group before it
 } MeasureRecord;
 
+// Which exceptions can leave a method that declares `throws_nothing` or `throws`: a constant of its code.
+typedef struct {
+    int64_t slot;
+    int64_t kinds;                      // for each kind of fault whose exception can leave the method, the bit with the number of the kind
+    int64_t count;
+    int64_t types[];                    // the numbers of the declared types; a type stands for each type under it
+} ThrowsDeclaration;
+
+// The record of a call of such a method, in the frame of the call. `compiler/LlvmHelper.gl` has the same type.
+typedef struct ThrowsRecord {
+    const ThrowsDeclaration *declaration;
+    const struct ThrowsRecord *outer;   // the record of the call before it
+} ThrowsRecord;
+
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
@@ -177,6 +191,10 @@ typedef struct {
     // its frame. The code writes the address of its record at its start, after the check of the measure, and writes the old value back at its
     // end. An exception that leaves the call takes the record away.
     const MeasureRecord *active_measures[MEASURE_GROUP_COUNT];
+    // The record of the newest call that did not end yet of a method that declares which exceptions can leave it, or 0. At the safety level 2,
+    // the code of such a method writes the address of its record after the check of each `requires`, and writes the old value back at its end.
+    // An exception that leaves the call takes the record away, and ends the run when the declaration does not name its type.
+    const ThrowsRecord *active_throws;
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -198,7 +216,8 @@ typedef struct {
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
 // `CONDITION_PLACE_UNIT` is added, and the second number is 0. Else the second number is the address of the name of the function that the run
-// called: a C function, or a function of the language that changes the memory of the run. `FAULT_THROWN` has the address of an exception that no
+// called: a C function, or a function of the language that changes the memory of the run. For a method that an exception left which its
+// declaration does not name, the second number is the address of the name of the type of the exception. `FAULT_THROWN` has the address of an exception that no
 // `catch` took, whose print is the reason. The fault that a run gives has the number of its type in place of the address.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
@@ -210,8 +229,8 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
 // `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
 enum { DECLARATION_ARGUMENT_UNIT = 256 };
-// The number of the fact that a method gives the same result each time, as in `compiler/Summary.gl`.
-enum { FACT_SAME_RESULT = 4 };
+// The numbers of the facts that a method gives the same result each time and that no exception leaves it, as in `compiler/Summary.gl`.
+enum { FACT_SAME_RESULT = 4, FACT_THROWS_NOTHING = 5 };
 
 // Why the last run ended, as data: the kind of the fault, two numbers, and a text. The text is that of `error`, the value of a broken `provides`,
 // or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.

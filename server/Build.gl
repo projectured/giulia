@@ -153,7 +153,7 @@ end
 
 # The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the number
 # of each slot in the table of the executable, which the first number of a broken condition and of a broken declaration holds. The reason of a
-# declaration that a call of a function breaks ends before the name of this function, which the run gives. A method that declares what it
+# declaration that a call of a function or an exception breaks ends before the name of this function or of this type, which the run gives. A method that declares what it
 # changes has one reason more for each of its arguments, for a run that changed this argument.
 function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numbers::Vector{Int})
     program = bound.program
@@ -168,10 +168,17 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         if tree.kind == NODE_FUNCTION
             fact = find_active_declaration(program, slot, tree)
         end
+        active = Int[]
         if fact != 0
+            push!(active, fact)
+        end
+        if tree.kind == NODE_FUNCTION && has_active_throws(program, tree)
+            push!(active, FACT_THROWS_NOTHING)
+        end
+        for declared in active
             definition = show_definition(bound, find_slot_thing(bound, method))
-            reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), fact, ""))
-            for word in [FAULT_DECLARES, slot_numbers[index] + fact * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
+            reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), declared, ""))
+            for word in [FAULT_DECLARES, slot_numbers[index] + declared * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
                 append_word!(bytes, word)
             end
             append_text!(bytes, reason)

@@ -119,6 +119,7 @@ static char **start_call(char **table, Call *call, int64_t slot, const char *arg
     side->inner_machine.machine.active_writes_declaration = ((const SideMachine *)table[0])->machine.active_writes_declaration;
     memcpy(side->inner_machine.machine.active_measures, ((const SideMachine *)table[0])->machine.active_measures,
            sizeof side->inner_machine.machine.active_measures);
+    side->inner_machine.machine.active_throws = ((const SideMachine *)table[0])->machine.active_throws;
     return side->inner.table;
 }
 

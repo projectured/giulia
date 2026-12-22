@@ -1913,6 +1913,259 @@ end
     @test find_differences(text, [calls; "run_repeat" => "a"]) == []
 end
 
+@testset "a run at level 2 ends when an exception leaves a method whose declaration does not name it" begin
+    text = TEXT_FUNCTIONS * """
+        abstract type Failure <: Exception end
+        struct NotFound <: Failure
+            place::Int
+        end
+        struct Refused <: Exception
+        end
+        # Each number gives another way out: a value, a fault of the language, and values of the types of the program.
+        function leave_by(way::Int)
+            values = [7]
+            if way == 1
+                return values[way + 1]
+            elseif way == 2
+                throw(NotFound(way))
+            elseif way == 3
+                throw(Refused())
+            elseif way == 4
+                return div(1, way - 4)
+            elseif way == 5
+                error("five")
+            end
+            return values[1]
+        end
+        function leave_never(way::Int)
+            declares(throws_nothing)
+            return leave_by(way)
+        end
+        function leave_known(way::Int)
+            declares(throws, Failure, BoundsError)
+            return leave_by(way)
+        end
+        function leave_each(way::Int)
+            declares(throws, Exception)
+            return leave_by(way)
+        end
+        # The declaration of the inner method names the exception, and that of the outer one does not.
+        function leave_nested(way::Int)
+            declares(throws, Refused)
+            return leave_known(way) + 1
+        end
+        function run_never(text::String)
+            return make_number_text(leave_never(ncodeunits(text)))
+        end
+        # A `catch` takes no broken declaration, and it takes each exception that the declaration names.
+        function run_known(text::String)
+            try
+                return make_number_text(leave_known(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        function run_each(text::String)
+            try
+                return make_number_text(leave_each(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        function run_nested(text::String)
+            try
+                return make_number_text(leave_nested(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        # A method that takes the exception itself keeps its declaration, also when it goes through a `finally` first.
+        function leave_caught(way::Int)
+            declares(throws_nothing)
+            try
+                return leave_by(way)
+            catch
+                return 20
+            end
+        end
+        function leave_finally(way::Int)
+            declares(throws_nothing)
+            try
+                try
+                    return leave_by(way) + 23
+                finally
+                    way = 30
+                end
+            catch
+                return way
+            end
+        end
+        function run_inside(text::String)
+            return make_number_text(leave_caught(ncodeunits(text)) + leave_finally(ncodeunits(text)))
+        end
+        # `rethrow()`, a `throw` of the value of a `catch`, and a `finally` throw the exception again in the method that declares.
+        function throw_again(way::Int)
+            declares(throws, NotFound, DivideError)
+            try
+                return leave_by(way)
+            catch exception
+                if way < 3
+                    rethrow()
+                end
+                throw(exception)
+            finally
+                way = 0
+            end
+        end
+        function run_again(text::String)
+            try
+                return make_number_text(throw_again(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        # An exception of a `requires` is a fault of the caller, and one of a `provides` is a fault of the method.
+        function get_checked(way::Int)
+            requires(way != 1)
+            requires(div(6, way - 3) != 0)
+            provides(result -> result != 2)
+            provides(result -> div(4, result - 4) != 0)
+            declares(throws_nothing)
+            return way
+        end
+        function run_checked(text::String)
+            try
+                return make_number_text(get_checked(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        # After a `catch`, the run has no record of the calls that the exception left, also of a small method. So the exceptions after it are no fault of them.
+        function get_place(values::Vector{Int}, index::Int)
+            declares(throws, BoundsError)
+            return values[index]
+        end
+        function run_after(text::String)
+            count = ncodeunits(text)
+            sum = 0
+            for pass in 1:3
+                try
+                    sum = sum + get_place([1], pass)
+                catch
+                    sum = sum + 10
+                end
+                try
+                    sum = sum + div(1, count)
+                catch
+                    sum = sum + 100
+                end
+            end
+            return make_number_text(sum)
+        end
+        # A plain value and a union of types.
+        function throw_number(way::Int)
+            declares(throws, Int, Union{DivideError,NotFound})
+            if way == 1
+                throw(5)
+            elseif way == 5
+                throw("five")
+            end
+            return leave_by(way)
+        end
+        function run_number(text::String)
+            try
+                return make_number_text(throw_number(ncodeunits(text)))
+            catch
+                return "caught"
+            end
+        end
+        """
+    names = ["never", "known", "each", "nested", "inside", "again", "checked", "after", "number"]
+    calls = ["run_$name" => "a"^count for name in names for count in 0:5]
+    passed(text) = (Giulia.passed, text)
+    breaks(method, words, exception) = (Giulia.stopped, "`$method(Int)` declares `$words`, and its run threw `$exception`")
+    kinds = ["", "BoundsError", "NotFound", "Refused", "DivideError", "ErrorException"]
+    # What a call gives for each way out: `value` without an exception, "caught" for an exception that the declaration names, and else the reason.
+    list_outcomes(method, words, named, value) = [passed(value); [name in named ? passed("caught") : breaks(method, words, name) for name in kinds[2:end]]]
+    expected = [list_outcomes("leave_never", "throws_nothing", (), "7"); list_outcomes("leave_known", "throws, Failure, BoundsError", ("BoundsError", "NotFound"), "7");
+                list_outcomes("leave_each", "throws, Exception", kinds, "7");
+                # The exceptions that `leave_known` lets out end the run at `leave_nested`.
+                [passed("8"); [breaks("leave_nested", "throws, Refused", name) for name in kinds[2:3]]; [breaks("leave_known", "throws, Failure, BoundsError", name) for name in kinds[4:end]]];
+                passed("37"); fill(passed("50"), 5); list_outcomes("throw_again", "throws, NotFound, DivideError", ("NotFound", "DivideError"), "7");
+                passed("0"); passed("caught"); breaks("get_checked", "throws_nothing", "ConditionError"); passed("caught"); breaks("get_checked", "throws_nothing", "DivideError"); passed("5");
+                passed("321"); passed("24"); fill(passed("21"), 4);
+                passed("7"); passed("caught"); passed("caught"); breaks("throw_number", "throws, Int, Union{DivideError,NotFound}", "Refused"); passed("caught");
+                breaks("throw_number", "throws, Int, Union{DivideError,NotFound}", "String")]
+    for copy_limit in (100, 0)
+        results = run_calls(compile_program(text; copy_limit, safety_level = 2), calls)
+        for (call, result, outcome) in zip(calls, results, expected)
+            @test (call, (result.outcome, result.text)) == (call, outcome)
+        end
+    end
+    @test find_differences(text, calls) == []
+    # The code at the levels 1 and 0 is that of the program without the declarations, so an exception leaves each method.
+    plain = replace(text, r"    declares\([^\n]*\)\n" => "")
+    # The code of a `try` has the number of its node, which each statement before it changes.
+    slots = filter(slot -> endswith(slot, ')') && !(first(split(slot, '(')) in ("leave_caught", "leave_finally", "throw_again")), get_slots(ask_about(text)))
+    get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
+    for safety_level in (1, 0)
+        @test get_codes(text, safety_level) == get_codes(plain, safety_level)
+    end
+    results = run_calls(compile_program(text; safety_level = 1), ["run_nested" => "a", "run_never" => "aaaaa"])
+    @test [(result.outcome, result.text) for result in results] == [passed("caught"), (Giulia.stopped, "five")]
+end
+
+@testset "a full stack leaves each method, also one that declares that it throws nothing" begin
+    text = TEXT_FUNCTIONS * """
+        function dig(depth::Int)::Int
+            return dig(depth + 1) + div(dig(depth + 2), depth)
+        end
+        function dig_quietly(depth::Int)
+            declares(throws_nothing)
+            return dig(depth)
+        end
+        function run_caught(text::String)
+            sum = 0
+            for pass in 1:2
+                try
+                    sum = sum + dig_quietly(1)
+                catch
+                    sum = sum + 1
+                end
+                # The run has no record of the calls that the full stack left.
+                try
+                    sum = sum + div(1, ncodeunits(text))
+                catch
+                    sum = sum + 10
+                end
+            end
+            return make_number_text(sum)
+        end
+        # The `finally` throws the exception again.
+        function dig_finally(depth::Int)
+            declares(throws, BoundsError)
+            try
+                return dig(depth)
+            finally
+                depth = 0
+            end
+        end
+        function run_finally(text::String)
+            try
+                return make_number_text(dig_finally(1))
+            catch
+                return "caught"
+            end
+        end
+        function run_alone(text::String)
+            return make_number_text(dig_quietly(1))
+        end
+        """
+    results = run_calls(compile_program(text; safety_level = 2), ["run_caught" => "", "run_finally" => "", "run_alone" => ""])
+    @test [(result.outcome, result.text) for result in results] ==
+          [(Giulia.passed, "22"), (Giulia.passed, "caught"), (Giulia.stack_full, "the stack is full")]
+end
+
 @testset "the measures of more methods than the machine has groups stay apart" begin
     # 70 methods in one cycle of calls, each with a measure. The machine has 64 words for the records of the measures, so some of the methods share a word,
     # and the walk to the record of a method passes the records of the others.

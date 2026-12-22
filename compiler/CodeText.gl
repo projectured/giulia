@@ -29,7 +29,7 @@ function compute_copy(program::Program, slot::Int)
         return ""
     end
     # The run finds the calls that an exception leaves by the places of their frames, so a method with a record in its frame has no copies.
-    if has_active_measure(program, tree)
+    if has_active_measure(program, tree) || has_active_throws(program, tree)
         return ""
     end
     text = ask(program, ASK_FUNCTION, slot)

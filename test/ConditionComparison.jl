@@ -283,9 +283,8 @@ function run_condition_tests_in_julia(program, tests)
         catch exception
             exception isa NoEndException && return "no end"
             exception isa MethodError && return "no method"
-            exception isa ConditionError && return exception.reason
-            exception isa ErrorException && is_broken_declaration(exception.msg) || rethrow()
-            return exception.msg
+            exception isa Union{ConditionError,DeclarationError} && return exception.reason
+            rethrow()
         end
     end
     return Dict(test => run_test(test) for test in tests)
