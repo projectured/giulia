@@ -150,7 +150,7 @@ end
 
 # The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the
 # type number of the type itself, the number with which `objectid` starts for the type, and then for an array the type number of its
-# elements, or for a struct the count of its fields and, for each field, its offset and the type number of its type. It holds no name: the
+# elements, or for a struct the count of its shown fields and, for each one, its offset and the type number of its type. It holds no name: the
 # print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches
 # a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
 function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_type::String)
@@ -161,8 +161,9 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_t
         push!(part, add_type_slot!(names, slots, get_element_type(names, type)))
     elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT
         layout = ask_layout(program, type)
-        push!(part, make_number_text(length(layout.field_types)))
-        for index in 1:length(layout.field_types)
+        count = count_shown_fields(type, length(layout.field_types))
+        push!(part, make_number_text(count))
+        for index in 1:count
             push!(part, combine_texts(["ptrtoint (ptr getelementptr (", llvm_type, ", ptr null, i32 0, i32 ", make_number_text(index - 1), ") to i64)"]))
             push!(part, add_type_slot!(names, slots, layout.field_types[index]))
         end

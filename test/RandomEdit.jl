@@ -159,7 +159,7 @@ function make_test(random, program, julia_module, name, slot, type)
     catch exception
         exception isa MethodError && return nothing
         # A call that breaks a condition or a declaration stops in each system, so the test compares with any value of its type.
-        exception isa ErrorException && (is_broken_condition(exception.msg) || is_broken_declaration(exception.msg)) || rethrow()
+        exception isa ConditionError || exception isa ErrorException && is_broken_declaration(exception.msg) || rethrow()
         type in ("Int", "Bool") && return "function $name()\n return $call == $(type == "Int" ? 0 : false)\nend"
         return "function $name()\n value = $call\n return true\nend"
     end
@@ -174,7 +174,7 @@ function make_test(random, program, julia_module, name, slot, type)
     return reads === nothing ? nothing : "function $name()\n return $(first(reads)) == $(last(reads))\nend"
 end
 
-"Whether the message of an error in stock Julia is the reason of a broken condition."
+"Whether the reason of a run is that of a broken condition."
 is_broken_condition(message) = startswith(message, "the caller broke `") || occursin("` broke its `", message)
 
 """

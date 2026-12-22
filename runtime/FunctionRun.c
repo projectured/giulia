@@ -20,6 +20,7 @@ typedef struct {
     int64_t caller_offset;              // the code that calls a function with a text that gives a text
     int64_t time_limit;                 // in microseconds of processor time
     int64_t memory_limit;               // in bytes
+    int64_t text_type;                  // the number of the type of the arguments
 } RequestHeader;
 
 static RequestHeader header;
@@ -45,9 +46,7 @@ _Noreturn static void run_copy(int64_t slot, const Text *argument) {
     prctl(PR_SET_PDEATHSIG, SIGKILL);   // the copy ends with the run process
     prctl(PR_SET_DUMPABLE, 0);          // a crash is an answer, so the system writes no report of it
     const Text *result = NULL;
-    // The argument has the number of the type `String` before it, as a text of the program has, so a value of an open type knows its type.
-    const Text *value = make_outside_text(&program, argument->bytes, argument->count);
-    enum Outcome outcome = call_function(&program, header.caller_offset, slot, &result, &value, header.time_limit);
+    enum Outcome outcome = call_function(&program, header.caller_offset, slot, &result, &argument, header.time_limit);
     const Fault *fault = get_fault();
     if (outcome == COMPLETE) write_answer(outcome, 0, NULL, result->bytes, result->count);
     else write_answer(outcome, 0, fault, fault->text, fault->size);
@@ -63,7 +62,10 @@ void run_functions(const char *code_path) {
     prepare_calls(header.memory_limit);
     for (int64_t index = 0; index < header.call_count; index++) {
         int64_t slot = read_number();
-        Text *argument = read_text();
+        int64_t size = read_number();
+        Text *argument = allocate_object(header.text_type, sizeof *argument + size + 1);
+        argument->count = size;
+        read_request(argument->bytes, size);
         if (slot < 1 || slot > program.slot_count || !program.table[slot]) fail("a function has no code");
         pid_t process = fork();
         if (process < 0) fail("cannot make a copy of the process");
@@ -72,6 +74,6 @@ void run_functions(const char *code_path) {
         if (waitpid(process, &status, 0) < 0) fail("cannot wait for a call");
         if (WIFSIGNALED(status)) write_answer(CRASHED, WTERMSIG(status), NULL, "", 0);
         else if (WEXITSTATUS(status) != 0) fail("a copy could not call its function");
-        free(argument);
+        free_object(argument);
     }
 }

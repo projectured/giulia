@@ -322,8 +322,8 @@ function make_small_code_tree(names::TextTable, tree::Node, given::Vector{Int})
     end
     missing = find_missing_keyword(keywords, given)
     if missing.kind != NODE_NONE
-        text = combine_texts([get_text(names, tree.name), " needs the keyword ", get_text(names, missing.name)])
-        push!(statements, make_node(NODE_CALL, NAME_ERROR, [make_node(NODE_TEXT, get_number!(names, text), Node[])]))
+        exception = make_node(NODE_CALL, NAME_UNDEF_KEYWORD_ERROR, [make_node(NODE_SYMBOL, missing.name, Node[])])
+        push!(statements, make_node(NODE_CALL, NAME_THROW, [exception]))
         return make_node(NODE_FUNCTION, tree.name, [make_node(NODE_LIST, 0, arguments), make_node(NODE_NONE, 0, Node[]), make_node(NODE_BLOCK, 0, statements)])
     end
     for name in given

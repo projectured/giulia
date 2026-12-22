@@ -1,9 +1,9 @@
 # The roadmap
 
 > **Status (2026-12-22):** the one roadmap of Giulia. The owner approved stages 1 to 6 with decisions 1 to 11 on 2026-12-19, and stages 7 to 10
-> with decisions 12 to 26 on 2026-12-20. Until 2026-12-22, stages 7 to 10 were stages 1 to 4 of a roadmap of their own, with decisions 1 to 15;
-> the owner then said "we should only have one roadmap, no?". It starts no work: each stage is a plan of its own, which exists or which this roadmap
-> names. The owner decides when a stage starts. [delivery-roadmap.md](../../documentation/requirement/delivery-roadmap.md) says how far each plan
+> with decisions 12 to 26 on 2026-12-20. On 2026-12-22 the owner took stage 3 out (section 5.4). Until that day, stages 7 to 10 were stages 1 to 4
+> of a roadmap of their own, with decisions 1 to 15; the owner then said "we should only have one roadmap, no?". It starts no work: each stage is a
+> plan of its own, which exists or which this roadmap names. The owner decides when a stage starts. [delivery-roadmap.md](../../documentation/requirement/delivery-roadmap.md) says how far each plan
 > is.
 
 ## 1. The goal
@@ -39,7 +39,7 @@ its state?**
 
 | Goal of the owner | What the roadmap gives | Stage |
 |---|---|---|
-| 1. the compiler completely in Giulia | No Julia in the system. The plain parts of the run process are Giulia too. | 1, 3 |
+| 1. the compiler completely in Giulia | No Julia in the system. The run process stays in C (section 5.4). | 1 |
 | 2. the compiler developed through the server | The store is the source of the compiler, and the server takes a new compiler between two requests. | 2 |
 | 3. live programs changed through the server | A program with tasks and a window takes new functions, new closures and new data structures. | 4, 5 |
 | 4. many versions in one process | One update reads the old and the new layout of a struct. A copy of the process runs another version on the same data. | 4, 5 |
@@ -66,7 +66,7 @@ nothing that it copies?**
 | "merged differently for Bob and Alice", and "use each others' programs ... any time" | A store has the branches of another store, and it never moves them. Each person merges in a branch of their own. | 7 |
 | "a common understanding that's a separate program" | One more branch, which one store moves on the request of each member, by a rule. | 8 |
 | "just like each others' definitions", and the libraries | A take: a small merge, which merges only the definitions that it names. | 9 |
-| no second compile and no second run of a test | The results go with a version, between stores that trust each other. | 10 |
+| no second run of a test, and no compile for it | The results of the tests go with a version, from a store that the person names. | 10 |
 
 ## 2. What is decided
 
@@ -77,7 +77,7 @@ nothing that it copies?**
 | 1 | The four goals and the three examples of section 1.1. | the owner, 2026-12-19 |
 | 2 | The examples are the measure of the goals: "Maybe the requirements are weaker than I thought." | the owner, 2026-12-19 |
 | 3 | An update of a live program converts each value of an old struct: "the conversion pass". The system copies each field that stayed, and the agent writes an expression for the rest. Without an expression that the update needs, it is refused. | the owner, 2026-12-19, to the question "the rule of today, or the conversion pass"; the owner, 2026-12-22, for the system that copies, in place of a function for each struct |
-| 4 | The plain parts of the run process move into Giulia. The memory and the start stay in C. The memory can follow later, with a probe first. | the owner, 2026-12-19: "agreed", to the question of the three ways of section 5.4 |
+| 4 | The run process stays in C. The owner decided this on 2026-12-22. Until then, its plain parts moved into Giulia in stage 3. | the owner, 2026-12-22: "yes, move stage 3 to that list", to the reasons of section 5.4 |
 | 5 | An update is explicit work of the agent. The system makes no computed value again without a request. | the owner, 2026-12-17, section 6 of [the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md) |
 | 6 | Each request, each test and each copy is a process of its own. | decisions [77](../../documentation/design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store) and [94](../../documentation/design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch) |
 
@@ -108,8 +108,8 @@ Decisions 18 to 26 are proposals of the assistant. The owner approved them on 20
 |---|---|---|
 | 18 | A version has a name that is equal in each store. The name comes from the data of the store: the things of the program, the version of each of their parts, and the names of the versions that it was made from. | The number that the store gives a program. Two stores then name one version in two ways, and no store can check a copy. Also rejected: the hash of the files of `giulia save`. A new printer would then change the name of an old version. |
 | 19 | A copy only adds. It adds versions, and the record of a branch of the other store. It changes nothing, it removes nothing, and it moves no branch of the store that gets it. | A copy that also merges. A merge is a new version, and it is the work of a person or of an agent. |
-| 20 | Only the store of a branch moves it. Another store can ask for a move. The store accepts when the new version has all edits of the branch, which is the rule of `giulia load` today. | Two stores that move one branch. They can then name two versions for one branch, and a rule must choose between two persons. |
-| 21 | The common program of a team is a branch in one store that each member reaches. This store compiles a version and runs its tests before the move. | A kind of its own for a common program. Also rejected: a move that trusts the results of the member. That is stage 10. |
+| 20 | Only the store of a branch moves it. Another store can ask for a move. The store of the branch then merges the version into the branch. The owner decided this on 2026-12-22. Until then, the store accepted only a version with all edits of the branch, and the member made the merge. | Two stores that move one branch. They can then name two versions for one branch, and a rule must choose between two persons. |
+| 21 | The common program of a team is a branch in one store that each member reaches. This store compiles a version and runs its tests before the move. The branch declares what the tests must show, for each command that moves it, and which git branch follows it. The owner decided this on 2026-12-22. | A kind of its own for a common program. Also rejected: a move that trusts the results of the member. That is stage 10. |
 | 22 | A program has no long number. A branch names a line of versions, and a version names the versions that it was made from. | A long number, as a function has it. A call names a function and not a version, so a function needs one. Nothing names a program in this way. With a long number, each fork and each merge of two programs needs a rule that says which program the result is. |
 | 23 | A library is a program with a branch of its own, and a program that uses it merges it. Decisions [56](../../documentation/design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) and [87](../../documentation/design/architecture-decisions.md#87-the-tools-are-a-program-of-their-own) use this for the branches `library` and `tools`. | A library as a kind of thing inside a program. That is a module system, which decision 87 rejected. |
 | 24 | A take is a small merge: it merges only the definitions that it names. The new program notes the other one as an origin of these definitions. The owner decided this on 2026-12-22. Until then, the proposal was an edit that records no origin. | A merge of a part that notes an origin of the whole program. The next merge of the whole programs then reads the other program as known, and deletes each thing that the take left out. |
@@ -128,7 +128,7 @@ on the same day ("yes, add it and push").
 
 | Goal | Today | Not there |
 |---|---|---|
-| 1 | The compiler (13,400 lines) and a server (12,000 lines) are programs of Giulia. The compiler compiles itself to the same bytes, and a clone starts from a seed without Julia. | The agents use the server in Julia (`src/`, 4,600 lines). The tests are files of Julia (14,800 lines). The run process is C (`runtime/`, 4,500 lines). |
+| 1 | The compiler (13,400 lines) and a server (12,000 lines) are programs of Giulia. The compiler compiles itself to the same bytes, and a clone starts from a seed without Julia. | The agents use the server in Julia (`src/`, 4,600 lines). The tests are files of Julia (14,800 lines). |
 | 2 | The design: the branch `server` names the compiler that answers, and it moves only after three conditions (section 6 of [the plan of the compiler](the-compiler-compiles-itself.md)). | The work. It is step 7 of that plan. |
 | 3 | `giulia run` takes each edit between two steps. An instance takes the newest program with `update`. | Tasks, a window and input. A check of the real values. A program that a person started is no instance. |
 | 4 | Each function gets the address of its program table as a hidden first argument. `giulia compare-test-runs` runs two programs in one process. | A way for the values of an old struct. |
@@ -269,20 +269,27 @@ For the editor, these duties belong to the plan of the port.
 
 ### 5.4 The run process
 
-The run process is C code in [runtime/](../../runtime/), which no agent can change through the server. It has three parts:
+The run process is C code in [runtime/](../../runtime/), which no agent can change through the server. It stays in C. The numbers are those of 2026-12-22:
 
-| Part | Files | Lines | After this roadmap |
-|---|---|---|---|
-| the plain parts | `InstanceRun.c`, `Comparison.c`, `TracedRun.c`, `Print.c`, `ProgramRun.c`, `TestRun.c`, `FunctionRun.c` | 2,700 | Giulia |
-| the memory and its search | `Machine.c` | 950 | C |
-| the start and the client: the code file, the table, the stack, the limits, the signals, the command of an agent | the other files | 830 | C |
+| Part | Files | Lines |
+|---|---|---|
+| the plain parts | `InstanceRun.c`, `Comparison.c`, `TracedRun.c`, `Print.c`, `ProgramRun.c`, `TestRun.c`, `FunctionRun.c` | 2,999 |
+| the print of a float, a character and a symbol | `FloatText.c`, `Printable.h`, `SymbolText.h` | 1,057 |
+| the memory and the exceptions | `Machine.c` | 1,908 |
+| the start and the client: the code file, the table, the stack, the limits, the signals, the command of an agent | the other files | 1,430 |
 
-The owner chose this way of three (decision 4). The first way keeps all C code, as section 6 of the plan of the compiler says. The third way also
-moves the memory. The search then must take no memory from itself, the compiler must check this, and a fault there breaks all data of a process. It
-stays possible after stage 3, with a probe first.
+Until 2026-12-22, stage 3 of this roadmap moved the plain parts into Giulia, so that an agent changes them with `giulia set`. The owner took the stage out:
 
-The plain parts need reads and writes of raw memory in the language. Today `Ptr{UInt8}` is only an address for C. A new version of a plain part
-takes effect in each new process.
+- **It covers a small part of the C work.** From 2026-12-16 to 2026-12-22, 66 commits changed `runtime/`. 50 of them changed the memory or the C files that all parts
+  share, which stay in C, and only 6 changed nothing but the plain parts.
+- **None of the three examples needs it,** and stage 6 does not wait for it.
+- **Goal 1 holds without it.** The compiler is a program of Giulia, and stage 1 removes Julia.
+- **Its price is high.** 3,000 lines that work must be written again, and the memory in C must handle two programs in one process.
+
+**A part of it occurs anyway.** The library prints values in Giulia (step 4 of [plan A](the-language-gets-the-values-of-julia.md)), which can then take the place of `Print.c`.
+`FunctionRun.c` serves only the tests of the compiler, so it goes away when they are programs of Giulia (step 4 of [the system needs no Julia](the-system-needs-no-julia.md)).
+
+**What brings the stage back:** agents that often need a change of a plain part, and wait for a build in C.
 
 ### 5.5 The way back
 
@@ -318,7 +325,7 @@ A copy brings the versions that a store does not have from another store.
 | Goes with a copy | Does not go |
 |---|---|
 | the things, and the versions of their parts | the answers of the compiler |
-| the versions of the programs, with their origins | machine code, and the results of tests, until stage 10 |
+| the versions of the programs, with their origins | machine code; the results of tests, until stage 10 |
 | the branch of the other store, as a record | the numbers of the slots, of the texts and of the programs |
 
 - **A copy only adds** (proposal 19). The store that gets a version makes its name again from the data, and refuses a version with another name.
@@ -337,10 +344,12 @@ A store records a branch of another store as the name of that store, the name of
 copy changes this record.
 
 - **One person with two computers** needs no more. Each store has its own branches and the records of the other store.
-- **A team** has a common program, in a store that each member reaches. A member asks this store to move the branch to a version (proposals 20
-  and 21). The store copies the version, checks that it has all edits of the branch, compiles it and runs its tests. Then it moves the branch.
-- **Two members ask at the same time.** One move passes. The other one is refused, because its version does not have the new edits. This member
-  copies the new version, merges it and asks again.
+- **A team** has a common program, in a store that each member reaches. A member asks this store for a move (proposals 20 and 21). The store
+  copies the version of the member, merges it into the branch, compiles the result and runs its tests. Then it moves the branch, and commits the
+  program to the git branch that follows it.
+- **Two members ask at the same time.** Both moves pass, one after the other. A member gets work only for a conflict or for a test that fails.
+
+[The plan of stage 8](a-team-has-a-common-program.md) has the design.
 
 ### 5.9 The take
 
@@ -361,16 +370,17 @@ Alice:  giulia merge main library --known                   # only the definitio
 
 ### 5.10 The results and the trust
 
-The key of machine code is a hash of its input, and two stores give one program the same bytes (decisions
-[4](../../documentation/design/architecture-decisions.md#4-the-key-of-machine-code-is-the-hash-of-its-only-input) and
-[81](../../documentation/design/architecture-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)). The result
-of a test depends only on the code ([decision 14](../../documentation/design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)).
-So a result of one store holds in another store. But the store that gets a result can not check it without the work that the result saves.
+The result of a test depends only on the code ([decision 14](../../documentation/design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)),
+and two stores give one version the same code text. So a result of one store holds in another store. But the store that gets a result can not check it without
+the work that the result saves.
 
-- **A store names the stores whose results it accepts.** For one person, these are the two stores. For a team, this is the store of the common
-  program, which computed each result itself.
-- **An answer of the compiler is a result too,** and it holds for one compiler.
-- **A result of a store that is not named does not come in.**
+- **A person names the stores whose results count.** For one person, these are the two stores. For a team, this is the store of the common program.
+- **A store gives only the results of tests that it ran itself.** So trust goes over one step.
+- **A result counts on each kind of processor,** when the versions of LLVM and of Giulia are equal.
+- **An agent can run a test again** although a result is there.
+- **Machine code stays out.** A block has the slot numbers of its store in it, and it is made for one kind of processor. A compile takes about 10 ms for a function.
+
+The owner decided this on 2026-12-22. [The plan of stage 10](the-test-results-go-with-a-version.md) has the design.
 
 ### 5.11 The identifier of a store, and the small numbers
 
@@ -408,7 +418,8 @@ from before the identifier get.
 
 ## 6. The stages
 
-The number of stages is fixed. A stage is done when its sentence *Done when* holds. Each stage names the plans that carry it.
+The number of stages is fixed: nine, with the numbers 1, 2 and 4 to 10. A stage is done when its sentence *Done when* holds. Each stage names the
+plans that carry it.
 
 **The system becomes its own program**
 
@@ -423,10 +434,9 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
   *Plans:* steps 7 and 8 of the plan of the compiler. Proposal 10 is new in it.
   *Done when* 8 agents change the compiler in 8 branches at the same time, a compiler with a fault can not become the server, and a server whose
   newest program fails at its start runs with the program before.
-- [ ] **Stage 3: the plain parts of the run process.** Section 5.4.
-  *Plans:* a new plan. It starts with a probe of the reads and writes of raw memory.
-  *Done when* an agent changes the code of a request of an instance with `giulia set`, the next instance uses it, and `runtime/` holds only the
-  memory, the start and the client.
+
+The owner took stage 3, the plain parts of the run process as a program of Giulia, out of this roadmap on 2026-12-22
+([section 5.4](#54-the-run-process)). The other stages keep their numbers, because the plans name them.
 
 **A live program changes and keeps its state**
 
@@ -438,8 +448,8 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
   *Done when* a small program with a window and a background task takes three updates without a stop: a new function, a closure with other
   variables, and a changed struct with a conversion. A conversion that fails changes nothing.
 - [ ] **Stage 5: the copy of a live program.** Section 5.2: the try, the way back and the question.
-  *Plans:* [an agent works on a copy of a live program](an-agent-works-on-a-copy-of-a-live-program.md), approved by the owner on 2026-12-22. It starts
-  with a probe of a copy that lives long, and of a window in a copy.
+  *Plans:* [an agent works on a copy of a live program](an-agent-works-on-a-copy-of-a-live-program.md), approved by the owner on 2026-12-22. Its
+  probe is done: the change of places works, and a window opens in a copy when the program closed its own before.
   *Done when* an agent tries an edit on a copy of the program of stage 4, goes back to the copy after an update that gave a wrong result, and N
   copies of one program run N versions with only the memory of the pages that they write.
 - [ ] **Stage 6: the editor is developed from within.** The three examples of section 1.1, in the live editor, with an agent that the
@@ -452,25 +462,29 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
 
 - [ ] **Stage 7: the copy of versions.** Sections 5.6, 5.7 and 5.11, and the record of section 5.8. It serves one person with two computers.
   *Plans:* [a store copies the versions of another store](a-store-copies-the-versions-of-another-store.md), approved by the owner on
-  2026-12-20. It starts with a probe of the name of a version, and of two stores that both merge the same two versions.
+  2026-12-20. Its probe is done: the function of the name is fixed, and the plan has nine corrections, which the owner approved on 2026-12-22.
   *Done when* two stores in two containers start from one program, make 100 random edits each, copy in both directions, and each one merges in
   its own way. Then each version has the same name and the same data in both stores, no copy changed what a store had, no merge gave a thing a
   new small number, each store runs a version of the other one with the same outcomes of the tests, the time of a copy follows what is new, and
   a merge finds its common versions after a `collect` in both stores.
-- [ ] **Stage 8: the common program of a team.** Section 5.8: the branches that a store shares, and the request for a move.
-  *Plans:* a new plan.
-  *Done when* two members ask the store of the common program for a move at the same time. One move passes, and the other one passes after a
-  copy and a merge. A version with a test that fails does not become the common program, and a member sees no branch that is not shared.
+- [ ] **Stage 8: the common program of a team.** Section 5.8: the git branch that follows a branch, what the tests must show before a move, the
+  branches that a store shares, and the request for a move.
+  *Plans:* [a team has a common program](a-team-has-a-common-program.md), approved by the owner on 2026-12-22. It starts with a probe of git after a
+  crash, of tests with two outcomes, and of the time of a move.
+  *Done when* two members ask the store of the common program for a move at the same time, and both moves pass without work of a member. With a
+  conflict, the second one passes after a decision. A version with a new failed test does not become the common program, git has one commit for
+  each move, and a member sees no branch that is not shared.
 - [ ] **Stage 9: a part of a program.** Section 5.9.
   *Plans:* [a merge brings single definitions](a-merge-brings-single-definitions.md), approved by the owner on 2026-12-22. It starts with a probe of
   the origins, of their time, and of what a definition needs.
   *Done when* Bob takes two functions of Alice without the rest of her program, a take names each thing that is missing, a fix of a function of
   a library goes from a program into the branch of the library without another thing, and the next merge of the library into this program has
   no conflict.
-- [ ] **Stage 10: the results go with a version.** Section 5.10.
-  *Plans:* a new plan.
+- [ ] **Stage 10: the test results go with a version.** Section 5.10.
+  *Plans:* [the test results go with a version](the-test-results-go-with-a-version.md), approved by the owner on 2026-12-22. It starts with a probe of a second kind
+  of processor, of the size of the results, and of the tests that reach a C function.
   *Done when* a store answers `giulia test` for a copied version without a compile and without a run of a test, after a copy from a store that
-  it names. A store that it does not name gives it no result, and it refuses a block of machine code whose bytes do not have their hash.
+  it names. A store that it does not name gives it no result, and no result goes over two stores.
 
 ## 7. The order
 
@@ -478,16 +492,15 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
 |---|---|
 | 1 | closures and dictionaries for the tests (plans B and C); the search and `try` for the reads in a holder (steps 2 and 3 of plan C) |
 | 2 | stage 1; steps 2 to 7 of [the tools of an agent](the-tools-of-an-agent-are-functions.md) |
-| 3 | stage 2. This is a choice and not a need: the first change of the run process then already goes through the server. |
 | 4 | plans B, C and E as far as stage 4 names them; the instances, which only the server in the language has |
 | 5 | stage 4 and step 6 of plan E, for steps 4 to 6 of its plan. Steps 1 to 3 need no other plan: the copy of an instance of an agent, and the change of places. |
 | 6 | stages 4 and 5; the plans of the language |
 | 7 | step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), after which the server in the language is the server of the agents. This is a choice and not a need: the name is a new form of the store, and two servers would need it two times. |
-| 8 | stage 7 |
+| 8 | stage 7, only for steps 4 to 6 of its plan: the shared branches, the request of another store, and the proof. Steps 1 to 3 need no other plan. |
 | 9 | stage 7, only for the last step of its plan, the store of another computer. The part for git waits for step 6 of the plan of the compiler. This is a choice and not a need. |
-| 10 | stage 7, and for a team stage 8 |
+| 10 | stage 7, only for the last two steps of its plan: the results in a copy, and the proof. For a team also stage 8. Steps 1 to 3 need no other plan. |
 
-The stages stand in three lines. Stages 1 to 3 make the system its own program. Stages 4 to 6 make a live program change. Stages 7 to 10 let two
+The stages stand in three lines. Stages 1 and 2 make the system its own program. Stages 4 to 6 make a live program change. Stages 7 to 10 let two
 stores share their programs. The lines need each other only where the table says so, and different agents can work on them at the same time.
 Stages 8 and 9 do not need each other. The plans of the language keep the order of section 16 of
 [plan B](a-call-selects-its-method-when-the-program-runs.md).
@@ -498,7 +511,8 @@ computers.
 ## 8. Not in this roadmap
 
 - **Two program tables in one process** (proposal 7). `giulia compare-test-runs` keeps its two tables.
-- **The memory and its search in Giulia** (decision 4).
+- **The run process in Giulia** (decision 4): its plain parts, which were stage 3, and the memory with its search. [Section 5.4](#54-the-run-process) has the reasons,
+  and what brings the plain parts back.
 - **A replacement of LLVM, SQLite or the C library** (proposal 8).
 - **More uses of a copy:** a session that continues in a copy after a crash, the gestures of a session as a test of a new version, and the first
   call that differs between two live runs.
@@ -526,12 +540,11 @@ computers.
   application.
 - **The outside.** A copy can write a file again, or miss data that the program already read. Plan E has the rules, and they do not undo such
   work.
-- **Raw memory in the language.** A read or a write of an address can break each promise of the language. Stage 3 must limit it to the plain parts.
 - **The small numbers of two stores meet.** Today both stores count on from the common ground, so a new thing of Alice often has the number of
   a new thing of Bob, and a merge gives one of them a new number
   ([program.md](../../documentation/package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). Proposal 26 removes this cause: a
-  number has the identifier of its store. Two stores with one identifier are the risk that stays, and the rule of today holds for them. The
-  probe of stage 7 still runs two stores that both merge the same two versions, and it counts each conflict that no person made.
+  number has the identifier of its store. Two stores with one identifier are the risk that stays, and the rule of today holds for them. In the
+  probe of stage 7, numbers that never meet gave no conflict that no person made, in 419 pairs of merges in both directions.
 - **The function of the name can not change.** Another function gives each old version another name. So the name has the number of its form, and
   stage 7 fixes the function with a probe before a store shares its first version.
 - **Two compilers.** A content that a newer compiler accepts can be an error in an older one. The store that gets the version says so at the
@@ -540,4 +553,5 @@ computers.
 - **A copy brings code that can do all that the person can do.** A program calls C functions
   ([decision 35](../../documentation/design/architecture-decisions.md#35-a-c-function-has-a-slot-with-code-of-its-own)), and the safety level of
   a run limits no program. Inside a team, this is trust in persons. It is the reason why the public is not in this roadmap.
-- **The first copy of a large program compiles all of it** in the store that gets it, until stage 10.
+- **The first run of a large program after its first copy compiles all that it reaches,** because machine code stays in its store. With the results of stage 10,
+  `giulia test` does not wait for this.

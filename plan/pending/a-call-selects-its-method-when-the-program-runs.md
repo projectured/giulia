@@ -1353,6 +1353,10 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     now gives such a variable its whole type there. Test: "a value of an open type needs a test with `isa`" of `CheckerTest.jl`.
   - **The check of the merge.** All 41 test files pass with 28,718 checks. All 22 comparisons give no difference, with 2 to 20 rounds each. `main` made the
     rounds of three tests smaller, so two of them have other seeds: `QuestionTest.jl` 148 and `ProgramRunTest.jl` 41.
+  - **The merge of `main` fd266c9** (2026-12-22), with part 2 of the exceptions: a call that no method fits, or that two fit without a winner, throws a
+    `MethodError` with the names of the methods that the process keeps (decision 128). Both branches had corrected the types of the arguments of an
+    executable, and the form of `main` stays: the build writes the numbers of the two types into the file. The seed is new, with 2,295 functions. All 41
+    test files pass with 28,784 checks, and all 22 comparisons give no difference.
 
 - [ ] **6.3: the rows of section 10 from the real server.** A test of `NewServerTest.jl` makes the seven rows without closures in the
   server in the language, with 3 callers of each thing, and compares the names that each edit compiles and runs with the names that the rows

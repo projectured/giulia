@@ -1,0 +1,72 @@
+# Runs all test files on a clean machine, with the official Julia and only the needs that the README and the setup guide name. The testing guide
+# says when it runs, and what a red run means.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  documents:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      needs_tests: ${{ steps.change.outputs.needs_tests }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Only a change of plans and documents after a green commit needs no tests. So a green commit always means that its code passed.
+      - name: The look at what changed
+        id: change
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          needs_tests=true
+          if [ -n "$BEFORE" ] && git fetch -q --depth 1 origin "$BEFORE" && changed=$(git diff --name-only "$BEFORE" HEAD); then
+            others=$(grep -vE '^(plan|documentation)/|^[^/]+\.md$' <<< "$changed" || true)
+            green_runs=$(gh run list --workflow tests.yml --commit "$BEFORE" --status success --json databaseId --jq length)
+            echo "$BEFORE has $green_runs green runs. Changed files that are no document:"; echo "$others"
+            if [ -z "$others" ] && [ "$green_runs" != 0 ]; then needs_tests=false; fi
+          fi
+          echo "needs_tests=$needs_tests" | tee -a "$GITHUB_OUTPUT"
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '~1.14.0-rc1'
+      - name: The check of the documents
+        run: julia test/DocumentationTest.jl
+
+  tests:
+    needs: documents
+    if: ${{ !cancelled() && needs.documents.outputs.needs_tests != 'false' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '~1.14.0-rc1'
+      # `bubblewrap` and SDL2 are only for two tests, which a machine without them skips.
+      - name: The libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0
+      - name: The build
+        run: julia --project -e 'include("test/Workers.jl"); build_package()'
+      - name: All test files
+        shell: bash
+        run: julia --project test/runtests.jl 2>&1 | tee tests.txt
+      - name: The summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: if [ -f tests.txt ]; then { echo '```'; head -c 900000 tests.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi

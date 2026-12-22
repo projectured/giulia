@@ -125,33 +125,6 @@ void read_names(Program *program, int file) {
     }
 }
 
-// The number of a type by the name that Julia prints of it, or 0 when the program has no slot of the type. No code of the program then reads the
-// number.
-int32_t find_type_number(const Program *program, const char *name) {
-    size_t size = strlen(name);
-    for (int64_t slot = 1; slot <= program->slot_count; slot++) {
-        const Text *text = program->names[slot];
-        if (text && (size_t)text->count == size && memcmp(text->bytes, name, size) == 0) return (int32_t)slot;
-    }
-    return 0;
-}
-
-// A value that a run process makes for a function of the program, outside of the region: the 8 bytes before it hold the number of its type,
-// as for a value that the program makes. The search for free memory does not see memory outside of the region.
-void *make_outside_value(int32_t type, size_t size) {
-    char *memory = allocate(1, HEADER_SIZE + size);
-    memcpy(memory, &type, sizeof type);
-    return memory + HEADER_SIZE;
-}
-
-// A text for a function of the program, outside of the region, with a zero byte after it.
-Text *make_outside_text(const Program *program, const char *bytes, int64_t count) {
-    Text *text = make_outside_value(find_type_number(program, "String"), sizeof *text + (size_t)count + 1);
-    text->count = count;
-    memcpy(text->bytes, bytes, (size_t)count);
-    return text;
-}
-
 // Whether an offset lies in the code file.
 bool has_code(Program *program, int64_t offset) {
     if (offset >= program->code_size) {

@@ -61,6 +61,10 @@ Before the code runs, the instance makes a copy of itself, the *backup*, which w
 
 So each request gets one answer. A death after `d` loses the instance with no answer.
 
+While the code of a request runs, the instance tells the system to write no report of a crash (`prctl` with `PR_SET_DUMPABLE`). The system
+closes the pipe only after it wrote the report, and on many systems this takes seconds. In this time, other processes of the user can not read
+the instance in `/proc`. Between two requests they can.
+
 A backup that takes the place of the instance has no parent in the server, because its parent ended. The system gives it another parent. It keeps
 the control socket of the instance, so it ends with the server as the instance does, also after a `kill -9` of the server.
 

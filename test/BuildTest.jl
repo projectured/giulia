@@ -231,8 +231,9 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test code == 0
                 @test contains(answer, "\"file\": \"$path\"") && contains(answer, "\"libraries\": [\"libc.so.6\"]")
                 # Four functions of the program, four of the C library, the descriptions of `Vector{UInt8}` and `String`, whose values the
-                # program makes, and the description of `UInt8`, which the description of `Vector{UInt8}` names for the print.
-                @test read_number_field(answer, "functions") == 4 + 4 + 3
+                # program makes, the description of `UInt8`, which the description of `Vector{UInt8}` names for the print, and the description
+                # of `Vector{String}`, the type of the arguments.
+                @test read_number_field(answer, "functions") == 4 + 4 + 4
                 @test read_number_field(answer, "size") == filesize(path)
                 notes = joinpath(folder, "notes.txt")
                 write(notes, NOTES)
@@ -275,6 +276,38 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 path = joinpath(folder, "count-kinds")
                 @test first(send("build", "main", "count_kinds(Vector{String})", path)) == 0
                 @test run(ignorestatus(`$path one`)).exitcode == 11
+            end
+        end
+    end
+
+    @testset "the arguments of the command line are values of their types" begin
+        program = """
+            struct Held <: Exception
+                value::Any
+            end
+
+            function read_late(arguments::Vector{String})::Int
+                try
+                    return ncodeunits(arguments[3])
+                catch exception
+                    exception isa BoundsError || return 1
+                    held = exception.a
+                    held isa Vector{String} || return 2
+                    first = Held(held[1]).value
+                    first isa String || return 3
+                    push!(held, "added")
+                    throw(Held(held))
+                end
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "read-late")
+                @test first(send("build", "main", "read_late(Vector{String})", path)) == 0
+                @test run_file(`$path a b abc`)[1] == 3
+                code, _, errors = run_file(`$path one "two words"`)
+                @test code == 1 && contains(errors, "Held([\"one\", \"two words\", \"added\"])")
             end
         end
     end
@@ -530,7 +563,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:3]
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[1])
-                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 3
+                @test code == 0 && read_number_field(answer, "compiled") == 4 + 4 + 4
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
@@ -622,7 +655,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 path, origin = build("call_greeting()")
                 @test run_file(`$path`) == (7, "", "")
                 rm(library)
-                @test run_file(`$path`) == (1, "", "call_greeting: $library: cannot open shared object file: No such file or directory\n" * origin)
+                @test run_file(`$path`) == (1, "", "call_greeting: could not load library \"$library\"\n$library: cannot open shared object file: No such file or directory\n" * origin)
             end
         end
     end
@@ -630,7 +663,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
     @testset "collect keeps the general code of each function of a branch, and the code that calls a start function" begin
         mktempdir() do folder
             with_new_server(folder) do send
-                # A program without tests has only general code: 4 functions, 4 C functions, the descriptions of 2 types and the code that calls the
+                # A program without tests has only general code: 4 functions, 4 C functions, the descriptions of 4 types and the code that calls the
                 # start function.
                 @test first(send("set", "main"; input = COUNT_WORDS)) == 0
                 paths = [joinpath(folder, "count-words-$number") for number in 1:2]
@@ -641,12 +674,12 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 code, answer = send("collect")
                 count_code(part) = parse(Int, match(Regex("\"$part\": \\{[^}]*\"code\": (\\d+)"), answer)[1])
                 # Only the old code of is_space goes away. The C functions and the types are slots without a thing, and their code stays too.
-                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 3 + 1)
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (1, 4 + 4 + 4 + 1)
                 code, answer = send("build", "main", "count_words(Vector{String})", paths[2])
                 @test code == 0 && read_number_field(answer, "compiled") == 0
                 @test read(paths[1]) == read(paths[2])
                 code, answer = send("collect")
-                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 3 + 1)
+                @test code == 0 && (count_code("deleted"), count_code("kept")) == (0, 4 + 4 + 4 + 1)
             end
         end
     end

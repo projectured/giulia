@@ -479,6 +479,6 @@ end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)
     outcome, used = string(result.outcome), sort_by_names!(checked, collect(result.used_slots))
-    result.outcome == stopped && return (; result.test, outcome, reason = describe_run_fault(checked, result.fault), used)
+    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., used)
     return (; result.test, outcome, result.signal, used)
 end

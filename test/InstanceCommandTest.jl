@@ -343,6 +343,9 @@ end
 "The processes under the server with a command line that starts an instance."
 list_instance_processes(server) = [process.id for process in list_process_tree(getpid(server)) if contains(process.command, "run-instance")]
 
+"Whether another process of the user can read a process in `/proc`. It can not when the system writes no report of a crash of the process."
+can_read_process(process) = try read("/proc/$process/environ"); true catch exception; exception isa SystemError || rethrow(); false end
+
 "The code of a request that waits for the test. `has_started` says when it waits, and `end_wait` lets it go on. `name` is one of a wait in a folder."
 make_wait_code(folder, name = "wait") = "wait_for_test($(repr(joinpath(folder, "$name.started"))), $(repr(joinpath(folder, "$name.go"))))"
 has_started(folder, name = "wait") = wait_until(() -> isdir(joinpath(folder, "$name.started")))
@@ -358,7 +361,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
                   (0, "passed", "Table([1, 2, 3])", "Table", ["table"])
             @test ask_json(send, "evaluate", "a", "push!(table.rows, 4)\nlength(table.rows)")["value"] == "4"
             answer = ask_json(send, "evaluate", "a", "push!(table.rows, 5)\nx = 1\nerror(\"no\")")
-            @test (answer["code"], answer["outcome"], answer["reason"], answer["changed"]) == (1, "stopped", "no", [])
+            @test (answer["code"], answer["outcome"], answer["exception"], answer["reason"], answer["changed"]) == (1, "stopped", "ErrorException", "no", [])
             answer = ask_json(send, "evaluate", "a", "x + 1")
             @test (answer["code"], answer["errors"]) == (1, [Dict("line" => 1, "message" => "there is no variable or constant x")])
             @test ask_json(send, "evaluate", "a", "-"; input = "table.rows")["value"] == "[1, 2, 3, 4]"
@@ -643,8 +646,11 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             first_process = only(list_instance_processes(server))
             ask_json(send, "evaluate", "a", "table = make_table(2)")
+            @test can_read_process(first_process)
             client = run(pipeline(`$(joinpath(folder, "giulia")) evaluate a $("push!(table.rows, 3)\n$(make_wait_code(folder))")`; stdout = devnull); wait = false)
             @test has_started(folder)
+            # The system writes no report of a crash of the code, and then other processes can not read the instance.
+            @test !can_read_process(first_process)
             kill(client, Base.SIGKILL)
             @test wait_until(() -> !isdir("/proc/$first_process"))
             @test ask_json(send, "evaluate", "a", "table.rows")["value"] == "[1, 2]"
@@ -779,10 +785,12 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             answer = ask_json(send, "evaluate", "a", "make_mark(5)")
             @test (answer["code"], answer["outcome"]) == (1, "stopped") && endswith(answer["reason"], "with mark = Mark(5, [\"far\"])")
+            @test answer["exception"] == "ConditionError" && ask_json(send, "evaluate", "a", "throw(Mark(5, String[]))")["exception"] == "Mark"
             @test ask_json(send, "rename", "main", "Mark", "Spot")["code"] == 0
             @test ask_json(send, "update", "a")["code"] == 0
             answer = ask_json(send, "evaluate", "a", "make_mark(5)")
             @test (answer["code"], answer["outcome"]) == (1, "stopped") && endswith(answer["reason"], "with mark = Spot(5, [\"far\"])")
+            @test ask_json(send, "evaluate", "a", "throw(Mark(5, String[]))")["code"] == 1 && ask_json(send, "evaluate", "a", "throw(Spot(5, String[]))")["exception"] == "Spot"
         end
     end
 

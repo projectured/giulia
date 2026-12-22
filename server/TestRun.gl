@@ -17,8 +17,8 @@ end
 
 # Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
 # the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
-# of the method that declares with the number of the fact, and its text is the name of the C function that the run called. A run that did not
-# stop has the kind 0 and no text. The slot is a name in the memory.
+# of the method that declares with the number of the fact, and its text is the name of the C function that the run called. An exception that no
+# other kind describes has the slot of its type. A run that did not stop has the kind 0 and no text. The slot is a name in the memory.
 struct RunFault
     kind::Int
     slot::Int
@@ -36,7 +36,7 @@ end
 
 # The fault from the numbers of an answer of a run process. `slots` has the name of each number of the program table.
 function read_run_fault(slots::NumberMap, kind::Int, first::Int, text::String)
-    if has_fault_method(kind)
+    if has_fault_slot(kind)
         return RunFault(kind, find_value(slots, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
     end
     return RunFault(kind, 0, 0, text)
@@ -50,6 +50,20 @@ function describe_run_fault(bound::BoundProgram, fault::RunFault)
     end
     definition = show_definition(bound, find_slot_thing(bound, fault.slot))
     return describe_method_fault(bound.program, definition, get_text(bound.program.names, fault.slot), fault.kind, fault.place, fault.text)
+end
+
+# Write why a run stopped: the type of the exception, when the fault is one in Julia, and the reason.
+function write_run_fault!(writer::JsonWriter, exception::String, reason::String)
+    if exception != ""
+        write_text_field!(writer, "exception", exception)
+    end
+    write_text_field!(writer, "reason", reason)
+end
+
+# The same with the names that the program shows.
+function write_shown_fault!(writer::JsonWriter, bound::BoundProgram, fault::RunFault)
+    exception = get_exception_name(bound.program.names, fault.kind, fault.slot)
+    write_run_fault!(writer, show_names(bound, exception), show_names(bound, describe_run_fault(bound, fault)))
 end
 
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
@@ -447,7 +461,7 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, report::Tes
         write_text_field!(writer, "test", names[index])
         write_text_field!(writer, "outcome", get_outcome_name(problem.outcome))
         if problem.outcome == OUTCOME_STOPPED
-            write_text_field!(writer, "reason", show_names(bound, describe_run_fault(bound, problem.fault)))
+            write_shown_fault!(writer, bound, problem.fault)
         else
             write_number_field!(writer, "signal", problem.signal)
         end

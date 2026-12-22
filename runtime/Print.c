@@ -549,16 +549,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     }
 }
 
-// Prints a value as a whole.
-void print_value(char **table, int64_t type, const char *value, char **text, size_t *size) {
-    Printer printer = {.table = table};
-    show(&printer, type, value, 0);
-    free(printer.shown);
-    *text = printer.text;
-    *size = printer.size;
-}
-
-// Prints the value whose address is in a place of an open type.
+// Prints the value whose address is in a place of an open type, as a whole.
 void print_open_value(char **table, const char *place, char **text, size_t *size) {
     Printer printer = {.table = table};
     const char *value;

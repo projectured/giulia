@@ -325,12 +325,26 @@ of the owner.
     now, quiet runs tonight". **Open:** 5 quiet runs for measure 1, and the 10 quiet runs of measure 2, on `main`. Before the merges, measure 1
     was 58.9 s at 91 % of the budget. If the median is over 60 s, a commit of its own makes room.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
-- [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
-  names and runs all test files.
+- [x] **Step 3: the probe on GitHub** (done 2026-12-22; section 15 has the results). A workflow on a branch that the owner lets me push
+  ("yes, push the github-probe branch"). It installs what the README names and runs all test files. It starts with a push to this branch, because
+  a start by hand works only for a workflow of the default branch.
   *Done when* this plan has the package of LLVM, the result of each file with the official Julia, the time of the setup, of the build and of
   each file, and the list of what must change. If the official Julia can not run the tests, or the run can not fit into 15 minutes, the work
   stops for the owner.
 - [ ] **Step 4: the run after each push.** `tests.yml` with its two jobs, the badge, and the rule of a red run.
+  *The form of the workflow (2026-12-22):*
+  - The limits of a file are those of this machine: 180 s and 3,500 MB. The runner has 4 cores, so 4 files run at the same time.
+  - The version of Julia is `~1.14.0-rc1`: the newest official 1.14, with its release candidates. A new one can make the run red without a
+    change of Giulia. That is wanted, because a user gets the same build.
+  - **A change to P8:** a push of only documents runs only their check when the commit before it is green, and all tests otherwise. With the
+    first form, a push of a document after a red push gave a green commit and a green badge, and the fault stayed in the code.
+  - The summary of the run is the output of the test command, so it names each test that did not pass.
+  - The first green run of `tests.yml` on the branch (9845b8b): 41 files, 28,664 checks, 230.8 s for all test files, and 5 min 53 s from the push to the
+    result.
+  - A push of only this document after it (186d0c5) ran only the check of the documents.
+  - **Measure 5 holds.** The pull request 1 had one broken test in `NamesTest`. Its run was red after 5 min 47 s, and its summary names the test, with the
+    file, the line and both values. The other 40 files passed. The pull request is closed, and its commit is on no branch of this repository.
+  - **Open:** measure 4, the first five pushes to `main`.
   *Done when* measures 4 and 5 hold.
 - [ ] **Step 5: the two counts of each comparison.** The table of the kinds gets the count of the short comparison and the count of a night.
   `run-comparisons.jl` gets the run without a count and `--night`, and `run-faults.jl` gets the form of a report.
@@ -524,3 +538,39 @@ the budget. With the second form of d, it needs 98 %.
 the first form of d. The seed that `write-seed` gives is the seed that git gets next, so the second clone of `CloneTest` tests the seed of
 the next commit. Then a normal run needs 89 % of the budget, just below the line of 90 %. The room up to the budget is about 360 G: about
 30 s of new test work in one process alone, or 6.5 s of the time of all files.
+
+## 15. What step 3 gave
+
+Three runs on the runner `ubuntu-26.04` of GitHub, with Julia 1.14.0-rc1, the newest official build. The runs got two models of processor
+of the same family (Xeon 6973P-C and 6975P-C), each with 4 cores and 16 GB of memory.
+
+| | Run 1 (cc89f1e) | Run 3 (a805178), after the correction |
+|---|---|---|
+| Julia and the libraries | 7 s | 7 s |
+| the build | 37 s | 42 s |
+| all test files | 236.5 s | 224.9 s |
+| the whole job | 4 min 45 s | 4 min 46 s |
+| files that passed | 39 of 40 | 40 of 40, 28,643 checks |
+
+- **The official Julia runs all test files,** and the job needs a third of its limit of 15 minutes.
+- **The packages:** `libsqlite3-0` and `libllvm22`, as the README says. The runner has LLVM 20 and 21 too, and `cc` is GCC 15.2. `bubblewrap` is
+  only for the container test of `BuildTest`, and `bwrap` can make a container there.
+- **The longest files** of run 3: `NewServerTest` 72.7 s, `LanguageTest` 63.3 s, `ExplanationTest` 63.1 s, `CloneTest` 50.8 s and `InstanceTest`
+  37.8 s. So the limit of 180 s fits.
+- **The runner can not count instructions** (`perf_event_paranoid` is 4), so the command checks no budget there. The budget is checked before each
+  land on this machine.
+
+**What had to change:**
+
+1. **A fault of Giulia: the answer to a crash in an instance came late.** In run 1, `InstanceCommandTest` got no answer in 30 s after `crash()`.
+   On the runner, the system writes a report of each crash (`core_pattern` gives it to `systemd-coredump`), and the copy of the instance sees the
+   end of the instance only after the report. Run 2 showed the cause: with the setting of the runner, the file took 54.9 and 52.3 s, and with
+   `core_pattern=core`, 22.7 and 22.9 s. The processes that run tests already told the system to write no report, and the instance did not. Now
+   it does while the code of a request runs ([instance.md](../../documentation/package/runtime/instance.md)).
+2. **A test that failed on one free core.** Another session saw `NewServerTest` fail 4 times of 4 in a job with one core, on `main` too. It looks
+   for a process that lives for less than a millisecond, and its loop kept the core. In 6 runs on one core, 3 hits needed 4 to 40 tries, and in 4
+   of 18 cases, 40 tries gave fewer than 3 hits. With a sleep of 50 µs between two looks, they needed 3 to 10 tries. With 4 cores, both forms are equal.
+3. **A time limit that was too near.** In the first run of `tests.yml` (95c5bea), one set of `LanguageTest` did not pass: it gave 0.1 s of
+   processor time to five calls, and only the endless one needs a short limit. The machine of this run was slower: all files needed 300 s in place of
+   225 s. With limits that are 5 times smaller, as on a machine that is 5 times slower, `ExplanationTest`, `ProgramRunTest` and `TestRunTest` pass, and
+   `LanguageTest` failed only there. Now only the endless call has the short limit.
