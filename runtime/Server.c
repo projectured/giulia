@@ -45,11 +45,10 @@ const char *get_executable_run_process(int64_t *size) {
     return executable_run_process;
 }
 
-static void describe_fault(enum Outcome outcome) {
+static void describe_fault(void) {
     int64_t size;
     const char *text = get_fault_reason(&size);
-    if (outcome == STACK_FULL) fprintf(stderr, "the stack is full");
-    else fwrite(text, 1, size, stderr);
+    fwrite(text, 1, size, stderr);
     fflush(stderr);
 }
 
@@ -95,7 +94,7 @@ _Noreturn void start_server(const char *folder) {
     enum Outcome outcome = call_function(&program, header.make_caller, header.make_slot, state, NULL, 0);
     if (outcome != COMPLETE) {
         if (getpid() == server) fprintf(stderr, "the server can not run: ");
-        describe_fault(outcome);
+        describe_fault();
         if (getpid() == server) fputc('\n', stderr);
         _exit(getpid() == server ? 1 : 100);
     }
@@ -107,7 +106,7 @@ _Noreturn void start_server(const char *folder) {
             next_state = old_state;
             continue;
         }
-        describe_fault(outcome);
+        describe_fault();
         if (getpid() != server) _exit(100);
         fputc('\n', stderr);
         usleep(100000);                 // the same event can come again

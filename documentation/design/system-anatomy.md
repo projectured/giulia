@@ -14,7 +14,7 @@ only what is on the branch `main`. Each part has documents of its own in [packag
 | the compiler | [compiler/](../../compiler/) | Giulia | a set of functions: a text to things, to answers, to the text for LLVM. It does no work with the outer world. | [compiler.md](../package/compiler/compiler.md) |
 | the server in the language | [server/](../../server/) | Giulia | one program with the compiler: the store, the processes, the commands | [server.md](../package/server/server.md) |
 | the program `giulia` | [runtime/](../../runtime/) | C | the client of an agent, the process of each run, and the process that loads the server in the language | [runtime.md](../package/runtime/runtime.md) |
-| the Julia package | [src/](../../src/) | Julia | the first runner of the compiler, and the server that agents use today | [julia-package.md](../package/julia/julia-package.md) |
+| the Julia package | [src/](../../src/) | Julia | the first runner of the compiler, and a second server for the tests and the comparisons | [julia-package.md](../package/julia/julia-package.md) |
 
 Four more folders belong to the system:
 
@@ -36,18 +36,18 @@ The project has two servers. Both call the same compiler, answer the same comman
 
 | | Server in Julia | Server in the language |
 | --- | --- | --- |
-| who uses it | the agents, today | the tests, and a clone without Julia |
+| who uses it | the tests and the random comparisons | the agents, and the tests |
 | start | `julia --threads=auto --project -m Giulia <folder>` | `giulia start <folder>` |
-| a request | a task in the process of the server, with locks | a process of its own, which is a copy of the server or of a holder |
+| a request | a task in the process of the server, with locks | a read in the holder of its branch; each other one in a process of its own, which is a copy of the server or of a holder |
 | the compiler | machine code in the process of Julia | a part of the program of the server |
 | the program of a branch between two requests | in the memory of the server | in the store, and in the memory of the holder of the branch |
 | the answers of the compiler | in the memory of the server | in the store |
 | the store | form 5, with 11 tables | form 105, with 22 tables |
-| a fault of the compiler in a request | ends the server | ends the process of the request |
+| a fault of the compiler in a request | ends the server | ends the process of the request. The agent gets the fault, and the store has the whole edit or nothing of it. |
 | instances, `write-seed`, `build` | no | yes |
 
-The server in the language is the one that stays. The server in Julia goes away when the other one holds each limit and the tests run without
-Julia ([delivery-roadmap.md](../requirement/delivery-roadmap.md)).
+The server in the language is the one that agents use, and the one that stays. The server in Julia goes away when the tests run without Julia
+([the plan](../../plan/pending/the-system-needs-no-julia.md)).
 
 ## The processes
 
@@ -111,5 +111,7 @@ Some things that a reader expects do not exist, by decision:
 
 - Giulia runs on Linux with an x86-64 processor only.
 - The language is small ([language.md](../package/compiler/language.md#what-the-language-does-not-have)).
-- The agents use the server in Julia, so a machine needs Julia for the work of today.
+- The tests of Giulia need Julia. A machine that only runs the server and its programs does not.
+- The server does not hold each limit of the measures, such as 100 ms for an edit when a caller of the edited function reaches all 10,000
+  functions of the program. The last column of [record.tsv](../../measure/record.tsv) names each open row.
 - Each part lists its own limits at the end of its document.

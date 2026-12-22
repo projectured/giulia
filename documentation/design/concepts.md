@@ -101,7 +101,8 @@ A **server** opens one store and answers the commands of many agents at the same
 its folder. The store keeps no history of who changed what: git has the history. A program goes into git as text files with the numbers of its
 things, and it comes back from them as the same things.
 
-The project has two servers today: one in Julia, which agents use, and one that is a program of the language, which needs no Julia.
+The server is a program of the language, and it needs no Julia. The project also has a second server in Julia, which serves only the tests and the
+comparisons.
 
 ## The words
 

@@ -44,7 +44,8 @@ The client finds the socket of the server beside its own file. It sends the argu
 Each form calls a function of a program in the same way ([Call.c](../../../runtime/Call.c)). What the function does must not depend on the
 machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)):
 
-- The stack always has 8 MB, and it ends with one page without access.
+- The stack always has 8 MB for the program. A reserve of 128 KB follows, for a function of the machine that starts near the end, and then one
+  page without access ([A full stack](#a-full-stack)).
 - The time limit counts the processor time of the call, and the request gives it.
 - The memory is one region with the size of the limit ([memory.md](memory.md)).
 - A function that breaks a limit stops, and the process continues after the call.
@@ -52,6 +53,34 @@ machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-d
 The process maps the code file one time, with a range of addresses that is much larger than the file, because a server puts new code at the end
 of the file while the process lives ([Program.c](../../../runtime/Program.c)). The request gives a slot and a place in the code file for each
 function. The process writes them into the program table ([machine-code.md](../compiler/machine-code.md#the-program-table)).
+
+## A full stack
+
+A call that needs more than the stack throws a `StackOverflowError`, and the run goes on at the last `try` that waits. Without a `try`, the run
+ends as `stack_full`, with the reason `the stack is full`.
+
+```text
+| page without access | reserve 128 KB | 8 MB for the program                <- the calls start here, and go to the left
+                                       ^ stack_limit
+```
+
+- **The code of the program** can use the 8 MB and the reserve. It touches each page of its frames, so it always reaches the page without access.
+  The signal handler `handle_full_stack` of [Call.c](../../../runtime/Call.c) then writes the frame pointer, the place and the stack pointer of the
+  last handler into the registers of the signal, and returns. So the run continues at the `catch`, as after a `throw`.
+- **A function of the machine** must not stop in the middle of its work, because a list or a table can then be wrong. So the code calls it through an
+  entry that uses no stack: it compares the stack pointer with `stack_limit`, and below it, it reads the page without access. The same signal
+  handler then throws the exception before the function starts ([machine-code.md](../compiler/machine-code.md#the-entries-of-the-machine)).
+- **`===` and `objectid`** of a value go through the values in it, one call for each, so they make the same comparison at each call.
+- **A function of a C library** starts with the reserve or more. When it needs more than that, the run ends as `stack_full`, also when a `try` waits.
+  Such a function can hold a lock that a jump would never give back.
+- **The exception** is one value for the process, outside of the region of memory, so a throw needs no memory and no stack. It has no
+  fields. A `catch` and a `finally` get it also when the stack has no room for one more call.
+- **A `catch` of a call near the end** can have too little stack for its own work. It then throws the next `StackOverflowError`, and a call before it gets
+  that. So the last one or two `finally` of a recursion without end can miss a part of their work, as in stock Julia.
+
+How deep a program can call depends on the size of the frames in its machine code. So a run keeps the mark that its stack was full, also when a `catch` took
+the exception and the test passed, and both servers keep no result of such a test
+([decision 14](../../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)).
 
 ## The table of selections
 
@@ -86,7 +115,7 @@ outcomes:
 | Outcome | What happened |
 | --- | --- |
 | `passed`, `failed` | The test gave `true` or `false`. |
-| `stack_full` | The program calls too deep. Each test has a stack of 8 MB. |
+| `stack_full` | The program calls too deep, and no `catch` takes the `StackOverflowError`. Each test has a stack of 8 MB. |
 | `time_over` | The test used more processor time than the request gives. Both servers give each test 1 s. |
 | `stopped` | The program ended its run, such as with a throw that no `catch` takes, with an index outside of an array, with a call for which no method fits, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The reason of a throw is the text of an `ErrorException`, as for `error(text)`, the reason of the fault for an exception of a fault, and the print of another value. The answer of a server has the type of the exception in the field `exception`, such as `BoundsError`; a limit of the language and a broken condition have none. The server writes the reason from the fault, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
 | `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function. |
@@ -102,7 +131,8 @@ The store keeps the outcomes `passed` and `failed`. A kept result holds in each 
 have the same keys, and the calls with values of open types select the same methods ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). The other outcomes can come from the machine, so these tests run each time. A test that called a C
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
 such as `const LIBC_strlen_is_pure = true`.
-
+`giulia test <branch> --again` runs each test, also one with a kept result, and names each outcome that is not the kept one
+([decision 136](../../design/architecture-decisions.md#136-an-agent-can-run-a-test-again-although-a-result-is-there)).
 
 The run process of the tests is in [TestRun.c](../../../runtime/TestRun.c). The server that starts it decides how many copies run at the same time, and
 it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestRun.gl), and the same number in the server in Julia.

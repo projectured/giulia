@@ -783,6 +783,18 @@ function parse_prefix!(parser::Parser)::Node
         type = parse_type!(parser)
         return parse_arrow!(parser, start, finish_node(parser, start, NODE_TYPED_NAME, 0, [type]))
     end
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && !is_adjacent(parser) && has_arrow_after_bracket(parser)
+        # Julia reads a list after an operator as the arguments of a call, and no space stands before them. One argument is a value in parentheses.
+        place = parser.place
+        arguments = parse_arguments!(parser)
+        has_last_comma = is_sign(parser.tokens[parser.place - 2], NAME_COMMA)
+        if !parser.has_fault
+            parser.place = place
+            if length(arguments) != 1 || has_last_comma
+                return fail!(parser, "write a closure after an operator in parentheses, as in `!(() -> x)`")
+            end
+        end
+    end
     value_start = get_token(parser)
     value = parse_prefix!(parser)
     if start.name == NAME_AMPERSAND || start.name == NAME_SUBTYPE || start.name == NAME_SUPERTYPE

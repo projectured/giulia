@@ -4,17 +4,24 @@
 load_helpers("Example", "JuliaReader", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
-const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|needs an argument that takes only structs|takes no method of a program here|write `object\[index\]` for|a method of `Base"
+const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function|value) of the language|there are two|number of values|C takes and gives|is the address of a value of C|empties the array|a local function|stands only at the start of the body|a name that no argument and no variable has|needs an argument that takes only structs|takes no method of a program here|write `object\[index\]` for|a method of `Base"
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text or a character with other signs after `\\`, a
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
 # line, and a value right after a number or a text, which Julia reads as a product. A closure has only plain arguments, and stands in no condition.
-const FORM_RULES = r"write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|an element can get a value|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between"
+# A condition has one value and its level, and a declaration has the name of a fact and its values.
+const FORM_RULES = r"write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|an element can get a value|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between|has one condition, and|the level of a condition is|is missing after the level|starts with the name of a fact|without a name stands before|a function with a name is a statement"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
-# has its `*`, `!` stands in the line of its value and before no list, no line in an array starts with an operator, no value follows an `end` directly,
-# and an operator stands before no closure with a list in two parentheses.
-const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function|global)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*<>=!&|]"
+# has its `*`, `!` stands in the line of its value and before no list, no line in an array or a struct and no first field starts with an operator, no value follows an `end` directly,
+# an operator stands before no closure with a list in two parentheses, and `==` stands between its values, not before them, as Julia allows after another operator.
+const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function|global|import)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/%<>=!&|^$:]|\bstruct \w+\s*=>|[-+*/%&|^]==\("
+# A condition or a declaration is a statement of its own, so nothing follows it in its line.
+const CONDITION_IN_VALUE = r"\b(requires|provides|declares)\(.*\)[^\n;#]*[^\s;#)]"
+# After the comma of a condition stands its level.
+const CONDITION_WITHOUT_LEVEL = r"\b(requires|provides)\(.*,\s*\)"
 
-is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages)
+is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages) ||
+                              occursin(CONDITION_IN_VALUE, text) && any(contains("is missing between two statements"), messages) ||
+                              occursin(CONDITION_WITHOUT_LEVEL, text) && any(contains("a value is missing before `)`"), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
 
 """

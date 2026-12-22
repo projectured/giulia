@@ -7,29 +7,30 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  J [label="Operations\n1 of 7 steps\n(step 2 is in work, steps\n3 and 4 can start now)"];
+  I [label="New version of a store\n0 of 3 steps\n(in work)"];
+  S10 [label="Stage 10 · the test results\ngo with a version\n2 of 5 steps\n(step 3 is done on a branch)"];
   W [label="Window, C libraries\n2 of 4 steps\n(in work)"];
-  S10 [label="Stage 10 · the test results\ngo with a version\n1 of 5 steps\n(step 2 is done on a branch)"];
+  PR [label="Print of plain values\n0 of 4 steps\n(in work)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n1 of 6 steps\n(step 2 is done on a branch)"];
   S5 [label="Stage 5 · the copy\nof a live program\n2 of 6 steps\n(step 3 is done on a branch)"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
   F [label="Facts of a method\n3 of 12 steps\n(in work)"];
   G [label="Measures\n4 of 7 steps\n(in work)"];
-  Y [label="Short tests\n3 of 6 steps\n(in work)"];
+  Y [label="Short tests\n4 of 6 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(in work)"];
-  S1 [label="Stage 1 · one server, no Julia\ncompiler 5 of 8, holder 4 of 5,\nno Julia 3 of 6 steps\n(in work)"];
   S8 [label="Stage 8 · the common\nprogram of a team\n0 of 6 steps\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P [label="The port of the editor\n0 of 6 steps\n(part 2 of step 1 can start now)"];
-  I [label="New version of a store\n0 of 3 steps\n(step 1 can start now)"];
   N [label="Same answers in each store\n0 of 3 steps\n(step 1 can start now)"];
-  J [label="Operations\n1 of 7 steps\n(steps 2 to 4 can start now)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   A [label="A · values, library\n1 of 6 steps"];
+  S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 3 of 6 steps"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n1 of 7 steps"];
   D [label="D · fields by name\n1 of 6 steps"];
   E [label="E · tasks and files\n1 of 7 steps"];
@@ -50,6 +51,8 @@ digraph plan_map {
   A -> P;
   B -> J [label="steps 3, 4"];
   J -> P;
+  J -> PR [label="step 2", style=dashed];
+  PR -> A [label="step 4"];
   D -> P;
   E -> P;
   B -> W [label="step 4"];
@@ -57,8 +60,6 @@ digraph plan_map {
   P -> M [style=dashed];
   M -> S6 [style=invis];
   E -> X;
-  B -> S1;
-  C -> S1;
   S1 -> S2;
   E -> S4;
   S4 -> S5 [label="steps 5, 6"];

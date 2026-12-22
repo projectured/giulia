@@ -12,14 +12,15 @@ digraph plan_map_quality {
   Y1 [label="Short tests\nstep 1", group=Y];
   Y3 [label="Short tests 3 · the probe\non GitHub", group=Y];
   Y4 [label="Short tests 4 · the run\nafter each push", group=Y];
+  Y5 [label="Short tests 5 · two counts\nof the comparisons", group=Y];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
-  Y5 [label="Short tests 5 · two counts\nof the comparisons\n(done on a branch)", group=Y];
   F4 [label="Facts 4 · it ends\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  F5 [label="Facts 5 · the same\nresult each time\n(in work)", group=F];
   Y6 [label="Short tests 6 · the\nnight run\n(in work)", group=Y];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
   Y2 [label="Short tests 2 · the budget\non main; the quiet runs\nare open\n(in work)", group=Y];
@@ -30,7 +31,6 @@ digraph plan_map_quality {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  F5 [label="Facts 5 · the same\nresult each time", group=F];
   F6 [label="Facts 6 · faults", group=F];
   F7 [label="Facts 7 · allocation", group=F];
   F8 [label="Facts 8 · a fresh result", group=F];

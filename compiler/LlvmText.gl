@@ -1079,7 +1079,9 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
     return continues
 end
 
-# Fill a handler and put it into the list of the machine. The code continues at the label `caught` when a throw takes the handler.
+# Fill a handler and put it into the list of the machine. The code continues at the label `caught` when a throw takes the handler. The attribute
+# `returns_twice` keeps LLVM from joining the places of two values in the frame. Without it, the code after the first return can change a place that the
+# code after the second return reads.
 function enter_handler!(writer::LlvmWriter, handler::String, caught::String, finally_block::Node)
     frame = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FRAME_ADDRESS), "(i32 0)"])
     add_line!(writer, ["store ptr ", frame, ", ptr ", handler])
@@ -1089,7 +1091,7 @@ function enter_handler!(writer::LlvmWriter, handler::String, caught::String, fin
     before = add_value!(writer, ["load ptr, ptr ", place])
     add_line!(writer, ["store ptr ", before, ", ptr ", get_handler_word!(writer, handler, HANDLER_BEFORE)])
     copy_declarations!(writer, handler, true)
-    jump = add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_SET_JUMP), "(ptr ", handler, ")"])
+    jump = add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_SET_JUMP), "(ptr ", handler, ") returns_twice"])
     is_thrown = add_value!(writer, ["icmp ne i32 ", jump, ", 0"])
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", is_thrown, ", label %", caught, ", label %entered", number])

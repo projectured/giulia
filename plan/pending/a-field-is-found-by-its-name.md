@@ -164,7 +164,8 @@ get_entries_cell(object::JsonObject) = getfield(object, :entries)  # the cell
 - **The two last lines hold the number of the field `entries`.** `getfield` never calls the method.
 - **The compiler puts a copy of the method into the caller,** as it does with each small function, and the name is known in the copy. So `object.entries` becomes one read
   of the field and one read of the cell. A method that is too large for a copy gets one machine code for each name that the text of the program or its tests use.
-  This is the rule of plan B for type parameters, with a name in place of a type.
+  This is the rule of plan B for type parameters, with a name in place of a type. The codes for the names in the text come with step 4 of this plan. Those for the names that only a test uses come
+  with step 5 of plan B, after the JSON editor. Until then, such a use runs the general code, which gets the name as a value.
 - **An open use** finds the method when it runs. Its row then names the method, and the code for this name.
 - **A method that compares the name,** as in `name === :selection`, needs the name of now. After a new name, the compiler looks at the functions with such a use again. When their
   code stays equal, nothing compiles and no test runs.
@@ -220,7 +221,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   [the plan of the macros](the-macros-are-a-program-of-their-own.md), which starts after the JSON editor runs.
 - [ ] **Step 4: the own `getproperty`.** Section 7.
   *Done when* each rule of section 7 has a test that compares with stock Julia, and the machine code of `object.entries` has no call.
-  *Needs* step 5 of plan B.
+  *Needs* step 4 of plan B.
 - [ ] **Step 5: the lists.** Section 8, for `rename`, `delete`, `set`, `merge` and `uses`.
   *Done when* for 1,000 random new names, each test that then fails with a `FieldError` ran a place that the lists have, but for names that the code makes from parts.
 - [ ] **Step 6: the proof and the measures.** Section 11, with a report in this plan.

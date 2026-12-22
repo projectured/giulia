@@ -64,7 +64,7 @@ All other choices are proposals of the assistant, which the owner approved with 
 | P5 | **The code that fills in the default values of keywords calls the body of its own method,** and selects nothing (section 7). | It calls the function as any caller does. A method with an open argument then selects a second time, and it can reach another method. |
 | P6 | **A test that asked for the name of a type runs again when the type gets another name** (section 9). | The name in the machine code. A new name then compiles functions again. |
 | P7 | **The function of decision 6 is `list_argument_types(f, place)`.** It gives the types as the program wrote them, in the order of their texts (section 9). | It takes `Type{T}` and `Val{key}` apart. Its result then does not say if a method takes a value or a type. |
-| P8 | **`typename` and `unwrap_unionall` stay out** until the type parameters exist. | Now. The editor uses them mostly to remove the parameters of a type, and Giulia has none yet. |
+| P8 | **`typename` and `unwrap_unionall` stay out** until the type parameters exist. [Their design](a-call-selects-its-method-when-the-program-runs.md#types-and-symbols-that-select-a-method) has `get_type_family` in their place. | Now. The editor uses them mostly to remove the parameters of a type, and Giulia has none yet. |
 
 ## 3. What the editor needs
 
