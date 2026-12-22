@@ -107,6 +107,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ⬜ | An exception for each fault of the language and for a full stack, the list of the calls, and the report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 2 to 6 |
 | ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
+| ⬜ | The forms of Julia for a C library such as SDL2: `Ptr{T}`, `C_NULL`, `Cint`, `unsafe_load`, `unsafe_string` and `Ref`, and a test that opens a window without a screen | [the window](plan/pending/a-program-opens-a-window.md) |
 
 ### Conditions and facts of a method
 
