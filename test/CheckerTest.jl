@@ -63,16 +63,107 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function g()\n return f(true)\nend") == Dict("g()" => [(2, "there is no function or struct f")])
     end
 
-    @testset "a closure, a call of a value and a type of a value are refused, each one with one error" begin
-        closure = "a function inside another one is not in the language yet"
-        value_call = "the call of a value is not in the language yet"
-        value_type = "the type of a value, as `value::Type`, is not in the language yet"
-        run = "function run(action::Any, x::Int)\n return x\nend\n"
-        @test find_check_errors(run * "function f(k::Int)\n return run(x -> x + k, 1)\nend") == Dict("f(Int)" => [(2, closure)])
-        @test find_check_errors(run * "function f(k::Int)\n run(1) do x\n  return x + k\n end\n return 1\nend") == Dict("f(Int)" => [(2, closure)])
-        @test find_check_errors("function f(k::Int)\n add(x) = x + k\n return add(1) + add(2)\nend") == Dict("f(Int)" => [(2, closure), (3, value_call), (3, value_call)])
-        @test find_check_errors("function f(action::Any)\n return action(1)\nend") == Dict("f(Any)" => [(2, value_call)])
-        @test find_check_errors("function f(x::Any)\n return x::Int\nend") == Dict("f(Any)" => [(2, value_type)])
+    @testset "the call of a closure and of a function as a value has the type of its result when the compiler knows the function" begin
+        text = """
+            struct Box
+                size::Int
+            end
+            function drop(x::Int)
+            end
+            function double(x::Int)
+                return 2 * x
+            end
+            function f(k::Int)
+                g = (x::Int) -> x + k
+                return g(1)
+            end
+            function make(k::Int)
+                return (x::Int) -> Box(x + k)
+            end
+            function g(k::Int)
+                return make(k)(2).size
+            end
+            function h()
+                measure = double
+                return measure(3)
+            end
+            function call(action::Function)
+                return action(1)
+            end
+            function read(action::Function)
+                return action(1)::Int
+            end
+            function choose(k::Int)
+                action = double
+                if k > 1
+                    action = x -> x
+                end
+                return action
+            end
+            function mix(k::Any)
+                action = function (x::Int)
+                    if x > 1
+                        return "a"
+                    end
+                    return x
+                end
+                return action(1)
+            end
+            function effect(k::Int)
+                action = () -> drop(k)
+                action()
+            end
+            function narrow(k::Any)
+                return k::Union{Int, String}
+            end
+            """
+        program = make_program(text)
+        @test find_check_errors(program) == Dict()
+        types = filter(((slot, _),) -> !Giulia.is_made_slot(slot), find_result_types(program))
+        @test types == Dict("drop(Int)" => "nothing", "double(Int)" => "Int", "f(Int)" => "Int", "make(Int)" => "Closure{1, make(Int)}", "g(Int)" => "Int", "h()" => "Int",
+                            "call(Function)" => "Any", "read(Function)" => "Int", "choose(Int)" => "Function", "mix(Any)" => "Any", "effect(Int)" => "nothing",
+                            "narrow(Any)" => "Union{Int,String}")
+    end
+
+    @testset "the errors of closures, of the calls of values and of the types of values" begin
+        base = "struct Box\n size::Int\nend\nfunction drop(x::Int)\nend\n"
+        find_errors_of_body(argument, body) = get(find_check_errors(base * "function f(k::$argument)\n$body\nend"), "f($argument)", [])
+        open_value(user, name) = "$user needs a value of an exact type, $name gives Any; test it with `isa` first"
+        @test find_errors_of_body("Int", "k(1)") == [(2, "a call needs a function, k gives Int")]
+        @test find_errors_of_body("Box", "return k.size(1)") == [(2, "a call needs a function, the value gives Int")]
+        @test find_errors_of_body("Int", "g = Box\nreturn g(1)") == [(3, "a call needs a function, g gives DataType")]
+        @test find_errors_of_body("Int", "g = (x, y) -> x\nreturn g(1)") == [(3, "Closure{1, f(Int)} takes 2 values, the call gives 1")]
+        @test find_errors_of_body("Int", "g = (x::String) -> x\nreturn g(k)") == [(3, "the value 1 of Closure{1, f(Int)} is String, k gives Int")]
+        @test find_errors_of_body("Int", "g = drop\nreturn g(\"a\")") == [(3, "there is no drop(String); drop exists as drop(Int)")]
+        # The type of an argument without one is `Any`. An error in a closure is an error of the method.
+        @test find_errors_of_body("Int", "g = x -> x + k\nreturn g(1)") == [(2, open_value("`+`", "x"))]
+        @test find_errors_of_body("Int", "g = x -> none(x)\nreturn g(1)") == [(2, "there is no function or struct none")]
+        @test find_errors_of_body("Function", "return k(1) + 1") == [(2, open_value("`+`", "the value"))]
+        @test find_errors_of_body("Function", "if k(1)\n return 1\nend\nreturn 2") == [(2, open_value("`if`", "the value"))]
+        # A function that gives no value.
+        @test find_errors_of_body("Int", "g = () -> drop(k)\ny = g()\nreturn y") == [(3, "Closure{1, f(Int)}() gives no value")]
+        @test find_errors_of_body("Int", "g = drop\ny = g(k)\nreturn y") == [(3, "drop(Int) gives no value")]
+        # The type of a value.
+        @test find_errors_of_body("Int", "return k::String") == [(2, "k gives Int, which is never a String")]
+        @test find_errors_of_body("Any", "return k::Strin") == [(2, "there is no type Strin")]
+        # What comes later.
+        later = "can get another value after the closure is made, and this is not in the language yet; give the closure a variable of its own that keeps its value"
+        @test find_errors_of_body("Int", "g = () -> k\nk = 2\nreturn g()") == [(2, "the variable k $later")]
+        @test find_errors_of_body("Int", "g = () -> (k = 2)\ng()\nreturn k") == [(2, "the variable k $later")]
+        @test find_errors_of_body("Int", "add(x) = k\nreturn add(1)") == [(2, "a local function is not in the language yet; write `add = function (...) ... end`")]
+        @test find_errors_of_body("Int", "g = length\nreturn g(\"a\")") ==
+              [(2, "length is a function of the language, which is no value; write a closure that calls it, such as `value -> length(value)`")]
+    end
+
+    @testset "a closure whose method has an error blocks nothing else than its callers" begin
+        broken = "function broken(x::Int)\n return x + \"a\"\nend\n"
+        sum_error = [(2, "`+` needs two numbers of one type, it gets Int and String")]
+        @test find_check_errors(broken * "function f(k::Int)\n g = (x::Int) -> broken(x)\n return g(k)\nend") ==
+              Dict("broken(Int)" => sum_error, "f(Int)" => "broken(Int)", "Closure{1, f(Int)}(Int)" => "f(Int)")
+        # A function as a value reaches all its methods.
+        errors = find_check_errors(broken * "function f(k::Int)\n return broken\nend\nfunction g()\n return 1\nend")
+        @test errors["broken(Int)"] == sum_error
+        @test !haskey(errors, "g()")
     end
 
     @testset "a default value gives a method of default values" begin
@@ -782,7 +873,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
     @testset "a field of an exception that the language does not have gives an error" begin
         read_field(type, field) = "function f(x::Any)\n x isa $type || return 0\n y = x.$field\n return 1\nend"
         tuple = "is not in the language yet, because it is a tuple: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
-        value = "is not in the language yet, because it is for a function as a value: step 3 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+        value = "is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it together with `args`"
         for (type, field, reason) in [("BoundsError", "i", tuple), ("InexactError", "args", tuple), ("MethodError", "args", tuple), ("MethodError", "f", value),
                                       ("MethodError", "world", value)]
             @test find_check_errors(read_field(type, field)) == Dict("f(Any)" => [(3, "the field $field of $type $reason")])

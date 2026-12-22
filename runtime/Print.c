@@ -131,7 +131,7 @@ static bool is_same(Printer *printer, int64_t type, const char *value, const cha
         return read_address(value) == read_address(other);
     if (part->kind == VALUE_NOTHING) return true;
     if (part->kind == VALUE_BOOL) return (*value & 1) == (*other & 1);
-    if (part->kind != VALUE_STRUCT) return memcmp(value, other, get_description(printer, type)->size) == 0;
+    if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION) return memcmp(value, other, get_description(printer, type)->size) == 0;
     for (int64_t field = 0; field < part->count; field++) {
         int64_t offset = get_field_offset(part, field);
         if (!is_same(printer, get_field_type(part, field), value + offset, other + offset)) return false;
@@ -537,6 +537,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     case VALUE_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
     case VALUE_STRUCT: show_struct(printer, type, value, value); break;
     case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;
+    case VALUE_FUNCTION: put_name(printer, type); break;
     case VALUE_NOTHING: put(printer, "nothing"); break;
     case VALUE_DATA_TYPE: put_name(printer, find_julia_part((const TypeDescription *)read_address(value))->type); break;
     case VALUE_OPEN: {

@@ -184,6 +184,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
     # The message reads the functions of the program, which are newer than the world of a test set.
+    exception isa TypeError && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
     # Another exception is a value of the program, and the reason is its print.
     return repr(exception; context = :module => program_module)

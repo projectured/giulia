@@ -166,7 +166,7 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START))
+                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START))
 
 """
 The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran.
@@ -184,7 +184,10 @@ Whether a slot has no definition: a C function, the description of a type, a slo
 constructor of a struct, a method of default values, a slot with keywords, or the code of a closure.
 """
 is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) ||
-    startswith(slot, Compiler.DEFAULT_SLOT_START) || startswith(slot, Compiler.CLOSURE_TYPE_START) || occursin(';', slot)
+    startswith(slot, Compiler.DEFAULT_SLOT_START) || is_closure_slot(slot) || occursin(';', slot)
+
+"Whether a slot is that of the code of a closure."
+is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)
 
 """
 The slots without a definition that the functions in some slots need, and the slots without a definition that the code of these needs in turn, such as

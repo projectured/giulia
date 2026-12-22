@@ -758,6 +758,38 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "update is refused for a variable that can hold a closure, because an edit can move the number of the closure" begin
+        text = """
+            struct Cell
+                compute::Function
+            end
+            function make_adder(limit::Int)
+                return value -> value + limit
+            end
+            function make_cell(limit::Int)
+                return Cell(make_adder(limit))
+            end
+            function double(value::Int)
+                return 2 * value
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "add = make_adder(2)\ncell = make_cell(3)\ncount = 4\ntwice = double")["code"] == 0
+            @test [ask_json(send, "evaluate", "a", code)["value"] for code in ("add(1)", "cell.compute(1)", "twice(4)")] == ["3", "4", "8"]
+            newest = set_program!(send, replace(text, "    return value -> value + limit" => "    show = () -> limit\n    return value -> value + show()"))
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, newest)
+            @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
+                  [("add", "add", "closure 1 of make_adder(Int)"), ("cell", "cell.compute", "Function")]
+            @test ask_json(send, "evaluate", "a", "add(1)")["value"] == "3"
+            @test sort(ask_json(send, "forget", "a", "add", "cell")["forgotten"]) == ["add", "cell"]
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "evaluate", "a", "make_adder(5)(1) + twice(count)")["value"] == "14"
+        end
+    end
+
     @testset "the print of an instance names each type as the program names it now" begin
         with_instance_server(; program = OPEN_PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")

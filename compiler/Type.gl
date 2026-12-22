@@ -52,6 +52,42 @@ function get_named_function(names::TextTable, type::Int)
     return get_number!(names, get_text_part(text, ncodeunits(NAMED_FUNCTION_TYPE_START) + 1, ncodeunits(text) - 1))
 end
 
+# A text in which each type of a function is as a person reads it: `closure 1 of f(Int)` for `Closure{1, f(Int)}`, and `typeof(width)` for `Typeof{width}`.
+function show_function_types(text::String)
+    if find_byte(text, 123) == 0
+        return text
+    end
+    bytes = UInt8[]
+    # What stands in the place of the end of each brace that is open.
+    ends = String[]
+    index = 1
+    while index <= ncodeunits(text)
+        byte = get_byte(text, index)
+        if has_text_at(text, index, CLOSURE_TYPE_START)
+            comma = find_comma(text, index)
+            append_text!(bytes, "closure ")
+            append_text!(bytes, get_text_part(text, index + ncodeunits(CLOSURE_TYPE_START), comma - 1))
+            append_text!(bytes, " of ")
+            push!(ends, "")
+            index = comma + 2
+        elseif has_text_at(text, index, NAMED_FUNCTION_TYPE_START)
+            append_text!(bytes, "typeof(")
+            push!(ends, ")")
+            index = index + ncodeunits(NAMED_FUNCTION_TYPE_START)
+        elseif byte == 125 && length(ends) > 0
+            append_text!(bytes, pop!(ends))
+            index = index + 1
+        else
+            if byte == 123
+                push!(ends, "}")
+            end
+            append_byte!(bytes, byte)
+            index = index + 1
+        end
+    end
+    return make_text(bytes)
+end
+
 # The place of the first comma from a place on. There is one.
 function find_comma(text::String, first::Int)
     place = first
@@ -123,7 +159,7 @@ function describe_missing_field(type::Int, field::String)
     if type == NAME_BOUNDS_ERROR && field == "i" || (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "args"
         return "is not in the language yet, because it is a tuple: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
     elseif type == NAME_METHOD_ERROR && (field == "f" || field == "world")
-        return "is not in the language yet, because it is for a function as a value: step 3 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+        return "is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it together with `args`"
     elseif type == NAME_CONDITION_ERROR && field == "condition"
         return "is not for a program: it names the broken condition for the reason of the run"
     end

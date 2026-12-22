@@ -1408,7 +1408,8 @@ function check_new_value!(checker::FunctionChecker, node::Node, place::String, t
     end
 end
 
-# A function without a written result type gives the type of all its results.
+# A function without a written result type gives the type of all its results. A closure has no written one, so its results can have two types that no
+# exact type joins, and then it gives `Any`.
 function check_result!(checker::FunctionChecker, node::Node)
     program = checker.program
     if node.name == NAME_NOTHING
@@ -1427,6 +1428,8 @@ function check_result!(checker::FunctionChecker, node::Node)
         if !is_written
             checker.result_type = join_types(program, checker.result_type, type)
         end
+    elseif !is_written && (checker.tree.kind == NODE_CLOSURE || is_closure_type(program.names, checker.tree.name))
+        checker.result_type = NAME_ANY
     else
         add_check_error!(checker, node, combine_texts(["the result of ", get_method_text(checker), " is ",
             get_text(program.names, checker.result_type), ", ", describe_value(checker, node.children[1]), " gives ",
@@ -1494,7 +1497,7 @@ function check_address!(checker::FunctionChecker, node::Node, user::String)
         get_text(program.names, type)]))
 end
 
-function describe_value(checker::FunctionChecker, node::Node)
+function describe_value(checker::FunctionChecker, node::Node)::String
     if node.kind == NODE_NAME
         return get_text(checker.program.names, node.name)
     elseif node.kind == NODE_CALL && (node.name < FIRST_SIGN || node.name > LAST_SIGN)
@@ -1506,6 +1509,10 @@ function describe_value(checker::FunctionChecker, node::Node)
             return get_text(checker.program.names, slot)
         end
         return get_text(checker.program.names, node.name)
+    elseif node.kind == NODE_VALUE_CALL && node.name != 0
+        return describe_value(checker, node.children[2])
+    elseif node.kind == NODE_VALUE_CALL && node.target != 0
+        return get_text(checker.program.names, checker.called_slots[node.target])
     end
     return "the value"
 end

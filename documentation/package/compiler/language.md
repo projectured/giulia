@@ -124,31 +124,56 @@ A call of C takes and gives only numbers, `Bool` and `Ptr{UInt8}`. A text or an 
 `fix_address!` and `free_address!` are not functions of stock Julia. The file that gives a program to stock Julia defines them there, and
 they only keep the value alive ([decision 93](../../design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
 
-## Closures: the text has them, and the checker refuses them
-
-The reader, the printer, the edits and the merge know the forms of this table. The checker refuses each one with a message, so no program
-runs them today. Step 3 of
-[a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#18-the-design-of-step-3)
-gives them their code.
+## Closures and functions as values
 
 | Construct | Form |
 | --- | --- |
-| a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end`, with an optional `::Type` after the arguments |
+| a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end` |
 | a closure as the first value of a call | `each(items) do item` … `end` |
-| a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
+| a function as a value | `width`, where no variable has this name |
 | a call of a value | `action(x)` where `action` is a variable, `cell.compute(x)`, `make(1)(2)` |
 | the type of a value | `value::Type` |
+| a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement; the text has it, and the checker refuses it today |
 
 - **The value.** The value after `->` is the value of the closure. A block gives a value only with `return`, as a method does.
 - **What stands after `->`.** An assignment, an `if`, a loop, a `try` and a call of a function without a value, such as `push!(values, x)`,
-  are statements. A closure with such a statement gives no value.
+  are statements. A closure with such a statement gives no value. So does `x -> show!(x)` when no method of `show!` gives a value.
 - **The variables.** A name that has a value around the closure is that variable. Each other name that the closure assigns is a variable of the
   closure. A closure reads only variables that have a value on each path to it.
-- **A local function** has one method, and its name gets no other value. A use of it stands after its definition.
-- **An argument** is `name`, `name::Type` or `::Type`. It is no keyword, and it has no default value.
+- **The result type** is the type of all values that the closure gives, and `Any` when no exact type joins them. As in Julia, a closure can not write it:
+  `function (x)::Int` is an error. `return value::Type` gives one value a type.
+- **A closure copies its variables** when it is made. The checker refuses a closure that uses a variable which can get another value later:
+  behind the closure, in it, or in the next pass of a loop around both. Step 3 of
+  [the plan](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#18-the-design-of-step-3) gives these variables and the
+  local functions in its part 3.
+- **An argument** is `name`, `name::Type` or `::Type`. It is no keyword, and it has no default value. Without a type it is `Any`.
 - **One closure has one printed form.** It is `x -> value` when the block is one short statement without a comment. A longer block is `do` when
-  the closure is the first value of a call and has no written result type, and else it is `function (x)` … `end`. A local function is
+  the closure is the first value of a call, and else it is `function (x)` … `end`. A local function is
   `name(x) = value` or `function name(x)` … `end` by the same rule.
+
+**The types.** Each closure and each function has a type of its own below `Function`, and `Function` is below `Any`. A field, an argument or an
+array takes any function with `Function`, `Vector{Function}` or `Union{Nothing, Function}`. A message names the type of a closure as
+`closure 1 of make_adder(Int)`, and that of a function as `typeof(width)`. A program can not write these two types. Two closures are the same for `===`
+when they are one closure of the text with the same values of its variables.
+
+**The result of a call of a value:**
+
+- **When the compiler knows the function,** the result has its type. This is so for `add = x -> x + 1` and then `add(1)`, or for `measure = width` and then `measure(box)`.
+- **For each other value,** the run finds the code, and the result has the type `Any`. `value::Type` makes it exact again: `if is_match(item)::Bool`.
+- **`value::Type`** gives the value the type `Type`. The run stops with a `TypeError` when the value has another type. The checker refuses a type that the
+  value can never have.
+
+**A call of a value stops the run** in these cases. Each one but the last throws the exception of Julia:
+
+| Cause | Exception |
+| --- | --- |
+| the value is no function | `MethodError` |
+| the function takes another number of values, or values of other types | `MethodError` |
+| the value is a function of a method with a keyword that has no default value | `MethodError` here, `UndefKeywordError` in Julia |
+| the program uses the result, and the function gave none | none: the run ends, and no `catch` takes it. In Julia the result is `nothing` or the value of the last statement |
+
+**Not in the language yet:** a function of the language as a value, such as `length`, for which a program writes `text::String -> length(text)`; a type as a function,
+as in `map(Label, texts)`, for which it writes `text -> Label(text)`; keywords in a call of a value; and a closure in a request of an instance.
 
 ## The cases where the result of Julia needs care
 
@@ -290,6 +315,7 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``a function inside another one is not in the language yet`` | a closure or a local function |
 | ``the call of a value is not in the language yet`` | a call of a variable, a field or another value |
 | ``the type of a value, as `value::Type`, is not in the language yet`` | `value::Type` |
+| ``Julia gives a function without a name no result type; …`` | `function (x)::Int` … `end` |
 | ``write a function inside another one as `argument -> value`, …`` | another form of closure or local function, such as one with `where` |
 | ``a function with a name is a statement; …`` | a local function in the place of a value |
 | ``a path through the closure ends without `return` `` | a block of a closure that gives a value on another path |

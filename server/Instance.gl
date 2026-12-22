@@ -395,7 +395,8 @@ end
 
 # Walk a type of a variable in the program of an instance and in a newer program, and add each struct that changed, with the way from the variable to
 # it. `walked` has each type that the walk went into, so a struct that holds itself ends the walk. A place of an open type can hold each struct
-# below its type, so the walk goes into each of them with the same way.
+# below its type, so the walk goes into each of them with the same way. A closure of the program of the instance has only its number in the text of its
+# method, so a value of it could run the code of another closure of the newer program. So each place that can hold a closure counts as one that changed.
 function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound::BoundProgram, new::Program, variable::String, type::String, way::String)
     if has_text(walked, type)
         return
@@ -411,6 +412,12 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
         for below in list_types_below!(bound, old_type)
             find_old_values!(found, walked, bound, new, variable, get_text(old.names, below), way)
         end
+        if is_subtype(old, NAME_FUNCTION_TYPE, old_type) && !is_union_type(old.names, old_type) && has_program_closure(bound)
+            push!(found, OldValue(variable, way, type))
+        end
+        return
+    elseif is_closure_type(old.names, old_type)
+        push!(found, OldValue(variable, way, type))
         return
     end
     if is_plain_type(old_type) || old_type == NAME_STRING || !has_layout(old, old_type)
@@ -426,6 +433,17 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
         field_way = combine_texts([way, ".", get_text(old.names, layout.field_names[index])])
         find_old_values!(found, walked, bound, new, variable, get_text(old.names, layout.field_types[index]), field_way)
     end
+end
+
+# Whether a method of a program has a closure.
+function has_program_closure(bound::BoundProgram)
+    for index in 1:load_things!(bound)
+        thing = bound.things[index]
+        if thing.kind == NODE_FUNCTION && thing.slot != 0 && has_closure(ask_tree(bound.program, thing.slot))
+            return true
+        end
+    end
+    return false
 end
 
 # The types that a value in a place of an open type can have and that can hold a struct: the members of a union, or each struct of the program

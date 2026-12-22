@@ -64,7 +64,7 @@ static void compute_size(SideInput *input, Type *type) {
         if (alignment > type->alignment) type->alignment = alignment;
     }
     type->size = (offset + type->alignment - 1) & -type->alignment;
-    if (type->kind != TYPE_STRUCT) {
+    if (type->kind != TYPE_STRUCT && type->kind != TYPE_FUNCTION) {
         type->size = SIZES[type->kind];
         type->alignment = type->size ? type->size : 1;
     }
@@ -192,7 +192,7 @@ static bool compare_value(int64_t type_number, int64_t other_number, const char 
         switch (type->kind) {
         case TYPE_NOTHING: is_same = true; break;
         case TYPE_TEXT: is_same = compare_texts(*(Text **)value, *(Text **)other); break;
-        case TYPE_STRUCT: return compare_fields(type, other_type, value, other);
+        case TYPE_STRUCT: case TYPE_FUNCTION: return compare_fields(type, other_type, value, other);
         case TYPE_ARRAY: is_same = match_objects(type_number, *(char **)value, *(char **)other); break;
         case TYPE_MUTABLE_STRUCT: is_same = type->field_count == 0 || match_objects(type_number, *(char **)value, *(char **)other); break;
         // Two values of an open type are the same when they have one type and the same value of this type.
@@ -447,6 +447,7 @@ static void add_value(Description *description, const SideInput *input, int64_t 
         add_name(description, type->name);
         add_fields(description, input, type, type->kind == TYPE_STRUCT ? value : *(char **)value, room - type->name->count);
         break;
+    case TYPE_FUNCTION: add_name(description, type->name); break;
     case TYPE_OPEN: {
         const char *open_value;
         int64_t open_type = read_open_value(input, value, &open_value);
@@ -482,7 +483,7 @@ typedef struct {
 
 static bool is_holder(const SideInput *input, int64_t type) {
     enum TypeKind kind = input->types[type].kind;
-    return kind == TYPE_ARRAY || kind == TYPE_STRUCT || kind == TYPE_MUTABLE_STRUCT || kind == TYPE_OPEN;
+    return kind == TYPE_ARRAY || kind == TYPE_STRUCT || kind == TYPE_MUTABLE_STRUCT || kind == TYPE_OPEN || kind == TYPE_FUNCTION;
 }
 
 // Add a value to the search, when it can hold an object. The search goes through a value of an open type with the type of the value.
@@ -522,7 +523,7 @@ static bool add_path(Description *description, const Side *side, const Call *cal
     for (; visit < count; visit++) {
         const Type *type = &input->types[visits[visit].type];
         const char *value = visits[visit].value;
-        if (type->kind != TYPE_STRUCT) {
+        if (type->kind != TYPE_STRUCT && type->kind != TYPE_FUNCTION) {
             value = *(char **)value;
             if ((is_found = value == object)) break;
             bool is_inner = is_inside(&side->inner_machine.machine, value);

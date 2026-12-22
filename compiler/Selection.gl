@@ -248,24 +248,27 @@ end
 # A call with a value of an open type calls the slot `select f(T)`, where `T` are the types that the caller knows. Three more slots stand behind
 # it: the block `methods f(T)` with the methods that can fit, and the two entries `open f(M)` and `boxed f(M)` of each such method. A
 # `hasmethod` with `typeof` of a value of an open type reads the block `has f(T)`, which has the form of `methods f(T)` without the entries.
-# None of the five has a definition.
+#
+# The call of a value whose type the caller does not know calls an entry `called f(Any)` of the function `f`, or an entry `called Closure{1, f(Int)}(Any)`
+# of a closure. The description of the type of the value names them, one for each count of arguments. None of the six has a definition.
 const SELECT_SLOT_START = "select "
 const METHODS_SLOT_START = "methods "
 const OPEN_SLOT_START = "open "
 const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
+const CALLED_SLOT_START = "called "
 
 function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return starts_with(text, SELECT_SLOT_START) || starts_with(text, METHODS_SLOT_START) || starts_with(text, OPEN_SLOT_START) ||
-        starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START)
+        starts_with(text, BOXED_SLOT_START) || starts_with(text, HAS_SLOT_START) || starts_with(text, CALLED_SLOT_START)
 end
 
 function has_slot_start(names::TextTable, slot::Int, start::String)
     return starts_with(get_text(names, slot), start)
 end
 
-# The slot of a call or of a method behind one of the five, such as `width(Item)` behind `select width(Item)`.
+# The slot of a call or of a method behind one of the six, such as `width(Item)` behind `select width(Item)`.
 function get_inner_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
     return get_number!(names, get_text_part(text, find_byte(text, 32) + 1, ncodeunits(text)))

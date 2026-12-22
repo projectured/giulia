@@ -87,11 +87,16 @@ function get_text_part(text::String, first::Int, last::Int)
 end
 
 function starts_with(text::String, start::String)
-    if ncodeunits(text) < ncodeunits(start)
+    return has_text_at(text, 1, start)
+end
+
+# Whether a text has another one at a place.
+function has_text_at(text::String, first::Int, part::String)
+    if ncodeunits(text) < first - 1 + ncodeunits(part)
         return false
     end
-    for index in 1:ncodeunits(start)
-        if codeunit(text, index) != codeunit(start, index)
+    for index in 1:ncodeunits(part)
+        if codeunit(text, first - 1 + index) != codeunit(part, index)
             return false
         end
     end

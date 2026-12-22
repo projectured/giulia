@@ -1423,9 +1423,9 @@ same, so the cost of an edit decides,** and the description wins: a new closure 
 
 | Form | In the tree |
 |---|---|
-| `x -> value`, `(x, y::Int) -> value`, `() -> value` | a new kind of node, a *closure*: its arguments, its written result type, its block |
-| `function (x) ... end`, `x -> begin ... end` | the same. The printer writes a block that is not one short statement as `function (x) ... end`. |
-| `map(items) do item ... end` | the call with the closure as its first argument. The printer writes `do` for such a longer block, when the closure has no written result type. |
+| `x -> value`, `(x, y::Int) -> value`, `() -> value` | a new kind of node, a *closure*: its arguments and its block |
+| `function (x) ... end`, `x -> begin ... end` | the same, without a written result type. The printer writes a block that is not one short statement as `function (x) ... end`. |
+| `map(items) do item ... end` | the call with the closure as its first argument. The printer writes `do` for such a longer block. |
 | `function name(x) ... end` and `name(x) = value` inside a function | a *local function*: a closure with a name |
 | `f(x)` where `f` is a variable, `cell.compute(x)`, `make(1)(2)` | a new kind of node, the *call of a value*: the value, and its arguments |
 | `value::Type` | a new kind of node: the value, and the type |
@@ -1519,9 +1519,9 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   update with a moved closure is refused.
 - [ ] **Part 5: the proof and the measures.** Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
 
-**The order with the other branches.** Part 2 starts when `open-types-proof` is on
-`main`, because both change the same places of `Checker.gl`, `Selection.gl` and `SelectionCode.gl`. The session that works on `open-types-proof` asked for this on 2026-12-22. In part 1,
-the checker only refuses each new kind of node with a message.
+**The order with the other branches.** Part 2 lands after `open-types-proof`, because both change the same places of `Checker.gl`, `Selection.gl` and `SelectionCode.gl`. The session
+that works on `open-types-proof` asked for this on 2026-12-22. The owner said on the same day to start part 2 on top of that branch, before its land. In part 1, the checker only refuses
+each new kind of node with a message.
 
 ### What part 1 decided
 
@@ -1561,6 +1561,36 @@ gave no answer about the program of the language, so the comparison of the print
 
 **The cost for a text without closures,** counted in instructions over the 916 KB of the compiler of `main`, by the compiled compiler of each side: the read needs 631 M against 618 M,
 and the print 115 M against 109 M. The first version of the printer looked for a closure in each value that it tried in one line. Now it looks one time for each definition.
+
+### What part 2 decided
+
+These points are decisions of the assistant. They change or complete the design above.
+
+**The types and the check**
+
+- **A closure without a name has no written result type.** Stock Julia reads `function (x)::Int … end` and then refuses it, in 1.12.7 and in 1.14. So the reader refuses it too, with a
+  message that names `return value::Type`. When the values of a closure have two types that no exact type joins, the closure gives `Any`. For a method this stays an error, because a
+  method can write its type.
+- **Two functions of different types join to `Function`**, as in `[x -> 1, x -> 2]`, whose type is `Vector{Function}`.
+- **The question is `ASK_CLOSURE`, with the type of one closure as its name,** and not one question for all closures of a method. So a change of one closure reaches no function that uses
+  another closure of the same method.
+- **`f(1)` with `f = width` is a call by name for the checker.** It selects, it reads the summary, and it gives the errors of a call of `width`.
+- **`length` as a value is an error,** and so is a type as a function, `Box`. Both messages say what to write.
+
+**The run**
+
+- **`called width(Any)` has no `select width(Any)` behind it.** It has the code of the selection in itself. For a function with one method of this number of arguments, it only tests the
+  types and calls the method.
+- **The description of a type holds the list of its calls:** the place of the list, then for each number of arguments the slot of the entry. A type that is no function has the place 0.
+- **A function that gives no value gives the address 0 to its entry.** The caller stops the run only when it uses the result. This stop is no exception, because no program of Julia has it,
+  so a `catch` does not take it.
+- **The call of a value that fits no method, or that is no function, throws a `MethodError`,** with a reason that names the function and the types.
+- **`value::Type` throws a `TypeError`** with the four fields of Julia: `func`, `context`, `expected` and `got`.
+- **A limit:** a function as a value whose method has a keyword without a default value stops with a `MethodError`. Julia throws an `UndefKeywordError`.
+- **A copy of a small closure into its caller** counts only the nodes of its text, and not the assignments that take its variables out of its value.
+
+**An instance, until part 4.** An update is refused when a variable can hold a closure: when its type is that of a closure, or `Function` or `Any` while the program has a closure. So no
+old value can run the code of another closure. Part 4 compares the closures of the two programs and refuses only what the design above names.
 
 ### The type of a value
 

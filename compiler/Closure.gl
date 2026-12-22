@@ -352,6 +352,23 @@ function make_closure_tree(program::Program, slot::Int)
     return make_node(NODE_FUNCTION, type, [make_node(NODE_LIST, 0, arguments), closure.children[2], make_node(NODE_BLOCK, 0, statements)])
 end
 
+# The nodes that `make_closure_tree` adds to the text of a closure: its first argument, and an assignment for each variable that it uses. The rule for a copy
+# counts only what the text has. For another function it is 0.
+function count_made_nodes(program::Program, tree::Node)
+    if !is_closure_type(program.names, tree.name)
+        return 0
+    end
+    count = count_nodes(tree.children[1].children[1])
+    value = get_number!(program.names, CLOSURE_VALUE)
+    for statement in tree.children[3].children
+        if statement.kind != NODE_ASSIGNMENT || statement.children[2].kind != NODE_FIELD || statement.children[2].children[1].name != value
+            return count
+        end
+        count = count + count_nodes(statement)
+    end
+    return count
+end
+
 # `x -> show!(x)` returns the value of a call that can give no value. The name `nothing` of its `return` says so, as in a made function.
 function mark_short_result!(closure::Node)
     statements = closure.children[3].children

@@ -24,8 +24,9 @@ const CLOSURE_PROGRAM = """
         end
         each(() -> (count = count + 1), boxes)
         each(box -> is_wide(box) && push!(boxes, box), boxes)
-        sizes = map(boxes, function (box::Box, scale::Int)::Int
-            return box.size * scale
+        sizes = map(boxes, function (box::Box, scale::Int)
+            size = box.size * scale
+            return size
         end)
         return total + count
     end

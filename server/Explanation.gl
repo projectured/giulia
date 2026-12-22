@@ -8,6 +8,7 @@ const KIND_STRUCT = 18
 const KIND_MUTABLE_STRUCT = 19
 const KIND_OPEN = 20                         # `Any`, an abstract type and a union
 const KIND_DATA_TYPE = 21
+const KIND_FUNCTION = 22                     # a struct with the variables of a closure, whose print is only its name
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
 # One of the two programs, with the functions that ran in the test, as texts in their order, and the data that their code reads: the slots `type X`,
@@ -517,9 +518,11 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, KIND_OPEN)
             append_word!(bytes, 0)
             append_word!(bytes, 0)
-        elseif has_layout(program, type)
+        elseif has_layout(program, type) || is_function_type(names, type)
             layout = ask_layout(program, type)
-            if layout.is_mutable
+            if is_function_type(names, type)
+                append_word!(bytes, KIND_FUNCTION)
+            elseif layout.is_mutable
                 append_word!(bytes, KIND_MUTABLE_STRUCT)
             else
                 append_word!(bytes, KIND_STRUCT)
@@ -602,7 +605,7 @@ function add_type!(types::Vector{Int}, is_listed::NumberMap, program::Program, t
     text = get_text(program.names, type)
     if starts_with(text, "Vector{")
         add_type!(types, is_listed, program, get_number!(program.names, get_element_type(text)))
-    elseif has_layout(program, type)
+    elseif has_layout(program, type) || is_function_type(program.names, type)
         for field_type in ask_layout(program, type).field_types
             add_type!(types, is_listed, program, field_type)
         end
@@ -639,7 +642,7 @@ end
 # names.
 function write_plain_names(programs::Vector{TracedProgram}, text::String)
     if find_byte(text, THING_MARK) == 0
-        return text
+        return show_function_types(text)
     end
     bytes = UInt8[]
     index = 1
@@ -656,7 +659,7 @@ function write_plain_names(programs::Vector{TracedProgram}, text::String)
             index = index + THING_NUMBER_SIZE
         end
     end
-    return make_text(bytes)
+    return show_function_types(make_text(bytes))
 end
 
 function find_plain_name(programs::Vector{TracedProgram}, number::String)
@@ -736,13 +739,13 @@ function describe_call(bound::BoundProgram, call::TracedCall)
     if starts_with(slot, SELECT_SLOT_START)
         start = ncodeunits(SELECT_SLOT_START) + 1
     end
-    return combine_texts([get_text_part(slot, start, find_byte(slot, 40) - 1), call.arguments])
+    return combine_texts([get_text_part(slot, start, find_slot_byte(slot, 40) - 1), call.arguments])
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first
-# call and before its first operation that can end the run.
+# call and before its first operation that can end the run. It is "" for a closure, whose numbers of nodes are not those of its method.
 function get_expression(bound::BoundProgram, call::TracedCall)
-    if call.node <= 0
+    if call.node <= 0 || is_closure_slot(bound.program.names, call.slot)
         return ""
     end
     text = make_one_line(find_shown_expression(bound, find_slot_thing(bound, call.slot), call.node))

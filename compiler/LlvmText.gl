@@ -1378,6 +1378,8 @@ function write_value!(writer::LlvmWriter, node::Node)::String
         return write_array!(writer, node)
     elseif node.kind == NODE_CLOSURE
         return write_closure!(writer, node)
+    elseif node.kind == NODE_TYPED_VALUE
+        return write_typed_value!(writer, node)
     elseif node.kind == NODE_VALUE_CALL
         value = write_value_call!(writer, node)
         if node.name == 0 && node.type == NAME_ANY
@@ -1582,7 +1584,36 @@ function write_value_call!(writer::LlvmWriter, node::Node)
     elseif node.target != 0
         return write_call!(writer, node)
     end
-    error("the call of a value of an open type has no code yet")
+    called = write_converted!(writer, write_value!(writer, node.children[1]), node.children[1].type, NAME_ANY)
+    values = UInt8[]
+    for value in list_call_values(node)
+        append_text!(values, ", ptr ")
+        append_text!(values, write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY))
+    end
+    note_node!(writer, node)
+    entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FIND_ENTRY), "(ptr %table, ptr ", called, ", i64 ",
+        make_number_text(length(node.children) - 1), ")"])
+    return add_value!(writer, ["call ptr ", entry, "(ptr %table, ptr ", called, make_text(values), ")"])
+end
+
+# `value::Type` gives the value, and throws a `TypeError` when it has another type.
+function write_typed_value!(writer::LlvmWriter, node::Node)
+    type = node.children[1].type
+    test = node.children[2].name
+    value = write_value!(writer, node.children[1])
+    if !is_subtype(writer.checker.program, type, test)
+        note_node!(writer, node)
+        number = make_label_number!(writer)
+        is_good = write_type_test!(writer, value, test)
+        add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
+        add_label!(writer, "wrong", number)
+        address = add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_TYPE), ", i64 ", address, ", i64 ",
+            get_type_number!(writer, test), ")"])
+        add_line!(writer, ["unreachable"])
+        add_label!(writer, "fits", number)
+    end
+    return write_converted!(writer, value, type, node.type)
 end
 
 # Stop the run when a use needs the value of a call that gives none.

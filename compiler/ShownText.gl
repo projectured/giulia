@@ -46,7 +46,8 @@ function get_shown_name(bound::BoundProgram, index::Int)
     return get_exact_name(bound, index)
 end
 
-# Put names into a text with the long numbers of things, such as a message or a slot. Two `~` ask for the name with its number.
+# Put names into a text with the long numbers of things, such as a message or a slot. Two `~` ask for the name with its number. The types of functions
+# get the text that a person reads.
 function write_names(bound::BoundProgram, text::String)::String
     bytes = UInt8[]
     index = 1
@@ -72,7 +73,7 @@ function write_names(bound::BoundProgram, text::String)::String
             index = first + THING_NUMBER_SIZE
         end
     end
-    return make_text(bytes)
+    return show_function_types(make_text(bytes))
 end
 
 # The definition of a thing with names in the place of numbers. The numbers of its nodes are those of the content. In a file of git, what the text
