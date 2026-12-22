@@ -1,4 +1,4 @@
-// The steps of the copy between two stores, of the small merge, of the common program of a team, and of the test results.
+// The steps of a new version of a store, of the copy between two stores, of the small merge, of the common program of a team, and of the test results.
 digraph plan_map_two_stores {
   rankdir=TB;
   graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
@@ -17,11 +17,14 @@ digraph plan_map_two_stores {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  I1 [label="New version 1 · the two\nkinds of tables\n(can start now)", group=I];
   M2 [label="Small merge 2 · the origin\nof each definition\n(can start now)", group=M];
   R2 [label="Results 2 · a test\nruns again\n(can start now)", group=R];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  I2 [label="New version 2 · a server\nwith newer data", group=I];
+  I3 [label="New version 3 · a new\nserver, and the way back", group=I];
   V2 [label="Copy 2 · the identifier\nof a store"];
   V3 [label="Copy 3 · the name\nof a version"];
   V4 [label="Copy 4 · the copy"];
@@ -46,6 +49,8 @@ digraph plan_map_two_stores {
 
   // a step -> a step that needs it
   V1 -> V2 -> V3 -> V4 -> V5 -> V6;
+  I1 -> I2 -> I3;
+  I2 -> V2;
   K6 -> V2 [style=dashed];
   T1 -> T2 -> T3 -> T4 -> T5 -> T6;
   V4 -> T4;
