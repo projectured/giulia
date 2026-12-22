@@ -1,7 +1,8 @@
 # The tests stay short, and GitHub does the heavy work
 
 > **Status (2026-12-20):** written after a discussion with the owner, who made decisions 1 and 2 of section 2 on 2026-12-20. Approved by the
-> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). All 6 steps are on `main`. The runs of step 2 on a quiet machine and the measures 7 and 8 of step 6 are open. The decisions that section 2 marks as proposals are the
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). All 6 steps are on `main` since 2026-12-22, and measures 3 to 6 and 8 hold.
+> The owner moved the plan here with two results open: the runs on a quiet machine (measures 1 and 2) and the three nights (measure 7). Section 16 has the results. The decisions that section 2 marks as proposals are the
 > assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -11,7 +12,7 @@ so big and slow that the development cycle becomes slow and agents are continuou
 
 **The problem.** The tests grow with each plan, and one machine does all of their work:
 
-- A test file has a limit of 60 s and 3,000 MB. All files together have no limit. [The plan of 2026-12-17](../done/the-tests-run-in-many-processes.md)
+- A test file has a limit of 60 s and 3,000 MB. All files together have no limit. [The plan of 2026-12-17](the-tests-run-in-many-processes.md)
   set 35 s for all files on 8 cores and measured 23.9 s. No command checks this number, and three days later all files take 60 to 116 s.
 - A file that reaches its limit is split, so each file keeps its limit and the whole still grows. `SeedTest` became three files on 2026-12-20.
 - On 2026-12-20, the test jobs of all sessions took 442 minutes together. The random comparisons and the fault runs were 326 of them.
@@ -46,7 +47,7 @@ The other decisions are proposals of the assistant, approved with the plan on 20
 |---|---|---|
 | P1 | The test command counts the budget in a unit that the load of the machine does not move: the instructions in user mode, or the processor time. Step 1 selects the unit, and gives the count that equals 60 s. | The clock: the same files took 60 to 116 s on one day, so the work of other sessions would stop a run. |
 | P2 | When all files run and their cost is over the budget, `runtests.jl` ends with exit code 1 and names the largest files. From 90 % on, it prints a line. Only the owner changes the budget. | A report of each day only: the whole grows between two reports, and the agent that adds a test does not see its cost. |
-| P3 | The budget is a constant of the test command, beside the limits of a file. The clock number of decision 2 is also the limit of the row "the time of all test files on 8 cores" of [the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), which a quiet machine measures each day. | A second record of results in this plan. A row of the table of the measures as the only guard: its exact run would run all test files a second time before each land. |
+| P3 | The budget is a constant of the test command, beside the limits of a file. The clock number of decision 2 is also the limit of the row "the time of all test files on 8 cores" of [the plan of the measures](../pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), which a quiet machine measures each day. | A second record of results in this plan. A row of the table of the measures as the only guard: its exact run would run all test files a second time before each land. |
 | P4 | The limit of a file counts in the same unit, and it is a share of the budget. Decision 4 sets the share to 13 %. With 8 processes, such a file needs about 48 s. The clock keeps one job: it ends a file that hangs, after 180 s. | The limit of 60 s by the clock: `CloneTest` takes 52.6 s beside other work, so the load decides if it passes. |
 | P5 | A test file has no check of a time. A check of a time is a measure, with a limit in [run-measures.jl](../../test/run-measures.jl). | The check `@elapsed(...) < 2` in `CheckerTest`, which got 2.4 s at a load of 9. |
 | P6 | The comparison before a land has a fixed count of rounds for each kind, which takes at most 30 s with 8 free cores. `run-comparisons.jl <kind>` without a count runs it. | "20 to 100 rounds" as text in the guide: each agent selects a count, and the counts grow. |
@@ -293,7 +294,7 @@ of the owner.
   - The small round of `QuestionTest` keeps its 100 edits (4.6 s alone). It also checks that the edits reach the declared facts, with limits
     that fit the 100 edits. The small round of `MergeTest` makes 37 requests now, so its limit for them is 25.
   - `QuestionTest` peaks at 3,023 to 3,096 MB, in its form of `main` too, over the limit of 3,000 MB. The limit of each test file is 3,500 MB
-    now, as the owner decided on 2026-12-20 for [the plan of the tools](the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
+    now, as the owner decided on 2026-12-20 for [the plan of the tools](../pending/the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
     3,500 MB"). The branch of that plan has the same change.
   *Part 6, room in the budget again (done 2026-12-22):*
   - At 91 % of the budget, the median of the quiet runs was 58.9 s, so 95 to 96 % would need about 62 s, over the limit of measure 1.
@@ -393,11 +394,11 @@ of the owner.
     for the processor of the compiled code. The model compiles it now, and 7 seeds need 1.3 to 1.5 %.
   - **Before the land,** all 43 files pass and need 93.9 % of the budget in a run that builds the server again. The branch `full-stack`, which has `main` of the same
     hour, needs 101.5 and 103.5 %.
-  - **The exact measures** of [the other plan](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) end with exit code 1: 5 rows are better than their record, and
+  - **The exact measures** of [the other plan](../pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) end with exit code 1: 5 rows are better than their record, and
     "an edit that no test reaches" is 0.62 % worse. By turns, this row gave 33.39 and 33.42 million instructions on `main`, and 33.43 and 33.37 million on the
     branch, so it moves without a change. The owner approved the land with these rows ("yes, land and push steps 5 and 6 under that condition").
   *Done when* measure 6 holds for each kind.
-- [ ] **Step 6: the night run.** `night.yml` with a job for each kind, the seed of the night, the issue, and the report of the faults. The
+- [x] **Step 6: the night run** (done 2026-12-22, on `main` with 9c6a04c). `night.yml` with a job for each kind, the seed of the night, the issue, and the report of the faults. The
   rules of section 8 go into `CLAUDE.md` and into the testing guide.
   *What changed (2026-12-22):*
   - `night.yml` starts at 01:17 UTC, and by hand with a kind, a count and a seed. Its first job reads the kinds with the new command
@@ -415,7 +416,11 @@ of the owner.
   - [Decision 146](../../documentation/design/architecture-decisions.md#146-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work) has
     the budget, the two counts and the night.
   - GitHub starts a workflow by hand only when its file is on `main`. So measures 7 and 8 come after the land.
-  *Done when* measures 7 and 8 hold. Then this plan moves to `plan/done/`.
+  - *The land:* all test files pass, the short comparison `reader` has no difference, and each rule of the exact measures holds. The first run of all files
+    needed 108.4 % of the budget and the second run of the same commit 98.0 %, both after a build of the server.
+  - *The proof (measure 8)* holds. Section 16 has it.
+  *Done when* measure 8 holds. Measure 7 needs three nights, and the owner moved the plan before them: "after the proof, clean up and move the plan to
+  done".
 
 ## 10. The proof and the measures
 
@@ -638,3 +643,40 @@ of the same family (Xeon 6973P-C and 6975P-C), each with 4 cores and 16 GB of me
    processor time to five calls, and only the endless one needs a short limit. The machine of this run was slower: all files needed 300 s in place of
    225 s. With limits that are 5 times smaller, as on a machine that is 5 times slower, `ExplanationTest`, `ProgramRunTest` and `TestRunTest` pass, and
    `LanguageTest` failed only there. Now only the endless call has the short limit.
+
+## 16. The results at the end of the plan
+
+**The proof of the night run (measure 8), 2026-12-22.** The branch `night-proof` had `main` without the correction of the parser of step 6, and without its
+tests. So Giulia accepted `value.name"text"` again, which Julia refuses.
+
+- The tests of the parser pass on this branch, and the short comparison `reader` (32 rounds) has no difference.
+- A night run by hand with `reader`, 100 rounds and the first seed 6054 found a difference at four seeds, first at 6083, the planted fault. It took 6 minutes
+  and opened one issue with the label `night`.
+- The command of the issue shows the fault on this machine in 5 s.
+- The second run with the same seeds added a comment to this issue, and opened no second one.
+- The issue is closed, and the branch is deleted.
+
+**The other three seeds are faults of `main`.** They are open, and the first night opens an issue for them. The seeds hold for the source of 9c6a04c:
+
+| Seed | The text | Julia | Giulia |
+|---|---|---|---|
+| 6018, 6096 | a parameter without a default value after one with it: `f(a::Int, b::Int = c, ::Int)` | refuses | accepts |
+| 6053, 6143 | a field of a struct with the name of an operator: `~` or `\` | accepts | refuses |
+| 6135 | a name directly after a number: `return 1end` | refuses | accepts |
+
+**The minutes of the test jobs.** This count takes the jobs of all sessions whose command is a test command. It has no jobs that start their tests in a script.
+
+| Day | All files | Chosen files | Comparisons | Runs with faults | Together |
+|---|---|---|---|---|---|
+| 2026-12-20, when the plan was written | 46 | 70 | 80 | 246 | 442 |
+| 2026-12-20, the whole day | 80 | 93 | 121 | 246 | 541 |
+| 2026-12-22, until 19:06 | 140 | 537 | 393 | 35 | 1,105 |
+
+More sessions work on 2026-12-22, and they run more jobs: 645 runs of chosen files against 187, and 221 runs of comparisons against 43. One run of a comparison
+takes 1.8 minutes against 2.8. The runs with faults lost most of their time.
+
+**What is open:**
+
+- **Measures 1 and 2, the quiet runs.** A job runs them in the night of 2026-12-22 on `main`. If the median is over 60 s, a commit of its own makes room.
+- **Measure 7, three nights.** The first one is 2026-12-23. The counts of a night change when a job does not fit into its time.
+- **The budget is full again.** Runs of one commit differ by 10 % of the budget, and `main` needs 95 to 100 % of it. The owner decides what happens.

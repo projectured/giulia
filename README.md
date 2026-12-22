@@ -160,9 +160,9 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | 🔶 | One table of the measures, and one command that runs them: the time, the memory, the size and the use of the processor, for the compiler, the server and ten programs that stock Julia runs too | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 1 to 4. Step 1 is in work |
 | ⬜ | A guard before each land and a guard of each day keep each gain, with a record of the measures in git and a history of each run | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 5 and 6 |
 | ⬜ | Rounds that remove one cost each, until each program needs at most the time and the memory of stock Julia | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), step 7 |
-| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 13 % of it for one file. So an agent waits for at most 90 s of test work before a land | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. The budget works, and its runs on a quiet machine are open |
-| ✅ | GitHub runs all test files on a clean machine after each push of code, with the official Julia and only what this README names | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 3 and 4 |
-| 🔶 | Each night, GitHub runs each random comparison with many rounds and new seeds, and the runs with planted faults. A difference opens an issue | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 5 and 6. The run works, and its proof on GitHub is in work |
+| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 13 % of it for one file. So an agent waits for at most 90 s of test work before a land | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. The budget works, and its runs on a quiet machine are open |
+| ✅ | GitHub runs all test files on a clean machine after each push of code, with the official Julia and only what this README names | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 3 and 4 |
+| ✅ | Each night, GitHub runs each random comparison with many rounds and new seeds, and the runs with planted faults. A difference opens an issue | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 5 and 6 |
 
 ### Development from within
 
@@ -196,6 +196,7 @@ No plan covers these yet:
 | [src/](src/) | a Julia package: it runs the compiler for the first time, and it has a second server, which serves only the tests and the comparisons |
 | [compiler/](compiler/) | the compiler, written in the language itself |
 | [server/](server/) | the server that is written in the language |
+| [library/](library/) | the library: a program of the language with functions of Julia, which each program can take ([library.md](documentation/package/library/library.md)) |
 | [seed/](seed/) | the machine code of this server, from which a clone starts |
 | [runtime/](runtime/) | the command `giulia` in C, which is also the process that runs the code |
 | [test/](test/) | the tests: `julia --project test/runtests.jl` |
