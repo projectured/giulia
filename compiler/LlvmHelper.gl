@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 33 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 99 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -36,8 +36,9 @@
 #   26     arrive_at_check(table)                        after a check that took the number below 0
 # `objectid` of a value of an open type uses the next one:
 #   27     compute_open_object_id(table, value)          gives the number that the code for the type of the value gives
-# The code of a method whose declaration `no_outside_effect` the run checks, and that of a C function, use the next one:
-#   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0
+# The code of a method whose declaration `no_outside_effect` or `same_result` the run checks, and that of a C function, use the next one:
+#   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0;
+#                                                        the machine reads it in `objectid` of a value that can change
 # The code of a method whose declaration `reads_only` or `writes` the run checks uses the next two:
 #   29     active_writes_declaration                     the same for this declaration; the machine reads it in `GC.gc`, `fix_address!`,
 #                                                        `free_address!` and `objectid` of a value that can change
@@ -46,12 +47,21 @@
 #                                                        reaches, without the fields of the `count` pairs of a type and a place at `skipped`,
 #                                                        or 0 when it reaches an object of the `declared_count` pairs of a type and an
 #                                                        address at `declared`
-# `try`, `throw`, `error` and `rethrow()` use the last four:
+# `try`, `throw`, `error` and `rethrow()` use these four:
 #   31     handler                                       the handler of the last `try` that waits, or null
 #   32     throw(table, exception)                       continues the run at the last handler, or ends it with the reason of the exception
 #   33     exception                                     the exception of the last throw, or null after a fault
 #   34     take_exception(table, types)                  gives the exception of the last throw, and makes it after a fault, from the numbers of
 #                                                        the types at `types`
+# The code of a method whose measure the run checks uses one of the next 64, the one of its slot modulo 64:
+#   35-98  active_measures                               for each group of methods, the address of the record of the newest call of a
+#                                                        method of the group with a measure that did not end yet, or 0. A record is in
+#                                                        the frame of its call: the slot of the method, the measure, and the address of
+#                                                        the record of the group before it
+# The code of a method that declares which exceptions can leave it uses the last one:
+#   99     active_throws                                 the address of the record of the newest call of such a method that did not end yet, or
+#                                                        0. A record is in the frame of its call: the address of a constant with the slot of the
+#                                                        method and the declared types, and the address of the record before it
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -81,22 +91,39 @@ const FAULT_CHARACTER = 16                   # the code point of a character who
 const FAULT_TEXT_INDEX = 17                  # an index in the middle of a character of a text: the index, and the address of the text
 const FAULT_SYMBOL = 18                      # the text of a symbol with a byte 0
 const FAULT_DECLARES = 19                    # a broken declaration: the word of the machine, and the address of the name of the function that
-                                             # the run called, or the word with the place of the argument that the run changed, and 0
+                                             # the run called, or the word with the place of the argument that the run changed, and 0, or the
+                                             # slot with the number of the fact, and the address of the name of the type of an exception
 const FAULT_THROWN = 20                      # an exception that no `catch` took and that no other kind describes: the number of its type
 const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the index, and the address of the text
 const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
 const FAULT_STACK = 24                       # a full stack, which the run process finds
+const FAULT_KIND_COUNT = 24
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 # number of a broken declaration, which is the word of the machine, is the slot of the method, and the number of the fact times this number.
 const CONDITION_PLACE_UNIT = 4294967296
 
 # A run that changed an argument which its method declares to keep adds the place of the argument times this number to the number of the fact.
+# A run that broke a measure adds a number for the loop and for the kind, times this number (`get_measure_place`).
 const DECLARATION_ARGUMENT_UNIT = 256
 
 # The places of the words `active_declaration` and `active_writes_declaration` among the entries of the machine.
 const ACTIVE_DECLARATION_PLACE = 28
 const ACTIVE_WRITES_DECLARATION_PLACE = 29
+# The place of the first of the words `active_measures`, how many of them there are, and the type of a record of a measure. The count is a
+# power of 2, and `runtime/Runtime.h` has the same number.
+const ACTIVE_MEASURE_PLACE = 35
+const MEASURE_GROUP_COUNT = 64
+const MEASURE_RECORD_TYPE = "{ i64, i64, ptr }"
+# The place of the word `active_throws`, and the type of a record of a method that declares which exceptions can leave it.
+const ACTIVE_THROWS_PLACE = 99
+const THROWS_RECORD_TYPE = "{ ptr, ptr }"
+
+# How a run broke the declaration `ends` of a method or of a loop.
+const MEASURE_NEGATIVE = 1                   # the measure is less than 0
+const MEASURE_NOT_SMALLER = 2                # the measure is not smaller than that of the nearest call of the same method that did not end yet, or
+                                             # than that of the pass before
+const MEASURE_KIND_COUNT = 2
 
 const HELPER_STOP = 1
 const HELPER_CHECK = 2

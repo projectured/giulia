@@ -24,6 +24,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | built |
 | [GR-AGENT-TOOLS](#gr-agent-tools) | An agent needs few commands, and has the same functions in code | in part |
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | in part |
+| [GR-BOUNDED-TESTS](#gr-bounded-tests) | The tests of the system have a budget, and an agent does not wait for more | in part |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
 | [GR-MEMORY-BACK](#gr-memory-back) | A program that runs for days keeps its memory near its live data | in part |
@@ -88,6 +89,14 @@ The compiler and the server are programs of Giulia, so that each gain of the cyc
 the system itself. Today the compiler and the server that agents use are programs of Giulia, and a clone starts this server from a seed, without Julia.
 An agent that changes the compiler with `giulia set` is step 7 of
 [the plan of the compiler](../../plan/pending/the-compiler-compiles-itself.md).
+
+### GR-BOUNDED-TESTS
+
+The tests of the system stay short while the system grows. An agent waits at most 60 s for all test files and at most 30 s for the random
+comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files after each push, and the heavy random work
+each night. This requirement comes from the owner, 2026-12-20: "guards to protect against the test framework becoming so big and slow that the
+development cycle becomes slow". The plan is
+[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md).
 
 ## Many agents on one machine
 
@@ -193,6 +202,12 @@ a condition is data of the store, a field of a thing, and that a method has it.
   declaration against an effect that it finds, so a test with an effect does not run unless it declares `outside_effect`. At the safety level 2,
   the run ends when such a method or test reaches a C function without the pure declaration
   ([decision 122](../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
+- A method in a cycle of calls declares that it ends, with a measure that gets smaller at each call inside of a call. A condition calls only
+  methods that end, so it can not run without end. At the safety level 2, the run ends when a measure does not get smaller
+  ([decision 138](../design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
+- A method declares that it gives the same result each time. The compiler refuses this against a step that can give another one, and at the safety
+  level 2 the run ends at such a step
+  ([decision 140](../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
 - The compiler checks 79 conditions of its own source
   ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in

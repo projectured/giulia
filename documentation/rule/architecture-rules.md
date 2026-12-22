@@ -11,6 +11,7 @@ says what the code must keep after it is in its place.
 | --- | --- | --- | --- |
 | [compiler/](../../compiler/) | Giulia | the files of `compiler/` above it in [server/groups](../../server/groups) | a C function, a file, a socket, a database, LLVM, git |
 | [server/](../../server/) | Giulia | `compiler/`, the files of `server/` above it, and C functions through `ccall` | a function of Julia |
+| [library/](../../library/) | Giulia | the language, and C functions through `ccall` that are pure | a function of `compiler/` or `server/`, a name of a special program |
 | [runtime/](../../runtime/) | C | the C library of the system | the store, LLVM, SQLite, a name of a function of a program |
 | [src/](../../src/) | Julia | `compiler/` as machine code, the libraries of the system | a second implementation of a rule of the compiler |
 | [test/](../../test/) | Julia | each part, and stock Julia | |
@@ -27,7 +28,8 @@ Ask these questions in this order. The first answer "yes" gives the part.
 2. **Does it run while a program runs?** The memory, a limit, a fault, a call of a function, the print of a value. It goes into `runtime/`.
 3. **Does it work with the outer world for a command?** The store, a file, a process, a socket, LLVM, git. It goes into `server/`, and into
    `src/` too while the server in Julia answers this command.
-4. **Is it only for a test?** It goes into a helper file of `test/`.
+4. **Is it a function that Julia has, and that programs call?** It goes into `library/` ([library.md](../package/library/library.md#add-or-change-a-function)).
+5. **Is it only for a test?** It goes into a helper file of `test/`.
 
 A rule that is in the compiler one time is correct in each place. A rule that a server repeats differs between the two servers after the next
 change. So when a piece of work can be a function of the compiler, it is one.

@@ -50,19 +50,22 @@ room before you add a test: make a test cheaper, move random rounds to the compa
 the budget, in a commit of its own. A test file has no check of a time: a time is a row of `test/run-measures.jl`.
 A test file holds only tests and the functions that it alone uses. What two files need goes into a helper file, and the first line of a test
 file names its helpers.
-A change also needs the random comparison of its part with much work, for example `julia --project test/run-comparisons.jl proof 100` for what the
-server keeps. The [testing guide](documentation/guide/testing-guide.md#the-random-comparisons) has the kinds.
+Before a land, a change also needs the short random comparison of its part, which takes at most 30 s: for example
+`julia --project test/run-comparisons.jl proof` for what the server keeps. The [testing guide](documentation/guide/testing-guide.md#the-random-comparisons)
+has the kinds. GitHub runs each kind with many rounds each night, so do no heavy run on this machine unless your plan asks for it.
 
 Before a land, run `julia --project test/run-measures.jl exact` as you run the tests, in a job with 8 cores. It takes about one minute, and its exit
 code must be 0. A gain beyond the step of a record needs `run-measures.jl record <measure>`. A loss needs the word of the owner, and then
 `record <measure> --reason <text>`. Name each record that moved in the report of the land. After a merge of `main` into a branch, run it again. A
 conflict in `measure/record.tsv` says that two branches moved one number, so measure the merged code again.
-After you write tests for a part of the compiler, look which faults they miss: `julia --project test/run-faults.jl random 200 --in Binder -- BinderTest`.
+After you write tests for a part of the compiler, look which faults they miss: `julia --project test/run-faults.jl random 20 --in Binder -- BinderTest`.
+The report of the next night has more faults of each part.
 `julia test/DocumentationTest.jl` runs the check of the documents alone, and needs no package.
 
 After each push to `main`, GitHub runs all test files with the official Julia, in about 5 minutes. Do not wait for it, but read the result before your
 session ends: `gh run list --commit <the full number of the commit>`. A red run on `main` is a fault of `main`: the session that pushed corrects it
-before more work lands ([the run on GitHub](documentation/guide/testing-guide.md#the-run-on-github)).
+before more work lands ([the run on GitHub](documentation/guide/testing-guide.md#the-run-on-github)). An open issue with the label `night` is a fault of
+`main` too ([the run of each night](documentation/guide/testing-guide.md#the-run-of-each-night)).
 
 The files in `compiler/` use only the part of Julia that the language has. The tests use the machine code that the compiler made of
 itself. If the compiler needs a feature more, stop and name it. When a test fails and the cause can be this machine code,
