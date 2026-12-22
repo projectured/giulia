@@ -99,7 +99,8 @@ function compile_program(text::String; settings...)
 end
 
 """
-Call functions of a program that get a text and give a text. `calls` holds names of functions with their arguments.
+Call functions of a program that get a text and give a text. `calls` holds names of functions with their arguments. An exception that ends a call
+must be one of those that the compiler finds for the function: this is the proof of the fact "throws nothing".
 """
 function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_limit = 2^30)
     request = IOBuffer()
@@ -125,14 +126,29 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
     end
     answer = IOBuffer(read(pipeline(`$(get_runtime_path()) run-functions $(program.code_path)`; stdin = IOBuffer(take!(request)))))
     slots = Dict(number => slot for (slot, number) in program.slot_numbers)
-    return map(calls) do _
+    return map(calls) do (name, argument)
         outcome = Giulia.TestOutcome(read(answer, Int64))
         signal = read(answer, Int64)
         used_slots = Set(slots[read(answer, Int64)] for _ in 1:read(answer, Int64))
         kind, first, _ = read(answer, Int64), read(answer, Int64), read(answer, Int64)
         text = describe_fault(program, slots, kind, first, String(read(answer, read(answer, Int64))))
+        exception = Compiler.get_exception_name(program.questions.names, kind, kind == Compiler.FAULT_THROWN ? Compiler.get_number!(program.questions.names, slots[first]) : 0)
+        exception in ("", "StackOverflowError") || can_throw(program.questions, "$name(String)", exception) ||
+            error("$name($(repr(argument))) throws $exception, and the compiler says that it can throw only $(join(find_thrown_types(program.questions, "$name(String)"), ", "))")
         CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first), used_slots)
     end
+end
+
+"The types of the exceptions that can leave a call of a function, also before its body, as the compiler finds them."
+function find_thrown_types(program, slot)
+    summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    return [summary.thrown; summary.start_thrown]
+end
+
+"Whether an exception of a type can leave a call of a function, as the compiler says."
+function can_throw(program, slot, exception)
+    type = Compiler.get_number!(program.names, exception)
+    return any(other -> other == exception || Compiler.is_subtype(program, type, Compiler.get_number!(program.names, other)), find_thrown_types(program, slot))
 end
 
 """
