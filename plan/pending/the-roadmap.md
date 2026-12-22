@@ -1,9 +1,9 @@
 # The roadmap
 
 > **Status (2026-12-22):** the one roadmap of Giulia. The owner approved stages 1 to 6 with decisions 1 to 11 on 2026-12-19, and stages 7 to 10
-> with decisions 12 to 26 on 2026-12-20. Until 2026-12-22, stages 7 to 10 were stages 1 to 4 of a roadmap of their own, with decisions 1 to 15;
-> the owner then said "we should only have one roadmap, no?". It starts no work: each stage is a plan of its own, which exists or which this roadmap
-> names. The owner decides when a stage starts. [delivery-roadmap.md](../../documentation/requirement/delivery-roadmap.md) says how far each plan
+> with decisions 12 to 26 on 2026-12-20. On 2026-12-22 the owner took stage 3 out (section 5.4). Until that day, stages 7 to 10 were stages 1 to 4
+> of a roadmap of their own, with decisions 1 to 15; the owner then said "we should only have one roadmap, no?". It starts no work: each stage is a
+> plan of its own, which exists or which this roadmap names. The owner decides when a stage starts. [delivery-roadmap.md](../../documentation/requirement/delivery-roadmap.md) says how far each plan
 > is.
 
 ## 1. The goal
@@ -39,7 +39,7 @@ its state?**
 
 | Goal of the owner | What the roadmap gives | Stage |
 |---|---|---|
-| 1. the compiler completely in Giulia | No Julia in the system. The plain parts of the run process are Giulia too. | 1, 3 |
+| 1. the compiler completely in Giulia | No Julia in the system. The run process stays in C (section 5.4). | 1 |
 | 2. the compiler developed through the server | The store is the source of the compiler, and the server takes a new compiler between two requests. | 2 |
 | 3. live programs changed through the server | A program with tasks and a window takes new functions, new closures and new data structures. | 4, 5 |
 | 4. many versions in one process | One update reads the old and the new layout of a struct. A copy of the process runs another version on the same data. | 4, 5 |
@@ -77,7 +77,7 @@ nothing that it copies?**
 | 1 | The four goals and the three examples of section 1.1. | the owner, 2026-12-19 |
 | 2 | The examples are the measure of the goals: "Maybe the requirements are weaker than I thought." | the owner, 2026-12-19 |
 | 3 | An update of a live program converts each value of an old struct: "the conversion pass". The system copies each field that stayed, and the agent writes an expression for the rest. Without an expression that the update needs, it is refused. | the owner, 2026-12-19, to the question "the rule of today, or the conversion pass"; the owner, 2026-12-22, for the system that copies, in place of a function for each struct |
-| 4 | The plain parts of the run process move into Giulia. The memory and the start stay in C. The memory can follow later, with a probe first. | the owner, 2026-12-19: "agreed", to the question of the three ways of section 5.4 |
+| 4 | The run process stays in C. The owner decided this on 2026-12-22. Until then, its plain parts moved into Giulia in stage 3. | the owner, 2026-12-22: "yes, move stage 3 to that list", to the reasons of section 5.4 |
 | 5 | An update is explicit work of the agent. The system makes no computed value again without a request. | the owner, 2026-12-17, section 6 of [the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md) |
 | 6 | Each request, each test and each copy is a process of its own. | decisions [77](../../documentation/design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store) and [94](../../documentation/design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch) |
 
@@ -128,7 +128,7 @@ on the same day ("yes, add it and push").
 
 | Goal | Today | Not there |
 |---|---|---|
-| 1 | The compiler (13,400 lines) and a server (12,000 lines) are programs of Giulia. The compiler compiles itself to the same bytes, and a clone starts from a seed without Julia. | The agents use the server in Julia (`src/`, 4,600 lines). The tests are files of Julia (14,800 lines). The run process is C (`runtime/`, 4,500 lines). |
+| 1 | The compiler (13,400 lines) and a server (12,000 lines) are programs of Giulia. The compiler compiles itself to the same bytes, and a clone starts from a seed without Julia. | The agents use the server in Julia (`src/`, 4,600 lines). The tests are files of Julia (14,800 lines). |
 | 2 | The design: the branch `server` names the compiler that answers, and it moves only after three conditions (section 6 of [the plan of the compiler](the-compiler-compiles-itself.md)). | The work. It is step 7 of that plan. |
 | 3 | `giulia run` takes each edit between two steps. An instance takes the newest program with `update`. | Tasks, a window and input. A check of the real values. A program that a person started is no instance. |
 | 4 | Each function gets the address of its program table as a hidden first argument. `giulia compare-test-runs` runs two programs in one process. | A way for the values of an old struct. |
@@ -269,20 +269,27 @@ For the editor, these duties belong to the plan of the port.
 
 ### 5.4 The run process
 
-The run process is C code in [runtime/](../../runtime/), which no agent can change through the server. It has three parts:
+The run process is C code in [runtime/](../../runtime/), which no agent can change through the server. It stays in C. The numbers are those of 2026-12-22:
 
-| Part | Files | Lines | After this roadmap |
-|---|---|---|---|
-| the plain parts | `InstanceRun.c`, `Comparison.c`, `TracedRun.c`, `Print.c`, `ProgramRun.c`, `TestRun.c`, `FunctionRun.c` | 2,700 | Giulia |
-| the memory and its search | `Machine.c` | 950 | C |
-| the start and the client: the code file, the table, the stack, the limits, the signals, the command of an agent | the other files | 830 | C |
+| Part | Files | Lines |
+|---|---|---|
+| the plain parts | `InstanceRun.c`, `Comparison.c`, `TracedRun.c`, `Print.c`, `ProgramRun.c`, `TestRun.c`, `FunctionRun.c` | 2,999 |
+| the print of a float, a character and a symbol | `FloatText.c`, `Printable.h`, `SymbolText.h` | 1,057 |
+| the memory and the exceptions | `Machine.c` | 1,908 |
+| the start and the client: the code file, the table, the stack, the limits, the signals, the command of an agent | the other files | 1,430 |
 
-The owner chose this way of three (decision 4). The first way keeps all C code, as section 6 of the plan of the compiler says. The third way also
-moves the memory. The search then must take no memory from itself, the compiler must check this, and a fault there breaks all data of a process. It
-stays possible after stage 3, with a probe first.
+Until 2026-12-22, stage 3 of this roadmap moved the plain parts into Giulia, so that an agent changes them with `giulia set`. The owner took the stage out:
 
-The plain parts need reads and writes of raw memory in the language. Today `Ptr{UInt8}` is only an address for C. A new version of a plain part
-takes effect in each new process.
+- **It covers a small part of the C work.** From 2026-12-16 to 2026-12-22, 66 commits changed `runtime/`. 50 of them changed the memory or the C files that all parts
+  share, which stay in C, and only 6 changed nothing but the plain parts.
+- **None of the three examples needs it,** and stage 6 does not wait for it.
+- **Goal 1 holds without it.** The compiler is a program of Giulia, and stage 1 removes Julia.
+- **Its price is high.** 3,000 lines that work must be written again, and the memory in C must handle two programs in one process.
+
+**A part of it occurs anyway.** The library prints values in Giulia (step 4 of [plan A](the-language-gets-the-values-of-julia.md)), which can then take the place of `Print.c`.
+`FunctionRun.c` serves only the tests of the compiler, so it goes away when they are programs of Giulia (step 4 of [the system needs no Julia](the-system-needs-no-julia.md)).
+
+**What brings the stage back:** agents that often need a change of a plain part, and wait for a build in C.
 
 ### 5.5 The way back
 
@@ -411,7 +418,8 @@ from before the identifier get.
 
 ## 6. The stages
 
-The number of stages is fixed. A stage is done when its sentence *Done when* holds. Each stage names the plans that carry it.
+The number of stages is fixed: nine, with the numbers 1, 2 and 4 to 10. A stage is done when its sentence *Done when* holds. Each stage names the
+plans that carry it.
 
 **The system becomes its own program**
 
@@ -426,10 +434,9 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
   *Plans:* steps 7 and 8 of the plan of the compiler. Proposal 10 is new in it.
   *Done when* 8 agents change the compiler in 8 branches at the same time, a compiler with a fault can not become the server, and a server whose
   newest program fails at its start runs with the program before.
-- [ ] **Stage 3: the plain parts of the run process.** Section 5.4.
-  *Plans:* a new plan. It starts with a probe of the reads and writes of raw memory.
-  *Done when* an agent changes the code of a request of an instance with `giulia set`, the next instance uses it, and `runtime/` holds only the
-  memory, the start and the client.
+
+The owner took stage 3, the plain parts of the run process as a program of Giulia, out of this roadmap on 2026-12-22
+([section 5.4](#54-the-run-process)). The other stages keep their numbers, because the plans name them.
 
 **A live program changes and keeps its state**
 
@@ -485,7 +492,6 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
 |---|---|
 | 1 | closures and dictionaries for the tests (plans B and C); the search and `try` for the reads in a holder (steps 2 and 3 of plan C) |
 | 2 | stage 1; steps 2 to 7 of [the tools of an agent](the-tools-of-an-agent-are-functions.md) |
-| 3 | stage 2. This is a choice and not a need: the first change of the run process then already goes through the server. |
 | 4 | plans B, C and E as far as stage 4 names them; the instances, which only the server in the language has |
 | 5 | stage 4 and step 6 of plan E, for steps 4 to 6 of its plan. Steps 1 to 3 need no other plan: the copy of an instance of an agent, and the change of places. |
 | 6 | stages 4 and 5; the plans of the language |
@@ -494,7 +500,7 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
 | 9 | stage 7, only for the last step of its plan, the store of another computer. The part for git waits for step 6 of the plan of the compiler. This is a choice and not a need. |
 | 10 | stage 7, only for the last two steps of its plan: the results in a copy, and the proof. For a team also stage 8. Steps 1 to 3 need no other plan. |
 
-The stages stand in three lines. Stages 1 to 3 make the system its own program. Stages 4 to 6 make a live program change. Stages 7 to 10 let two
+The stages stand in three lines. Stages 1 and 2 make the system its own program. Stages 4 to 6 make a live program change. Stages 7 to 10 let two
 stores share their programs. The lines need each other only where the table says so, and different agents can work on them at the same time.
 Stages 8 and 9 do not need each other. The plans of the language keep the order of section 16 of
 [plan B](a-call-selects-its-method-when-the-program-runs.md).
@@ -505,7 +511,8 @@ computers.
 ## 8. Not in this roadmap
 
 - **Two program tables in one process** (proposal 7). `giulia compare-test-runs` keeps its two tables.
-- **The memory and its search in Giulia** (decision 4).
+- **The run process in Giulia** (decision 4): its plain parts, which were stage 3, and the memory with its search. [Section 5.4](#54-the-run-process) has the reasons,
+  and what brings the plain parts back.
 - **A replacement of LLVM, SQLite or the C library** (proposal 8).
 - **More uses of a copy:** a session that continues in a copy after a crash, the gestures of a session as a test of a new version, and the first
   call that differs between two live runs.
@@ -533,7 +540,6 @@ computers.
   application.
 - **The outside.** A copy can write a file again, or miss data that the program already read. Plan E has the rules, and they do not undo such
   work.
-- **Raw memory in the language.** A read or a write of an address can break each promise of the language. Stage 3 must limit it to the plain parts.
 - **The small numbers of two stores meet.** Today both stores count on from the common ground, so a new thing of Alice often has the number of
   a new thing of Bob, and a merge gives one of them a new number
   ([program.md](../../documentation/package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). Proposal 26 removes this cause: a

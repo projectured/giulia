@@ -1,4 +1,4 @@
-// The steps of the compiler, the holder, the system without Julia and the tools, and stage 3 of the roadmap.
+// The steps of the compiler, the holder, the system without Julia and the tools.
 digraph plan_map_own_program {
   rankdir=TB;
   graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
@@ -27,10 +27,6 @@ digraph plan_map_own_program {
   K7 [label="Compiler 7 · its own cycle", group=K];
   K8 [label="Compiler 8 · proof\n(end of stage 2)", group=K];
 
-  // a stage of the roadmap without a plan
-  node [style="rounded,filled,dashed", fillcolor="#ffffff", color="#777777"];
-  S3 [label="Stage 3 · the plain parts\nof the run process\n(no plan yet)", group=K];
-
   // a step that another picture shows
   node [style="filled", fillcolor="#ffffff", color="#bbbbbb", fontcolor="#666666"];
   C3 [label="C3 · exceptions"];
@@ -48,5 +44,4 @@ digraph plan_map_own_program {
   K6 -> N4;
   N6 -> K7;
   T7 -> K7;
-  K8 -> S3 [style=dashed];
 }
