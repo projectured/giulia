@@ -38,12 +38,15 @@ digraph plan_map_language {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  H1 [label="First item 1 ·\npopfirst!\n(can start now)"];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  H2 [label="Struct as a function 2 ·\nthe call of a struct"];
+  H3 [label="Struct as a function 3 ·\nshort forms, such as ==(x)"];
   J4 [label="Operations 4 · two\nkinds of numbers\n(after step 3)"];
   C4S [label="C4 · scoped values", group=C];
   C4D [label="C4 · dictionaries,\niterate", group=C];
@@ -115,4 +118,9 @@ digraph plan_map_language {
   PR1 -> PR2 -> PR3 -> PR4;
   J2 -> PR2 [style=dashed];
   PR3 -> A4P;
+  B3 -> H2 -> H3 -> A5;
+  B4 -> H3;
+  J5 -> H3;
+  H2 -> P3;
+  H1 -> P3;
 }

@@ -15,6 +15,7 @@ digraph plan_map_progress {
   E [label="E · tasks and files\n1 of 7 done", group=E];
   W [label="Window, C libraries\n2 of 4 done", group=W];
   PR [label="Print of plain values\n0 of 4 done", group=PR];
+  H [label="Struct as a function,\nfirst item of a list\n0 of 3 done", group=H];
   P [label="Port of the editor\n0 of 6 done", group=P];
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
@@ -99,6 +100,8 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  F7 [label="7 · allocation\n(in work)", group=F];
+  Y2 [label="2 · command\n(in work)", group=Y];
   U2 [label="2 · git branch\nthat follows\n(in work)", group=U];
   R1 [label="1 · set on a method\n1 of 4 parts done\n(in work)", group=R];
   A5 [label="5 · library\n1 of 3 parts done\n(half of part 2)", group=A];
@@ -119,15 +122,16 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  Y2 [label="2 · command\n(can start now)", group=Y];
+  H1 [label="1 · popfirst!\n(can start now)", group=H];
   S1 [label="1 · probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  F7 [label="7 · allocation\n(waits for\nthe owner)", group=F];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  H2 [label="2 · a struct\nas a function", group=H];
+  H3 [label="3 · short forms", group=H];
   J4 [label="4 · two kinds\nof numbers\n(after step 3)", group=J];
   B5 [label="5 · exact codes", group=B];
   B6 [label="6 · proof", group=B];
@@ -210,7 +214,7 @@ digraph plan_map_progress {
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> J -> E -> W -> PR -> P -> M -> X -> K -> N -> T -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> S -> G -> Y; }
+    B -> C -> A -> D -> J -> E -> W -> PR -> H -> P -> M -> X -> K -> N -> T -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> S -> G -> Y; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -221,6 +225,7 @@ digraph plan_map_progress {
   E -> E1 [style=invis]; E1 -> E2 -> E3 -> E4 -> E5 -> E6 -> E7;
   W -> W1 [style=invis]; W1 -> W2 -> W3 -> W4;
   PR -> PR1 [style=invis]; PR1 -> PR2 -> PR3 -> PR4;
+  H -> H1 [style=invis]; H1 -> H2 -> H3;
   P -> P1 [style=invis]; P1 -> P2 -> P3 -> P4 -> P5 -> P6;
   M -> M1 [style=invis]; M1 -> M2 -> M3 -> M4 -> M5 -> M6;
   X -> X1 [style=invis]; X1 -> X2 -> X3 -> X4 -> X5;
