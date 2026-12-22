@@ -806,18 +806,20 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         with_instance_server(; program = PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")
             code = "point = Point(1)\nbox = Box(Point(2))\npoints = Point[]\npush!(points, Point(3))\nshelf = make_shelf(2)\nnode = Node(Node[])\n" *
-                   "push!(node.next, node)\ncount = 4"
+                   "push!(node.next, node)\ncount = 4\npair = (1, (Point(5), 2))\nnumbers = (1, \"a\")"
             @test ask_json(send, "evaluate", "a", code)["code"] == 0
             newest = set_program!(send, replace(PLACES_PROGRAM, "    x::Int\n" => "    x::Int\n    y::Int\n", "Point(index)" => "Point(index, 0)"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, newest)
             @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
-                  [("box", "box.point", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"), ("shelf", "shelf.points[...]", "Point")]
+                  [("box", "box.point", "Point"), ("pair", "pair[2][1]", "Point"), ("point", "point", "Point"), ("points", "points[...]", "Point"),
+                   ("shelf", "shelf.points[...]", "Point")]
             @test ask_json(send, "evaluate", "a", "point.x + box.point.x + points[1].x + length(shelf.points)")["value"] == "8"
-            @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf")["forgotten"]) == ["box", "point", "points", "shelf"]
+            @test sort(ask_json(send, "forget", "a", "point", "box", "points", "shelf", "pair")["forgotten"]) == ["box", "pair", "point", "points", "shelf"]
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "length(node.next) + count + Point(1, 2).y")["value"] == "7"
+            @test ask_json(send, "evaluate", "a", "numbers")["value"] == "(1, \"a\")"
         end
     end
 

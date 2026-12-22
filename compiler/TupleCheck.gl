@@ -285,10 +285,10 @@ end
 
 # -------------------------------------------------------------------------------------------------------- the types that only the run knows
 
-# Whether the type of a value can have a tuple in it whose types only the run knows: an open type, or a tuple with a part of such a type.
-function has_run_type(program::Program, types::Vector{Int})
+# Whether one of the types can have a value that is a tuple whose types only the run knows. An abstract type of a program has no tuple below it.
+function has_run_tuple(program::Program, types::Vector{Int})
     for type in types
-        if type != 0 && !is_exact_type(program, type)
+        if type == NAME_ANY || type != 0 && names_tuple(program.names, type) && !is_exact_type(program, type)
             return true
         end
     end
@@ -297,6 +297,9 @@ end
 
 # Whether a type is a tuple type, or a union with one.
 function names_tuple(names::TextTable, type::Int)
+    if !is_union_type(names, type)
+        return is_tuple_type(names, type)
+    end
     for member in get_member_types(names, type)
         if is_tuple_type(names, member)
             return true
@@ -319,7 +322,7 @@ end
 function check_tuple_selection!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    if !has_run_type(program, types)
+    if !has_run_tuple(program, types)
         return true
     end
     for method in list_call_methods(program, name, length(types))

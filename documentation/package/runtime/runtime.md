@@ -156,7 +156,7 @@ of JSON for each of these events:
 {"step": 2, "fault": "stopped", "reason": "…"}               the same, for a program that ended its run
 ```
 
-The state holds numbers, characters, symbols, `Bool` values and structs of them that can not change. The memory of a step is free after it.
+The state holds numbers, characters, symbols, `Bool` values and structs of them that can not change, and no tuple yet. The memory of a step is free after it.
 A float in the state is a number of JSON in the form of `string` of Julia. JSON has no number for `NaN`, `Inf` and `-Inf`, so they
 are the texts `"NaN"`, `"Inf"` and `"-Inf"`. A character in the state is a text of JSON with its `repr` of Julia, such as `"'a'"`, and so is a symbol, such as `":size"`.
 An address of C is a text too, such as `"Ptr{Int32}(0x00007f12a4c81010)"`.

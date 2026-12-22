@@ -911,21 +911,34 @@ function check_assignment_paths!(reader::PathReader, node::Node, assigned::Vecto
         check_expression!(reader, target, assigned)
         check_expression!(reader, node.children[2], assigned)
     elseif target.kind == NODE_TUPLE && length(target.children) > 0
-        # All values come first, and then each place gets its part from left to right. So `i, x[i] = 2, 9` writes the element 2.
+        # The places get their values in the order that `check_taken_apart!` describes. So `i, x[i] = 2, 9` writes the element 2.
         check_expression!(reader, node.children[2], assigned)
+        has_values = node.children[2].kind == NODE_TUPLE
         for place in target.children
             if place.kind == NODE_NAME
                 check_part_name!(reader, place, assigned)
-            elseif place.kind == NODE_FIELD || place.kind == NODE_INDEX
-                check_expression!(reader, place, assigned)
-            else
-                add_code_error!(reader.reading, place, "each part of a tuple goes to a variable, a field or an element, as `name, other = value`")
+            elseif has_values
+                check_part_place!(reader, place, assigned)
+            end
+        end
+        for place in target.children
+            if place.kind != NODE_NAME && !has_values
+                check_part_place!(reader, place, assigned)
             end
         end
     elseif target.kind == NODE_OTHER
         check_expression!(reader, target, assigned)
     else
         add_code_error!(reader.reading, node, "only a variable, a field or an element can get a value, as `name = value`")
+    end
+end
+
+# A field or an element that gets a part of a tuple.
+function check_part_place!(reader::PathReader, place::Node, assigned::Vector{Bool})
+    if place.kind == NODE_FIELD || place.kind == NODE_INDEX
+        check_expression!(reader, place, assigned)
+    else
+        add_code_error!(reader.reading, place, "each part of a tuple goes to a variable, a field or an element, as `name, other = value`")
     end
 end
 

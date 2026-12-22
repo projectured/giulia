@@ -553,6 +553,13 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
     elseif is_closure_type(old.names, old_type)
         push!(found, OldValue(variable, way, type))
         return
+    elseif is_tuple_type(old.names, old_type)
+        parts = get_part_types(old.names, old_type)
+        for index in 1:length(parts)
+            part_way = combine_texts([way, "[", make_number_text(index), "]"])
+            find_old_values!(found, walked, bound, new, variable, get_text(old.names, parts[index]), part_way)
+        end
+        return
     end
     if is_plain_type(old_type) || old_type == NAME_STRING || !has_layout(old, old_type)
         return

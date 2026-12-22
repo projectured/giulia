@@ -728,6 +728,17 @@ Written on 2026-12-22 by the assistant, inside the approved design. Each point i
   in Julia.
 - **One limit against Julia:** `Tuple{Union{Int,Nothing}}` is below `Union{Tuple{Int},Tuple{Nothing}}` in Julia, and here it is not.
 
+- **A request gives the whole right side as its value,** as the REPL of Julia does: `a, b = 1, 2` shows `(1, 2)`. The variables of the instance that it uses follow the order of the places: in `x[i], i = 2, 9`, the request
+  uses `i` before it gives `i` a value.
+- **For the facts of a method, a tuple is a new object that holds its parts,** as a struct is. So a method that takes an array out of a tuple and changes it changes the argument that the array came from. A tuple of numbers
+  holds no object.
+- **The comparison of two runs has two kinds more.** A tuple whose type the code knows is a struct whose fields have the names 1, 2 and so on. A tuple in a place of an open type is compared with the types in it. The report writes a
+  part as `result[2]`.
+- **An update of an instance looks into tuples.** A struct that changed is found in `pair[2][1]` as in `box.point`.
+- **The state of `giulia run` holds no tuple yet.** The run process refuses it with the message for each other type that a state can not hold.
+- **The check of a call looks at the kind of a type first.** The first form asked for each value of each call whether its type is exact, which read the tree of the struct again. The compiler then needed 15 % more memory
+  for its own source. Now it needs 1.3 % more: 1,578 MB against 1,557 MB.
+
 What stock Julia does, from a run on 2026-12-22, and what the tests compare:
 
 - `x[i], y[j] = v, w` computes `v` and `w` first, and then each place from left to right. So `i, x[i] = 2, 9` writes `x[2]`.
@@ -740,12 +751,13 @@ The steps of part 6.1:
 
 - [x] The rules of the types, compared with stock Julia. The list of the files of the compiler gets the file with the next step.
 - [x] The text: the parser, the reader, the printer, and the uses of a type. The reader agrees with the parser of Julia on a program with each form, and on 80 new pieces of text in each place of a program.
-- [x] The checker: 21 bodies with the type that it finds, and 28 with their messages.
+- [x] The checker: 21 bodies with the type that it finds, and 27 with their messages.
 - [x] The code for a tuple with a known number of parts, compared with stock Julia.
 - [x] The form in a place of an open type: the search, `===`, `objectid`, `isa`, the print and the calls of values, compared with stock Julia. The results stay the same when a search starts after each value and at each
   check of the code.
-- [ ] The comparison of two runs, and the values of an instance after an edit of a struct.
-- [ ] Both servers, the random programs, and the measure of the memory with 100 and with 10,000 lists of types.
+- [x] The requests of an instance and the facts of a method. The types of 13 requests with tuples are those of stock Julia, and 28 requests show the text that it prints.
+- [x] The comparison of two runs and the values of an instance after an edit of a struct, in both servers.
+- [ ] The random programs, and the measure of the memory with 100 and with 10,000 lists of types.
 
 ### Part 7: the proof of the step
 

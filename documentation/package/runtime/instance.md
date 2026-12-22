@@ -113,7 +113,7 @@ branch, and the instance belongs to this branch from then on. An update changes 
    answer has an empty list `changed`.
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
    an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. The list
-   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, and the struct. A variable that can hold a
+   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]` or `pair[2]` in a tuple, and the struct. A variable that can hold a
    closure also refuses the update, because a closure has only its number in the text of its method, and an edit can move this number. A place
    can hold a closure when its type is that of a closure, `Function` or `Any`, and the program has a closure.
 3. The instance runs a search, so no value of a changed struct stays that no variable holds.

@@ -375,10 +375,39 @@ end
 
 function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     target = node.children[1]
-    value = add_value_steps!(facts, checker, node.children[2])
+    source = node.children[2]
+    if target.kind != NODE_TUPLE
+        add_given_value_steps!(facts, checker, node, target, node.target, add_value_steps!(facts, checker, source))
+        return
+    end
+    # The steps have no order, so the values in the text go to their places one after the other, also in `a, b = b, a`.
+    values = Int[]
+    value = 0
+    if source.kind == NODE_TUPLE
+        for part in source.children
+            push!(values, add_value_steps!(facts, checker, part))
+        end
+    else
+        value = add_value_steps!(facts, checker, source)
+    end
+    for index in 1:length(target.children)
+        place = target.children[index]
+        part = 0
+        if source.kind == NODE_TUPLE
+            part = values[index]
+        elseif value != 0 && can_hold_object(checker.program, get_read_type(checker, source.type, index))
+            part = make_value!(facts)
+            add_step!(facts, STEP_LOAD, part, value, node)
+        end
+        add_given_value_steps!(facts, checker, node, place, place.target, part)
+    end
+end
+
+# A variable, a field or an element gets a value, which is 0 when it can hold no object. `variable` is the number of the variable.
+function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, target::Node, variable::Int, value::Int)
     if target.kind == NODE_NAME
-        if value != 0 && node.target != 0
-            add_step!(facts, STEP_COPY, node.target, value, node)
+        if value != 0 && variable != 0
+            add_step!(facts, STEP_COPY, variable, value, node)
         end
         return
     end
@@ -417,6 +446,13 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         if array != 0 && can_hold_object(checker.program, checker.variable_types[node.target])
             add_step!(facts, STEP_LOAD, node.target, array, node)
         end
+        if node.name == 0
+            for place in list_given_places(node)
+                if place.target != 0 && can_hold_object(checker.program, checker.variable_types[place.target])
+                    add_step!(facts, STEP_LOAD, place.target, node.target, node)
+                end
+            end
+        end
     end
     add_block_steps!(facts, checker, node.children[2])
 end
@@ -441,10 +477,15 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         value = make_value!(facts)
         add_step!(facts, STEP_LOAD, value, object, node)
         return value
-    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY
+    elseif kind == NODE_TUPLE && !can_hold_object(program, node.type)
+        for child in node.children
+            add_value_steps!(facts, checker, child)
+        end
+        return 0
+    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TUPLE
         value = make_value!(facts)
         add_step!(facts, STEP_NEW, value, 0, node)
-        if kind == NODE_ARRAY
+        if kind != NODE_EMPTY_ARRAY
             for child in node.children
                 add_held_value!(facts, checker, child, node)
             end
