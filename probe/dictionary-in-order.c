@@ -7,6 +7,9 @@
 // in its low bits and a part of its hash in the others, or 0. The entries have room for two thirds of the places. A delete leaves a gap in the entries, and
 // moves the next places of the table back, so the table has no gaps. When the entries are full, the dictionary closes the gaps, or takes two times the room
 // when less than a quarter are gaps.
+//
+// After an update of a live program, the hash of a key can differ. So the probe also measures two repairs for each entry: compute each hash again and compare it, and
+// compute it and put each entry into the table again, which finds two keys that are equal now.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -126,6 +129,11 @@ int main(void) {
         double walked = MEASURE(int64_t sum = 0; for (uint32_t i = 0; i < table.used; i++) if (table.entries[i].key) sum += table.entries[i].value; sink += sum);
         double bytes = (double)get_memory(&table) / count;
         double edited = MEASURE(for (int i = 0; i < count; i++) { delete(&table, keys[i]); put(&table, keys[i], 1); });
+        double checked = MEASURE(int64_t sum = 0; for (uint32_t i = 0; i < table.used; i++) if (table.entries[i].key) sum += compute_hash(table.entries[i].key) != table.hashes[i]; sink += sum);
+        double ordered = MEASURE(memset(table.places, 0, 4 * ((Word)table.mask + 1)); for (uint32_t i = 0; i < table.used; i++) { \
+            const Text *key = table.entries[i].key; if (!key) continue; \
+            uint32_t hash = compute_hash(key); if (find_place(&table, key, hash) >= 0) { printf("WRONG: two equal keys\n"); exit(1); } table.hashes[i] = hash; put_place(&table, hash, i + 1); });
+        printf("%d texts: compute each hash again %.1f ns, put the entries in order again %.1f ns\n", count, checked, ordered);
         printf("%d texts: fill %.1f ns, look up %.1f ns, walk %.1f ns, delete and put %.1f ns, %.1f bytes for each entry without the texts\n", count, filling, found, walked, edited, bytes);
     }
     double sum = 0; int steps = 0;                                         // the memory depends on how full the table is
