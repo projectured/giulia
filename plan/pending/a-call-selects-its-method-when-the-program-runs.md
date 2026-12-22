@@ -1049,7 +1049,7 @@ So `hasmethod(f, Tuple{T...})` is true when the methods whose types are above `T
 
 ## 18. The design of step 3
 
-Written on 2026-12-22, before the code. These points are proposals of the assistant. They follow section 8 and
+Written on 2026-12-22, before the code. These points are proposals of the assistant, but for one decision of the owner in [the type of a value](#the-type-of-a-value). They follow section 8 and
 [decision 20](../../documentation/design/architecture-decisions.md#20-a-closure-is-named-by-its-place).
 
 ### What the editor uses
@@ -1097,6 +1097,7 @@ same, so the cost of an edit decides,** and the description wins: a new closure 
 | `map(items) do item ... end` | the call with the closure as its first argument. The printer writes `do` when the block of this closure has more than one statement. |
 | `function name(x) ... end` and `name(x) = value` inside a function | a *local function*: a closure with a name |
 | `f(x)` where `f` is a variable, `cell.compute(x)`, `make(1)(2)` | a new kind of node, the *call of a value*: the value, and its arguments |
+| `value::Type` | a new kind of node: the value, and the type |
 | `width` in the place of a value, where no variable has this name | the name, as today. It is a use of the function, so a rename and `uses` find it. |
 
 - **The numbers of the new kinds of nodes** start at 41, because two other branches take 39 and 40.
@@ -1136,7 +1137,7 @@ same, so the cost of an edit decides,** and the description wins: a new closure 
 | `called Closure{1, f(Int)}(Any)` | gets the closure and each argument as a pointer, tests the types that the closure writes, reads the values, calls the closure, and gives the result in a box | the description of the closure |
 | `called width(Any)` | gives its arguments to `select width(Any)`, and gives the result in a box | the description of `Typeof{width}`, one for each number of arguments that a method of `width` takes |
 
-- **The result of such a call is `Any`,** as in Julia. `is_match(item)::Bool` makes it a `Bool` again (see the question below).
+- **The result of such a call is `Any`,** as in Julia. `is_match(item)::Bool` makes it a `Bool` again ([the type of a value](#the-type-of-a-value)).
 - **Faults:** a value that is no function, a wrong number of arguments, and an argument that does not fit its written type stop the run with a message. Julia gives a `MethodError` in each case.
 - **The record of a test** needs no new kind of row. The entry and the closure set their marks, and `select width(Any)` adds its rows. A call that finds no entry marks the slot of the type, so
   a new method with this number of arguments runs the test again.
@@ -1171,28 +1172,34 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 - [ ] **Part 1: the text.** The parser, the reader with the variables of a closure, the printer, the uses, the merge, and the messages. *Done when* each form of the table above comes back from the
   printer with the same tree, and the comparison of the readers has closures.
-- [ ] **Part 2: closures and functions as values.** `Function`, the check in place, `ASK_CLOSURES`, the slots, the descriptions, a direct call, and a call of a value of an open type.
-  *Done when* each rule above without shared variables has a test that compares with stock Julia, also for the faults.
+- [ ] **Part 2: closures and functions as values.** `Function`, the check in place, `ASK_CLOSURES`, the slots, the descriptions, a direct call, a call of a value of an open type, and
+  `value::Type`. *Done when* each rule above without shared variables has a test that compares with stock Julia, also for the faults.
 - [ ] **Part 3: shared variables and local functions.** *Done when* closures that change one variable, closures from a loop, and a local function that calls itself give the result of stock Julia.
 - [ ] **Part 4: the servers.** The record of a test, the facts, the report of a fault, an instance with its update, a request, and an executable. *Done when* both servers give the same answers, and an
   update with a moved closure is refused.
 - [ ] **Part 5: the proof and the measures.** Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
 
-**The code starts** when `open-types-proof` is on `main`, because it changes the same places of `Checker.gl`, `Selection.gl` and `SelectionCode.gl`. The session that works on it asked for
-this order on 2026-12-22.
+**The order with the other branches.** Part 1 starts when `exceptions` is on `main`, because both change the parser, the reader and the printer. Part 2 starts when `open-types-proof` is on
+`main`, because both change the same places of `Checker.gl`, `Selection.gl` and `SelectionCode.gl`. The session that works on `open-types-proof` asked for this on 2026-12-22. In part 1,
+the checker only refuses each new kind of node with a message.
 
-### A question for the owner
+### The type of a value
 
-**Does step 3 also add `value::Type`?** Section 4 does not name it. The result of `is_match(item)` is `Any`, so `if is_match(item)` is refused without it, and a program must write:
+**The owner, 2026-12-22:** step 3 also adds `value::Type`. Section 4 did not name it. The result of `is_match(item)` is `Any`, and the language refuses a value of an open type as a
+condition. So a program writes `if is_match(item)::Bool`. The editor writes a type behind a value in 648 places. Without this form, a program must write:
 
 ```julia
-is_wide = is_match(item)                            # today's language
+is_wide = is_match(item)
 is_wide isa Bool || error("no Bool")
 if is_wide
 ```
 
-With it, the program writes `if is_match(item)::Bool`. The run stops when the value has another type, as in Julia. The editor writes a type behind a value in 648 places. The
-proposal of the assistant is yes, in part 2.
+These points are proposals of the assistant:
+
+- **`value::Type` has the type `Type`,** and it is an expression of its own kind in the tree. When the compiler knows that the value fits, it makes no code.
+- **For a value of an open type,** the code tests the type as `isa` does. When the value does not fit, the run stops with a message that names both types. Julia gives a `TypeError`.
+- **A type that no such value can have** is an error in the answer to the edit.
+- **`name::Type = value`,** which gives a variable a type for all its values, is another form of Julia. It is not in step 3.
 
 ### Not in step 3
 
