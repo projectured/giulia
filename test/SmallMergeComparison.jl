@@ -12,14 +12,14 @@ struct ModelProgram
     origins::Vector{Tuple{Int,Symbol}}
 end
 
-"The programs behind a program in the graph of a function, with the program itself."
+"The programs behind a program in the graph of a function, with the program itself. The name `:any` stands for the entries of all graphs."
 function find_model_ancestors(programs, number, name)
     found, waiting = Set{Int}(), [number]
     while !isempty(waiting)
         next = pop!(waiting)
         next in found && continue
         push!(found, next)
-        append!(waiting, (origin for (origin, definition) in programs[next].origins if definition in (:all, name)))
+        append!(waiting, (origin for (origin, definition) in programs[next].origins if name == :any || definition in (:all, name)))
     end
     return found
 end
@@ -53,17 +53,20 @@ read_functions(text) = Dict(Symbol(found[1]) => parse(Int, found[2]) for found i
 read_program_number(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
 
 """
-Make random edits, small merges and full merges in some branches of two servers, of which one collects before a command. Compare the answers of the servers with
-each other, and the programs with the model. Return how many steps of each kind there were.
+Make random edits, small merges and full merges in some branches of two servers, of which one collects before a command. A program also gets an origin with a larger
+number, as a copy from another store can give it one. Compare the answers of the servers with each other, and the programs with the model. Return how many steps of
+each kind there were.
 """
 function compare_small_merges(random, step_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :small, :full, :conflicts, :refused, :rules, :collects))
+    counts = Dict(name => 0 for name in (:different, :edits, :small, :full, :conflicts, :refused, :rules, :later, :collects))
     seed = rand(random, 1:1_000_000)
     mktempdir() do folder
         mktempdir() do other_folder
             with_new_server(folder; seed) do send
                 with_new_server(other_folder; seed) do send_other
-                    run_random_steps!(counts, random, step_count, send, send_other)
+                    run_random_steps!(counts, random, step_count, send, send_other) do query, values...
+                        foreach(store -> run_store_query(store, query, values...), (folder, other_folder))
+                    end
                 end
             end
         end
@@ -71,7 +74,7 @@ function compare_small_merges(random, step_count)
     return counts
 end
 
-function run_random_steps!(counts, random, step_count, send, send_other)
+function run_random_steps!(change_stores, counts, random, step_count, send, send_other)
     programs, branches, name_count = Dict{Int,ModelProgram}(), Dict{String,Int}(), Ref(0)
     function fail(message)
         counts[:different] += 1
@@ -138,6 +141,16 @@ function run_random_steps!(counts, random, step_count, send, send_other)
         branches[target] = number
         check(target)
     end
+    "Say that the program of a branch was made from the one of another branch with a larger number, which was not made from it."
+    function add_later_origin!()
+        numbers = sort!(unique(values(branches)))
+        pairs = [(number, origin) for number in numbers for origin in numbers if number < origin && !(number in find_model_ancestors(programs, origin, :any))]
+        isempty(pairs) && return
+        counts[:later] += 1
+        number, origin = rand(random, pairs)
+        change_stores("INSERT OR IGNORE INTO origins VALUES (?, ?, 0)", number, origin)
+        push!(programs[number].origins, (origin, :all))
+    end
     choose_names(source, target) =
         (known = sort!(collect(union(keys.((programs[branches[source]].values, programs[branches[target]].values))...))); unique(rand(random, known, rand(random, 1:3))))
     choose_value() = rand(random) < 0.15 ? nothing : rand(random, 1:3)
@@ -170,7 +183,7 @@ function run_random_steps!(counts, random, step_count, send, send_other)
         elseif kind < 0.92
             counts[:full] += 1
             merge!(name -> hash((name, step)) % 4 == 0 ? nothing : Int(hash((step, name)) % 3 + 1), source, target, nothing)
-        elseif kind < 0.96
+        elseif kind < 0.95
             # Small merges in any order and then the full one give the program of one full merge with the same decisions.
             counts[:rules] += 1
             decide(name) = Int(hash((step, name)) % 3 + 1)
@@ -183,10 +196,12 @@ function run_random_steps!(counts, random, step_count, send, send_other)
             texts = [replace(ask("show", branch), r"^# program \d+" => "") for branch in ("x", "y")]
             allequal(texts) || fail("small merges and a full one give another program than one full merge")
             foreach(branch -> (ask("delete-branch", branch); delete!(branches, branch)), ("x", "y"))
-        else
+        elseif kind < 0.97
             # A branch goes away, and a new one with its name starts from another branch.
             ask("delete-branch", target), ask("branch", target, source)
             branches[target] = branches[source]
+        else
+            add_later_origin!()
         end
         counts[:different] > 0 && return
     end

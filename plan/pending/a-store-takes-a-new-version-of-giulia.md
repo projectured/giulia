@@ -273,18 +273,55 @@ program is also in `kept`.
 
 The code starts on the branch `two-kinds-of-tables` when the small merge is on `main`. These points are choices of the assistant. The step has three parts, and each one ends with its tests and one commit.
 
-- [ ] **Part 1: the last form of the tables.** `STORE_TABLES` becomes `MADE_TABLES` and `COMPUTED_TABLES`, and the indexes of the first kind go into the second text. `branches` gets its number,
+- [x] **Part 1: the last form of the tables** (2026-12-22). `STORE_TABLES` became `MADE_TABLES` and `COMPUTED_TABLES`, and the indexes of the first kind are in the second text. `branches` has its number,
   and `kept` is new. `collect` keeps the programs in `kept`, has room for 256 parts, and relies on no order of the numbers in `origins`, and `is_ancestor` does the same (proposal 10).
-  A test has the values that `compute_stored_hash`, `make_group_number!` and the rule of the lines must always give (proposal 12).
-- [ ] **Part 2: the computed tables come again.** When the number of the computed tables is another one, the start of the server does this in one transaction:
-  1. It drops each table that `COMPUTED_TABLES` names, and makes them new.
+  [StoreFormTest.jl](../../test/StoreFormTest.jl) has the values that `compute_stored_hash`, `make_group_number!` and the rule of the lines must always give (proposal 12).
+  - **`read_origin_graph!` puts each program after its origins,** also when an origin has a larger number. So the loops over the graph did not change. When no origin has a larger number, the order is
+    that of the numbers, as before.
+  - **The parent of a program always has a smaller number,** because the newest row of a part is the one with the largest number. When `collect` finds only origins with larger numbers, the program
+    gets the parent 0 and all its changes.
+  - **`is_ancestor` can not stop at the number of the program that it looks for.** It looks at the programs with the largest numbers first, so it finds a program of the branch as fast as before. Only an answer
+    "no" reads the whole history, as the search for the start of a merge does.
+  - **The comparison `small-merges` also gives a program an origin with a larger number.** 24 rounds with 35 of these had no difference.
+- [x] **Part 2: the computed tables come again** (2026-12-22). When the number of the computed tables is another one, the start of the server does this in one transaction
+  ([ComputedTables.gl](../../server/ComputedTables.gl)). A new store takes the same way.
+  1. It drops each table and each index that `COMPUTED_TABLES` names, and makes them new.
   2. It deletes the texts that no row of `changes` and `origins` names (proposal 9).
-  3. It reads each set of a content and its side parts that a thing had in any program, and writes its row of `contents`. The row follows from the text alone, with `add_links!` and `write_content!`.
-  4. It makes `users` and `places` with the functions of `collect`, and the groups and the open fields of `lists` with the contents.
-  5. It gives each program an empty check of no compiler, so the first request looks at each definition again.
+  3. For each thing and each program that changed its content or a side part, it reads the whole definition of the thing in this program, and writes its row of `contents`. The row follows from
+     the text alone, with `add_links!` and `write_content!`. The same function also writes `users`, the groups and the open fields of `lists`.
+  4. It makes `places` with the function of `collect`.
+  - **No program gets an empty check.** `open_program` takes a program without a check as one with the check of another compiler. So a program that comes by a copy needs no check either.
+  - **The inputs of the compiler are answers in `states` too,** such as the text in a slot and the names of the things. They went away with the table, and the first request then failed. So
+    `check_again!` gives the compiler all inputs from the things. The sentence of section 3.1 about `check_again!` was true only for a store that kept the old check.
+  - **A test looks at the list of the constants** (proposal 11). A new kind of question or a new list without its place in `list_row_constants` fails there. A new kind of question changes the
+    number, also at the end of the list, because an older server can not load a question of a kind that it does not know.
+  - **The function that makes the rows takes each thing out of the program again.** A function with 2,000 methods showed why: the start needs 280 ms, and 1,616 ms when the things stay, because
+    each method then goes through a list of all methods with its name.
+  - **The tests find 22 of 22 planted faults** that change a result, in the code of parts 1 and 2.
 - [ ] **Part 3: the comparison `forms`,** the documents, a new seed, and the measure of the time of part 2 with a program of 10,000 functions.
+  - **`forms` is the comparison `store` with spoiled tables.** The server starts about 15 times in 300 commands. Each time, the test first drops a table, renames a column, writes wrong rows and
+    another number. After the start, the four tables must be equal to those before and to a slow reading of all programs. The comparison goes on with this store, so the server in Julia
+    checks each later answer. This is stronger than a copy of the store at the end, which section 4 names. 8 rounds with 118 starts on spoiled tables had no difference. They take 47.9 s
+    with a load of 23, and the 8 rounds of `store` take 50.0 s.
+  - **Open: the new seed.** The server of the old seed makes a store without `kept`, which the new server refuses. A trial on 2026-12-22 made a seed of 2,066,933 bytes, 0.9 % more
+    than before: a clone was ready in the round 2, and a second clone wrote the same bytes. Each land of another branch makes a seed old. So the seed comes in the last commit before the land, and
+    `CloneTest`, `CloneErrorTest` and `SeedTest` of this branch pass only with it.
 
 **The number of the computed tables** is 31 bits of the hash of `COMPUTED_TABLES` and of the constants whose values are in the rows: the kinds of questions, the room for them, the kinds of
 definitions, the parts and the lists (proposal 11). A store of today has a number up to 106 and no table `kept`. The server refuses it, as it refuses each other form today.
+
+**The time of the start,** on 2026-12-22, on a machine with much other work, with a program of 10,000 functions, 8 branches with one edit each and 20 edits of `main`. The store has 112,612 texts
+and 45.6 MB. The starts are medians of 20 runs, and three series gave the range.
+
+| | Time |
+|---|---|
+| the start with equal tables | 24 to 25 ms |
+| the start that makes the tables again | 595 to 645 ms |
+| then the first `show`, which checks the whole program again | 3.4 to 3.6 s, one run in each series |
+| the second `show` | 2 ms |
+| the first `test`, which compiles 7 functions and runs 4 tests | 70 to 114 ms |
+
+**A name can have a number up to about 33.5 million.** The list of what an answer read has 4 bytes for each number, and the number of a question is 64 times the number of its name. A number of a text
+never comes back, so an old store with much work could reach this. The lists are in computed tables, so a later version can give them more room.
 
 **The code file gets a new number,** the largest one of a file `code-N` in the folder plus 1. With the number 1, the server would write over blocks that a process of the old server can still use.
