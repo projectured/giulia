@@ -300,7 +300,8 @@ end
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000
-    result = compare_random_prints(MersenneTwister(21), 40)
+    # A small round. The comparison `printer` of `run-comparisons.jl` does the large rounds, with new seeds.
+    result = compare_random_prints(MersenneTwister(21), 16)
     @test result.different == 0
-    @test result.accepted > 200
+    @test result.accepted > 80
 end

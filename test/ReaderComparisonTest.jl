@@ -27,10 +27,11 @@ load_helpers("LanguageComparison", "LanguageText", "SlotComparison")
     @test result.different == 0
     @test result.accepted > 400
     @test result.rejected > 3000
-    result = compare_random_texts(MersenneTwister(11), 500)
+    # A small round. The comparison `reader` of `run-comparisons.jl` does the large rounds, with new seeds.
+    result = compare_random_texts(MersenneTwister(11), 200)
     @test result.different == 0
-    @test result.accepted > 250
-    @test result.rejected > 1000
+    @test result.accepted > 100
+    @test result.rejected > 400
 end
 
 @testset "two methods with type parameters have one slot when their types are equal in Julia" begin

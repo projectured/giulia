@@ -30,17 +30,20 @@ change=$(git rev-parse -q --verify "refs/heads/$branch^{commit}") || fail 2 "the
 # One script at a time looks at the queue and changes it.
 exec 9> "$(git rev-parse --git-common-dir)/land.lock"
 
-# Reads `main`, the entries and their results. An entry without a result for too long counts as red, because its script can be gone.
+# Reads `main`, the entries and their results, and fails without an answer of GitHub, such as in a gap of the network. An entry without a result for
+# too long counts as red, because its script can be gone.
 declare -A results places
 read_queue() {
-  git fetch -q --prune origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/queue/*:refs/remotes/origin/queue/*'
+  git fetch -q --prune origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/queue/*:refs/remotes/origin/queue/*' || return 1
+  local list commit result
+  list=$(gh run list --workflow tests.yml --limit 100 --json headSha,status,conclusion \
+           --jq '.[] | "\(.headSha) \(if .status != "completed" then "waiting" elif .conclusion == "success" then "green" else "red" end)"') || return 1
   results=()
-  local commit result
   while read -r commit result; do
+    [ -n "$commit" ] || continue
     # A commit can have more than one run, and one green run is enough.
     [ "${results[$commit]-}" = green ] || results[$commit]=$result
-  done < <(gh run list --workflow tests.yml --limit 100 --json headSha,status,conclusion \
-             --jq '.[] | "\(.headSha) \(if .status != "completed" then "waiting" elif .conclusion == "success" then "green" else "red" end)"')
+  done <<< "$list"
 }
 
 get_result() {
@@ -87,7 +90,7 @@ add_entry() {
   [ -z "$kinds" ] || message+=$'\n\n'"Comparisons: ${kinds//,/ }"
   commit=$(git commit-tree "$tree" -p "$end" -p "$change" -m "$message")
   entry="queue/$(git rev-list --count "$commit")-$branch"
-  git push -q origin "$commit:refs/heads/$entry" 2> >(grep -v '^remote:' >&2)
+  git push -q origin "$commit:refs/heads/$entry" 2> >(grep -v '^remote:' >&2) || fail 3 "GitHub did not take $entry"
   echo "$entry is entry $((${#chain[@]} + 1)) of the queue, commit ${commit:0:8}"
 }
 
@@ -97,7 +100,7 @@ land_green_entries() {
   [ "$green" != "$(git rev-parse origin/main)" ] || return 0
   entries=$(git for-each-ref --merged "$green" --no-merged origin/main --format='%(refname:lstrip=3)' refs/remotes/origin/queue)
   git push -q origin "$green:refs/heads/main" || return 0
-  git fetch -q origin '+refs/heads/main:refs/remotes/origin/main'
+  git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' || true
   for name in $entries; do echo "landed $name"; remove_entry "$name"; done
   # The checkout of `main` on this machine follows, so that a new branch starts from the newest commit.
   folder=$(git worktree list --porcelain | awk '/^worktree /{folder = substr($0, 10)} $0 == "branch refs/heads/main" {print folder}')
@@ -117,13 +120,17 @@ show_failure() {
 is_in_chain() { local each; for each in "${chain[@]}"; do [ "$each" != "$1" ] || return 0; done; return 1; }
 
 flock 9
-read_queue
+read_queue || fail 3 "GitHub gives no answer"
 add_entry
 flock -u 9
 while true; do
   sleep "$pause"
   flock 9
-  if ! read_queue; then flock -u 9; continue; fi
+  if ! read_queue; then
+    flock -u 9
+    (( $(date +%s) - $(git log -1 --format=%ct "$commit") <= patience )) || fail 3 "GitHub gives no answer, and $entry stays in the queue"
+    continue
+  fi
   find_chain
   land_green_entries
   if git merge-base --is-ancestor "$commit" origin/main; then echo "main is $(git rev-parse origin/main)"; exit 0; fi
