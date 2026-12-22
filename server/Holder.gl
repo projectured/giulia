@@ -21,10 +21,11 @@ const SOCKET_PACKETS = 5                     # `SOCK_SEQPACKET`: each message ar
 const SEND_NO_WAIT = 64                      # `MSG_DONTWAIT`
 const RECEIVE_CLOSE_ON_EXEC = 1073741824     # `MSG_CMSG_CLOEXEC`
 
-const WAIT_FOR_WRITE = 4                     # `POLLOUT`
 const ANSWER_PAUSE = 100                     # the milliseconds that a holder waits for an agent to take more bytes of an answer
 const SEARCH_PAUSE = 100                     # the milliseconds without a request after which a holder searches for free memory
 const SEARCH_ROOM = 67108864                 # and the bytes that the requests must have taken since the last search
+const SEARCH_LIMIT = 134217728               # the bytes after which it searches without this pause
+const END_PAUSE = 10                         # the milliseconds that it then waits for the end of the processes that share its memory
 
 # A message that a socket of a pair received.
 struct HolderMessage
@@ -187,7 +188,7 @@ function hold_program(branch::String, compiler::Int)
     store = connect_to_store()
     load_compiler!(store, compiler)
     start_reading!(store)
-    holder = Holder(store, branch, BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, make_request_edit(), 0)
+    holder = Holder(store, branch, BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, make_request_edit(), 0, Int[])
     number = find_branch(store, branch)
     if number != 0
         bound = open_program(store, number)
@@ -203,7 +204,7 @@ end
 # Answer each read and make a copy for each other request, until the server sends `END` or ends. A copy that made the next holder comes back here as the holder.
 function serve_requests!(holder::Holder, compiler::Int)
     while true
-        search_when_idle!(holder)
+        search_between_requests!(holder)
         message = receive_message(holder.socket, 0)
         if message.size <= 0 || length(message.words) == 0 || message.words[1] != MESSAGE_REQUEST || length(message.files) != 2
             end_process(0)
@@ -216,10 +217,11 @@ function serve_requests!(holder::Holder, compiler::Int)
     end
 end
 
-# Search for free memory when the requests took much since the last search and no request comes for some time. The search gives all free memory back to the
-# system, because the system copies the table of the pages of this process for each copy.
-function search_when_idle!(holder::Holder)
-    if get_used_memory() < holder.searched_memory + SEARCH_ROOM || wait_for_file(holder.socket, WAIT_FOR_READ, SEARCH_PAUSE)
+# Search for free memory when the requests took much since the last search, and no request comes for some time or they took very much. The search gives all
+# free memory back to the system, because the system copies the table of the pages of this process for each copy.
+function search_between_requests!(holder::Holder)
+    growth = get_used_memory() - holder.searched_memory
+    if growth < SEARCH_ROOM || growth < SEARCH_LIMIT && wait_for_reading(holder.socket, SEARCH_PAUSE) || !has_own_memory!(holder, END_PAUSE)
         return
     end
     GC.gc()
@@ -227,15 +229,26 @@ function search_when_idle!(holder::Holder)
     holder.searched_memory = get_used_memory()
 end
 
+# Whether each process that shares the memory of the holder ends within some milliseconds. A search moves no value out of a shared page, so it frees little
+# before they end.
+function has_own_memory!(holder::Holder, milliseconds::Int)
+    running = Int[]
+    for process in holder.sharers
+        file = Int(ccall((:pidfd_open, LIBC), Int32, (Int32, UInt32), Int32(process), UInt32(0)))
+        if file >= 0
+            if !wait_for_reading(file, milliseconds)
+                push!(running, process)
+            end
+            close_file(file)
+        end
+    end
+    holder.sharers = running
+    return length(running) == 0
+end
+
 # The bytes of the pages that hold values, also of those that no value uses any more.
 function get_used_memory()
     return ccall((:get_used_memory, RUNTIME), Int, ())
-end
-
-# Wait until a file is ready for `kind`, such as `WAIT_FOR_READ`, or until its other end closed. Return false when the milliseconds are over before.
-function wait_for_file(file::Int, kind::Int, milliseconds::Int)
-    source = [Int32(file), Int32(kind)]
-    return ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), source, UInt64(1), Int32(milliseconds)) != Int32(0)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ a read in the holder
@@ -256,7 +269,7 @@ function serve_read!(holder::Holder, message::HolderMessage)
         if process == 0
             rethrow()
         end
-        tell_copy(holder, message, process)
+        tell_copy!(holder, message, process)
         drop_held_program!(holder)
     end
     close_file(connection)
@@ -319,7 +332,7 @@ function send_read_answer(holder::Holder, message::HolderMessage, answer::Answer
                     try_to_write(connection, get_address(bytes) + done, length(bytes) - done)
                     end_process(0)
                 end
-                tell_copy(holder, message, process)
+                tell_copy!(holder, message, process)
                 return
             end
         elseif get_error_number() != ERROR_INTERRUPTED
@@ -331,9 +344,11 @@ function send_read_answer(holder::Holder, message::HolderMessage, answer::Answer
     ccall((:shutdown, LIBC), Int32, (Int32, Int32), Int32(connection), Int32(2))
 end
 
-# Tell the server the process that a request has now.
-function tell_copy(holder::Holder, message::HolderMessage, process::Int)
+# Tell the server the process that a request has now, which is a copy of the holder.
+function tell_copy!(holder::Holder, message::HolderMessage, process::Int)
     send_message(holder.socket, [MESSAGE_STARTED, message.words[2], message.words[3], message.words[4], process], "", Int[], 0)
+    has_own_memory!(holder, 0)
+    push!(holder.sharers, process)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ a copy of the holder
@@ -355,7 +370,7 @@ function start_request_copy!(holder::Holder, message::HolderMessage, compiler::I
     end
     close_file(connection)
     close_file(fault)
-    tell_copy(holder, message, process)
+    tell_copy!(holder, message, process)
 end
 
 # The answer to the request of a connection, in a copy of a holder.
@@ -378,6 +393,7 @@ function make_next_holder!(holder::Holder, connection::Int)
     disconnect_store!(link.store)
     holder.store = link.store
     pair = make_socket_pair()
+    request = get_process_number()
     process = copy_beside_parent()
     if process == 0
         name_process("holder")
@@ -386,6 +402,7 @@ function make_next_holder!(holder::Holder, connection::Int)
         close_file(connection)
         replace_file(2, holder.errors)
         holder.socket = pair[2]
+        holder.sharers = [request, holder.process]
         holder.process = get_process_number()
         take_held_program!(holder, bound, holder.written)
         holder.written = 0
