@@ -657,8 +657,8 @@
 <title>A2</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M372,-1343.2C372,-1343.2 291.6,-1343.2 291.6,-1343.2 285.6,-1343.2 279.6,-1337.2 279.6,-1331.2 279.6,-1331.2 279.6,-1312 279.6,-1312 279.6,-1306 285.6,-1300 291.6,-1300 291.6,-1300 372,-1300 372,-1300 378,-1300 384,-1306 384,-1312 384,-1312 384,-1331.2 384,-1331.2 384,-1337.2 378,-1343.2 372,-1343.2"/>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-1331.22" font-family="Helvetica,sans-Serif" font-size="10.00">2 · values</text>
-<text xml:space="preserve" text-anchor="middle" x="331.8" y="-1318.47" font-family="Helvetica,sans-Serif" font-size="10.00">5 of 7 parts done</text>
-<text xml:space="preserve" text-anchor="middle" x="331.8" y="-1305.72" font-family="Helvetica,sans-Serif" font-size="10.00">(6.1 on a branch)</text>
+<text xml:space="preserve" text-anchor="middle" x="331.8" y="-1318.47" font-family="Helvetica,sans-Serif" font-size="10.00">5 of 7 parts done, 6.1</text>
+<text xml:space="preserve" text-anchor="middle" x="331.8" y="-1305.72" font-family="Helvetica,sans-Serif" font-size="10.00">(6.3 can start)</text>
 </g>
 <!-- A1&#45;&gt;A2 -->
 <g id="edge41" class="edge">

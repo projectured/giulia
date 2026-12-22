@@ -65,6 +65,77 @@ end
     @test get_ends(each_value) == get_ends(run_calls(program, calls))
 end
 
+# The comparison above has these results of stock Julia. With a search at each new value or at each check of the code, each reference becomes empty at
+# another place, and each value moves many times.
+@testset "a search at each place gives the weak references of stock Julia" begin
+    program = compile_program(LANGUAGE_PROGRAM)
+    calls = [name => "" for (name, _) in make_language_calls() if startswith(name, "run_weak_")]
+    @test length(calls) == 6
+    expected = [result.text for result in run_calls(program, calls)]
+    each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1")
+    each_check = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1")
+    few_moves = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "7", "GIULIA_MOVE_ALL" => nothing)
+    @test all(results -> [result.text for result in results] == expected, (each_value, each_check, few_moves))
+end
+
+# The declaration keeps `references`. In the tests, a search starts after each 100 values, so the references become empty while `sum_values` runs.
+@testset "a search makes a weak reference empty in a method that declares `reads_only`" begin
+    text = TEXT_FUNCTIONS * """
+        mutable struct Knot
+            number::Int
+        end
+        @noinline function make_reference(number::Int)
+            return WeakRef(Knot(number))
+        end
+        @noinline function count_empty(references::Vector{WeakRef})
+            count = 0
+            for reference in references
+                if reference.value === nothing
+                    count = count + 1
+                end
+            end
+            return count
+        end
+        @noinline function sum_values(references::Vector{WeakRef})
+            declares(reads_only)
+            sum = 0
+            for index in 1:1000
+                sum = sum + Knot(index).number
+            end
+            return sum
+        end
+        function run_reads(text::String)
+            references = [make_reference(1), make_reference(2)]
+            sum = sum_values(references)
+            GC.gc()
+            return make_number_text(sum + count_empty(references))
+        end
+        function run_empty(text::String)
+            references = [make_reference(1), make_reference(2)]
+            sum_values(references)
+            return make_number_text(count_empty(references))
+        end
+        # A declared argument also reaches the values behind its weak references, so this method can change `kept`.
+        function change!(references::Vector{WeakRef}, kept::Knot)
+            declares(writes, references, WeakRef.value)
+            knot = references[1].value
+            if knot isa Knot
+                knot.number = 5
+            end
+            references[1].value = nothing
+            return kept.number
+        end
+        function run_writes(text::String)
+            knot = Knot(1)
+            return make_number_text(change!([WeakRef(knot)], knot))
+        end
+        """
+    @test find_differences(text, ["run_reads" => "", "run_writes" => ""]) == []
+    # The method ends without a fault although its search made both references empty.
+    (result,) = run_calls(compile_program(text), ["run_empty" => ""])
+    @test (result.outcome, result.text) == (Giulia.passed, "2")
+end
+
 # Stock Julia warns that a full stack can damage its own state, so these programs run only here. Each way calls another function of the run process
 # in each call, near the end of the stack too.
 const WAYS_TO_FULL_STACK = Dict(
@@ -619,7 +690,7 @@ end
     @test endswith(results[2].text, "with share = Share(Part(3), [\"a\", \"b\"], Part(1))")
 end
 
-@testset "a broken `provides` prints `nothing` and a struct without fields as stock Julia prints them" begin
+@testset "a broken `provides` prints `nothing`, a struct without fields and a weak reference as stock Julia prints them" begin
     text = """
     struct Mark
     end
@@ -634,6 +705,11 @@ end
         return nothing
     end
 
+    function make_reference(mark::Mark, count::Int)
+        provides(reference -> count < 2)
+        return [WeakRef(mark), WeakRef(nothing)]
+    end
+
     function run_mark(text::String)
         mark = make_mark(ncodeunits(text))
         return "made"
@@ -643,13 +719,19 @@ end
         make_nothing(ncodeunits(text))
         return "made"
     end
+
+    function run_reference(text::String)
+        make_reference(Mark(), ncodeunits(text))
+        return "made"
+    end
     """
-    calls = ["run_mark" => "abc", "run_nothing" => "abc"]
+    calls = ["run_mark" => "abc", "run_nothing" => "abc", "run_reference" => "abc"]
     results = run_calls(compile_program(text), calls)
     program_module = define_in_julia(text)
     @test all(is_same.([run_in_julia(program_module, call...) for call in calls], results))
     @test endswith(results[1].text, "with mark = Mark()")
     @test endswith(results[2].text, "with result = nothing")
+    @test endswith(results[3].text, "with reference = WeakRef[WeakRef(Mark()), WeakRef(nothing)]")
 end
 
 # The limits of each type of a number, as texts in the language.
@@ -1238,6 +1320,10 @@ end
         mutable struct Box
             value::Int
         end
+        mutable struct Link
+            value::Int
+            next::Union{Link,Nothing}
+        end
         # The program uses each value after each search. In the tests, each search moves each page that can move.
         function search_often(text::String)
             boxes = Box[]
@@ -1343,6 +1429,60 @@ end
             end
             return join_texts([make_number_text(grown), make_number_text(sum)], ",")
         end
+        # Makes a chain of links, then a reference to each link, and gives the chain without its first 1,000 links.
+        @noinline function make_chain!(references::Vector{WeakRef}, count::Int)
+            chain = nothing
+            for index in 1:count
+                chain = Link(index, chain)
+            end
+            link = chain
+            while link !== nothing
+                push!(references, WeakRef(link))
+                link = link.next
+                if length(references) == 1000
+                    chain = link
+                end
+            end
+            return chain
+        end
+        # The references have pages of their own, because the program makes them after the links. A copy of the process shares these pages, and not
+        # those of the links, because this process writes each link. A link does not move, because the correction of its reference would write into
+        # a shared page.
+        function search_references_beside_copy(text::String)
+            references = WeakRef[]
+            chain = make_chain!(references, 100000)
+            GC.gc()
+            ends = [Int32(0), Int32(0)]
+            ccall((:pipe, LIBC), Int32, (Ptr{UInt8},), ends)
+            process = ccall((:fork, LIBC), Int32, ())
+            if process == Int32(0)
+                ccall((:close, LIBC), Int32, (Int32,), ends[2])
+                byte = [UInt8(0)]
+                ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), ends[1], byte, 1)
+                ccall((:_exit, LIBC), Cvoid, (Int32,), Int32(0))
+            end
+            link = chain
+            while link !== nothing
+                link.value = link.value + 1
+                link = link.next
+            end
+            before = read_private_memory()
+            GC.gc()
+            grown = read_private_memory() - before
+            ccall((:close, LIBC), Int32, (Int32,), ends[2])
+            status = [Int32(0)]
+            ccall((:waitpid, LIBC), Int32, (Int32, Ptr{UInt8}, Int32), process, status, Int32(0))
+            count = 0
+            link = chain
+            for reference in references
+                value = reference.value
+                if value isa Link && link !== nothing && value === link
+                    count = count + value.value
+                    link = link.next
+                end
+            end
+            return join_texts([make_number_text(grown), make_number_text(count)], ",")
+        end
         # Makes 48 MB of short-lived boxes, and then one box that C keeps, so free pages lie below a page in use. A copy of the process shares
         # each page with it, and the search writes little memory of its own: it clears only the marks of the pages in use.
         function search_beside_copy_with_free_pages(text::String)
@@ -1421,6 +1561,12 @@ end
     grown, sum_of_boxes = parse.(Int, split(beside_copy.text, ","))
     @test grown < 2048
     @test sum_of_boxes == sum(1:100000)
+    # The process gets 976 kB of its own. When the links move, the correction of their references writes into the shared pages, and it gets 4,268 kB.
+    (references,) = run_calls(compile_program(program), ["search_references_beside_copy" => ""])
+    @test references.outcome == Giulia.passed
+    grown, sum_of_links = parse.(Int, split(references.text, ","))
+    @test grown < 2048
+    @test sum_of_links == sum(2:99001)
     # The free pages take 47 MB. The process gets 116 kB of its own. A clear of the marks of each page up to the last one in use gives it 840 kB.
     (with_free_pages,) = withenv("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing) do
         run_calls(compile_program(program), ["search_beside_copy_with_free_pages" => ""]; memory_limit = 2^28)
@@ -1679,6 +1825,9 @@ end
         mutable struct Opened <: Source
             number::Int
         end
+        mutable struct Watched <: Source
+            number::Int
+        end
         function read_source(source::Fixed)
             return read_open(source) + source.number
         end
@@ -1690,6 +1839,14 @@ end
         end
         function read_source(source::Opened)
             return read_open(source) + source.number
+        end
+        function read_source(source::Watched)
+            reference = WeakRef(source)
+            reference.value = source
+            if reference.value === source
+                return source.number
+            end
+            return 0
         end
         # The number of a value of an open type comes from the run process.
         function read_open(source::Source)
@@ -1715,6 +1872,8 @@ end
                 return Counted(3)
             elseif kind == "opened"
                 return Opened(4)
+            elseif kind == "watched"
+                return Watched(5)
             end
             return Fixed(1)
         end
@@ -1732,7 +1891,8 @@ end
             return make_number_text(read_same(Fixed(1)) + read_source(make_source(kind)))
         end
         """
-    kinds = ["fixed", "parent", "counted", "opened"]
+    kinds = ["fixed", "parent", "counted", "opened", "watched"]
+    functions = ("getppid", "objectid", "objectid", "getproperty(WeakRef, :value)")
     calls = [name => kind for name in ("run_same", "run_inside", "run_nested", "run_after") for kind in kinds]
     passed(numbers...) = [(Giulia.passed, string(number)) for number in numbers]
     broken(method, functions...) = [(Giulia.stopped, "`$method(Source)` declares `same_result`, and its run called the function `$name`") for name in functions]
@@ -1741,13 +1901,13 @@ end
     for copy_limit in (100, 0)
         results = run_calls(compile_program(text; copy_limit), calls)
         @test [(result.outcome, result.text) for result in results] ==
-              [passed(1); broken("read_same", "getppid", "objectid", "objectid"); passed(1); of_effect; passed(3, 4);
-               passed(1); broken("read_nested", "getppid", "objectid", "objectid"); passed(2, 3, 4, 5)]
+              [passed(1); broken("read_same", functions...); passed(1); of_effect; passed(3, 4, 5);
+               passed(1); broken("read_nested", functions...); passed(2, 3, 4, 5, 6)]
         @test find_differences(text, calls; copy_limit) == []
     end
     for safety_level in (1, 0)
         results = run_calls(compile_program(text; safety_level), calls)
-        @test [(result.outcome, result.text) for result in results] == [passed(1, 2, 3, 4); passed(1, 2, 3, 4); passed(1, 2, 3, 4); passed(2, 3, 4, 5)]
+        @test [(result.outcome, result.text) for result in results] == [passed(1, 2, 3, 4, 5); passed(1, 2, 3, 4, 5); passed(1, 2, 3, 4, 5); passed(2, 3, 4, 5, 6)]
     end
 end
 
