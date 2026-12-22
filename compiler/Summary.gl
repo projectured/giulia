@@ -20,8 +20,9 @@ const STEP_SIDE_CALL = 12                    # a call of a method in a condition
 const STEP_THROW = 13                        # an operation that can throw an exception, whose type is the field; the source is as that of a `STEP_SIDE_CALL`
 const STEP_TRY = 14                          # a `try` with a `catch`; the target is the last step of its block
 const STEP_RETHROW = 15                      # `rethrow()`; the source is the step of the `try` of its `catch`
-const STEP_RUN_READ = 16                     # a read of a value that can differ between two equal calls; the slot is that of a scoped value; the target,
-                                             # which can be 0, is an object from outside of the method that is no argument
+const STEP_RUN_READ = 16                     # a read of a value that can differ between two equal calls without a write of the program; the slot is that
+                                             # of a scoped value, or 0 with `WeakRef`, the type that holds the value, as the source; the target, which
+                                             # can be 0, is an object from outside of the method that is no argument
 
 # An object of the solution is an argument, the parts of an argument, or the objects that the method made. The object `n` is the bit `n - 1` of a
 # number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the objects that the method made are the last
@@ -63,7 +64,7 @@ const FACT_READS_ONLY = 1                    # the method changes no object of i
 const FACT_NO_OUTSIDE_EFFECT = 2             # the method has no effect outside of the program: it reaches no C function without the pure declaration
 const FACT_ENDS = 3                          # each call of the method ends: each loop has a last pass, and each method that it calls ends
 const FACT_SAME_RESULT = 4                   # the result and what the method changes depend only on the values of its arguments: it reaches no C function
-                                             # without the pure declaration, and no `objectid` of a value that can change
+                                             # without the pure declaration, no `objectid` of a value that can change, and no value of a `WeakRef`
 const FACT_THROWS_NOTHING = 5                # no exception leaves a call of the method that keeps its `requires`; an unknown has the types of those that
                                              # can. A full stack and full memory are no part of it, because they do not come from the method
 const FACT_COUNT = 5
@@ -598,9 +599,14 @@ function add_throw!(facts::LocalFacts, checker::FunctionChecker, type::Int, node
     facts.fields[length(facts.fields)] = get_text(checker.program.names, type)
 end
 
-# The read or the write of an element, or of a character of a text, which also needs the start of a character.
+# The read or the write of an element, or of a character of a text, which also needs the start of a character. The checker knows that a tuple has a part whose
+# number is in the text.
 function add_index_throws!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     requires(node.kind == NODE_INDEX)
+    type = node.children[1].type
+    if type != 0 && is_tuple_type(checker.program.names, type) && node.children[2].kind == NODE_INTEGER
+        return
+    end
     add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
     if node.children[1].type == NAME_STRING
         add_throw!(facts, checker, NAME_STRING_INDEX_ERROR, node)
@@ -647,7 +653,7 @@ function add_operation_throws!(facts::LocalFacts, checker::FunctionChecker, node
         add_throw!(facts, checker, NAME_INEXACT_ERROR, node)
     elseif name == NAME_HASMETHOD && node.target != 0
         add_throw!(facts, checker, NAME_METHOD_ERROR, node)
-    elseif name == NAME_ERROR
+    elseif name == NAME_ERROR || name == NAME_TYPEOF && can_be_open_tuple(checker.program, node.children[1].type)
         add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
     elseif name == NAME_THROW
         add_throw!(facts, checker, node.children[1].type, node)
@@ -658,12 +664,49 @@ end
 
 function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     target = node.children[1]
-    value = add_value_steps!(facts, checker, node.children[2])
+    source = node.children[2]
+    if target.kind != NODE_TUPLE
+        add_given_value_steps!(facts, checker, node, target, node.target, add_value_steps!(facts, checker, source))
+        return
+    end
+    # The steps have no order, so the values in the text go to their places one after the other, also in `a, b = b, a`.
+    values = Int[]
+    value = 0
+    if source.kind == NODE_TUPLE
+        for part in source.children
+            push!(values, add_value_steps!(facts, checker, part))
+        end
+    else
+        value = add_value_steps!(facts, checker, source)
+        add_part_throws!(facts, checker, source.type, node)
+    end
+    for index in 1:length(target.children)
+        place = target.children[index]
+        part = 0
+        if source.kind == NODE_TUPLE
+            part = values[index]
+        elseif value != 0 && can_hold_object(checker.program, get_read_type(checker, source.type, index))
+            part = make_value!(facts)
+            add_step!(facts, STEP_LOAD, part, value, node)
+        end
+        add_given_value_steps!(facts, checker, node, place, place.target, part)
+    end
+end
+
+# An array that is taken apart can have too few elements. The checker knows the count of the parts of a tuple.
+function add_part_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
+    if type != 0 && is_vector_type(checker.program.names, type)
+        add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
+    end
+end
+
+# A variable, a field or an element gets a value, which is 0 when it can hold no object. `variable` is the number of the variable.
+function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, target::Node, variable::Int, value::Int)
     if target.kind == NODE_NAME
-        if node.target != 0 && is_shared(checker, node.target) && !is_shared_type(checker.program.names, node.children[2].type)
-            add_variable_step!(facts, checker, STEP_COPY, node.target, value, node)
-        elseif value != 0 && node.target != 0
-            add_step!(facts, STEP_COPY, node.target, value, node)
+        if variable != 0 && is_shared(checker, variable) && !is_shared_type(checker.program.names, node.children[2].type)
+            add_variable_step!(facts, checker, STEP_COPY, variable, value, node)
+        elseif value != 0 && variable != 0
+            add_step!(facts, STEP_COPY, variable, value, node)
         end
         return
     end
@@ -710,12 +753,21 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         add_value_steps!(facts, checker, values.children[2])
     else
         array = add_value_steps!(facts, checker, values)
-        if array != 0
+        # No body makes a tuple longer, so only a loop over an array says in which array its elements are.
+        if array != 0 && !is_tuple_type(checker.program.names, values.type)
             add_step!(facts, STEP_FOR, 0, array, node)
             loop = length(facts.kinds)
         end
         if array != 0 && can_hold_object(checker.program, checker.variable_types[node.target])
             add_variable_step!(facts, checker, STEP_LOAD, node.target, array, node)
+        end
+        if node.name == 0
+            add_part_throws!(facts, checker, checker.variable_types[node.target], node)
+            for place in list_given_places(node)
+                if place.target != 0 && can_hold_object(checker.program, checker.variable_types[place.target])
+                    add_variable_step!(facts, checker, STEP_LOAD, place.target, node.target, node)
+                end
+            end
         end
     end
     add_block_steps!(facts, checker, node.children[2])
@@ -756,6 +808,10 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return add_method_call_step!(facts, checker, node, arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
+        if kind == NODE_FIELD && node.children[1].type == NAME_WEAK_REFERENCE
+            # A search for free memory can make the reference empty between two reads.
+            add_step!(facts, STEP_RUN_READ, 0, NAME_WEAK_REFERENCE, node)
+        end
         if kind == NODE_INDEX
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
@@ -766,10 +822,15 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         value = make_value!(facts)
         add_step!(facts, STEP_LOAD, value, object, node)
         return value
-    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY
+    elseif kind == NODE_TUPLE && !can_hold_object(program, node.type)
+        for child in node.children
+            add_value_steps!(facts, checker, child)
+        end
+        return 0
+    elseif kind == NODE_ARRAY || kind == NODE_EMPTY_ARRAY || kind == NODE_TUPLE
         value = make_value!(facts)
         add_step!(facts, STEP_NEW, value, 0, node)
-        if kind == NODE_ARRAY
+        if kind != NODE_EMPTY_ARRAY
             for child in node.children
                 add_held_value!(facts, checker, child, node)
             end
@@ -1401,8 +1462,8 @@ function read_last_texts!(reader::TextReader)
 end
 
 # The step of a method that is the cause of a fact: its kind, its node, and a name: the called method of a call, the C function or the
-# function of the language of a `STEP_EFFECT`, the slot of a `STEP_RUN_READ`, the type of the exception of a `STEP_THROW`, and of a `STEP_STORE` the function
-# that writes, or 0 for
+# function of the language of a `STEP_EFFECT`, the slot of a scoped value or the type of a `STEP_RUN_READ`, the type of the exception of a `STEP_THROW`, and
+# of a `STEP_STORE` the function that writes, or 0 for
 # an assignment.
 struct CauseStep
     kind::Int                                # 0 when the method has no such step
@@ -1426,7 +1487,7 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
         name = facts.slots[step]
     elseif (kind == STEP_EFFECT || kind == STEP_RUN_READ) && facts.slots[step] != 0
         name = facts.slots[step]
-    elseif kind == STEP_EFFECT
+    elseif kind == STEP_EFFECT || kind == STEP_RUN_READ
         name = facts.sources[step]
     elseif kind == STEP_THROW
         name = get_number!(program.names, facts.fields[step])
@@ -2331,13 +2392,15 @@ function add_cause_error!(checker::FunctionChecker, fact::Int, step::Int, ending
     insert_check_error!(checker, node, combine_texts([cause, ending]))
 end
 
-# What a function of the language or a C function does against a fact, for a person.
+# What a function of the language, a C function or a read does against a fact, for a person.
 function describe_no_step(names::TextTable, name::Int, fact::Int)
     subject = combine_texts(["`", get_text(names, name), "`"])
     if has_slot_start(names, name, FIRST_SLOT_START)
         subject = combine_texts(["`", get_text(names, get_shown_method(names, name)), "`"])
     elseif name == NAME_OBJECTID
         subject = combine_texts([subject, " of a value that can change"])
+    elseif name == NAME_WEAK_REFERENCE
+        subject = combine_texts(["the value of a ", subject])
     end
     return combine_texts([subject, describe_no(fact, false)])
 end

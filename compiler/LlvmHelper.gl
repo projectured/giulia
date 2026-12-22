@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 102 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 105 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -62,11 +62,16 @@
 #   99     active_throws                                 the address of the record of the newest call of such a method that did not end yet, or
 #                                                        0. A record is in the frame of its call: the address of a constant with the slot of the
 #                                                        method and the declared types, and the address of the record before it
+# A tuple in the place of an open type uses the next three, where the code does not know the types of its parts:
+#   100    make_tuple(table, type, count, values)        gives an open tuple with the parts whose addresses are at `values`, each one a value of an
+#                                                        open type; `type` is the number of the slot `type Tuple`
+#   101    find_part(table, tuple, index)                gives the address of a part in an open tuple
+#   102    take_part(table, tuple, index)                gives a part of an open tuple as a value of an open type
 # `with` and the read of a scoped value use the last three:
-#   100    scoped_values                                 the address of a count, and of a list with an address for each slot below the count: the value
+#   103    scoped_values                                 the address of a count, and of a list with an address for each slot below the count: the value
 #                                                        that the innermost `with` gives the scoped value of the slot, or null
-#   101    set_scoped_value(table, slot, value)          gives the scoped value of a slot another value
-#   102    leave_scoped_values(table, count)             gives back what the last `count` calls of 101 replaced
+#   104    set_scoped_value(table, slot, value)          gives the scoped value of a slot another value
+#   105    leave_scoped_values(table, count)             gives back what the last `count` calls of 104 replaced
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -97,7 +102,8 @@ const FAULT_TEXT_INDEX = 17                  # an index in the middle of a chara
 const FAULT_SYMBOL = 18                      # the text of a symbol with a byte 0
 const FAULT_DECLARES = 19                    # a broken declaration: the word of the machine, and the address of the name of the function that
                                              # the run called, or the word with the place of the argument that the run changed, and 0, or the
-                                             # slot with the number of the fact, and the address of the name of the type of an exception
+                                             # slot with the number of the fact, and the address of the name of the type of an exception. The word of
+                                             # a `same_result` and 0 say that the run read the value of a `WeakRef`
 const FAULT_THROWN = 20                      # an exception that no `catch` took and that no other kind describes: the number of its type
 const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the index, and the address of the text
 const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
@@ -127,7 +133,7 @@ const MEASURE_RECORD_TYPE = "{ i64, i64, ptr }"
 # The place of the word `active_throws`, and the type of a record of a method that declares which exceptions can leave it.
 const ACTIVE_THROWS_PLACE = 99
 # The place of the scoped values, before those of the two functions that change them.
-const SCOPED_VALUES_PLACE = 100
+const SCOPED_VALUES_PLACE = 103
 const THROWS_RECORD_TYPE = "{ ptr, ptr }"
 
 # How a run broke the declaration `ends` of a method or of a loop.
@@ -185,10 +191,13 @@ const HELPER_FRAME_ADDRESS = 46               # the frame pointer, the stack poi
 const HELPER_STACK_SAVE = 47
 const HELPER_SET_JUMP = 48
 const HELPER_FIND_ENTRY = 49
-const HELPER_READ_SCOPED_VALUE = 50
-const HELPER_SET_SCOPED_VALUE = 51
-const HELPER_LEAVE_SCOPED_VALUES = 52
-const HELPER_COUNT = 52
+const HELPER_MAKE_TUPLE = 50
+const HELPER_FIND_PART = 51
+const HELPER_TAKE_PART = 52
+const HELPER_READ_SCOPED_VALUE = 53
+const HELPER_SET_SCOPED_VALUE = 54
+const HELPER_LEAVE_SCOPED_VALUES = 55
+const HELPER_COUNT = 55
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
@@ -198,7 +207,8 @@ function get_helper_name(helper::Int)
              "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@is_character_start", "@llvm.ctlz.i32",
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
              "@compute_open_object_id", "@compute_content", "@throw", "@llvm.frameaddress.p0", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
-             "@find_entry", "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values"]
+             "@find_entry", "@make_tuple", "@find_part", "@take_part", "@read_scoped_value", "@set_scoped_value",
+             "@leave_scoped_values"]
     return names[helper]
 end
 
@@ -334,6 +344,15 @@ function write_helper(helper::Int)::String
         return "declare i32 @llvm.eh.sjlj.setjmp(ptr)\n"
     elseif helper == HELPER_FIND_ENTRY
         return write_find_entry_helper()
+    elseif helper == HELPER_MAKE_TUPLE
+        return combine_texts(["define internal ptr @make_tuple(ptr %table, i64 %type, i64 %count, ptr %values) alwaysinline #0 {\n", read_machine(100),
+            "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values)\n  ret ptr %tuple\n}\n"])
+    elseif helper == HELPER_FIND_PART
+        return combine_texts(["define internal ptr @find_part(ptr %table, ptr %tuple, i64 %index) alwaysinline #0 {\n", read_machine(101),
+            "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %index)\n  ret ptr %part\n}\n"])
+    elseif helper == HELPER_TAKE_PART
+        return combine_texts(["define internal ptr @take_part(ptr %table, ptr %tuple, i64 %index) alwaysinline #0 {\n", read_machine(102),
+            "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %index)\n  ret ptr %part\n}\n"])
     elseif helper == HELPER_READ_SCOPED_VALUE
         return write_read_scoped_value_helper()
     elseif helper == HELPER_SET_SCOPED_VALUE

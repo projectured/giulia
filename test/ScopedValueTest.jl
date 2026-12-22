@@ -37,6 +37,8 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
     const ACTION = ScopedValue{Union{Function, Nothing}}(nothing)
     const EMPTY = ScopedValue(nothing)
     const SHAPE = ScopedValue{Union{Shape, Nothing}}(nothing)
+    const PAIR = ScopedValue{Union{Tuple{Int, String}, Nothing}}(nothing)
+    const HELD = ScopedValue{Union{WeakRef, Nothing}}(nothing)
 
     function show_number(number::Int)
         return make_number_text(number)
@@ -245,6 +247,41 @@ const SCOPED_TEXT = TEXT_FUNCTIONS * """
             return get_size(shape)
         end
         return show_number(read() * 100 + with(read, SHAPE => Box(3)) * 10 + with(read, SHAPE => Label(text)))
+    end
+    # A tuple is a value of a scoped value, also in the place of an open type, and a `with` gives a tuple.
+    function describe_pair()
+        pair = PAIR[]
+        value = VALUE[]
+        text = "no pair"
+        if pair !== nothing
+            text = combine_texts([show_number(pair[1]), pair[2]])
+        end
+        if value isa Tuple{Int, Int}
+            return combine_texts([text, " ", show_number(value[1] * value[2])])
+        end
+        return text
+    end
+    function run_tuple(text::String)
+        size, inside = with(PAIR => (ncodeunits(text), text), VALUE => (3, 4)) do
+            return ncodeunits(text) + 1, describe_pair()
+        end
+        number, word = with(() -> (NUMBERS[], describe_pair()), PAIR => (size, "b"))
+        return join_texts([show_number(size), inside, word, describe_pair(), show_number(Int(number === nothing))], "; ")
+    end
+    # A scoped value holds the weak reference, and nothing holds its object.
+    function run_weak(text::String)
+        numbers = [ncodeunits(text)]
+        found = with(HELD => WeakRef(numbers)) do
+            held = HELD[]
+            if held isa WeakRef
+                value = held.value
+                if value isa Vector{Int}
+                    return value[1] + 1
+                end
+            end
+            return -1
+        end
+        return show_number(found + length(numbers))
     end
 
     # -------------------------------------------------------------------------------------------------------------------------- exceptions

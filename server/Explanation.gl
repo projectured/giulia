@@ -9,6 +9,8 @@ const KIND_MUTABLE_STRUCT = 19
 const KIND_OPEN = 20                         # `Any`, an abstract type and a union
 const KIND_DATA_TYPE = 21
 const KIND_FUNCTION = 22                     # a struct with the variables of a closure, whose print is only its name
+const KIND_TUPLE = 23                        # a struct with the parts of a tuple, whose names are 1, 2 and so on
+const KIND_OPEN_TUPLE = 24                   # `Tuple`, the type of each tuple in a place of an open type
 const ELLIPSIS = 8230                        # the character at the end of a text that is too long
 
 # One of the two programs, with the functions that ran in the test, as texts in their order, and the data that their code reads: the slots `type X`,
@@ -554,10 +556,12 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, KIND_OPEN)
             append_word!(bytes, 0)
             append_word!(bytes, 0)
-        elseif has_layout(program, type) || is_function_type(names, type)
+        elseif has_fields(program, type)
             layout = ask_layout(program, type)
             if is_function_type(names, type)
                 append_word!(bytes, KIND_FUNCTION)
+            elseif is_tuple_type(names, type)
+                append_word!(bytes, KIND_TUPLE)
             elseif layout.is_mutable
                 append_word!(bytes, KIND_MUTABLE_STRUCT)
             else
@@ -624,6 +628,11 @@ function get_select_result_type(program::Program, slot::Int)
     return get_number!(program.names, find_question_text!(program, ASK_RESULT_TYPE, slot))
 end
 
+# Whether a type is a struct, the type of a function, or a tuple type.
+function has_fields(program::Program, type::Int)
+    return is_function_type(program.names, type) || is_tuple_type(program.names, type) || has_layout(program, type)
+end
+
 # Add a type, and each type that a value of it can hold.
 function add_type!(types::Vector{Int}, is_listed::NumberMap, program::Program, type::Int)
     if find_value(is_listed, type) != 0
@@ -634,7 +643,7 @@ function add_type!(types::Vector{Int}, is_listed::NumberMap, program::Program, t
     text = get_text(program.names, type)
     if starts_with(text, "Vector{")
         add_type!(types, is_listed, program, get_number!(program.names, get_element_type(text)))
-    elseif has_layout(program, type) || is_function_type(program.names, type)
+    elseif has_fields(program, type)
         for field_type in ask_layout(program, type).field_types
             add_type!(types, is_listed, program, field_type)
         end
@@ -651,6 +660,8 @@ function get_type_kind(type::String)
         return 1
     elseif type == "DataType"
         return KIND_DATA_TYPE
+    elseif type == "Tuple"
+        return KIND_OPEN_TUPLE
     end
     kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol", "Bool",
              "String", "Ptr{"]

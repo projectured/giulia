@@ -337,6 +337,57 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
+    @testset "an executable makes tuples, and shows them in the reason of its end" begin
+        program = """
+            struct Counter
+                total::Int
+            end
+            struct Problem <: Exception
+                value::Any
+            end
+            function split_words(arguments::Vector{String})
+                items = Any[]
+                for argument in arguments
+                    push!(items, (ncodeunits(argument), argument, (Counter(length(items)), 1.5)))
+                end
+                return items
+            end
+            function add_sizes(arguments::Vector{String})::Int
+                items = split_words(arguments)
+                total = 0
+                for item in items
+                    if item isa Tuple{Int,String,Any}
+                        size, word = item[1], item[2]
+                        total = total + size * ncodeunits(word)
+                    end
+                end
+                if total == 0
+                    throw(Problem((total, items)))
+                end
+                pair = (total, items[1])
+                return pair[min_index(total)]::Int
+            end
+            function min_index(total::Int)
+                if total == 1
+                    return 2
+                end
+                return 1
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = program)) == 0
+                path = joinpath(folder, "add-sizes")
+                @test first(send("build", "main", "add_sizes(Vector{String})", path)) == 0
+                @test run_file(`$path a bc`) == (5, "", "")
+                for (arguments, reason) in ([""] => "Problem((0, Any[(0, \"\", (Counter(0), 1.5))]))", ["a"] => "the value has the type Tuple{Int64, String, Tuple{Counter, Float64}}, and its place needs a value of the type Int64")
+                    code, output, errors = run_file(`$path $arguments`)
+                    @test (code, output) == (1, "") && startswith(errors, "add-sizes: $reason\n")
+                end
+            end
+        end
+    end
+
     @testset "the arguments of the command line are values of their types" begin
         program = """
             struct Held <: Exception

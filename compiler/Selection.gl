@@ -325,7 +325,8 @@ function has_open_type(program::Program, types::Vector{Int})
     return false
 end
 
-# Whether a value can have a type that is below both types. A type has one chain of supertypes, so two types meet only when one is below the other.
+# Whether a value can have a type that is below both types. A type has one chain of supertypes, so two types meet only when one is below the other. Two tuple
+# types meet when their parts do.
 function can_meet(program::Program, type::Int, other::Int)::Bool
     names = program.names
     if is_subtype(program, type, other) || is_subtype(program, other, type)
@@ -342,6 +343,8 @@ function can_meet(program::Program, type::Int, other::Int)::Bool
                 return true
             end
         end
+    elseif is_tuple_type(names, type) && is_tuple_type(names, other)
+        return can_tuples_meet(program, type, other)
     end
     return false
 end
@@ -448,7 +451,7 @@ function list_members(names::TextTable, type::Int)
     return [type]
 end
 
-# The lower of two types, or 0 when none of them is below the other one. The type 0 is below no type.
+# The lower of two types, or 0 when none of them is below the other one. The type 0 is below no type. Two tuple types can meet in a type below both.
 function find_lower_type(program::Program, type::Int, other::Int)
     if type == 0 || other == 0
         return 0
@@ -456,6 +459,8 @@ function find_lower_type(program::Program, type::Int, other::Int)
         return type
     elseif is_subtype(program, other, type)
         return other
+    elseif can_meet(program, type, other)
+        return narrow_type(program, type, other)
     end
     return 0
 end

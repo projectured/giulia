@@ -205,8 +205,10 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.base_scope = node.number
     use_closures!(inner, checker)
     error_count = length(checker.error_nodes)
-    for argument in node.children[1].children
-        add_argument!(inner, argument.name, find_type!(inner, argument.children[1].name, argument))
+    arguments = node.children[1].children
+    names = checker.program.names
+    for index in 1:length(arguments)
+        add_argument!(inner, get_argument_name(names, arguments[index], index), find_argument_type!(inner, arguments[index]))
     end
     for value in values
         if value.type != 0 && is_shared_type(checker.program.names, value.type)
@@ -218,6 +220,13 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     end
     if own_type != 0
         add_variable!(inner, node.name, own_type)
+    end
+    for index in 1:length(arguments)
+        if has_part_names(arguments[index])
+            statement = make_part_statement(names, arguments[index], index)
+            statement.number = arguments[index].number
+            check_taken_apart!(inner, statement)
+        end
     end
     mark_short_result!(node)
     if node.children[2].kind != NODE_NONE

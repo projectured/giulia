@@ -4,12 +4,14 @@
 
 # Only the code decides whether a test passes or fails. The other outcomes can come from the
 # machine. A test whose stack was full, also when a `catch` took the exception, depends on the size of
-# the frames in its code, and on a function that could not start. No mark tells which one it is.
+# the frames in its code, and on a function that could not start. No mark tells which one it is. A test
+# in which a search made a `WeakRef` empty depends on when the search started, and so on how much memory
+# its code uses. `depends_on_memory` says both.
 const KEPT_OUTCOMES = (passed, failed)
 
 "Whether the result of a test holds again. A C function can read what the store does not see, such as a file or a clock."
 is_kept(checked::CheckedProgram, result::TestResult) =
-    result.outcome in KEPT_OUTCOMES && !result.was_stack_full && all(slot -> depends_only_on_arguments(checked, slot), result.used_slots)
+    result.outcome in KEPT_OUTCOMES && !result.depends_on_memory && all(slot -> depends_only_on_arguments(checked, slot), result.used_slots)
 
 function compute_result_key(runtime_version::String, keys::Vector{String})
     text = IOBuffer()
