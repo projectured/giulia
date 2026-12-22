@@ -225,6 +225,8 @@ giulia exchange-instances mailer before [--before <code>] [--then <code>]
 5. The code of `--then` runs in the new program, and then the code of `--open`, which opens the window.
 6. The tasks of the new program continue, but for those that the agent holds.
 
+Step 3 found that the code of `--then` must run before the names change. [Proposal 22](#11-the-results-of-step-3) has the reason, and waits for the owner.
+
 - **A fault in step 5** changes the names back. The old process runs its `--open` code, and its tasks continue. The answer has the fault. When the
   old process does not live any more, the names stay, and the new program keeps all its tasks held. A request can then look at its data and correct it.
 - **A process that ends in the middle:** each of the two processes looks at which socket file has the name now. When it is its own file, it
@@ -373,7 +375,7 @@ values of the editor with 150 MB, as in plan E.
 | 6 | a question on the editor: a copy, one request that reads one value, and the stop | 200 ms | |
 | 7 | the memory of 8 copies with 8 versions of a simulation with 500 MB, against the data and the pages that each copy writes | 1.1 times | |
 | 8 | lines that a held task wrote, in 10,000 random steps | 0 | |
-| 9 | changes of places that took effect in part | 0 | 0 of 6,094 kills, for the names alone. Step 3: 0 of 2,177 rounds with a kill or without one |
+| 9 | changes of places that took effect in part | 0 | 0 of 6,094 kills, for the names alone. Step 3: 0 of 3,373 rounds with a kill or without one |
 
 What exists for the limits: the probe of plan E needed 2.6 ms for the `fork` of 150 MB with 8 threads and 20 tasks.
 
@@ -598,11 +600,11 @@ Before it, 24 of 528 left one.
 | with a short code in `--then` | 1.4 ms |
 | with a code in both options | 1.7 ms |
 
-**The kills.** In 2,177 rounds, a kill hit the command, the process of the request, the program or the copy at a random time, or nothing. After each round, each name
+**The kills.** In 3,373 rounds, a kill hit the command, the process of the request, the program or the copy at a random time, or nothing. After each round, each name
 led to an instance that has this name, the values of each process that lived were there, and a copy that had the place had run the code of `--then`. When the
 program was gone, the copy took its place with the next command.
 
-**Many agents.** Twelve agents gave 45,000 commands in 25 s to two servers: changes of places in a chain of three instances, requests, copies and updates to another
+**Many agents.** Three servers got 71,000 commands of six agents each in 80 s: changes of places in a chain of three instances, requests, copies and updates to another
 branch. No command failed, no command waited for ever, and each value stayed.
 
 **What the work found:**
