@@ -74,6 +74,9 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         if fact == FACT_THROWS_NOTHING && length(summary.thrown) > 0
             write_texts_field!(writer, "types", summary.thrown)
         end
+        if fact == FACT_KEEPS_NOTHING && value == FACT_NO
+            write_texts_field!(writer, "keeps", list_keepers(program, slot, summary))
+        end
         if value != FACT_YES
             write_cause!(writer, bound, slot, fact, value)
         end
@@ -93,6 +96,10 @@ function get_fact_name(fact::Int)
         return "same_result"
     elseif fact == FACT_THROWS_NOTHING
         return "throws_nothing"
+    elseif fact == FACT_MAKES_NOTHING
+        return "makes_nothing"
+    elseif fact == FACT_KEEPS_NOTHING
+        return "keeps_nothing"
     end
     return "no_outside_effect"
 end
@@ -104,6 +111,38 @@ function get_fact_value_name(value::Int)
         return "no"
     end
     return "unknown"
+end
+
+# Who keeps an object of an argument after a call, for a person, as "the result keeps title" and "groups keeps group".
+function list_keepers(program::Program, slot::Int, summary::Summary)
+    texts = String[]
+    add_kept_texts!(texts, program, slot, "the result", summary.given | summary.held)
+    for index in 1:length(summary.keepers)
+        keeper = summary.keepers[index]
+        if keeper == KEEPER_C
+            add_kept_texts!(texts, program, slot, "C", summary.kept[index])
+        else
+            # What an argument keeps of its own objects is no new reference to an argument.
+            own = get_bits_of_argument(get_keeper_argument(keeper))
+            name = list_changed_arguments(program, slot, get_object_bit(keeper))[1]
+            add_kept_texts!(texts, program, slot, name, summary.kept[index] - (summary.kept[index] & own))
+        end
+    end
+    return texts
+end
+
+# The argument that has an object as itself or as its parts.
+function get_keeper_argument(object::Int)
+    if object > ARGUMENT_LIMIT
+        return object - ARGUMENT_LIMIT
+    end
+    return object
+end
+
+function add_kept_texts!(texts::Vector{String}, program::Program, slot::Int, keeper::String, objects::Int)
+    for name in list_changed_arguments(program, slot, objects)
+        push!(texts, combine_texts([keeper, " keeps ", name]))
+    end
 end
 
 # The arguments of the method in a slot of which some objects are the object or the parts: the name of an argument for its object, and
@@ -167,6 +206,8 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
                 write_number_field!(writer, "line", line)
             end
             is_cycle_call = fact == FACT_ENDS && is_call_step(cause.kind) && is_in_cycle_of(program, current, cause.name)
+            # A call can put one argument into another one with a method that only moves the parts of one argument.
+            is_own_keeper = fact == FACT_KEEPS_NOTHING && is_call_step(cause.kind) && find_summary!(program, cause.name).values[fact] != followed
             is_start_call = fact == FACT_THROWS_NOTHING && is_call_step(cause.kind) && length(find_summary!(program, cause.name).thrown) == 0
             if cause.kind == STEP_WHILE && is_declared_value(found)
                 write_text_field!(writer, "step", "a `while` ends by its measure")
@@ -175,7 +216,7 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
             else
                 write_text_field!(writer, "step", describe_cause_step(program, cause, fact, is_cycle_call))
             end
-            if is_call_step(cause.kind) && !is_cycle_call && !is_start_call
+            if is_call_step(cause.kind) && !is_cycle_call && !is_start_call && !is_own_keeper
                 next = cause.name
             end
         else
@@ -251,6 +292,18 @@ function describe_cause_step(program::Program, cause::CauseStep, fact::Int, is_c
         return describe_no_step(names, cause.name, fact)
     elseif cause.kind == STEP_THROW
         return combine_texts(["can throw `", get_text(names, cause.name), "`"])
+    elseif cause.kind == STEP_MAKE && cause.name >= FIRST_FUNCTION && cause.name <= LAST_FUNCTION
+        return combine_texts(["`", get_text(names, cause.name), "` takes memory"])
+    elseif cause.kind == STEP_MAKE
+        return combine_texts(["makes a value of the type `", get_text(names, cause.name), "`"])
+    elseif cause.kind == STEP_BOX
+        return combine_texts(["puts a value of the type `", get_text(names, cause.name), "` into a box, because its place has an open type"])
+    elseif cause.kind == STEP_KEEP
+        return "C can keep an address"
+    elseif cause.kind == STEP_RETURN
+        return "the result can be or hold an object of an argument"
+    elseif cause.kind == STEP_STORE && fact == FACT_KEEPS_NOTHING
+        return "puts a value into an argument"
     elseif cause.kind == STEP_RETHROW
         return "`rethrow()` throws an exception of its `try` again"
     elseif cause.kind == STEP_EFFECT

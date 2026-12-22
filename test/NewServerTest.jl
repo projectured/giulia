@@ -996,17 +996,38 @@ end
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
             with_new_server(folder) do send
-                # The exceptions that can leave a method have checks of their own below, so the text of the other facts comes without them.
-                throws_fact = r", \"throws_nothing\": (\{(?:[^{}]|(?1))*\})"
+                # The exceptions that can leave a method, the made values and the kept objects have checks of their own below, so the text of the other facts comes
+                # without them.
+                find_fact(name) = Regex(", \"$name\": (\\{(?:[^{}]|(?1))*\\})")
+                throws_fact = find_fact("throws_nothing")
                 function explain(method)
                     code, answer = send("explain", "main", method, "--facts")
-                    return code, replace(answer, throws_fact => "")
+                    return code, replace(answer, (find_fact(name) => "" for name in ("throws_nothing", "makes_nothing", "keeps_nothing"))...)
                 end
+                explain_fact(name, method) = only(match(find_fact(name), last(send("explain", "main", method, "--facts"))))
                 explain_throws(method) = [found[1] for found in eachmatch(throws_fact, last(send("explain", "main", method, "--facts")))]
                 set_answer = last(send("set", "main"; input = program))
                 push_step = ("add(Vector{Int}, Int)", 3, "`push!` changes a value")
                 call_of_add(method, line) = (method, line, "calls add(Vector{Int}, Int)")
                 @test explain("get_size") == write_answer(write_facts("get_size(Vector{Int})", yes, yes))
+                # A method that makes a value has the first step that makes one, and a method that keeps an object has who keeps what.
+                step(method, line, text) = "{\"method\": \"$method\", \"line\": $line, \"step\": \"$text\"}"
+                give_no(cause...; keeps = "") = "{\"value\": \"no\"$keeps, \"cause\": [$(join(cause, ", "))]}"
+                @test explain_fact("makes_nothing", "get_size") == explain_fact("keeps_nothing", "get_size") == explain_fact("keeps_nothing", "add") == "{\"value\": \"yes\"}"
+                @test explain_fact("makes_nothing", "add") == give_no(step("add(Vector{Int}, Int)", 3, "makes a value of the type `Vector{Int}`"))
+                keep_program = "function add_group!(groups::Vector{Vector{Int}}, group::Vector{Int})\n    push!(groups, group)\n    return nothing\nend\n" *
+                               "function add_both!(groups::Vector{Vector{Int}}, group::Vector{Int})\n    add_group!(groups, group)\n    return groups\nend\n" *
+                               "function box_size(size::Int)::Any\n    return size\nend\n"
+                send("branch", "kept", "main")
+                send("set", "kept"; input = keep_program)
+                explain_kept(name, method) = only(match(find_fact(name), last(send("explain", "kept", method, "--facts"))))
+                add_group, add_both = "add_group!(Vector{Vector{Int}}, Vector{Int})", "add_both!(Vector{Vector{Int}}, Vector{Int})"
+                store_step = step(add_group, 2, "puts a value into an argument")
+                @test explain_kept("keeps_nothing", "add_group!") == give_no(store_step; keeps = ", \"keeps\": [\"groups keeps group\"]")
+                @test explain_kept("keeps_nothing", "add_both!") == give_no(step(add_both, 2, "calls $add_group"), store_step;
+                                                                            keeps = ", \"keeps\": [\"the result keeps groups\", \"groups keeps group\"]")
+                @test explain_kept("makes_nothing", "box_size") ==
+                      give_no(step("box_size(Int)", 2, "puts a value of the type `Int` into a box, because its place has an open type"))
                 @test explain("add") == write_answer(write_facts("add(Vector{Int}, Int)", changes("values", push_step), yes))
                 # A cause goes through the calls, down to the method whose own step it is. Only the second argument of `add_two` changes.
                 add_two = "add_two(Vector{Int}, Vector{Int})"

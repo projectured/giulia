@@ -381,9 +381,9 @@ end
     # `push!` to the array of a field changes the parts of the argument. A field of a part is a field of the parts.
     @test read_writes("add_item!(Counter, Int)") == (no, first_parts, first_parts, [])
     @test read_writes("reset!(Holder)") == (no, first_parts, 0, ["Counter.total"])
-    # A call gives its caller the objects and the fields of the called method. The fields are in the order of their texts. The parts that a call
-    # changes can hold each object that the call reaches, so the caller has the object of the argument with its parts.
-    @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.total"])
+    # A call gives its caller the objects and the fields of the called method. The fields are in the order of their texts. A call that puts no object
+    # into the parts of an argument does not change what they hold, so the second call changes only the second argument.
+    @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first_parts | second, second, ["Counter.total"])
     @test read_writes("replace_items!(Counter, Counter)") == (no, second, 0, ["Counter.items", "Counter.total"])
     # A caller can give one counter for both arguments, and the array of the second one is then the third argument.
     second_parts, third = 1 << 32, 4
@@ -394,7 +394,7 @@ end
     Compiler.set_definition!(program, Compiler.get_number!(program.names, "reset!(Holder)"),
                              "function reset!(holder::Holder)\n holder.counter.total = 0\n holder.counter.items = Int[]\n return nothing\nend")
     Compiler.update_program!(program)
-    @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.items", "Counter.total"])
+    @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first_parts | second, second, ["Counter.items", "Counter.total"])
 end
 
 @testset "a text is an object that a result and a new value can hold, and that no write changes" begin
@@ -469,6 +469,322 @@ end
     # The number of a text comes from its bytes, so `objectid` of a text changes nothing.
     @test read_objects("is_same") == (0, 0, 0)
     @test Compiler.read_fact_value(get_answer(program, Compiler.ASK_READS_ONLY, "is_same(Page, String)")) == Compiler.FACT_YES
+end
+
+@testset "a method makes no value when no step of it takes memory for one" begin
+    source = """
+        const LIBC = "libc.so.6"
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        mutable struct Ring <: Shape
+            size::Int
+        end
+        struct Pair
+            first::Int
+            second::Any
+        end
+        mutable struct Holder
+            value::Any
+        end
+        function sum_items(items::Vector{Int}, count::Int)
+            sum = 0
+            for item in items
+                sum = sum + item * count
+            end
+            items[1] = sum
+            return Box(sum)
+        end
+        function call_sum(items::Vector{Int}, count::Int)
+            return sum_items(items, count).size + pop!(items)
+        end
+        function get_text(items::Vector{Int}, count::Int)
+            return "a text of the program"
+        end
+        function check_count(items::Vector{Int}, count::Int)
+            if count < 0
+                throw(ArgumentError("below 0"))
+            end
+            return ncodeunits("abc") + div(count, items[1])
+        end
+        function make_array(items::Vector{Int}, count::Int)
+            return [count]
+        end
+        function make_empty(items::Vector{Int}, count::Int)
+            return Int[]
+        end
+        function make_ring(items::Vector{Int}, count::Int)
+            return Ring(count)
+        end
+        function make_copy(items::Vector{Int}, count::Int)
+            return copy(items)
+        end
+        function make_text(items::Vector{UInt8}, count::Int)
+            return String(copy(items))
+        end
+        function make_symbol(items::Vector{Int}, count::Int)
+            return Symbol("abc")
+        end
+        function add_item!(items::Vector{Int}, count::Int)
+            push!(items, count)
+            return nothing
+        end
+        function call_add!(items::Vector{Int}, count::Int)
+            add_item!(items, count)
+            return nothing
+        end
+        function catch_fault(items::Vector{Int}, count::Int)
+            try
+                return div(1, count)
+            catch
+                return 0
+            end
+        end
+        function get_number(items::Vector{Int}, count::Int)
+            return objectid(items)
+        end
+        function take_shape(shape::Shape)
+            return 1
+        end
+        function give_box(items::Vector{Int}, count::Int)
+            return take_shape(Box(count))
+        end
+        function give_ring(ring::Ring, count::Int)
+            return take_shape(ring)
+        end
+        function return_box(items::Vector{Int}, count::Int)::Any
+            return count
+        end
+        function return_array(items::Vector{Int}, count::Int)::Any
+            return items
+        end
+        function store_box!(holder::Holder, count::Int)
+            holder.value = count
+            return nothing
+        end
+        function store_nothing!(holder::Holder, count::Int)
+            holder.value = nothing
+            return nothing
+        end
+        function make_pair(items::Vector{Int}, count::Int)
+            return Pair(count, count)
+        end
+        function pair_array(items::Vector{Int}, count::Int)
+            return Pair(count, items).first
+        end
+        function set_element!(items::Vector{Any}, count::Int)
+            items[1] = count
+            return nothing
+        end
+        function change_type(items::Vector{Int}, count::Int)
+            value = 1
+            if count > 0
+                value = nothing
+            end
+            return value === nothing
+        end
+        function change_argument(items::Vector{Int}, count::Int)
+            if count > 0
+                count = nothing
+            end
+            return count === nothing
+        end
+        function check_copy(items::Vector{Int}, count::Int)
+            requires(length(copy(items)) > 0)
+            return count
+        end
+        function is_small(items::Vector{Int})
+            return length(copy(items)) < 3
+        end
+        function check_small(items::Vector{Int}, count::Int)
+            requires(is_small(items))
+            return count
+        end
+        function width(shape::Box)
+            return shape.size
+        end
+        function width(shape::Ring)
+            return 1
+        end
+        function select_width(shape::Shape, count::Int)
+            return width(shape)
+        end
+        function get_parent(items::Vector{Int}, count::Int)
+            return ccall((:getppid, LIBC), Int32, ())
+        end
+        function sum_down(items::Vector{Int}, count::Int)::Int
+            if count == 0
+                return 0
+            end
+            return items[count] + sum_down(items, count - 1)
+        end
+        function add_down!(items::Vector{Int}, count::Int)::Int
+            if count == 0
+                return 0
+            end
+            push!(items, count)
+            return add_down!(items, count - 1)
+        end
+        """
+    program = ask_about(source)
+    yes, no, unknown = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN
+    find_slot(name) = only(slot for slot in get_slots(program) if startswith(slot, "$name("))
+    "The fact of the method of a name, and the kind and the name of the step that is its cause."
+    function read_make(name)
+        slot = find_slot(name)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        value = Compiler.read_fact_value(get_answer(program, Compiler.ASK_MAKES_NOTHING, slot))
+        @test value == summary.values[Compiler.FACT_MAKES_NOTHING]
+        value == yes && return yes
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_MAKES_NOTHING])
+        return value, cause.kind, Compiler.get_text(program.names, cause.name)
+    end
+    # A struct that can not change is a part of its place. A written text is a part of the program. An exception ends the call.
+    for name in ("sum_items", "call_sum", "get_text", "check_count", "sum_down", "give_ring", "return_array", "store_nothing!", "pair_array", "get_parent")
+        @test read_make(name) == yes
+    end
+    make, box, call, side_call = Compiler.STEP_MAKE, Compiler.STEP_BOX, Compiler.STEP_CALL, Compiler.STEP_SIDE_CALL
+    for (name, cause) in ("make_array" => (make, "Vector{Int}"), "make_empty" => (make, "Vector{Int}"), "make_ring" => (make, "Ring"), "make_copy" => (make, "Vector{Int}"),
+                          "make_text" => (make, "String"), "make_symbol" => (make, "Symbol"), "add_item!" => (make, "Vector{Int}"), "call_add!" => (call, "add_item!(Vector{Int}, Int)"),
+                          "catch_fault" => (make, "Exception"), "get_number" => (make, "objectid"), "add_down!" => (make, "Vector{Int}"),
+                          "check_copy" => (make, "Vector{Int}"), "check_small" => (side_call, "is_small(Vector{Int})"),
+                          # A value of an exact type gets a box in a place of an open type, but not an address, and not `nothing`.
+                          "give_box" => (box, "Box"), "return_box" => (box, "Int"), "store_box!" => (box, "Int"), "make_pair" => (box, "Int"), "set_element!" => (box, "Int"),
+                          "change_type" => (box, "Int"), "change_argument" => (box, "Int"))
+        @test read_make(name) == (no, cause...)
+    end
+    @test read_make("select_width") == (unknown, call, "select width(Shape)")
+end
+
+@testset "a method keeps nothing when nothing new holds an object of an argument after a call" begin
+    source = """
+        const LIBC = "libc.so.6"
+        const LIBC_strlen_is_pure = true
+        mutable struct Group
+            name::String
+            items::Vector{Int}
+            other::Vector{Int}
+        end
+        mutable struct Cell
+            next::Any
+        end
+        function add_total!(totals::Vector{Int}, items::Vector{Int})
+            push!(totals, length(items))
+            return nothing
+        end
+        function add_group!(groups::Vector{Vector{Int}}, group::Vector{Int})
+            push!(groups, group)
+            return nothing
+        end
+        function add_through!(groups::Vector{Vector{Int}}, group::Vector{Int})
+            add_group!(groups, group)
+            return nothing
+        end
+        function add_copy!(groups::Vector{Vector{Int}}, group::Vector{Int})
+            push!(groups, copy(group))
+            return nothing
+        end
+        function add_first!(groups::Vector{Vector{Int}}, others::Vector{Vector{Int}})
+            push!(groups, others[1])
+            return nothing
+        end
+        function set_name!(group::Group, name::String)
+            group.name = name
+            return nothing
+        end
+        function swap!(group::Group, name::String)
+            items = group.items
+            group.items = group.other
+            group.other = items
+            return nothing
+        end
+        function call_swap!(group::Group, name::String)
+            swap!(group, name)
+            return nothing
+        end
+        function get_items(group::Group, name::String)
+            return group.items
+        end
+        function get_name(group::Group, name::String)
+            return name
+        end
+        function wrap(group::Group, name::String)
+            return [name]
+        end
+        function count_name(group::Group, name::String)
+            wrapped = [name, group.name]
+            return length(wrapped)
+        end
+        function read_bytes!(group::Group, name::String)
+            ccall((:read, LIBC), Int, (Int32, Ptr{Int}, Int), Int32(0), group.items, 8)
+            return nothing
+        end
+        function count_bytes(group::Group, name::String)
+            return ccall((:strlen, LIBC), Int, (Ptr{UInt8},), name)
+        end
+        function put_cell!(cell::Cell, value::Vector{Int})
+            inner = Cell(nothing)
+            cell.next = inner
+            inner.next = value
+            return nothing
+        end
+        function put_through!(cell::Cell, value::Vector{Int})
+            put_cell!(cell, value)
+            return nothing
+        end
+        function get_through(cell::Cell, value::Vector{Int})
+            own = Cell(nothing)
+            put_cell!(own, value)
+            inner = own.next
+            if inner isa Cell
+                return inner.next
+            end
+            return nothing
+        end
+        function add_each!(groups::Vector{Vector{Int}}, group::Vector{Int}, count::Int)::Int
+            if count == 0
+                push!(groups, group)
+                return 0
+            end
+            return add_each!(groups, group, count - 1)
+        end
+        """
+    program = ask_about(source)
+    yes, no = Compiler.FACT_YES, Compiler.FACT_NO
+    "The fact of the method of a name, the objects that its result can be or hold, who keeps what, and the kind of the step that is its cause."
+    function read_keep(name)
+        slot = only(slot for slot in get_slots(program) if startswith(slot, "$name("))
+        answer = get_answer(program, Compiler.ASK_KEEPS_NOTHING, slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_KEEPS_NOTHING])
+        keepers = Compiler.read_fact_keepers(answer)
+        return Compiler.read_fact_value(answer), Compiler.read_fact_result_objects(answer), [keepers[index] => keepers[index + 1] for index in 1:2:length(keepers)], cause.kind
+    end
+    first, second, first_parts, second_parts, new_values = 1, 2, 1 << 31, 1 << 32, 1 << 62
+    keeper_c = Compiler.KEEPER_C
+    store, call, result, keep = Compiler.STEP_STORE, Compiler.STEP_CALL, Compiler.STEP_RETURN, Compiler.STEP_KEEP
+    @test read_keep("add_total!") == (yes, 0, [], 0)
+    @test read_keep("add_group!") == (no, 0, [1 => second], store)
+    @test read_keep("add_through!") == (no, 0, [1 => second], call)
+    # A copy is a new value, and it holds nothing of the array.
+    @test read_keep("add_copy!") == (yes, 0, [1 => new_values], 0)
+    @test read_keep("add_first!") == (no, 0, [1 => second_parts], store)
+    @test read_keep("set_name!") == (no, 0, [1 => second], store)
+    # An argument that keeps its own parts keeps nothing new.
+    @test read_keep("swap!") == read_keep("call_swap!") == (yes, 0, [1 => first_parts], 0)
+    @test read_keep("get_items") == (no, first_parts, [], result)
+    @test read_keep("get_name") == read_keep("wrap") == (no, second, [], result)
+    @test read_keep("count_name") == (yes, 0, [], 0)
+    # C can keep the address of an array, unless the program says that the function is pure.
+    @test read_keep("read_bytes!") == (no, 0, [keeper_c => first_parts], keep)
+    @test read_keep("count_bytes") == (yes, 0, [], 0)
+    # The new value in the first argument holds the second one, also when the method puts it there later.
+    @test read_keep("put_cell!") == (no, 0, [1 => second | new_values], store)
+    @test read_keep("put_through!") == (no, 0, [1 => second | new_values], call)
+    @test read_keep("get_through") == (no, second, [], result)
+    # A cycle of calls has the facts of its methods together.
+    @test read_keep("add_each!") == (no, 0, [1 => second], store)
 end
 
 @testset "the exception of a `catch` can be each object that its method reaches" begin

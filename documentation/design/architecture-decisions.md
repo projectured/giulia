@@ -3079,6 +3079,38 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
 
+## 160. A summary says whether a call makes a value, and what keeps an object of an argument
+
+**Built in [Summary.gl](../../compiler/Summary.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by step 7 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The two facts, and an object for each
+step that makes a value: the owner, 2026-12-19 and 2026-12-22. The rest: a proposal.** The memory of a value can go back early only when nothing holds the
+value any more, so a caller must know what a call keeps.
+
+```julia
+function add_total!(totals::Vector{Int}, items::Vector{Int})            # makes a value, because `push!` can grow the array; keeps nothing
+    push!(totals, length(items))
+end
+
+function add_group!(groups::Vector{Vector{Int}}, group::Vector{Int})    # `groups` keeps `group`
+    push!(groups, group)
+end
+```
+
+- **"Makes nothing" is a no when a step takes memory for a value:** an array, a struct that can change, `copy`, `push!`, a text or a symbol that is made, a
+  value of an exact type in a place of an open type, which gets a box, the exception that a `catch` gets, `objectid` of a value that can change, and
+  `fix_address!`. A struct that can not change is a part of its place, and a written text is a part of the program. Neither of them needs memory.
+- **"Keeps nothing" is a no with its data:** for each argument and for C, the objects of the arguments that it can hold after the call, and those of the
+  result. An argument that keeps its own parts, as in a swap of two fields, keeps nothing new. C keeps the address of each value that a C function
+  without the pure declaration gets, and of a value of `fix_address!`.
+- **A call puts into its arguments only what the summary says.** Before, each changed object of a call could hold everything that the call reaches. When the
+  objects of the called method come from its declaration, this is still so, and "keeps nothing" is unknown.
+- **Both facts speak about a call that comes back.** An exception that leaves the call can hold each object that the call reaches: a `BoundsError` holds
+  the array. **Rejected: an exception as a keeper.** Then each method that reads an element of an argument keeps the argument.
+- **Two facts and not one,** because `add_total!` has a no and a yes. A value in the stack needs the second fact, and the limit of the memory of a
+  call needs the first one.
+- **Shown by:** "a method makes no value when no step of it takes memory for one" and "a method keeps nothing when nothing new holds an object of an argument
+  after a call" in [QuestionTest.jl](../../test/QuestionTest.jl), and `explain --facts` in [NewServerTest.jl](../../test/NewServerTest.jl).
+
 ## Open decisions
 
 | Question | Used now |

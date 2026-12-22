@@ -1692,6 +1692,13 @@ end
   each function of the machine that takes memory. A call of a method with a no makes it a no. The cause is the first such step.
 - **"Keeps no reference"** is a no with its data: for each argument, whether the result, another argument, or a C function can hold an object of it after the call. `explain` shows them, as
   "`groups` keeps `group`". The summary has the part about the result (`given` and `held`). The part about the other arguments is new.
+- [x] **Done 2026-12-22.** `explain --facts` shows `makes_nothing` and `keeps_nothing`, and `ASK_MAKES_NOTHING` and `ASK_KEEPS_NOTHING` are their questions. Of the 1,438 methods of
+  the compiler, 365 make nothing and 748 keep nothing, and neither fact is unknown for one of them. The time of the summaries goes from 0.29 s to 0.33 s.
+- **Both facts speak about a call that comes back: a proposal of the work.** A `BoundsError` holds the array, so with the exception as a keeper almost no method with an array keeps
+  nothing. An exception that leaves a call can hold each object that the call reaches, which is the rule of a `catch` already.
+- **What a call puts into its arguments is now exact.** The summary has a list of keepers, and the caller reads it. Before, each changed object could hold everything that the call reaches. So
+  `reset_both!(holder, items)` of the tests changes one object less.
+- **A limit:** a value that only a `throw` needs, such as the array of a text for the message, makes the fact a no, also when the call that comes back never makes it.
 
 **Part 3: the declaration and the check at level 2.** `declares(makes_nothing)`, for a call that selects its method when the program runs. The machine compares the memory that the run took before and after the
 call. As P6 says, a declared yes counts for `explain` and for fact 7, and never for a use of the memory: the summary keeps "yes by the declaration" apart from a yes of the compiler.
