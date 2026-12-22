@@ -35,6 +35,18 @@ function old(x::Int)
     return x
 end
 
+struct Color
+    red::Int
+end
+
+function Base.:(==)(a::Color, b::Color)
+    return a.red == b.red
+end
+
+function Base.length(a::Color)
+    return a.red
+end
+
 # group shape.gl
 
 function side(x::Int)
@@ -55,6 +67,8 @@ const EDITS = [
     ("State", value -> "struct State\n    position::Int\n    speed$value::Int\nend", "State"),
     ("LIMIT", value -> "const LIMIT = $value", "LIMIT"),
     ("share", value -> make_function("share", "x"; first_line = "    requires(x > $value)\n"), "share(Int)"),
+    ("==(Color, Color)", value -> "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red + $value\nend", "==(Color, Color)"),
+    ("length", value -> "function Base.length(a::Color)\n    return a.red + $value\nend", "length(Color)"),
     ("shape.gl", value -> make_function("side", "x + $value") * "\n" * make_function("corner$value", "x"), "side(Int)"),
 ]
 
@@ -207,6 +221,15 @@ end
             foreach(name -> ask("branch", name, "main"), ("dan", "eve", "finn"))
             @test is_good(ask("merge", "alice", "dan", "--only", "Row(Bool)")) && is_good(ask("merge", "alice", "eve", "--only", "Row"))
             @test show("dan") == show("eve") && contains(show("eve"), "width::Int") && contains(show("eve"), "function Row(x::Bool)")
+            # A method of a function of the language brings its group, and not the function, which each program has.
+            ask("set", "alice", "color.gl"; input = "struct Color\n    red::Int\nend\nfunction Base.length(color::Color)\n    return color.red\nend\n" *
+                                                    "function Base.length(row::Row)\n    return row.width\nend")
+            ask("branch", "hugo", "main")
+            @test ask("merge", "alice", "hugo", "--only", "length") ==
+                  "{\"error\": \"more than one thing has the name length: length(Color), length(Row); write its types too\"}"
+            @test contains(ask("merge", "alice", "hugo", "--only", "length(Color)"), "Color") && contains(show("hugo"), "# group color.gl\n\nfunction Base.length(")
+            @test is_good(ask("merge", "alice", "hugo", "--only", "Color")) && contains(show("hugo"), "function Base.length(color::Color)")
+            @test !contains(show("hugo"), "row::Row")
             # A group has only the methods that stand in it.
             @test is_good(ask("merge", "alice", "finn", "--only", "shape.gl"))
             @test contains(show("finn"), "function wrap(x::Int)") && !contains(show("finn"), "row::Row")

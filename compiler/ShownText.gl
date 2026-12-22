@@ -9,6 +9,9 @@ function get_exact_name(bound::BoundProgram, index::Int)::String
         return combine_texts([get_exact_name(bound, thing.owner), write_names(bound, get_text_part(slot, find_byte(slot, 40), ncodeunits(slot)))])
     end
     name = get_thing_name(bound, index)
+    if is_language_thing(thing)
+        return name
+    end
     size = ncodeunits(name)
     if is_group_name(name)
         size = size - 3
@@ -173,6 +176,18 @@ function read_shown_tree(bound::BoundProgram, text::String)
     tree = reading.definitions[1].tree
     number_nodes!(tree, 1)
     return tree
+end
+
+# The name of the function that a call of a slot means for an agent. A slot that the compiler makes, such as `select f(T)`, `default f(Int)` and
+# `language ==(Color, Color)`, stands for a call of the function behind it.
+function get_called_name(slot::String)
+    name = get_text_part(slot, 1, find_byte(slot, 40) - 1)
+    for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, LANGUAGE_SLOT_START]
+        if starts_with(name, start)
+            return get_text_part(name, ncodeunits(start) + 1, ncodeunits(name))
+        end
+    end
+    return name
 end
 
 # The thing that the compiler has in a slot, or 0.

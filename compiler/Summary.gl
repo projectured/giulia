@@ -607,7 +607,14 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
         return
     end
     object = add_value_steps!(facts, checker, target.children[1])
-    if target.kind == NODE_INDEX
+    if calls_method(target)
+        arguments = [object, value]
+        for index in 2:length(target.children)
+            push!(arguments, add_value_steps!(facts, checker, target.children[index]))
+        end
+        add_method_call_step!(facts, checker, target, arguments)
+        return
+    elseif target.kind == NODE_INDEX
         add_value_steps!(facts, checker, target.children[2])
         add_index_throws!(facts, checker, target)
     end
@@ -665,6 +672,12 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             return node.target
         end
         return 0
+    elseif calls_method(node)
+        arguments = Int[]
+        for child in node.children
+            push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
+        end
+        return add_method_call_step!(facts, checker, node, arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_INDEX
@@ -755,15 +768,17 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         end
         return value
     end
-    arguments = Int[]
+    # No method answers the call, because the code has an error.
     for child in node.children
-        push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
+        add_value_steps!(facts, checker, get_argument(child))
     end
-    if node.target == 0
-        return 0
-    end
+    return 0
+end
+
+# Add the step of a call of a method, and return its value, or 0 when it can hold no object.
+function add_method_call_step!(facts::LocalFacts, checker::FunctionChecker, node::Node, arguments::Vector{Int})::Int
     value = 0
-    if can_hold_object(program, node.type)
+    if can_hold_object(checker.program, node.type)
         value = make_value!(facts)
     end
     add_call_step!(facts, value, checker.called_slots[node.target], arguments, node.number)

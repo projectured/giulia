@@ -48,8 +48,19 @@ function merge_model(decide, programs, source, target, names)
     return values, sort!(conflicts)
 end
 
-make_text(name, value) = "function $name(x::Int)\n return $value\nend"
-read_functions(text) = Dict(Symbol(found[1]) => parse(Int, found[2]) for found in eachmatch(r"function (\w+)\(x::Int\)\n    return (\d+)\nend", text))
+# Each third function is a method of the function `length` of the language, for a struct of its own that each branch has: `f3` is `length(S3)`.
+const LENGTH_COUNT = 30
+const STRUCTS = join(("struct S$index\n value::Int\nend\n" for index in 3:3:LENGTH_COUNT))
+is_length(name) = (index = parse(Int, chop(string(name); head = 1, tail = 0)); index % 3 == 0 && index <= LENGTH_COUNT)
+make_reference(name) = is_length(name) ? "length(S$(chop(string(name); head = 1, tail = 0)))" : string(name)
+make_text(name, value) =
+    is_length(name) ? "function Base.length(x::S$(chop(string(name); head = 1, tail = 0)))\n return $value\nend" : "function $name(x::Int)\n return $value\nend"
+
+"The value of each function in a text of a program."
+function read_functions(text)
+    found = eachmatch(r"function (?:(f\d+)\(x::Int\)|Base\.length\(x::S(\d+)\))\n    return (\d+)\nend", text)
+    return Dict(Symbol(something(name, "f$index")) => parse(Int, value) for (name, index, value) in found)
+end
 read_program_number(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
 
 """
@@ -93,7 +104,7 @@ function run_random_steps!(counts, random, step_count, send, send_other)
     end
     "Make an edit, and give the branch the program that it wrote."
     function edit!(branch, name, value)
-        answer = value === nothing ? ask("delete", branch, "$name") : ask("set", branch; input = make_text(name, value))
+        answer = value === nothing ? ask("delete", branch, make_reference(name)) : ask("set", branch; input = make_text(name, value))
         number, known = read_program_number(answer), branches[branch]
         number == known && return
         values = copy(programs[known].values)
@@ -103,7 +114,7 @@ function run_random_steps!(counts, random, step_count, send, send_other)
     "Merge some functions, or all with `nothing`. `decide` says which value holds for a function with a conflict."
     function merge!(decide, source, target, names)
         from, into = branches[source], branches[target]
-        words = names === nothing ? String[] : ["--only"; string.(names)]
+        words = names === nothing ? String[] : ["--only"; make_reference.(names)]
         known_names = something(names, union(keys.((programs[from].values, programs[into].values))...))
         # A function that the source does not have must come from a program from which the merge starts.
         lacking = names === nothing ? Symbol[] : filter(names) do name
@@ -113,7 +124,7 @@ function run_random_steps!(counts, random, step_count, send, send_other)
         if !isempty(lacking)
             counts[:refused] += 1
             answer = ask("merge", source, target, words...)
-            answer == "{\"error\": \"the branch $source has no $(first(lacking))\"}\n" || fail("the merge of $lacking gives $answer")
+            answer == "{\"error\": \"the branch $source has no $(make_reference(first(lacking)))\"}\n" || fail("the merge of $lacking gives $answer")
             return
         end
         is_known = names === nothing ? from in find_model_ancestors(programs, into, :all) : all(name -> find_starts(programs, from, into, name) == Set(from), names)
@@ -122,9 +133,9 @@ function run_random_steps!(counts, random, step_count, send, send_other)
         answer = ask("merge", source, target, words...)
         if !isempty(conflicts)
             counts[:conflicts] += length(conflicts)
-            slots = sort!([Symbol(found[1]) for found in eachmatch(r"\{\"slot\": \"(\w+)\(Int\)\", \"part\"", answer)])
+            slots = sort!([Symbol(something(found[1], "f$(found[2])")) for found in eachmatch(r"\{\"slot\": \"(?:(\w+)\(Int\)|length\(S(\d+)\))\", \"part\"", answer)])
             slots == conflicts || return fail("the merge of $source $from into $target $into has the conflicts $slots, and the model has $conflicts:\n$answer")
-            removed = [string(name) for name in conflicts if decide(name) === nothing]
+            removed = [make_reference(name) for name in conflicts if decide(name) === nothing]
             input = join((make_text(name, decide(name)) for name in conflicts if decide(name) !== nothing), "\n")
             answer = ask("merge", source, target, removed..., words..., "-"; input)
         end
@@ -143,7 +154,7 @@ function run_random_steps!(counts, random, step_count, send, send_other)
     choose_value() = rand(random) < 0.15 ? nothing : rand(random, 1:3)
 
     names = [Symbol("f$index") for index in 1:4]
-    answer = ask("set", "main"; input = join((make_text(name, 1) for name in names), "\n"))
+    answer = ask("set", "main"; input = STRUCTS * join((make_text(name, 1) for name in names), "\n"))
     number = read_program_number(answer)
     programs[number], branches["main"], name_count[] = ModelProgram(Dict(name => 1 for name in names), []), number, length(names)
     for branch in ("a", "b", "c")

@@ -7,6 +7,7 @@ digraph plan_map_quality {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  Y1 [label="Land on GitHub 1 · the\nworkflow", group=Y];
   F6 [label="Facts 6 · faults", group=F];
   F5 [label="Facts 5 · the same\nresult each time", group=F];
   F4 [label="Facts 4 · it ends", group=F];
@@ -18,7 +19,8 @@ digraph plan_map_quality {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  Y1 [label="Land on GitHub 1 · the\nworkflow\n(in work)", group=Y];
+  F7 [label="Facts 7 · allocation\n(in work)", group=F];
+  Y2 [label="Land on GitHub 2 · the\ncommand\n(in work)", group=Y];
   R1 [label="Restrictions 1 · a set\non a method\npart 1 of 4 is done\n(in work)", group=R];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
 
@@ -28,7 +30,6 @@ digraph plan_map_quality {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  F7 [label="Facts 7 · allocation\n(the design waits\nfor the owner)", group=F];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -44,7 +45,6 @@ digraph plan_map_quality {
   S3 [label="Same answers 3 · the guard", group=S];
   G6 [label="Measures 6 · the guard\nof each day", group=G];
   G7 [label="Measures 7 · the rounds\nto the target", group=G];
-  Y2 [label="Land on GitHub 2 · the\ncommand", group=Y];
   Y3 [label="Land on GitHub 3 · the\nproof on GitHub", group=Y];
   Y4 [label="Land on GitHub 4 · the rules", group=Y];
   Y5 [label="Land on GitHub 5 · three\ndays of use", group=Y];
