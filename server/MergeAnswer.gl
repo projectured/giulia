@@ -5,24 +5,28 @@
 # Bring the edits of the branch `source` into the branch `target`. Where both sides changed a part, the definitions of `text` hold, and the things of `removed`
 # go away. Without them, the answer has the conflicts, and nothing changes.
 function answer_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String})
+    start_move!(store, target, combine_texts(["merge ", source]))
     while true
         source_number = get_branch_program(store, source)
         known = get_branch_program(store, target)
         if is_ancestor(store, source_number, known)
             # The target has each edit of the source.
-            return answer_no_merge(open_held_program(holder, store, known), known)
+            return answer_no_merge(store, open_held_program(holder, store, known), known)
         end
         bases = find_merge_bases(store, source_number, known)
         bound = open_held_program(holder, store, known)
         if length(bases.lists[1]) == 1 && bases.lists[1][1] == known
             # The source was made from the target, so the target takes its program.
+            new_bound = open_program(store, source_number)
+            changed = list_compared_things(bound, new_bound)
             start_writing!(store)
             if find_branch(store, target) == known
+                describe_move!(store, new_bound, changed)
                 move_branch!(store, target, source_number)
                 end_writing!(store)
-                new_bound = open_program(store, source_number)
                 keep_written_program!(holder, target, new_bound, source_number)
-                return answer_changes(new_bound, source_number, list_compared_things(bound, new_bound), true)
+                finish_move!(store, source_number, new_bound)
+                return answer_changes(new_bound, source_number, changed, true)
             end
             cancel_writing!(store)
         else
@@ -39,6 +43,7 @@ end
 # The same for the definitions that `only` names. The rest of the source stays away. The new program gets an entry for each of these things, so a later merge
 # of one of them starts from the source of this one.
 function answer_small_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String}, only::Vector{String})
+    start_move!(store, target, combine_texts(["merge ", source]))
     while true
         source_number = get_branch_program(store, source)
         known = get_branch_program(store, target)
@@ -53,7 +58,7 @@ function answer_small_merge(store::Store, holder::Holder, source::String, target
         end
         if !has_news
             # The target has each edit of these definitions.
-            return answer_no_merge(bound, known)
+            return answer_no_merge(store, bound, known)
         end
         merged = compare_things(bound, source_bound, bases, things.numbers)
         add_used_names!(merged, bound, source_bound, things)
@@ -64,8 +69,9 @@ function answer_small_merge(store::Store, holder::Holder, source::String, target
     end
 end
 
-# The answer of a merge that has nothing to bring.
-function answer_no_merge(bound::BoundProgram, known::Int)
+# The answer of a merge that has nothing to bring. The commits that wait for the branch can have a way now.
+function answer_no_merge(store::Store, bound::BoundProgram, known::Int)
+    finish_move!(store, known, bound)
     return answer_changes(bound, known, list_edited_things(bound, PartChange[], String[]), true)
 end
 
@@ -88,13 +94,16 @@ function store_merge!(holder::Holder, branch::String, bound::BoundProgram, merge
         return Answer(true, "")
     end
     move_short_numbers!(bound, last_number)
+    changed = list_edited_things(bound, changes, given)
+    describe_move!(store, bound, changed)
     number = write_program!(bound, branch, [known], changes)
     for definition in definitions
         add_origin!(store, number, source, definition)
     end
     end_writing!(store)
     keep_written_program!(holder, branch, bound, number)
-    return answer_changes(bound, number, list_edited_things(bound, changes, given), true)
+    finish_move!(store, number, bound)
+    return answer_changes(bound, number, changed, true)
 end
 
 # ---------------------------------------------------------------------------------------------------------------------- the compared parts

@@ -353,6 +353,7 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
     edited = edit.programs[1]
     stored = StoredEdit(BoundProgram[], 0, PartChange[], Answer(false, edit.fault))
     if edit.fault == ""
+        start_move!(store, branch, "evaluate")
         stored = store_edit!(store, holder, branch, edited, edit.base, edit.chance, edit.last_number)
     end
     word = INSTANCE_DROP
@@ -363,9 +364,11 @@ function end_edited_request!(store::Store, holder::Holder, connection::Int, bran
     append_word!(message, word)
     is_there = send_instance_request(connection, message) && length(read_instance_answer(connection)) > 0
     if !stored.refusal.is_good
+        end_move_lock!(store)
         return RequestEnd(false, is_there, stored.refusal)
     end
     bound = stored.programs[1]
+    finish_move!(store, stored.number, bound)
     changed = list_edited_things(bound, stored.changes, list_numbers(edited, edited.given_things))
     return RequestEnd(true, is_there, answer_changes(bound, stored.number, changed, true))
 end

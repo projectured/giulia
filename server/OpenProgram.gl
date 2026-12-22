@@ -41,9 +41,7 @@ function prepare_store(output::Int)
     store = connect_to_store()
     start_reading!(store)
     start_writing!(store)
-    if is_new
-        run_commands!(store.database, MADE_TABLES)
-    end
+    run_commands!(store.database, MADE_TABLES)
     tables_number = compute_tables_number()
     has_other_tables = is_new || number != tables_number
     if has_other_tables
@@ -132,12 +130,14 @@ function add_branch!(store::Store, branch::String, program::Int)
     run_statement!(statement)
 end
 
+# Let a branch have another program. When a git branch follows it, the list of the commits that wait gets an entry.
 function move_branch!(store::Store, branch::String, program::Int)
     store.has_news = true
     statement = prepare_query!(store, QUERY_MOVE_BRANCH, "UPDATE branches SET program = ? WHERE name = ?")
     bind_number!(statement, 1, program)
     bind_text!(statement, 2, branch)
     run_statement!(statement)
+    add_waiting_commit!(store, branch, program)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ programs

@@ -79,6 +79,27 @@ static void make_build_path_whole(int argument_count, char **arguments) {
     }
 }
 
+// A server has another working folder, so the repository of a setting such as `git=shop.git:main:program` gets its whole path. `git=` alone takes the setting away.
+static void make_setting_path_whole(char **argument) {
+    if (strncmp(*argument, "git=", 4) != 0 || (*argument)[4] == 0) return;
+    char *path = make_whole_path(*argument + 4);
+    char *whole = allocate(strlen(path) + 5, 1);
+    memcpy(whole, "git=", 4);
+    *argument = strcpy(whole + 4, path) - 4;
+}
+
+// Whether a merge has the word `-`, which says that its input has definitions. The word behind `--message` is a text.
+static bool has_input_word(int argument_count, char **arguments) {
+    for (int index = 1; index < argument_count; index++) {
+        if (strcmp(arguments[index], "--message") == 0) {
+            index++;
+        } else if (strcmp(arguments[index], "-") == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Sends a part of the request. When the server closed the connection, its answer tells the reason.
 static void send_bytes(int connection, const void *bytes, size_t size) {
     while (size > 0) {
@@ -95,10 +116,11 @@ int run_client(int argument_count, char **arguments) {
     if (argument_count == 3 && (strcmp(arguments[0], "save") == 0 || strcmp(arguments[0], "write-seed") == 0)) arguments[2] = make_whole_path(arguments[2]);
     if (argument_count >= 4 && strcmp(arguments[0], "build") == 0) make_build_path_whole(argument_count, arguments);
     if (argument_count > 1 && strcmp(arguments[0], "load") == 0) arguments[1] = make_whole_path(arguments[1]);
-    // The input is read only when the command says that there is one: the last word is `-`, or the code of `evaluate` is `-` before `--time`. An agent
-    // can have an input that never ends.
-    bool has_input = argument_count > 0 && (strcmp(arguments[0], "set") == 0 || strcmp(arguments[argument_count - 1], "-") == 0 ||
-                                            (argument_count > 2 && strcmp(arguments[0], "evaluate") == 0 && strcmp(arguments[2], "-") == 0));
+    if (argument_count == 3 && strcmp(arguments[0], "branch-settings") == 0) make_setting_path_whole(&arguments[2]);
+    // The input is read only when the command says that there is one: `set` has one, and `merge` and `evaluate` have one with the word `-`. An agent can have an
+    // input that never ends.
+    bool has_input = argument_count > 0 && (strcmp(arguments[0], "set") == 0 ||
+                                            ((strcmp(arguments[0], "merge") == 0 || strcmp(arguments[0], "evaluate") == 0) && has_input_word(argument_count, arguments)));
     Buffer request = {0};
     for (int index = 0; index < argument_count; index++) {
         size_t size = strlen(arguments[index]) + 1;

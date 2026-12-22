@@ -145,12 +145,23 @@ function answer_edit(store::Store, holder::Holder, branch::String, from::String,
     make_edit!(edited, command)
     finish_edit!(edited)
     check_edit(edited)
+    start_move!(store, branch, get_edit_name(command))
     stored = store_edit!(store, holder, branch, edited, number, chance, last_number)
     if !stored.refusal.is_good
+        end_move_lock!(store)
         return stored.refusal
     end
     bound = stored.programs[1]
+    finish_move!(store, stored.number, bound)
     return answer_changes(bound, stored.number, list_edited_things(bound, stored.changes, list_numbers(edited, edited.given_things)), has_tests(command))
+end
+
+# The word of the command of an edit.
+function get_edit_name(command::EditCommand)
+    if command.name == "set --whole"
+        return "set"
+    end
+    return command.name
 end
 
 # An edit as the branch has it after a store: the program with the edit and its number, and the parts that changed. Or why the edit did not take effect.
@@ -162,7 +173,7 @@ struct StoredEdit
 end
 
 # Store an edit that a request made in the program `number` as the new program of the branch. When the branch has another program now, the edit is merged
-# into it, and takes effect only as a whole. An edit that changes nothing stores nothing.
+# into it, and takes effect only as a whole. An edit that changes nothing stores nothing. The caller starts the move of the branch before, and ends it after.
 function store_edit!(store::Store, holder::Holder, branch::String, edited::BoundProgram, number::Int, chance::UInt64, last_number::Int)
     known = get_branch_program(store, branch)
     while true
@@ -181,6 +192,7 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
         start_writing!(store)
         if find_branch(store, branch) == known
             move_short_numbers!(bound, last_number)
+            describe_move!(store, bound, list_edited_things(bound, changes, list_numbers(edited, edited.given_things)))
             new_number = write_program!(bound, branch, [known], changes)
             end_writing!(store)
             keep_written_program!(holder, branch, bound, new_number)
@@ -389,6 +401,7 @@ function answer_changes(bound::BoundProgram, number::Int, changed::ChangedThings
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
+    write_commit_fields!(writer, bound.program.store.store.move)
     write_key!(writer, "changes")
     open_list!(writer)
     for index in compute_text_order(keys)

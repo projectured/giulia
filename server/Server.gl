@@ -41,7 +41,7 @@ function make_state()
         close_file(lock)
         start_again()
     end
-    start_keeper(lock)
+    start_keeper(lock, compiler)
     listener = open_socket()
     events = check_call(Int(ccall((:epoll_create1, LIBC), Int32, (Int32,), Int32(CLOSE_ON_EXEC))), "wait for events")
     add_event!(events, listener, EVENT_READ, EVENT_CONNECTION)

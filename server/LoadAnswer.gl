@@ -82,14 +82,18 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     if number == 0
         refuse_request(store, combine_texts(["the files of the commit ", name, " are no program, as the load of a later commit said"]))
     end
+    start_move!(store, branch, combine_texts(["load ", get_text_part(id, 1, 12)]))
     number = give_program!(store, branch, number)
     finish_program(git.reader)
+    bound = open_program(store, number)
+    finish_move!(store, number, bound)
     writer = make_json_writer()
     open_object!(writer)
     write_text_field!(writer, "branch", branch)
     write_number_field!(writer, "program", number)
     write_number_field!(writer, "commits", length(commits))
-    write_faults!(writer, open_program(store, number))
+    write_commit_fields!(writer, store.move)
+    write_faults!(writer, bound)
     if length(skipped) > 0
         write_key!(writer, "skipped")
         open_list!(writer)
@@ -741,6 +745,10 @@ function give_program!(store::Store, branch::String, number::Int)
         if known != 0 && !is_made_from(store, number, known)
             refuse_request(store, combine_texts(["the branch ", branch, " has edits that the commit does not have; load the commit into another branch, ",
                                                  "and bring the two together with `giulia merge`"]))
+        end
+        if known != 0 && store.move.branch != 0
+            new_bound = open_program(store, number)
+            describe_move!(store, new_bound, list_compared_things(open_program(store, known), new_bound))
         end
         start_writing!(store)
         # Another agent can change the branch, or make it, before this load ends.
