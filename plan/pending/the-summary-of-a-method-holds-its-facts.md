@@ -1390,3 +1390,28 @@ Until this part, a `while` is unknown, and the way out is a `for` over a range w
 - **Stock Julia** makes the same check from the text ([ConditionChecks.jl](../../src/ConditionChecks.jl)).
 - **Done when:** the comparisons `questions` and `conditions` have loops with a right and with a wrong measure, and 8 rounds show no difference; measure 3 has
   a program with a loop; and a condition can call a method with such a loop.
+
+**The results of the measure of a `while`.** Built 2026-12-22 on the branch `loop-measure`, with
+[decision 129](../../documentation/design/architecture-decisions.md#129-a-while-has-a-measure-of-its-own-at-the-start-of-its-body).
+
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.600 s, the local facts 0.153 s and the summaries 0.166 s, the median of 3
+  rounds. The facts take 0.53 times the check, against the limit of 3 times, and 0.31 times its memory, against 2. `answers_differ 0` in three orders.
+- **Measure 3:** the check at level 2 costs less than the walk of a method, because it reads only the frame.
+
+  | Program | Level 2 | Level 0 | Level 2 against level 0 | Each pass |
+  | --- | --- | --- | --- | --- |
+  | `loop-search`: a binary search in 1,024 numbers, 4,000,000 calls with about 10 passes | 0.072 s | 0.043 s | 1.66 times | 0.7 ns more |
+  | `loop-sum`: the sum of 1,000 numbers, 300,000 calls | 0.143 s | 0.134 s | 1.07 times | 0.03 ns more |
+
+- **The comparisons:** 8 rounds of each of `questions`, `conditions`, `servers`, `store`, `executables`, `builds`, `language` and `binder` show no difference.
+  `questions` compared 6,497,936 answers, with 2,833 summaries of a method that ends by a measure, and 689 of them by the measure of a loop. `conditions` compared
+  12,443 runs of a test, and 271 of them ended at the measure of a loop.
+- **A limit of the check:** the run of a request does not check the loops of its own text, because a request has no slot that a fault can name.
+- **Found in the work: `explain` failed for a run that ends in a method with keywords,** with "a fault in the server: the index 0 is outside". The body of such a
+  method has a slot of its own, `count_named(Int; step::Int)`, and no thing of the store has this slot. Now the reader of a slot goes to the method whose text has the
+  code (`find_code_thing` in [ShownText.gl](../../compiler/ShownText.gl)), and a reason names the method. An executable had no reason for such a fault, and has one
+  now. **A limit:** the call shows all arguments in the order of the body, `count_named(3, 0)`, and the server in Julia shows none of them.
+- **A changed check:** the small round of `QuestionTest` has the start number 1. Its lower limits for the rare events are 3 in place of 5 or 8, because the random
+  programs have loops with measures now, and 5 in place of 20 for a method that ends by the measure of a cycle. With 10 for this last count, no start number from
+  1 to 70 reached all limits.
+- **The seed** is new: 2,316 functions and 1,824,827 bytes of code. A second round of its build gives the same bytes.

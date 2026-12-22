@@ -20,7 +20,7 @@
 #   ends far     a method that declares `ends` runs inside of 1 to 1,000 calls of another method that declares `ends`. The two methods are
 #                in two groups, so the walk passes no record of these calls.
 #   loop search  the `while` of a binary search in an array of 1,024 numbers declares `ends`, so a call has about 10 passes.
-#   loop sum     the `while` that adds the 1,000 numbers of an array declares `ends`. At level 0 LLVM can add more than one number at a time.
+#   loop sum     the `while` that adds the 1,000 numbers of an array declares `ends`.
 #
 # Run: julia --startup-file=no --project probe/declaration-costs.jl [<program> ...]
 #
