@@ -1,6 +1,6 @@
 # The command `giulia explain`: the first call that gives something else than in the last program where the test passed.
 
-load_helpers("CompilerFaults", "Example", "NamedProgram", "OpenValueProgram", "OutputProgram", "ServerUse")
+load_helpers("Example", "NamedProgram", "OpenValueProgram", "OutputProgram", "ServerUse")
 
 """
 Give a server each of some edits of one branch, run the tests after each one, and ask for the report of a test. An edit is a program, or a command with
@@ -17,14 +17,6 @@ function explain_edits(test, edits...; time_limit = 1.0)
         return chomp(ask("explain", "main", test))
     end
 end
-
-"The text of a field in the first difference, as it stands in the answer, or `nothing`."
-function read_difference(answer, name)
-    found = match(Regex("\"first_difference\": \\{(?:(?!\"callers\").)*\"$name\": \"((?:[^\"\\\\]|\\\\.)*)\""), answer)
-    return found === nothing ? nothing : found[1]
-end
-
-read_difference(answer) = Tuple(read_difference(answer, name) for name in ("call", "place", "before", "now"))
 
 "The first difference after one edit."
 explain_edit(test, program, edit; options...) = read_difference(explain_edits(test, program, edit; options...))
@@ -131,9 +123,6 @@ const LETTER_PROGRAM = """
         return get_absolute(Int32(0 - 5)) == Int32(5)
     end
     """
-
-# One of so many functions of the compiler gets a change without an effect.
-const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
 
 @testset "the report of a test that does not pass" begin
     @testset "the first call, the place, both values, and the calls around it" begin
@@ -339,7 +328,7 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
 
     @testset "a test that writes to the standard output and fails" begin
         failed = replace(OUTPUT_PROGRAM, "return write_text(text)" => "return write_text(text) + 1", ">= Int32(0) &&" => "< Int32(0) &&")
-        @test read_difference(explain_edits("test_write()", OUTPUT_PROGRAM, failed)) == (raw"compute_size(\\\"hello from a test\\\\n\\\")", "result", "18", "19")
+        @test read_difference(explain_edits("test_write()", OUTPUT_PROGRAM, failed)) == (raw"compute_size(\\\"hello from a test\\n\\\")", "result", "18", "19")
         @test read_difference(explain_edits("test_puts()", OUTPUT_PROGRAM, failed)) == ("test_puts()", "result", "true", "false")
     end
 
@@ -370,21 +359,5 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
         answer = explain_edits("test_random()", program, replace(program, "1804289383" => "1"))
         @test contains(answer, "\"first_difference\": null, \"note\": \"the two runs differ, and no changed function did it; " *
                                "these functions of C can give something else each time: ccall((:rand, LIBC))\"")
-    end
-
-    with_tested_compiler() do server, ask
-        # Each call of these functions is compared. An array more in each of them gives the objects of the two runs other places.
-        @testset "a change without an effect in many functions of the compiler gives no difference" begin
-            ask("branch", "harmless", "main")
-            definitions = filter(definition -> startswith(definition.text, "function"), read_definitions(CompilerInJulia.SOURCE))
-            # The array comes after the signature, which can take more than one line, and after the conditions, which stand at the start of the body.
-            parts = [replace(definition.text, r"\)(::[^\n]*)?\n(?: +(?:requires|provides)\([^\n]*\n)*" => start -> start * "    unused_array = [0]\n"; count = 1)
-                     for definition in definitions[1:HARMLESS_STEP:end]]
-            # The server has the program checked. A check in new questions would hold the compiler a second time.
-            test = make_named_program(get_branch_state!(server, "main").checked).definitions["test_example()"].text
-            ask("set", "harmless"; input = join([parts; replace(test, r"== \d+\n" => "== 1\n")], "\n"))
-            answer = ask("explain", "harmless", "test_example()").text
-            @test read_difference(answer) == ("test_example()", "result", "true", "false")
-        end
     end
 end

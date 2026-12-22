@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 15:40. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 15:39. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 26 open plans in [plan/pending/](../../plan/pending/) have 154 steps: 49 are done and on `main`, and 105 are open. The port of the editor is a
+The 26 open plans in [plan/pending/](../../plan/pending/) have 154 steps: 51 are done and on `main`, and 103 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -23,6 +23,7 @@ Nobody works on these steps, and they wait for no other step:
 | --- | --- |
 | part 2 of the converter, which puts each definition of the editor that Giulia accepts into a store. Part 1, the report, is done: Giulia accepts 16.1 % of the methods of the editor today | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
 | the two kinds of tables of a store: those that never change, and those that the system computes again | [a store takes a new version of Giulia](../../plan/pending/a-store-takes-a-new-version-of-giulia.md), step 1 |
+| the key of a test result: without the processor, with a rule for C functions that take or give a float | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md), step 3 |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
 | methods of a program for brackets and operations, such as `c[]` and an own `==` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 2 |
 | calls with keywords that select their method when the program runs, and `invoke` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 3 |
@@ -139,16 +140,14 @@ those of `main`.
 | `full-stack` | C3 | Parts 1 and 2 are on `main`: `try`, `catch`, `finally` and `throw`, and an exception for each fault of Julia and for a broken condition. Part 3, in which a full stack throws a `StackOverflowError`, is built, and its last tests wait for free processors. |
 | `loop-measure`, `facts` | Facts 4 | Done: a condition calls only methods that end, and a method in a cycle of calls, or a `while`, declares a measure. The owner approved the land, and the last tests run. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is open. |
-| `short-comparisons` | Short tests 5 | Built: each random comparison has the count of a short run and the count of a night. The owner approved the land, and the last tests run. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `agent-tasks` | Tools 7, part 4 | 60 runs of agents in a small program are done. All runs solved their task, and the tools cost a little more than text files there. The comparison in a program of about 45 times the size is ready, and a trial with 4 runs worked. Its 100 runs wait for the owner. |
 | `live-copy` | Live copy 3 | Built: an instance and its copy change places, with the command `exchange-instances`. The last tests wait for free processors. The proposals 22 to 25 and the land wait for the owner. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 | `c-memory` | Window 3 | In work: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The measures are open. |
 | `output-of-a-test` | Print 1 | Started: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |
 | `small-merge` | Small merge 2 | Built: `giulia merge alice main --only wrap`, with an origin for each definition. The merge with `main` is in work. |
-| `test-again` | Results 2 | Built: `giulia test main --again`. The last comparisons run before the land. |
 | `holder-proof` | Holder 5 | Started: the proof and the measures of the holder. |
-| `night-run` | Short tests 6 | Started: GitHub runs the random comparisons and the faults each night. |
+| `night-run` | Short tests 6 | Started: GitHub runs the random comparisons and the faults each night. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `stopped-request` | no step | Started: two faults that stop a request, after which the store refuses each later edit. The converter of the editor found them. |
 
 ## How to change the map
