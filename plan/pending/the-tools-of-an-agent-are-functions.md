@@ -933,7 +933,8 @@ An edit changes only the bodies of functions, with the same arguments and result
    effect, it sends the same texts with `set twin`. `show main` and `show twin` give the same text, and the field `edit` of the answer has the test results
    of the answer of `set`.
 
-**The measures are the part `--tools` of `test/run-measures.jl`**, with the server in the language. *Changed during the work:* the design had a new
+**The measures are the part `--tools` of `test/run-measures.jl`**, with the server in the language. Since 2026-12-22 they are the groups `queries` and `instances` of
+[the table of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). *Changed during the work:* the design had a new
 script, but `run-measures.jl` has the helpers, and its measure 10 is measure 1 here. Each one is the median of 100, after 5 that are not counted. A
 time is the wall time of the command `giulia`, from its start to its end, as an agent waits for it.
 
