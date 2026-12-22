@@ -58,7 +58,7 @@ store/giulia build main 'count_words(Vector{String})' count-words
 
 ## Features
 
-Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans hold the steps, the measures and the reasons.
+Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans hold the steps, the measures and the reasons.
 [The state of the plans](documentation/requirement/delivery-roadmap.md) says how far each plan is,
 [the map of the plans](documentation/requirement/plan-map.md) shows in pictures which step needs which other one, and
 [the roadmap](plan/pending/the-roadmap.md) has the stages that come next.

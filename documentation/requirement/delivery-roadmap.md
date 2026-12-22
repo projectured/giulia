@@ -71,7 +71,7 @@ Each line names the plan that carries it, and how far the plan is.
 
 | What | Plan | How far |
 | --- | --- | --- |
-| The server in the language becomes the one that agents use | [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md) | step 6: parts 1 to 6 are done, and items 1 to 3 of part 7. Item 4 of part 7 is open: the documents make this server the one that agents use. Steps 7 and 8 are open: an agent changes the compiler with `giulia set`, and the proof. |
+| The server in the language becomes the one that agents use | [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md) | step 6: parts 1 to 6 are done, and items 1 to 3 of part 7. Item 4 of part 7 is open and waits for nothing: the documents make this server the one that agents use, and the limits that do not hold stay goals. Steps 7 and 8 are open: an agent changes the compiler with `giulia set`, and the proof. |
 | The proof, the measures and the comparison of the tools of an agent | [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md) | 6 steps of 7. The proof and the measures of step 7 are done. The comparison with agents is open. |
 | The reads in the holder itself | [a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) | 3 steps of 5. Step 4 also measures two limits of the tools of an agent again. |
 | The tests and the server without Julia | [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md) | 3 steps of 6 |
@@ -124,4 +124,5 @@ Git stays the text form of a program, and a second way between two stores.
 - A way from one form of a store to the next one.
 - The exchange of programs with the public.
 - The disk space of a store, which nobody measured.
+- The simulation IDE, which stage 6 of the roadmap names after the editor.
 - The run process as a program of Giulia ([the reasons](../../plan/pending/the-roadmap.md#54-the-run-process)).

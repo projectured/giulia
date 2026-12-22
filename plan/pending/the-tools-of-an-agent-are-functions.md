@@ -41,7 +41,7 @@ way to edit, and this plan adds no command that changes a part of a definition.
 | 2 | Text is always a fallback, also for the whole program: print, edit, parse. | the owner, 2026-12-17 |
 | 3 | An instance is like a REPL. The agent manages its state. | the owner, 2026-12-17 |
 | 4 | A request takes effect completely, or not at all. | the owner, 2026-12-17 |
-| 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. | the owner, 2026-12-17, in the discussion about the port of the editor |
+| 5 | An instance takes new versions when the agent asks. The system only checks that no old value of a changed struct exists and that no changed function runs. It converts nothing, and it makes no value again without a request. Changed on 2026-12-22: [an update converts the values of a changed struct](a-live-program-takes-a-changed-struct.md), when the agent asks. | the owner, 2026-12-17, in the discussion about the port of the editor; the owner, 2026-12-22 |
 | 6 | Giulia is for programs of any kind, and has no knowledge of projectured. | the owner, 2026-12-17 |
 | 7 | `list` with a text prints the lines that contain it, a group limits a query, `uses` takes more than one name, and `compare` prints only the changed lines. | the owner, 2026-12-17, who accepted this proposal after step 1 |
 | 8 | The backup of an instance is there by default. `giulia start --no-backup` makes an instance without it, for many short requests in a large instance, or for a C library with threads of its own. The rule for the branch has no such option. | the owner, 2026-12-18, who accepted this proposal |
