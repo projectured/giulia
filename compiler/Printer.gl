@@ -395,7 +395,9 @@ end
 # Print the head of a method, or that of a closure, which can be without a name.
 function print_signature!(printer::Printer, node::Node)
     print!(printer, "function ")
-    if node.name != 0
+    if node.kind == NODE_FUNCTION
+        print!(printer, get_method_name(printer.names, node.name))
+    elseif node.name != 0
         print_name!(printer, node.name)
     end
     print_signature_rest!(printer, node, 0)
@@ -596,7 +598,9 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_INDEX
         # An index in one piece stays in the line of the bracket.
         size = 1
-        if length(node.children[2].children) == 0
+        if length(node.children) == 1
+            size = rest + 2
+        elseif length(node.children) == 2 && length(node.children[2].children) == 0
             size = rest + 2 + measure_value!(printer, node.children[2])
         end
         print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), size)
