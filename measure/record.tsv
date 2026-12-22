@@ -11,7 +11,7 @@
 # configuration	processor znver5; LLVM 23.0.0; C compiler 15.2.0; C library 2.43; Julia 1.14.0-beta2.37
 measure	unit	kind	limit	step	record	reason
 from the edit to its results, the example	ms	time	50	10 %		
-from the edit to its results, the example, instructions	instructions	exact		0.5 %	54_019_626	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
+from the edit to its results, the example, instructions	instructions	exact		0.5 %	54_236_557	worse since 2026-12-22: the store keeps and checks the facts of each method; 0.4 % more on 2026-12-22 with the facts about the end, the same result and the exceptions
 the first edit with its tests, the example	ms	time		10 %		
 functions that the edit compiles, the example	count	exact		0 %	3	
 tests that the edit runs, the example	count	exact		0 %	3	
