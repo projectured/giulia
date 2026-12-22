@@ -118,6 +118,23 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
         end
     end
 
+    @testset "a gap in the network does not end the command" begin
+        with_queue("facts") do (; folder, run_git, hold, start, land)
+            github, away, errors = joinpath.(folder, ("github", "away", "errors"))
+            hold("facts")
+            process = start("facts")
+            readline(process)
+            count_failed_looks() = count("Could not read from remote repository", read(errors, String))
+            mv(github, away)
+            @test timedwait(() -> count_failed_looks() >= 3, 30.0; pollint = 0.02) == :ok
+            (; code, text) = land("facts")
+            @test code == 3 && contains(text, "GitHub gives no answer\n")
+            mv(away, github)
+            hold()
+            @test finish(process).code == 0 && read_state(run_git) == (; files = ["facts", "start"], entries = [])
+        end
+    end
+
     @testset "a branch that can not land leaves no entry" begin
         with_queue("facts") do (; run_git, add_branch, hold, land)
             hold("facts")
