@@ -14,6 +14,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Adds the calls that wait for an instruction to a list (`WaitingCalls.c`).
+struct WaitingCalls;
+typedef void AddWaitingCalls(struct WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
+
 typedef struct {
     int code_file;
     const char *code;
@@ -24,7 +28,9 @@ typedef struct {
     char *marks;                        // the first page of the marks
     size_t marks_size;
     struct Text **names;                // for each slot of a type that has one, the name that Julia prints of the type; the server gives it
-    bool has_call_tables;               // the size of its code lies before each block, and the table of its calls behind it, as in the code file of a store
+    // The code that reads the tables of the calls, or NULL without tables. In the code file of a store, the size of its code lies before each block, and the
+    // table of its calls behind it. An executable has no tables, so its run process does not have this code.
+    AddWaitingCalls *add_waiting_calls;
 } Program;
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
@@ -107,7 +113,7 @@ typedef struct Handler {
 // and the last ones are here, so a list has a fixed size and a `catch` can keep it in the frame of its function. The last ones go around in their part: the
 // next call takes the place of the first of them. `compiler/LlvmText.gl` has the size.
 enum { WAITING_CALL_LIMIT = 20, LAST_CALL_COUNT = 5 };
-typedef struct {
+typedef struct WaitingCalls {
     int64_t count;                      // of all calls
     struct { int32_t slot, call; } calls[WAITING_CALL_LIMIT];
 } WaitingCalls;
@@ -272,7 +278,7 @@ void set_stack_limit(const char *page, const char *limit);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 void start_run(Program *program, const char *stack_end);
 void prepare_walk(const Program *program, const char *start_code, const char *stack_end);
-void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end);
+AddWaitingCalls add_waiting_calls;
 void forget_frames(void);
 void keep_region(void);
 void search_kept_region(Program *program);

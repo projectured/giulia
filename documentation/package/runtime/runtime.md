@@ -165,7 +165,8 @@ function check(x::Int)                      "calls": [{"method": "check(Int)", "
 - **No list** has a run that ends in another way: at a limit of the language, a broken declaration, the time limit or a crash. A full stack in a function of a C library has none either, because the
   walk knows no frame of such a function.
 - **A call can be missing.** The call at the end of a function can be a jump, and then the function does not wait any more. The code of a request is in no list, because it is no method.
-- **An executable and the server itself** have no tables, so a run there has no list, and `catch_backtrace()` gives a value without calls.
+- **An executable and the server itself** have no tables, so a run there has no list, and `catch_backtrace()` gives a value without calls. The run process of an executable
+  does not have the code of the walk, because only `open_program` of the code file of a store names it.
 
 ## A program that runs
 

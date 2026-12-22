@@ -25,14 +25,14 @@ enum { FRAME_COUNT = 1024 };
 static Frame frames[FRAME_COUNT];
 
 static struct {
-    const Program *program;             // NULL when the run has no list
+    const Program *program;
     const char *start_code;             // the code that started the run, which no slot has
     const char *stack_end;
 } run;
 
-// Starts the lists of a run. A program whose blocks have no tables has empty lists.
+// Starts the lists of a run.
 void prepare_walk(const Program *program, const char *start_code, const char *stack_end) {
-    run.program = program->has_call_tables ? program : NULL;
+    run.program = program;
     run.start_code = start_code;
     run.stack_end = stack_end;
 }
@@ -52,7 +52,7 @@ static int64_t read_packed_number(const unsigned char **table) {
 // The start of the block with a place, and its slot, or NULL.
 static const char *find_block(const char *place, int64_t *slot) {
     const Program *program = run.program;
-    if (!program || !is_program_code(program, place)) return NULL;
+    if (!is_program_code(program, place)) return NULL;
     const char *block = run.start_code <= place ? run.start_code : NULL;
     *slot = 0;
     for (int64_t index = 1; index <= program->slot_count; index++) {

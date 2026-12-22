@@ -35,7 +35,7 @@ static void free_program_names(Program *program) {
 
 Program open_program(const char *code_path, int64_t slot_count) {
     if (slot_count < 0) fail("the number of slots is negative");
-    Program program = {.code_file = open(code_path, O_RDONLY | O_CLOEXEC), .has_call_tables = true};
+    Program program = {.code_file = open(code_path, O_RDONLY | O_CLOEXEC), .add_waiting_calls = add_waiting_calls};
     if (program.code_file < 0) fail("cannot open the code file");
     // A new server waits for this lock before it writes into the place of old code, and `collect` deletes no
     // code file that a process holds this lock of.

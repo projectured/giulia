@@ -102,6 +102,13 @@ _Noreturn static void jump_to_handler(Machine *machine) {
 // The calls that waited at the last throw: from the call that threw to the function with the handler, or to the start of the run without a handler.
 static WaitingCalls thrown_calls;
 
+// The code of the program that reads the tables of the calls, or NULL. Without tables, each list is empty.
+static AddWaitingCalls *read_waiting_calls;
+
+static void add_calls(WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end) {
+    if (read_waiting_calls) read_waiting_calls(list, instruction, is_waiting, stack, end);
+}
+
 // Each function of the machine that the code calls keeps the stack pointer of its start here, where the return address lies.
 __attribute__((used)) static const char *const *entry_stack;
 
@@ -111,7 +118,7 @@ static const char *get_throw_end(const Handler *handler) { return handler ? hand
 // Lists the calls of a throw. The code that throws called the machine last.
 static void list_thrown_calls(const Handler *handler) {
     thrown_calls.count = 0;
-    add_waiting_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
+    add_calls(&thrown_calls, *entry_stack - 1, true, entry_stack + 1, get_throw_end(handler));
 }
 
 // Ends the run with a fault, which keeps the numbers that its reason needs: none for `error`, whose text is the reason, and the slot of the method with the
@@ -245,7 +252,7 @@ const Handler *throw_full_stack(const Program *program, const char *instruction,
         list_thrown_calls(handler);
     } else {
         thrown_calls.count = 0;
-        if (is_code) add_waiting_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
+        if (is_code) add_calls(&thrown_calls, instruction, false, stack, get_throw_end(handler));
     }
     if (!handler) {
         clear_fault();
@@ -372,7 +379,7 @@ _Noreturn static void throw_exception(char **table, char *exception) {
 // for this function follow, and the function itself is not in the list a second time.
 _Noreturn static void rethrow(char **table, char *exception, const WaitingCalls *calls) {
     thrown_calls = *calls;
-    add_waiting_calls(&thrown_calls, *entry_stack - 1, false, entry_stack + 1, get_throw_end(get_machine(table)->handler));
+    add_calls(&thrown_calls, *entry_stack - 1, false, entry_stack + 1, get_throw_end(get_machine(table)->handler));
     continue_throw(table, exception);
 }
 
@@ -663,7 +670,7 @@ static char *take_exception(char **table, const int64_t *types) {
 // Makes the value of `catch_backtrace()` from the list that its `catch` kept: a struct with an array of the numbers of `get_call_numbers`.
 static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
     WaitingCalls all = *calls;
-    add_waiting_calls(&all, *entry_stack - 1, false, entry_stack + 1, NULL);
+    add_calls(&all, *entry_stack - 1, false, entry_stack + 1, NULL);
     int64_t numbers[WAITING_CALL_NUMBERS], count = get_call_numbers(&all, numbers);
     Array *array = (Array *)make_object(table, array_type, sizeof *array);
     *array = (Array){make_elements(table, array_type, count, sizeof *numbers), count, count};
@@ -2022,6 +2029,7 @@ void keep_region(void) { is_region_kept = true; }
 void start_run(Program *program, const char *stack_end) {
     program->table[0] = (char *)&machine;
     machine.names = program->names;
+    read_waiting_calls = program->add_waiting_calls;
     machine.active_declaration = 0;     // a run that a fault ended did not write the old value back
     machine.active_writes_declaration = 0;
     machine.handler = NULL;
