@@ -1908,6 +1908,20 @@ type parameter: `"a"(boxes) do box`, and a text directly behind `false`. The ran
 merges, the queries, the whole texts, the files and both servers have type parameters, types with braces and names for types now. The random comparisons found four faults that the
 fixed tests did not have: the slot above, a text that could not be read again after a rename, a stop of the reader for `where {T, Any}`, and spaces and new lines in braces.
 
+**The measures of part 1,** against `main` b650c912 on 2026-12-22:
+
+| Row of the exact measures | Change | Bound of the owner for the land |
+|---|---|---|
+| `set --whole` with 10,000 functions | -0.8 % | |
+| the first `load` of 10,000 functions | +1.4 % | +1.4 % |
+| `load` of 10 commits | +0.1 % | +0.1 % |
+| the compiler as a program: its size, its build, the compile of its own source | +2.6 % to +4.6 % | +2.0 % to +5.7 %, by the row |
+
+- **The compiler has 52 functions more.** The compile of a fixed old source costs the same as before.
+- **A definition without type parameters makes no list for them,** and one without a condition and without a `declares` makes no marks. Without these two rules, `set --whole` was 0.8 % worse.
+- **The first `load` jumps by a step.** Its instructions stayed the same when the work for each definition got less. A profile shows as many large searches for free memory as on `main`, but one of them falls just before the
+  server frees a large part of its memory, and not after it, so this search costs two times as much.
+
 ### Not in step 4
 
 - **`where` in the type of a value,** as in `Vector{Point{T}} where {T}`. `Vector{<:Point}` accepts other arrays, so the reader does not write the one for the other. The message says so.

@@ -230,10 +230,10 @@ end
 
 # Print the type parameters of a definition in braces, as `{T, S<:Item}`, or nothing when it has none. One that does not fit starts a new line.
 function print_type_parameters!(printer::Printer, node::Node)
-    parameters = get_type_parameters(node)
-    if length(parameters) == 0
+    if !has_type_parameters(node)
         return
     end
+    parameters = get_type_parameters(node)
     print!(printer, "{")
     column = get_next_column(printer)
     for index in 1:length(parameters)
@@ -441,9 +441,8 @@ function print_signature_rest!(printer::Printer, node::Node, rest::Int)
     if result_type.kind != NODE_NONE
         size = size + 2 + ncodeunits(get_printed_name(printer.names, result_type.name))
     end
-    parameters = get_type_parameters(node)
-    if length(parameters) > 0
-        size = size + 9 + ncodeunits(get_parameter_text(printer, parameters[1]))
+    if has_type_parameters(node)
+        size = size + 9 + ncodeunits(get_parameter_text(printer, get_type_parameters(node)[1]))
     end
     print_list!(printer, node.children[1].children, 1, size)
     print!(printer, ")")
@@ -451,7 +450,7 @@ function print_signature_rest!(printer::Printer, node::Node, rest::Int)
         print!(printer, "::")
         print_name!(printer, result_type.name)
     end
-    if length(parameters) > 0
+    if has_type_parameters(node)
         print!(printer, " where ")
         print_type_parameters!(printer, node)
     end

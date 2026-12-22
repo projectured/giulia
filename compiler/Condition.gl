@@ -75,6 +75,9 @@ function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
     block.children = others
     parts.content = print_content(names, tree, notes)
     block.children = statements
+    if length(others) == length(statements)
+        return parts
+    end
     marked = make_marked_names(names, tree)
     parts.requires = print_side_part(names, requires_nodes, notes, marked)
     parts.provides = print_side_part(names, provides_nodes, notes, marked)
