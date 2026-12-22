@@ -1195,6 +1195,8 @@ The owner said on 2026-12-22 to start part 1. The branch took `exceptions` in be
 - **`x -> value` is a block with `return value`.** So `function (x) return x end` prints as `x -> x`. Julia has one tree for `x -> f(x)` and `x -> begin f(x) end`, and the language has
   two, because the second one gives no value. The comparison of the readers takes the two as equal.
 - **Statements behind `->`:** an assignment, `if`, `for`, `while`, `try`, a function of the language without a value, such as `push!` and `throw`, and a guard that ends in one of them.
+- **A program of before can get an error.** On `main`, `f(x)` in a method with a variable `f` called the function `f`. In stock Julia it calls the variable, and so it does here. Until part 2,
+  the checker refuses it.
 - **For part 2:** a closure `x -> show!(x)` returns a call of a method that gives no value. The checker must take it as a closure without a value.
 
 **The print**
