@@ -5,7 +5,7 @@
 const TEST_FILES = ["CloneTest", "LanguageTest", "NewServerTest", "WorkersTest", "CloneErrorTest", "InstanceCommandTest", "BinderTest",
                     "SelfCompileTest", "InstanceTest", "QuestionTest", "ProofTest", "LanguageServerTest", "FaultsTest", "ProgramRunTest", "CodeTest",
                     "MergeTest", "BuildTest", "ManyAgentsTest", "CollectTest", "ExplanationTest",
-                    "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest",
+                    "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest", "GitBranchTest",
                     "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "StoreFormTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
                     "SaveTest", "LibraryTest", "LibraryFunctionTest", "WindowTest", "MeasureTableTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 

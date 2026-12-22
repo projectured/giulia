@@ -59,17 +59,22 @@ end
 
 # ----------------------------------------------------------------------------------------------------------------------------------- the lock
 
-# Begin a request that moves a branch. With the setting `git`, wait until no other request moves the branch, and then read the newest state of the store. What this
-# request read before is still true, because no row changes.
+# Begin a request that moves a branch. `source` says what moves it.
 function start_move!(store::Store, branch::String, source::String)
     store.move.source = source
+    lock_branch!(store, branch, false)
+end
+
+# Wait until no other request moves a branch, and then read the newest state of the store. What this request read before is still true, because no row changes. When
+# `is_always` is false, only a branch with the setting `git` has a lock. While this request waits, another one can delete the branch and make it again.
+function lock_branch!(store::Store, branch::String, is_always::Bool)
     while true
         number = find_branch_number(store, branch)
         if number == store.move.branch
             return
         end
         end_move_lock!(store)
-        if number == 0 || find_branch_setting(store, number, GIT_SETTING) == ""
+        if number == 0 || !is_always && find_branch_setting(store, number, GIT_SETTING) == ""
             return
         end
         take_move_lock!(store, number)
@@ -187,7 +192,7 @@ end
 # ----------------------------------------------------------------------------------------------------------------------- the text of a commit
 
 # Keep the names of the definitions that a move changes, for the text of its commit. Only a branch with a git branch needs them. A definition whose names only got
-# another thing did not change.
+# another thing is in the text when nothing else changed, as after `bind`.
 function describe_move!(store::Store, bound::BoundProgram, changed::ChangedThings)
     move = store.move
     if move.branch == 0
@@ -195,15 +200,21 @@ function describe_move!(store::Store, bound::BoundProgram, changed::ChangedThing
     end
     names = String[]
     removed = String[]
+    bound_names = String[]
     for kind in find_change_kinds(bound, changed)
         name = show_changed_names(bound, changed, kind.slot)
         if kind.change == "removed"
             push!(removed, name)
         elseif kind.change == "renamed"
             push!(names, combine_texts([get_text(bound.program.names, changed.befores[kind.place].name), " to ", name]))
-        elseif kind.change != "bound" && kind.change != "renumbered"
+        elseif kind.change == "bound"
+            push!(bound_names, name)
+        elseif kind.change != "renumbered"
             push!(names, name)
         end
+    end
+    if length(names) == 0 && length(removed) == 0
+        names = bound_names
     end
     move.changed = sort_shown_texts(names)
     move.removed = sort_shown_texts(removed)

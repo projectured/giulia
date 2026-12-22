@@ -11,7 +11,7 @@ function answer_branch_settings(store::Store, branch::String, words::Vector{Stri
         end
         value = get_text_part(words[1], ncodeunits(start) + 1, ncodeunits(words[1]))
         # No request moves the branch while its setting changes.
-        take_move_lock!(store, find_branch_number(store, branch))
+        lock_branch!(store, branch, true)
         number = get_branch_program(store, branch)
         if value == ""
             start_writing!(store)

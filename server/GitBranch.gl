@@ -634,7 +634,7 @@ end
 function describe_git_refusal(setting::GitSetting, ended::ProgramEnd)
     locks = list_git_locks(setting)
     if length(locks) > 0
-        return combine_texts(["the lock file ", locks[1], " of git is there; another git holds it, or a git that a person or the system stopped left it, and then a person must delete it"])
+        return combine_texts(["git finds the lock ", join_texts(locks, " and "), "; another git holds it, or a git that somebody stopped left it, and then a person must delete it"])
     end
     return describe_git_end(setting, ended)
 end
