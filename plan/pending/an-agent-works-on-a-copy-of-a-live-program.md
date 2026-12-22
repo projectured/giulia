@@ -562,6 +562,9 @@ time, of the command, of the process of the request, of the instance or of the c
 - **The server makes the socket file of a copy, and not the request.** In the first design, the request made the file and then told the server. The kills
   found the moment between these two steps: the file stayed, and its name was taken until the next start of the server. Now the server gives the socket its path,
   and writes its row at the same time.
+- **`start` has the same fault, and had it before this plan.** There, the instance makes its file, and the server learns of it later. With a kill of the
+  request in each of 528 starts, 24 files stayed without an instance. The correction is the same: the server makes the file. It fits into step 3, which changes
+  the names of the files.
 - **The server knows a copy only by its pair of sockets.** The parent of a copy is the instance and not the server. The end of the pair says when the last
   process of the copy ended, so the server needs no number of a process.
 - **The copy answers the request, and not the instance.** So the answer says that the copy takes requests, and the instance does not wait for the search of

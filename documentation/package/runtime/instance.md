@@ -227,6 +227,8 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
 
 - The code of a request can send only the commands that read or change the program of a branch, and it changes only the branch of its instance.
 - After `collect` wrote a new code file, an instance takes no new code. The answer says so, and the agent starts a new instance.
+- When the agent of a `start` leaves right after the instance made its socket file, the instance ends and the file stays. Its name is then taken until the
+  server starts again. A copy does not have this fault, because the server makes its file.
 - An update looks at the types of the structs, and not at the real values
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
 - An instance has one thread and no background tasks
