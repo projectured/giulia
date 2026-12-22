@@ -241,8 +241,8 @@ plan comes last.
   it. Measure 3 does not hold for this fact, and part 4 has a proposal of another limit.
   *Done when* each form of a write gives its argument or its field, and level 2 finds a write that the declaration does not have.
 - [x] **Step 4: fact 1, terminates.** *Done 2026-12-22 on the branch `facts`, with the four parts of
-  [section 18](#18-step-4-the-design-in-the-work).* The measure of a `while` is a part of its own after it. Measure 3 does not hold for this fact, and
-  part 4 has a proposal of another limit. Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
+  [section 18](#18-step-4-the-design-in-the-work).* The measure of a `while` is a part of its own, and it is done too. Measure 3 does not hold for this
+  fact, and part 4 has a proposal of another limit. Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
   *Done when* a condition that calls a method with a `while` or a cycle without a measure gets an error, and level 2 ends a run whose measure does not
   get smaller.
 - [ ] **Step 5: fact 4, the same result each time.** Value: a call that the compiler evaluates. Cost: small, after facts 2 and 5.
@@ -1347,8 +1347,8 @@ The comparisons `questions` and `conditions` have cycles of calls with measures 
   programs have more kinds of functions now, and no start number from 1 to 130 gave each of the 13 counts its old limit.
 - **The seed** is new: 2,296 functions and 1,812,347 bytes of code. A second clone gives the same seed.
 
-**A `while` gets a measure of its own: way B. The owner, 2026-12-22:** "yes, allow the loop measure". It is a small part of its own after step 4 is on
-`main`, so it does not delay step 4. The question was this. Section 8 gives a `while` the measure of its method, checked at each pass. This measure
+**A `while` gets a measure of its own: way B. The owner, 2026-12-22:** "yes, allow the loop measure". It is a small part of its own, and it
+comes to `main` together with step 4. The question was this. Section 8 gives a `while` the measure of its method, checked at each pass. This measure
 is an expression of the arguments, so it can get smaller only when the loop changes an object of an argument, such as a `pop!`. A loop that moves
 a variable has no such measure. With way B, a statement at the start of the body of the `while` can read the variables:
 
@@ -1360,7 +1360,7 @@ while low < high
 end
 ```
 
-Until this part, a `while` is unknown, and the way out is a `for` over a range with a `break`. The "done when" of step 4 holds without it.
+Without a measure, a `while` is unknown. A `for` over a range with a `break` ends without a measure. The "done when" of step 4 holds without this part.
 
 **The design of the measure of a `while`.** Each point is a proposal of the assistant.
 
