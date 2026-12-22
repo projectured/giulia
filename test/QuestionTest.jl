@@ -4,6 +4,12 @@ using Giulia: run_branch_tests!
 
 load_helpers("Example", "NamedProgram", "QuestionComparison", "ServerUse")
 
+"The slots of the methods in all groups of a program, in the order of their texts."
+function list_all_methods(program)
+    read_lines(kind, name) = split(get_answer(program, kind, name), '\n'; keepempty = false)
+    return sort!(reduce(vcat, (read_lines(Compiler.ASK_GROUP_METHODS, group) for group in read_lines(Compiler.ASK_METHOD_GROUPS, "module")); init = String[]))
+end
+
 "What a change made the system do: the functions that it analysed and compiled, and the tests that it ran."
 function run_change!(change, server)
     known = get(server.branches, "main", nothing)
@@ -143,8 +149,8 @@ end
         end
         """
     program = ask_about(walks)
-    @test get_answer(program, Compiler.ASK_ALL_METHODS, "module") ==
-          "count_down(Int)\nfirst_step(Vector{Int}, Int)\nrepeat_walk(Vector{Int}, Int)\nsecond_step(Vector{Int}, Int)\nstart(Vector{Int})"
+    @test list_all_methods(program) == ["count_down(Int)", "first_step(Vector{Int}, Int)", "repeat_walk(Vector{Int}, Int)",
+                                        "second_step(Vector{Int}, Int)", "start(Vector{Int})"]
     @test get_answer(program, Compiler.ASK_CALLS, "start(Vector{Int})") == "count_down(Int)\nfirst_step(Vector{Int}, Int)\nrepeat_walk(Vector{Int}, Int)"
     # A method that calls itself is a cycle, and a method of default values is in the cycle of its method.
     @test get_answer(program, Compiler.ASK_CYCLES, "module") == "count_down(Int)\n\ndefault repeat_walk(Vector{Int})\nrepeat_walk(Vector{Int}, Int)\n\n" *
@@ -528,9 +534,18 @@ end
     @test read_all() == fill((unknown, 0, 0, []), 3)
 end
 
+# An update answers one layer of questions after the other.
+"Check that no question of a program reads one of a later layer, and return the pairs of the kinds of a question and of its read."
+function check_layers(program)
+    get_kind(number) = program.questions[number].kind
+    kinds = Set((question.kind, get_kind(read)) for question in program.questions for read in question.reads[1:2:end])
+    @test all(((kind, read),) -> Compiler.get_layer(read) <= Compiler.get_layer(kind), kinds)
+    return kinds
+end
+
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
     program = ask_about(CompilerInJulia.SOURCE)
-    methods = split(get_answer(program, Compiler.ASK_ALL_METHODS, "module"), '\n')
+    methods = list_all_methods(program)
     ask_summaries() = foreach(slot -> get_answer(program, Compiler.ASK_SUMMARY, slot), methods)
     ask_summaries()
     "The methods that reach a method through calls, with the method itself."
@@ -555,6 +570,8 @@ end
         ask_summaries()
         return Set(program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == Compiler.ASK_SUMMARY)
     end
+    kinds = check_layers(program)
+    @test (Compiler.ASK_BODY, Compiler.ASK_RESULT_TYPE) in kinds && (Compiler.ASK_CYCLES, Compiler.ASK_GROUP_CALLS) in kinds
     for slot in ("has_object(Int, Int)", "append_byte!(Vector{UInt8}, Int)")
         text = get_part_text(slot)
         reaching = find_reaching(slot)
@@ -622,22 +639,131 @@ end
 end
 
 # A record holds the functions of the compiler that ran as its last read. A record of another compiler can name a question that this compiler
-# does not ask, and that question can wait for the question of the record.
+# does not ask, and that question can wait for the question of the record. The compiler runs as Julia code here, because its machine code takes a
+# program and an open question only from one region of its memory.
 @testset "the comparison of a record looks at the functions of the compiler first" begin
-    program = Compiler.make_program()
+    program = CompilerInJulia.make_program()
     (; names) = program
-    part = Compiler.get_number!(names, "some_function(Int)")
-    Compiler.set_input!(program, Compiler.ASK_COMPILER_PART, part, "1")
-    Compiler.update_program!(program)
-    parts = Compiler.get_question!(program, Compiler.ASK_COMPILER_PARTS, Compiler.get_number!(names, "$part\n"))
-    Compiler.try_answer!(program, parts)
-    record = [Compiler.get_question!(program, Compiler.ASK_BODY, Compiler.get_number!(names, "waits(Int)")), 0, parts, program.questions[parts].answer]
+    part = CompilerInJulia.get_number!(names, "some_function(Int)")
+    CompilerInJulia.set_input!(program, CompilerInJulia.ASK_COMPILER_PART, part, "1")
+    CompilerInJulia.update_program!(program)
+    parts = CompilerInJulia.get_question!(program, CompilerInJulia.ASK_COMPILER_PARTS, CompilerInJulia.get_number!(names, "$part\n"))
+    CompilerInJulia.try_answer!(program, parts)
+    record = [CompilerInJulia.get_question!(program, CompilerInJulia.ASK_BODY, CompilerInJulia.get_number!(names, "waits(Int)")), 0, parts, program.questions[parts].answer]
+    compare() = CompilerInJulia.compare_reads!(program, CompilerInJulia.make_open_question(1), record)
     # The same functions: the comparison asks the first question of the record, which has no answer yet.
-    @test Compiler.compare_reads!(program, record) == record[1]
+    @test compare() == record[1]
     # Another version of a function: the record does not fit, and the comparison asks none of its questions.
-    Compiler.set_input!(program, Compiler.ASK_COMPILER_PART, part, "2")
+    CompilerInJulia.set_input!(program, CompilerInJulia.ASK_COMPILER_PART, part, "2")
+    CompilerInJulia.update_program!(program)
+    @test compare() == CompilerInJulia.READS_DIFFER
+end
+
+# A question about the whole program reads one answer for each method. So a computation, a comparison and an edit must not walk through all its reads for each one.
+@testset "a question with many reads looks at each read a few times" begin
+    program = CompilerInJulia.make_program()
+    function make_input(name)
+        number = CompilerInJulia.get_number!(program.names, name)
+        CompilerInJulia.set_input!(program, CompilerInJulia.ASK_SETTING, number, name)
+        return CompilerInJulia.get_question!(program, CompilerInJulia.ASK_SETTING, number)
+    end
+    first, second, third = make_input.(("first", "second", "third"))
+    # The comparison stops at a read of a chain without an answer, and continues there and not at the first read.
+    waits = CompilerInJulia.get_question!(program, CompilerInJulia.ASK_BODY, CompilerInJulia.get_number!(program.names, "waits(Int)"))
+    open = CompilerInJulia.make_open_question(waits)
+    get_answer_number(number) = program.questions[number].answer
+    record = [first, get_answer_number(first), waits, get_answer_number(second), third, get_answer_number(third)]
+    @test CompilerInJulia.compare_reads!(program, open, record) == waits && open.place == 3
+    CompilerInJulia.set_answer!(program, waits, Int[], get_answer_number(second), false)
+    @test CompilerInJulia.compare_reads!(program, open, record) == CompilerInJulia.READS_FIT && open.place == 7
+
+    # A computation inside of another one reads the same question. The list of each one has it one time, also when the outer one reads it again.
+    start_computation() = (push!(program.open_reads, Int[]); push!(program.open_marks, CompilerInJulia.start_mark!(program)))
+    end_computation() = (pop!(program.open_marks); pop!(program.open_reads))
+    start_computation()
+    foreach(number -> CompilerInJulia.add_read!(program, number), (first, second, first))
+    start_computation()
+    foreach(number -> CompilerInJulia.add_read!(program, number), (second, third, second))
+    @test end_computation() == [second, third]
+    foreach(number -> CompilerInJulia.add_read!(program, number), (second, third, third, first))
+    @test end_computation() == [first, second, third]
+
+    # An answer with another record: each question knows its readers.
+    get_readers(number) = program.questions[number].readers
+    CompilerInJulia.set_answer!(program, waits, [first, 1, second, 1], 1, false)
+    CompilerInJulia.set_answer!(program, waits, [second, 1, third, 1], 1, false)
+    @test (get_readers(first), get_readers(second), get_readers(third)) == (Int[], [waits], [waits])
+end
+
+@testset "an edit changes only the groups of the methods that came or went" begin
+    program = Compiler.make_program()
+    get_slot_text(index) = "f$index(Int)"
+    set_text!(index, text) = Compiler.set_definition!(program, Compiler.get_number!(program.names, get_slot_text(index)), text)
+    make_function(index, value = 1) = "function f$index(x::Int)\n    return x + $value\nend\n"
+    get_group(index) = string(Compiler.find_method_group(program, Compiler.get_number!(program.names, get_slot_text(index))))
+    "Make some edits, and return the names of the groups whose methods are not as before."
+    function edit(changes...)
+        read_groups() = Dict(group => get_answer(program, Compiler.ASK_GROUP_METHODS, group) for group in string.(1:Compiler.METHOD_GROUP_COUNT))
+        before = read_groups()
+        foreach(((index, text),) -> set_text!(index, text), changes)
+        Compiler.update_program!(program)
+        @test isempty(program.changed_methods)
+        return Set(group for (group, methods) in read_groups() if methods != before[group])
+    end
+    expect_methods(indices) = @test list_all_methods(program) == sort!(get_slot_text.(indices))
+    get_groups() = split(get_answer(program, Compiler.ASK_METHOD_GROUPS, "module"), '\n'; keepempty = false)
+
+    # More methods than groups, so a group has more than one.
+    indices = collect(1:600)
+    @test edit((index => make_function(index) for index in indices)...) == Set(get_group.(indices))
+    expect_methods(indices)
+    @test length(get_groups()) < 300
+    # The edit of a method takes it away and puts it back.
+    @test isempty(edit(1 => "", 1 => make_function(1, 2)))
+    @test isempty(edit(1 => make_function(1, 3)))
+    # One method goes and comes, one goes, and a new one comes.
+    @test edit(1 => "", 1 => make_function(1, 4), 2 => "", 601 => make_function(601)) == Set(get_group.((2, 601)))
+    expect_methods([1; 3:601])
+    # The first method of a group brings the group, and the last one takes it away.
+    edit((index => "" for index in 2:601)...)
+    expect_methods([1])
+    @test get_groups() == [get_group(1)]
+    @test edit(1 => "") == Set([get_group(1)])
+    @test isempty(get_groups())
+end
+
+@testset "an edit that changes the cycles of calls reaches the methods of these cycles" begin
+    make_function(index, called) = "function f$index(x::Int)::Int\n    return $called\nend\n"
+    program = ask_about(join(make_function(index, "x + 1") for index in 1:20))
+    foreach(slot -> get_answer(program, Compiler.ASK_SUMMARY, slot), list_all_methods(program))
+    "Let a method call another one, and return the kinds of the questions that the update computed."
+    function edit(index, called)
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, "f$index(Int)"), make_function(index, called))
+        Compiler.update_program!(program)
+        return Set(question.kind for question in program.questions[program.computed])
+    end
+    get_cycle(index) = get_answer(program, Compiler.ASK_CYCLE, "f$index(Int)")
+    @test !(Compiler.ASK_CYCLE in edit(1, "f2(x)"))
+    @test Compiler.ASK_CYCLE in edit(2, "f1(x)")
+    @test get_cycle(1) == get_cycle(2) == "f1(Int)\nf2(Int)"
+    @test get_cycle(3) == ""
+    # The cycles are those from before the first edit, so each kept answer holds again.
+    @test !(Compiler.ASK_CYCLE in edit(2, "f3(x)"))
+    @test get_cycle(1) == get_cycle(2) == ""
+end
+
+@testset "a group has the calls of each of its methods" begin
+    program = Compiler.make_program()
+    texts = ["function leaf(x::Int)\n    return x + 1\nend\n", "function caller(x::Int)\n    return other(x) + leaf(x) + leaf(1)\nend\n",
+             "function other(x::Int)\n    return leaf(x)\nend\n"]
+    slots = Compiler.get_number!.(Ref(program.names), ["leaf(Int)", "caller(Int)", "other(Int)"])
+    foreach((slot, text) -> Compiler.set_definition!(program, slot, text), slots, texts)
     Compiler.update_program!(program)
-    @test Compiler.compare_reads!(program, record) == Compiler.READS_DIFFER
+    # The three methods are in one group here, because the answer about a group reads only the list of its methods.
+    Compiler.set_input!(program, Compiler.ASK_GROUP_METHODS, Compiler.get_number!(program.names, "1"), "caller(Int)\nleaf(Int)\nother(Int)")
+    Compiler.update_program!(program)
+    @test get_answer(program, Compiler.ASK_GROUP_CALLS, "1") == "caller(Int)\nleaf(Int)\nother(Int)\n\nleaf(Int)\n\nother(Int)\nleaf(Int)"
 end
 
 @testset "an answer from a circle of questions is a text that its readers can read" begin

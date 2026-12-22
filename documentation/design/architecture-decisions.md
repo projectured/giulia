@@ -80,6 +80,12 @@ has the same answer there.
 the edit upwards and stops at equal answers. It checks a marked question before it uses the old answer.
 
 - **Why:** the time follows the edit, and not the size of the program.
+- **One layer after the other: a proposal.** The questions have three layers: those before the cycles of calls
+  ([decision 118](#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls)), the cycles, and
+  those that can read the cycles. No question reads one of a later layer. The system marks and answers a layer before it marks the next one, and
+  the marks of a layer start at the questions with a changed answer. Each method reads the cycles, so marks without layers reach each method of
+  the program. An edit of an older program of 10,000 functions then read all of these questions from the store. **Rejected:** no marks in the
+  last layer. A question there can be computed before an answer that it reads, and then again.
 - **Rejected:** a check from the tests down, which needs 45 to 128 ms with 10,000 functions. The way up
   without marks, which gave a wrong answer in 12,625 of 200,000 random edits.
 - **Shown by:** [check-from-edit.jl](../../probe/check-from-edit.jl).
@@ -2100,12 +2106,15 @@ one question over the calls of all methods with an input that lists the methods,
 methods and from the facts of the cycles that it calls: the owner, 2026-12-20. The questions and their answers: a proposal.** This replaces the
 rule of step 4 of the conditions, that a summary reads the local facts of each method that its method reaches and never another summary.
 
-- `ASK_ALL_METHODS` is an input: the slots of the methods of the program. `update_program!` gives it one new text for all methods that came or went.
-  It is about the whole program, so no thing holds it. A server that checks a stored program again with another compiler gives it from the
-  things of the program ([OpenProgram.gl](../../server/OpenProgram.gl)), so a check of a compiler without the list gets it too.
+- `ASK_METHOD_GROUPS` and `ASK_GROUP_METHODS` are inputs: the methods of the program are in 256 groups, by the hash of the text of their slots.
+  The first one gives the groups that have a method, and the second one the slots of the methods of a group. `update_program!` gives each group
+  with a method that came or went one new text. The groups are about the whole program, so no thing holds them. A server that checks a stored
+  program again with another compiler gives them from the things of the program ([OpenProgram.gl](../../server/OpenProgram.gl)), so a check of a
+  compiler without the groups gets them too.
 - `ASK_CALLS` gives the methods that a function calls, from the answer about its body.
+- `ASK_GROUP_CALLS` gives the calls of each method of a group.
 - `ASK_CYCLES` gives each set of methods that reach each other through calls, and each method that calls itself. It reads the calls of each
-  method, and of each slot without a definition that a method reaches, such as a method of default values.
+  group, and of each slot without a definition that a method reaches, such as a method of default values.
 - `ASK_CYCLE` gives the cycle of one method, or nothing.
 - `ASK_CYCLE_FACTS` solves the local facts of the methods of one cycle together, with the summary of each method that they call outside of the
   cycle, until no summary changes.
@@ -2144,16 +2153,21 @@ end
 - **Rejected:** one solution of all methods of the program, which each summary reads: an edit of one body then solves the whole program again.
   **Rejected:** cycles that the questions find while they compute. An answer from such a circle has no record, so each edit that can reach it
   computes it again.
-- **Cost:** one more question for each function, for its calls. `ASK_CYCLES` reads one answer for each method, and the questions look through the
-  reads of a computation at each new read, so one computation of the cycles takes the square of the count of the methods in small steps: 650,000
-  for the compiler. A program of 100,000 methods needs the methods in groups, each with the cycles inside it, and a question for the cycles
-  between the groups. `ASK_CYCLE` and each answer above it stay as they are then. A summary that reads other summaries is exact only as far as
-  the calls of `ASK_CALLS` hold each call of the local facts.
+- **The groups: a proposal.** Without them, `ASK_CYCLES` reads one answer for each method. Its record and each comparison of it then have the size of
+  the program: with 10,000 functions, an edit that changes a call paid 45 million instructions for the write and the read of this record. With the
+  groups, `ASK_CYCLES` reads at most 256 answers, and an edit reads the calls of one group. **Rejected:** a question of a group that reads the bodies of its methods. It needs no
+  question for the calls of a method, but each edit of a body then reads all bodies of the group.
+- **Cost:** two more questions for each function: its calls and its cycle. An edit that changes a call computes all cycles from the texts of the
+  groups. With 10,000 functions, an edit that no test reaches and that changes a call costs 34.5 million instructions, and a profile shows about
+  20 million of them in the cycles. The search for the cycles reads the calls of the whole program, so its cost grows with the program: a program of 100,000 methods
+  needs the cycles inside each group, and a question for the cycles between the groups. `ASK_CYCLE` and each answer above it stay as they are
+  then. A summary that reads other summaries is exact only as far as the calls of `ASK_CALLS` hold each call of the local facts.
 - **Shown by:** "the cycles of calls are data, and a summary reads the summaries of the methods that its method calls" in
   [QuestionTest.jl](../../test/QuestionTest.jl), with a method that calls itself, a cycle through a method of default values, and three edits that
   make a cycle, change a method outside of it and end it. [fact-costs.jl](../../probe/fact-costs.jl) compares the summary of each method of the
-  compiler and each cycle with a solution of its own from the local facts: no difference. "a check by another compiler keeps the list of all
-  methods of the program" in [NewServerTest.jl](../../test/NewServerTest.jl) has the list after such a check and an edit.
+  compiler and each cycle with a solution of its own from the local facts: no difference. "a check by another compiler keeps the
+  methods of the groups of the program" in [NewServerTest.jl](../../test/NewServerTest.jl) has the methods after such a check and an edit. "an edit
+  changes only the groups of the methods that came or went" and "a group has the calls of each of its methods" show the groups.
 
 ## 119. A computation names each answer that it needs, when the names do not come from the answers
 
