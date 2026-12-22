@@ -24,7 +24,7 @@ reject a Julia program, but a Julia program that it accepts gives the result tha
   numbers that `objectid` gives ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)), and the bits of a
   `NaN` ([decision 58](#58-a-float-has-the-bits-that-it-has-in-julia)). A struct whose inner method does not call `new` keeps its default constructor
   ([decision 110](#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). A program can also stop with a message where Julia goes on: at a use of the result of a method
-  without a `return`, and at a call for which only Julia finds a winner. A difference that is not in this list is a fault.
+  without a `return`, at a call for which only Julia finds a winner, and at the two places of a dictionary that decision 52 names. A difference that is not in this list is a fault.
 - **Later:** when the editor runs in Giulia, the owner decides whether this rule stays ([the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md)).
 
 ## 2. The program is in a database
@@ -774,6 +774,10 @@ stayed, and the agent writes an expression for the rest ([its plan](../../plan/p
 
 **Planned** in the same plan. **The owner.** `Dict`, `IdDict` and `Set` give their entries in the order in which the program put them in. A new value for a key keeps the place of
 the key. `==` ignores the order.
+
+**Two rules of the owner, 2026-12-22.** A loop can remove entries from its dictionary, and after a new key its next step throws an exception. A struct with its own `==` and without its own
+`hash` can not be a key. In both cases Julia goes on, and the result can be wrong. The design is in
+[section 18 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#18-the-design-of-step-4).
 
 - **Why:** the order of Julia comes from the hash. For keys that are objects, it differs from process to process, so the result of a test can differ too.
 - **Rejected:** the order of Julia for texts and numbers. Giulia must then copy the hash and the growth of its tables exactly.
