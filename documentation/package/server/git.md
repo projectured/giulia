@@ -4,7 +4,7 @@
 
 The store keeps no history, and it is no place to share work between machines. Git does both
 ([decision 70](../../design/architecture-decisions.md#70-git-has-the-program-as-text-with-the-numbers)). This document says which files a program
-has in git, and how a program comes back from them.
+has in git, how a program comes back from them, and how a git branch follows a branch of the store.
 
 ## From the store into git
 
@@ -65,6 +65,77 @@ git add -A && git commit
 - **A commit whose files do not fit to `hash`** has no program, because somebody changed them by hand. The answer lists it under `skipped`, and the commits behind it are still good.
   When the command asks for this commit, it is refused.
 
+## A git branch that follows
+
+A branch of the store can have the setting `git`. Then the server makes a commit in a git branch for each move of the branch
+([decision 156](../../design/architecture-decisions.md#156-a-git-branch-follows-a-branch-of-the-store)). A move is an edit, a merge, a `load`, or an edit by an instance.
+
+```
+$ git init --bare /srv/shop.git
+$ giulia branch-settings main git=/srv/shop.git:main:program
+{"branch": "main", "program": 12, "settings": {"git": "/srv/shop.git:main:program"}, "commit": "5b8e…"}
+$ giulia set main --from 12 --message "round prices up, as the tax law says" < price.gl
+{"program": 13, …, "commit": "c30f…", …}
+$ git -C /srv/shop.git log -1 --format=%B
+round prices up, as the tax law says
+
+changed: compute_price(Int), test_compute_price()
+```
+
+- **The value is `<repository>:<branch>:<folder>`.** An empty folder is the whole repository. The server finds the whole path of the repository, and the value keeps it.
+- **The commit has the files of `giulia save`** in this folder. The other files of the repository stay as they are.
+- **The first commit** has the whole program. When the git branch has a program already, the branch of the store must have all its edits. Otherwise the setting is
+  refused.
+- **The text of a commit** starts with the text of `--message`. Without one, the first line says the command and the definitions, such as `set: wrap(Int)`. Below it are the
+  source of a merge and the names of the definitions that the move changed or removed.
+- **The author** is the person in the settings of git, as `git var GIT_AUTHOR_IDENT` says. The committer is `Giulia`.
+- **Each commit has a row in `commits`.** So `giulia load` of a commit gives the program that the branch had.
+- **A folder with files can not have the branch open.** The commit changes no file there, so git would show each file as changed.
+- **The store pushes nothing.** A hook of git, such as `reference-transaction`, can send the commits to another place.
+
+### A move and its commit
+
+One request at a time moves a branch that has the setting. A branch without the setting has no lock and no cost.
+
+| Step | What the request does |
+| --- | --- |
+| 1 | takes the lock of the branch, which is a file in the folder `moves`, reads the newest state of the store, and makes the edit in it |
+| 2 | moves the branch, and adds an entry to the table `waiting_commits`, in one transaction |
+| 3 | reads the newest commit of the git branch, and writes it into the entries. The log of the store then goes to the disk. |
+| 4 | gives `git fast-import` one text with the commits of all entries, at most 50. Git then moves its branch one time, so it has all these commits or none. |
+| 5 | writes the folder of the git branch to the disk, deletes the entries, and adds the commits to `commits`, in one transaction |
+| 6 | gives the lock free, runs the tests, and answers |
+
+- **A process can end at each place.** The entry stays until git has the commit. The next move goes on with the list, and so does the next start of the server.
+- **No commit comes two times.** Step 3 wrote the commit from which the try started. The next try looks at the commits behind this one. A commit with the author, the time and the text of
+  the entry is the one of this entry, also when another writer has a commit on top of it.
+- **A text for git that ends too early makes no commit.** It starts with `feature done`, so git waits for the line `done`.
+- **The end of the server does not end git.** Git reads its text to the end, and leaves no lock file.
+- **A loss of power loses no commit.** Git runs with `core.fsync=all`, and the steps 3 and 5 write the rest to the disk.
+
+### When the commits wait
+
+A fault of git refuses no move. The branch moves, its entry waits, and the answer says why:
+
+```
+{"program": 14, …, "waiting_commits": {"count": 1, "reason": "git finds the lock /srv/shop.git/refs/heads/main.lock; …"}, …}
+```
+
+`giulia branches` has the same field. The next move, the next start of the server, and the command `branch-settings` with the same value try again.
+
+| Why the commits wait | What an agent or a person does |
+| --- | --- |
+| Another writer changed files of the program. | `giulia load <folder> <new branch> <commit>`, and then `giulia merge <new branch> main` |
+| A lock file of git is there. | The server deletes a lock file that is older than the last start of the computer, on a disk of this computer. A person must delete each other one, when no git runs. |
+| A folder has the branch open. | `git switch` to another branch in this folder |
+| Git gives another fault, or its command is not there. | The reason has the message of git. |
+
+- **A commit of another writer that changed only other files** stops nothing. The next commit goes on from it.
+- **A change of another writer comes into git with a merge commit.** The commits that waited before the merge in the store go on from the last commit of the store. The commit of the merge has the
+  other commit as its second parent. So git has the work of both, and no commit takes the work of the other writer back.
+- **`collect` keeps each program that waits,** by a row in the table `kept`.
+- **`giulia delete-branch` is refused while commits wait.** The empty setting `git=` takes the setting away, and the answer has the number of these commits as `dropped_commits`.
+
 ## The files
 
 | File | What it does |
@@ -73,13 +144,21 @@ git add -A && git commit
 | [Load.gl](../../../compiler/Load.gl) | the way back from the files of one program to its things |
 | [Save.jl](../../../src/Save.jl), [SaveAnswer.gl](../../../server/SaveAnswer.gl) | `save` in each server: the files in the folder, and the refusals |
 | [Git.jl](../../../src/Git.jl), [Load.jl](../../../src/Load.jl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | `load` in each server: the commits and the files through the command `git`, and a program for each commit |
+| [BranchMove.gl](../../../server/BranchMove.gl) | the lock of a branch, the list of the commits that wait, and the text of a commit |
+| [GitBranch.gl](../../../server/GitBranch.gl) | the commits of the list in git, and the reasons why they wait |
+| [BranchSetting.gl](../../../server/BranchSetting.gl) | `branch-settings` and `branches` |
+| [Sha1.gl](../../../server/Sha1.gl) | the number that git gives to a file, so the server knows which files differ |
 
-The tests are [SaveTest.jl](../../../test/SaveTest.jl) and [LoadTest.jl](../../../test/LoadTest.jl), and the random comparisons `loads` and
-`exchange` ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
+The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../test/LoadTest.jl) and [GitBranchTest.jl](../../../test/GitBranchTest.jl), and the random comparisons
+`loads`, `exchange` and `git-moves` ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
 ## Limits of today
 
 - A merge with conflicts names no program. When another agent changes one of the two branches before the decision comes, the decision is about
   the newer programs.
 - A thing that comes back without its number is another thing. The definitions that used the old one keep their error until `giulia bind`.
-- The system needs the commands `git` and `sh` for `load`.
+- The system needs the commands `git` and `sh` for `load`, and `git` for a git branch that follows.
+- A git branch that follows makes the store larger: `collect` keeps each program that git has, so it keeps each move.
+- The moves of a branch wait while git makes the commits of a long list, and also while a hook of git does not end.
+- When somebody kills git in the middle, git can leave a file `fast_import_crash_<number>` in the repository. Nobody deletes it.
+- The files `numbers` and `hash` change in many commits, so a person who reads a commit sees them beside the definitions.

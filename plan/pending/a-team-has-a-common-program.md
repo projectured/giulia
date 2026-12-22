@@ -586,11 +586,19 @@ The commits wait until the store knows the version of this commit, and the branc
 - **`giulia branches`** gives each branch with its version, its settings, the number of its tests that do not pass, the number of its tests without a kept result, its newest commit, and the commits that wait. It runs
   no test.
 - **`giulia delete-branch`** is refused while commits wait.
+- **The server in Julia** refuses `branches`, `branch-settings` and `--message`, as it refuses each other new command.
 - **The author** is what `git var GIT_AUTHOR_IDENT` says in the repository. Without a name in the settings of git, the store is the author too. The store has the name `Giulia`.
 - **A server that starts** goes on with the lists of all branches, in a process of its own.
 
-### 10.6 The parts of the step
+### 10.6 What the work found
 
-- [ ] **Part 1:** the tables, the settings, the lock, the list, the commits, `--message`, and the answers.
-- [ ] **Part 2:** `giulia branches`, the start of a server, and `delete-branch`.
+- **A git that somebody kills can leave two lock files,** `refs/heads/main.lock` and `HEAD.lock`. The reason names both.
+- **Git names a repository without files as the folder of its first branch.** The server compares this folder with the repository, so it does not refuse such a branch.
+- **`git fast-import` runs without the signal that ends each other process of a request.** A kill of the server at a random time then leaves no lock file. Only a kill of git itself does.
+- **`collect` can delete the program from which an agent edits,** because the branch moved. The edit is then refused. This is not new, but the random comparison meets it often.
+
+### 10.7 The parts of the step
+
+- [x] **Part 1:** the tables, the settings, the lock, the list, the commits, `--message`, and the answers.
+- [x] **Part 2:** `giulia branches`, the start of a server, and `delete-branch`.
 - [ ] **Part 3:** the tests, the random comparison with kills, the measure of the time, the documents and the decision.

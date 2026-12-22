@@ -1156,9 +1156,11 @@ end
             end
         end
         with_server() do server
-            for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")))
+            for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")),
+                                      ("--message", ("merge", "main", "main", "--message", "x")))
                 @test chomp(ask_server(server, command...).text) == "{\"error\": \"only the server in the language takes $option\"}"
             end
+            @test chomp(ask_server(server, "branches").text) == "{\"error\": \"only the server in the language has branches\"}"
         end
     end
 

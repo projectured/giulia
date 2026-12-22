@@ -78,6 +78,11 @@ const USAGE = """
                                                 group, and the files `numbers` and `hash`
       giulia load <folder> <branch> [<commit>]  let a branch have the program of a commit of git, which is HEAD when the
                                                 command names none; the folder is the one that `save` wrote into
+      giulia branches                           give the state of each branch: its program, its settings, the kept results
+                                                of its tests, and the commits that wait for git
+      giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]
+                                                show the settings of a branch, or let a git branch follow it: each move of
+                                                the branch then gives one commit; `git=` takes the setting away
       giulia collect                            delete each old definition, code and result that no branch and no
                                                 program that runs needs
       giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,
@@ -89,6 +94,7 @@ const USAGE = """
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
     definition, nothing changes, and the answer has the texts of both under "conflicts".
     The answers of set, delete, bind and merge also have the results of the tests.
+    With --message <text>, a command that moves a branch gives the text of the commit in the git branch that follows it.
     With --safety <level>, test, explain, run, start and build run at a safety level: 2 checks each condition of a
     method, 1 each one with the level 1, and 0 none. The level is 2 without it. A build below 2 runs the tests first.
     <thing> is a name, such as wrap, 'wrap(Int)' or State.speed. When more than one thing has the name, the answer
@@ -126,6 +132,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language takes --only"))
     command == "test" && "--again" in parameters &&
         throw(RequestException("only the server in the language takes --again"))
+    command in ("set", "rename", "delete", "move", "bind", "merge", "load") && "--message" in parameters &&
+        throw(RequestException("only the server in the language takes --message"))
     if command == "branch" && length(parameters) == 2
         return answer_branch!(server, parameters...)
     elseif command == "delete-branch" && length(parameters) == 1
@@ -164,6 +172,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language builds an executable"))
     elseif command in ("start", "evaluate", "copy-instance", "update", "forget", "stop", "instances")
         throw(RequestException("only the server in the language has instances"))
+    elseif command in ("branches", "branch-settings")
+        throw(RequestException("only the server in the language has $command"))
     end
     return Answer(false, USAGE)
 end

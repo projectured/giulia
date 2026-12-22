@@ -3090,6 +3090,28 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
 
+## 156. A git branch follows a branch of the store
+
+**Built in [server/GitBranch.gl](../../server/GitBranch.gl). That the common program is a branch, and that git follows it: the owner, with the approval of
+[the plan](../../plan/pending/a-team-has-a-common-program.md), 2026-12-22. All that follows here: choices of the assistant.** A branch can have the setting `git`. Then each move
+of the branch gives one commit, with the files of `giulia save` and the text of `--message` ([git.md](../package/server/git.md#a-git-branch-that-follows)).
+
+- **Why:** a person reads the newest program and its history on a web page of git, and no agent must think of a `save` and a commit.
+- **A list in the store has each commit until git has it.** The entry comes in the transaction that moves the branch, so a crash loses none. The entry has the text, the time and the
+  author, so a later try finds the commit that an earlier try made, and makes none two times.
+- **A fault of git refuses no move.** The commits wait, and the answer and `giulia branches` say why. **Rejected:** a move that is refused when git fails. Then a full disk or a lock file of another
+  git stops all agents.
+- **One request at a time moves such a branch,** from the read of the newest program to the commit. So the list and git have the order of the moves. A branch without the setting takes no
+  lock.
+- **`git fast-import` writes the commits,** and no folder has the files. A commit after an edit of one definition writes three files or less, for each size of the program.
+- **Each commit of another writer that changed a file of the program must come into the store first,** also when its text did not change the program. The store can not know what the
+  files mean before a `load`. **Rejected:** a commit that goes on without them, because it takes the work of a person back, and nobody sees it.
+- **The change of another writer comes back into git as a merge commit.** The commits that waited keep the parent that they had. **Rejected:** these commits on top of the other one. Each of them
+  has the files of a program without the change, so each of them would take it back until the merge.
+- **Git ends its work when the server ends.** Each other process of a request ends with the server, but a kill of git leaves a lock file, and a person must delete it.
+- **Cost:** the store keeps each program that git has. The tests of the moves that wait run later, because git comes before them.
+- **Shown by:** [GitBranchTest.jl](../../test/GitBranchTest.jl), and the kind `git-moves` of [run-comparisons.jl](../../test/run-comparisons.jl).
+
 ## Open decisions
 
 | Question | Used now |

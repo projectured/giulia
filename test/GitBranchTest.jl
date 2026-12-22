@@ -1,6 +1,6 @@
 # A git branch that follows a branch of the store: a commit for each move, the commits of other writers, and faults of git and of the server.
 
-load_helpers("GitBranchUse")
+load_helpers("GitBranchComparison", "GitBranchUse")
 
 const SETTING = "program"
 
@@ -163,6 +163,12 @@ end
                 @test read_commit_files(followed, "main") == read_saved_files(send, "main")
             end
         end
+    end
+
+    # A small round. The comparison `git-moves` of `run-comparisons.jl` does the large rounds, with new seeds.
+    @testset "random moves, other writers and kills" begin
+        counts = compare_followed_moves(MersenneTwister(14), 15)
+        @test counts[:commits] > 5
     end
 
     @testset "the settings" begin

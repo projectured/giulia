@@ -67,7 +67,10 @@ end
 
 read_tip(followed) = git(followed.repository, "rev-parse", "refs/heads/main")
 
-"The program of each commit that the store made, from the first one on, and the text of each one. A commit with two programs, or with none, is a fault."
+"""
+The program of each commit that the store made, from the first one on, and the text of each one. A commit with two programs, or with none, is a fault. So is a commit
+outside of the line of the first parents, because the store then made its entry again.
+"""
 function read_history(followed)
     commits = split(git(followed.repository, "log", "--first-parent", "--reverse", "--format=%H%x00%an <%ae>%x00%cn%x00%B%x01", "main"), '\x01'; keepempty = false)
     history = NamedTuple{(:commit, :program, :author, :message),Tuple{String,Int,String,String}}[]
@@ -77,7 +80,15 @@ function read_history(followed)
         rows = run_store_query(followed.folder, "SELECT program FROM commits WHERE id = ?", String(id))
         push!(history, (; commit = id, program = only(only(rows)), author, message))
     end
+    made_count = count(==("Giulia"), eachsplit(git(followed.repository, "log", "--format=%cn", "main"), '\n'))
+    made_count == length(history) || error("the store made $made_count commits, and $(length(history)) of them are the history of the branch")
     return history
+end
+
+"Whether an answer says that a commit of another writer stops the commits, although the store made this commit."
+function has_wrong_reason(followed, answer)
+    found = match(r"has the commit (\w+) of another writer", answer)
+    return found !== nothing && git(followed.repository, "log", "-1", "--format=%cn", found[1]) == "Giulia"
 end
 
 "The number of the program in an answer, and its commit, or `nothing`."
