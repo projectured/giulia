@@ -4,6 +4,7 @@
 const SAFETY_OPTION = "--safety"
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
+const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
 
 # Answer one request. A request that fails changes nothing.
 function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)::Answer
@@ -40,6 +41,8 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
     elseif command == "test" && count == 1
         return answer_tests(store, holder, parameters[1], level)
+    elseif command == "test" && has_text(parameters, AGAIN_OPTION) && parameters[1] != AGAIN_OPTION
+        return answer_tests_again(store, holder, parameters[1], remove_text(get_texts_behind(parameters, 1), AGAIN_OPTION), level)
     elseif (command == "uses" || command == "list" || command == "compare") && count >= 1
         query = read_query_parameters(get_texts_behind(parameters, 1))
         references = length(query.references)
@@ -161,7 +164,6 @@ function remove_text(texts::Vector{String}, removed::String)
     return others
 end
 
-# The texts of a list that come after the first `count` ones.
 # Whether the parameters behind the two names of `exchange-instances` are its options, each at most one time. An option is the third parameter, or the fifth one.
 function has_exchange_options(parameters::Vector{String})
     for index in 2:div(length(parameters), 2)
@@ -182,6 +184,7 @@ function get_option(parameters::Vector{String}, option::String)
     return ""
 end
 
+# The texts of a list that come after the first `count` ones.
 function get_texts_behind(texts::Vector{String}, count::Int)
     others = String[]
     for index in (count + 1):length(texts)

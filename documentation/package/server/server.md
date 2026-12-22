@@ -6,9 +6,8 @@ The folder [server/](../../../server/) holds a server that is a program of the l
 names, in `compiler/` and `server/`. It needs no Julia. This document says which processes it has, how a request goes through them, and what
 each file does.
 
-The agents still use the server of the Julia package ([julia-package.md](../julia/julia-package.md)). The server in the language answers each
-command, and the proof of its store holds. It does not hold each limit of the measures yet, so the change of the default waits
-([delivery-roadmap.md](../../requirement/delivery-roadmap.md)).
+This is the server that agents use. The Julia package has a second one, which serves only the tests and the comparisons
+([julia-package.md](../julia/julia-package.md)).
 
 ## The processes
 
@@ -42,6 +41,18 @@ Each request that is no read of a holder has a process of its own
 ([decision 77](../../design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)). So a fault in a request,
 or a request without an end, stops nothing else. When a read in a holder has a fault or its agent leaves, only this branch gets a new holder. The server sends the reason of the fault to the agent, also for a `SIGKILL` of the system. When
 an agent does not wait for its answer, the server ends the process.
+
+A process can end at each place of its work
+([decision 137](../../design/architecture-decisions.md#137-a-process-of-a-holder-can-end-at-each-place)):
+
+- **The agent gets one answer.** The process can have sent a part of its answer before its end, or all of it. So the server sends a zero byte before the fault, and
+  the command `giulia` takes only the fault.
+- **An answer has an end.** The last byte of each answer is a line end. The server does not wait for an agent, so an agent that takes no bytes can lose the
+  fault. The command then ends with `the server gave only a part of the answer` and the exit code 100.
+- **An edit is in the store as a whole, or not at all.** The process writes it in one transaction before it sends its answer. So an edit can be in the store
+  although its agent got a fault, and `show` tells which program the branch has.
+- **One process at most does a request.** A holder writes a mark into the file of the fault before it makes the copy for a request, and it tells the server the number of the
+  copy after it. When the holder ends between the two, the server gives the agent the fault, and the copy ends its work without a watch.
 
 ## The server is a loop
 
@@ -108,7 +119,9 @@ this program, and reads from the store only what the holder does not have.
   functions. The blocks go into the code file behind the last one ([Code.gl](../../../server/Code.gl), [Llvm.gl](../../../server/Llvm.gl),
   [CodeBlock.gl](../../../server/CodeBlock.gl)).
 - **The tests.** A copy of the request runs the tests with `giulia run-tests`, so a fault in the run ends only the copy, and the answer of the edit
-  says why under `tests`. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran.
+  says why under `tests`. A result of a test that passed or failed holds for the answers `ASK_CODE` of the functions that ran. With `--again`, the copy runs
+  also the tests with a kept result. It reads the old outcome of each one before the run. Then one transaction deletes each old result that holds in the program and
+  writes the new ones ([TestRun.gl](../../../server/TestRun.gl)).
 
 ## The commands that need more than one request
 
@@ -208,11 +221,11 @@ last process that closes the store brings the log into the database.
 | Test | What it checks |
 | --- | --- |
 | [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the facts of a method with their causes, the faults of each kind of process, and the files of a store |
-| [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders |
+| [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders, the end of a holder at each place, and an answer that the command gets in parts |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the seed; the start of a clone; a clone whose server has an error |
 
-The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
+The random comparison `kills` ends the processes of a holder at each place. The random comparisons `servers`, `store` and `exchange` compare this server with the server in Julia
 ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
 ## Limits of today

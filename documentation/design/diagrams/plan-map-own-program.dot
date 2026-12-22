@@ -1,4 +1,4 @@
-// The steps of the compiler, the holder, the system without Julia and the tools.
+// The steps of the compiler, the system without Julia and the tools.
 digraph plan_map_own_program {
   rankdir=TB;
   graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
@@ -7,40 +7,26 @@ digraph plan_map_own_program {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
-  K5 [label="Compiler\nsteps 1 to 5, and\nparts 1 to 6 of step 6", group=K];
-  H4 [label="Holder\nsteps 1 to 4", group=H];
+  K6 [label="Compiler\nsteps 1 to 6", group=K];
   N3 [label="No Julia\nsteps 1 to 3", group=N];
   T6 [label="Tools of an agent\nsteps 1 to 6, and\nparts 1 to 3 of step 7", group=T];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  H5 [label="Holder 5 · proof\n(in work)", group=H];
-  K6 [label="Compiler 6 · the server\nof the agents\n(in work)", group=K];
-
-  // waits for a decision of the owner
-  node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  T7 [label="Tools 7 · the comparison\nwith agents\n(the 100 runs wait\nfor the owner)", group=T];
+  T7 [label="Tools 7 · the comparison\nwith agents\n(the 100 runs start\ntoday at 20:00)", group=T];
+  N4 [label="No Julia 4 · tests of\nthe compiler\n(in work)", group=N];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  N4 [label="No Julia 4 · tests of\nthe compiler", group=N];
   N5 [label="No Julia 5 · tests of\nthe server", group=N];
   N6 [label="No Julia 6 · proof\n(end of stage 1)", group=N];
   K7 [label="Compiler 7 · its own cycle", group=K];
   K8 [label="Compiler 8 · proof\n(end of stage 2)", group=K];
 
-  // a step that another picture shows
-  node [style="filled", fillcolor="#ffffff", color="#bbbbbb", fontcolor="#666666"];
-  B3 [label="B3 · closures"];
-  C4 [label="C4 · scoped values,\ndictionaries"];
-
   // a step -> a step that needs it
-  K5 -> K6 -> K7 -> K8;
-  H4 -> H5;
+  K6 -> K7 -> K8;
   N3 -> N4 -> N5 -> N6;
   T6 -> T7;
-  B3 -> N4;
-  C4 -> N4;
   K6 -> N4;
   N6 -> K7;
   T7 -> K7;

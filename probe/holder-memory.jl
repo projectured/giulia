@@ -1,4 +1,4 @@
-# The memory of the holders for step 4 of plan/pending/a-holder-keeps-the-program-of-a-branch.md: of a new holder, after 100 edits, after 1,000 reads, and of a
+# The memory of the holders for step 4 of plan/done/a-holder-keeps-the-program-of-a-branch.md: of a new holder, after 100 edits, after 1,000 reads, and of a
 # second branch; and the time of the first request of a new holder. The program has 10,000 functions. The server must be built first.
 #
 #   julia --project probe/holder-memory.jl [<folder of the build>]

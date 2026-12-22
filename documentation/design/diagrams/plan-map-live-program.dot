@@ -36,7 +36,7 @@ digraph plan_map_live_program {
   B3 [label="B3 · closures"];
   B4 [label="B4 · type parameters"];
   C3 [label="C3 · exceptions"];
-  C4 [label="C4 · scoped values,\ndictionaries"];
+  C4 [label="C4 · scoped values"];
   C5 [label="C5 · check before\nan update"];
   K6 [label="Compiler 6 · the server\nof the agents"];
   P6 [label="Port 6 · the switch"];
