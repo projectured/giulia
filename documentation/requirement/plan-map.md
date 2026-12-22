@@ -3,20 +3,21 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows which step of a plan needs which other step, which steps are in work, and which steps can start now. It has the state of
-2026-12-22, 10:36. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+2026-12-22, 10:51. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 19 open plans in [plan/pending/](../../plan/pending/) have 120 steps: 33 are done and on `main`, and 87 are open. The port of the editor is a
+The 20 open plans in [plan/pending/](../../plan/pending/) have 126 steps: 33 are done and on `main`, and 93 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## What can start now
 
-Nobody works on these five steps, and they wait for no other step:
+Nobody works on these six steps, and they wait for no other step:
 
 | Step | Plan |
 | --- | --- |
 | the probe of the update: the time and the memory of the conversion of old values, and 50 real changes of structs | [a live program takes a changed struct](../../plan/pending/a-live-program-takes-a-changed-struct.md), step 1 |
 | the probe of a live copy: a copy that lives for hours, its files and connections, and a window in a copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md), step 1 |
 | the probe of the copy between stores: the name of a version, and two stores that merge the same two versions | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md), step 1 |
+| the probe of the small merge: the origin of each definition, and what a definition needs from its program | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 1 |
 | the converter, which puts the Julia program of the editor into a store | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
 | the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint` | [a program opens a window](../../plan/pending/a-program-opens-a-window.md), step 2 |
 
@@ -91,11 +92,12 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 ## Two stores
 
-![The copy between two stores, and stages 8 to 10 of the roadmap](../design/diagrams/plan-map-two-stores.svg)
+![The copy between two stores, the small merge, and stages 8 and 10 of the roadmap](../design/diagrams/plan-map-two-stores.svg)
 
 | Name | Plan |
 | --- | --- |
 | Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
+| Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md) |
 
 ## Facts, measures and tests
 
