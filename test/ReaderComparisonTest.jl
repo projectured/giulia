@@ -13,6 +13,8 @@ load_helpers("LanguageComparison", "LanguageText")
     # Julia takes `return 1 else` in one line, and no `break else`.
     jumps = ["function f(a::Bool)\n while a\n  if a\n   $jump else a = a\n  end\n end\nend" for jump in ("break", "continue", "break;", "return", "a = a", "break\n")]
     @test [compare_readers([text]).accepted for text in jumps] == [0, 0, 1, 1, 1, 1]
+    # A number directly before `true` is a product, and not a condition with a statement after it.
+    @test compare_readers(["function f(a::Int)\n if a == $value || f(a)\n end\nend" for value in ("0true", "0 true", "0;true")]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
     result = compare_readers(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 400
