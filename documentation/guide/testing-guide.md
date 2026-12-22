@@ -103,6 +103,8 @@ the same time, each with a third of them (`runtests.jl --part 1/3`). The limit o
 | by hand, with `gh workflow run tests.yml` | the check of the documents, and all test files |
 
 So a green commit always means that its code passed all tests.
+The last job of each run has the name `green`, and it passes when all others passed. GitHub refuses a push to `main` when its newest commit does not have this check.
+So each change lands with [land.sh](../../.github/land.sh), also one that changes only documents.
 
 After a push to `main`:
 

@@ -27,6 +27,7 @@ digraph plan_map_language {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  C4S [label="C4 · scoped values\n(in work)", group=C];
   PR2 [label="Print 2 · texts\nwith values\n(in work)", group=PR];
   H1 [label="First item 1 ·\npopfirst!\n(in work)"];
   A5 [label="A5 · library: arrays,\nfunctions, order\n(first half done)", group=A];
@@ -40,7 +41,6 @@ digraph plan_map_language {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  C4S [label="C4 · scoped values\n(can start now)", group=C];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
