@@ -160,20 +160,21 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
     bytes = UInt8[]
     for index in 1:length(slots)
         slot = slots[index]
+        method = get_positional_slot(names, slot)
         tree = find_method_tree(program, slot)
         if tree.kind == NODE_FUNCTION && has_active_declaration(program, slot, tree)
-            definition = show_definition(bound, find_slot_thing(bound, slot))
-            reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, slot), FACT_NO_OUTSIDE_EFFECT, ""))
+            definition = show_definition(bound, find_slot_thing(bound, method))
+            reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), FACT_NO_OUTSIDE_EFFECT, ""))
             for word in [FAULT_DECLARES, slot_numbers[index] + FACT_NO_OUTSIDE_EFFECT * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
                 append_word!(bytes, word)
             end
             append_text!(bytes, reason)
         end
         if tree.kind == NODE_FUNCTION && has_active_writes_declaration(program, tree)
-            definition = show_definition(bound, find_slot_thing(bound, slot))
+            definition = show_definition(bound, find_slot_thing(bound, method))
             for argument in 0:length(tree.children[1].children)
                 place = FACT_READS_ONLY + DECLARATION_ARGUMENT_UNIT * argument
-                reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, slot), place, ""))
+                reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), place, ""))
                 for word in [FAULT_DECLARES, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
                     append_word!(bytes, word)
                 end
@@ -186,10 +187,10 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
             first_loop = 0
         end
         for loop in first_loop:length(list_checked_loops(program, tree))
-            definition = show_definition(bound, find_slot_thing(bound, slot))
+            definition = show_definition(bound, find_slot_thing(bound, method))
             for kind in [MEASURE_NEGATIVE, MEASURE_NOT_SMALLER]
                 place = get_measure_place(loop, kind)
-                reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, slot), place, ""))
+                reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), place, ""))
                 for word in [FAULT_DECLARES, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
                     append_word!(bytes, word)
                 end
@@ -197,7 +198,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
             end
         end
         if tree.kind == NODE_FUNCTION && length(tree.children[3].children) > 0 && is_condition(tree.children[3].children[1])
-            definition = show_definition(bound, find_slot_thing(bound, slot))
+            definition = show_definition(bound, find_slot_thing(bound, method))
             requires_count = 0
             provides_count = 0
             body = tree.children[3]
@@ -215,7 +216,7 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
                     count = provides_count
                 end
                 if get_condition_level(statement) <= level
-                    reason = show_names(bound, describe_broken_condition(program, definition, get_text(names, slot), kind, count, ""))
+                    reason = show_names(bound, describe_broken_condition(program, definition, get_text(names, method), kind, count, ""))
                     result = ""
                     if statement.name != 0
                         result = get_text(names, statement.name)
@@ -233,12 +234,18 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
     return bytes
 end
 
-# The tree of the method in a slot, or a `NODE_NONE` for a slot without a definition of its own.
+# The tree of the method whose text has the code of a slot, or a `NODE_NONE` for a slot whose code the compiler makes. The slot that names each
+# keyword of a method has the code of its body.
 function find_method_tree(program::Program, slot::Int)
-    if is_made_slot(program.names, slot) || ask(program, ASK_SOURCE, slot) == ""
+    names = program.names
+    if has_made_code(names, slot) || has_slot_start(names, slot, DEFAULT_SLOT_START)
         return make_node(NODE_NONE, 0, Node[])
     end
-    return ask_tree(program, slot)
+    definition = find_code_definition(program, slot)
+    if definition == 0
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    return ask_tree(program, definition)
 end
 
 function round_to_page(size::Int)

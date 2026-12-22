@@ -192,6 +192,16 @@ function find_slot_thing(bound::BoundProgram, slot::Int)
     return 0
 end
 
+# The thing whose text has the code of a slot, or 0 when the compiler makes the code. The slot that names each keyword of a method has the code of
+# its body.
+function find_code_thing(bound::BoundProgram, slot::Int)
+    definition = find_code_definition(bound.program, slot)
+    if definition == 0
+        return 0
+    end
+    return find_slot_thing(bound, definition)
+end
+
 # Whether the text of a group has a thing. The line of a function without a comment says nothing that its methods do not say.
 function has_shown_text(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
