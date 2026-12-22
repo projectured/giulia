@@ -25,6 +25,7 @@ const DAYS_TO_COMPARE = [Dates.Date(2026, 1, 1) + Dates.Day(7 * number) for numb
                        "    return join_texts([join_texts(lines, \"\\n\"), \"\\nTogether \", format_money(total)], \"\")\n",
                    "report.gl" => "" => "function count_late_orders(shop::Shop, today::Date)\n    return length(list_late_orders(shop, today))\nend\n"],
     ],
+    large = (areas = [AreaSettings(changes = 1:count) for count in 0:10:AREA_CHANGE_COUNT],),
     failing_tests = ["test_late_orders", "test_late_report"],
     solution = ["date.gl" => last(last(SHORT_FORM_OF_BEFORE)) => first(last(SHORT_FORM_OF_BEFORE))],
     wrong_solutions = [

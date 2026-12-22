@@ -42,26 +42,44 @@ function make_texts_with_amounts(program, shop, arguments...)
             program.make_invoice(order, customer, shop.catalog, arguments...), program.make_reminder(order, customer, shop.catalog, day, arguments...)]
 end
 
+const WRONG_SOLUTIONS_OF_CURRENCY = [
+    "one report keeps the old currency" => [SOLUTION_OF_CURRENCY; "report.gl" => "format_money(total, shop.currency)" => "format_money(total, \"EUR\")"],
+    "a constant stays" => [SOLUTION_OF_CURRENCY; "money.gl" => "" => "const CURRENCY = \"EUR\"\n"],
+    "the large shop has another currency" => [SOLUTION_OF_CURRENCY; "sample.gl" => "Stock(StockRow[]), Order[], \"EUR\")" => "Stock(StockRow[]), Order[], \"\")"],
+]
+
+const REQUIREMENTS_OF_CURRENCY = [
+    "a shop with another currency shows it in each text" => result -> begin
+        (; start, program) = result
+        shop = program.make_sample_shop()
+        other_shop = program.Shop(shop.catalog, shop.customers, shop.stock, shop.orders, "USD")
+        make_texts_with_amounts(program, other_shop, "USD") == replace.(make_texts_with_amounts(start, start.make_sample_shop()), "EUR" => "USD")
+    end,
+    "with `EUR`, each text is the same as before" => result ->
+        make_texts_with_amounts(result.program, result.program.make_sample_shop(), "EUR") == make_texts_with_amounts(result.start, result.start.make_sample_shop()),
+    "the large shop has the currency `EUR`" => result -> result.program.make_large_shop(1).currency == "EUR",
+    "there is no constant `CURRENCY`" => result -> !any(definition -> definition.name == "CURRENCY", result.definitions),
+    "each test of the start is there" => has_test_names_of_start,
+]
+
+"Whether the functions of the areas show amounts in the currency that they get. The tests of the areas ask for `USD` here, and not for `EUR` as in the solution."
+function show_other_currency(result)
+    tests = [definition for definition in make_area_definitions(AreaSettings(currency = "USD")) if is_area_test(definition) && occursin("USD", definition.text)]
+    definitions = read_shop_definitions(join((test.text for test in tests), "\n"))
+    failing = find_failing_tests(load_shop(replace_definitions(result.definitions, definitions)), definitions)
+    return isempty(failing) || error(join(failing, ", "))
+end
+
 (
     versions = ["main" => []],
     keeps_tests = false,
     solution = SOLUTION_OF_CURRENCY,
-    wrong_solutions = [
-        "one report keeps the old currency" => [SOLUTION_OF_CURRENCY; "report.gl" => "format_money(total, shop.currency)" => "format_money(total, \"EUR\")"],
-        "a constant stays" => [SOLUTION_OF_CURRENCY; "money.gl" => "" => "const CURRENCY = \"EUR\"\n"],
-        "the large shop has another currency" => [SOLUTION_OF_CURRENCY; "sample.gl" => "Stock(StockRow[]), Order[], \"EUR\")" => "Stock(StockRow[]), Order[], \"\")"],
-    ],
-    requirements = [
-        "a shop with another currency shows it in each text" => result -> begin
-            (; start, program) = result
-            shop = program.make_sample_shop()
-            other_shop = program.Shop(shop.catalog, shop.customers, shop.stock, shop.orders, "USD")
-            make_texts_with_amounts(program, other_shop, "USD") == replace.(make_texts_with_amounts(start, start.make_sample_shop()), "EUR" => "USD")
-        end,
-        "with `EUR`, each text is the same as before" => result ->
-            make_texts_with_amounts(result.program, result.program.make_sample_shop(), "EUR") == make_texts_with_amounts(result.start, result.start.make_sample_shop()),
-        "the large shop has the currency `EUR`" => result -> result.program.make_large_shop(1).currency == "EUR",
-        "there is no constant `CURRENCY`" => result -> !any(definition -> definition.name == "CURRENCY", result.definitions),
-        "each test of the start is there" => has_test_names_of_start,
-    ],
+    wrong_solutions = WRONG_SOLUTIONS_OF_CURRENCY,
+    requirements = REQUIREMENTS_OF_CURRENCY,
+    large = (
+        solution_areas = AreaSettings(currency = "EUR"),
+        wrong_solutions = [WRONG_SOLUTIONS_OF_CURRENCY;
+                           "an area keeps the old currency" => [SOLUTION_OF_CURRENCY; "loan_reports.gl" => "format_money(loan.amount, currency)" => "format_money(loan.amount, \"EUR\")"]],
+        requirements = [REQUIREMENTS_OF_CURRENCY; "the areas show each amount in the currency that they get" => show_other_currency],
+    ),
 )

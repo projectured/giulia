@@ -14,16 +14,22 @@ struct AgentRun
     way::String
     number::Int
     folder::String                           # a new folder with `shop`, where the agent works, and `temporary`
+    prepared_folder::String                  # the folder of `prepare_task_stores`
 end
 
 get_run_name(run) = "$(run.task.name)-$(run.way)-$(run.number)"
 get_work_folder(run) = joinpath(run.folder, "shop")
 get_temporary_folder(run) = joinpath(run.folder, "temporary")
 
-read_way_text(name) = read(joinpath(AGENT_TASK_FOLDER, "ways", "$name.md"), String)
+"The text of a way of work, or the rules in `both`. A line that starts with the name of a program in braces is only for this one."
+function read_way_text(name, program)
+    marks = ["{$other}" for other in PROGRAM_NAMES if other != program]
+    lines = filter(line -> !any(mark -> startswith(line, mark), marks), readlines(joinpath(AGENT_TASK_FOLDER, "ways", "$name.md"); keep = true))
+    return replace(join(lines), "{$program}" => "")
+end
 
 "What the agent reads first: its way of work, the rules, and the task."
-make_prompt(run) = join([read_way_text(run.way), read_way_text("both"), run.task.text], "\n")
+make_prompt(run) = join([read_way_text(run.way, run.task.program), read_way_text("both", run.task.program), run.task.text], "\n")
 
 # The sandbox.
 
@@ -55,12 +61,60 @@ function write_sandbox_script(run)
     return path
 end
 
+# The stores with the programs of the start. To store the large program takes half a minute, and to copy its store less than 0.1 s.
+
+"The most seconds of an edit that stores a whole program."
+const STORE_LIMIT = 300
+
+"Make a store with programs, which are pairs of a branch and its files. With another store in `first_store`, a copy of it gets them."
+function make_store(folder, versions, first_store = nothing)
+    first_store === nothing ? mkdir(folder) : copy_store(first_store, folder)
+    server = start_new_server(folder)
+    try
+        branches = Set(["main"])
+        for (branch, files) in versions
+            branch in branches || check_answer(send_command(folder, "branch", branch, "main"))
+            push!(branches, branch)
+            answer = read_json_answer(send_command(folder, "set", branch, "--whole"; input = join_files(files), limit = STORE_LIMIT))
+            answer["code"] == 0 && isempty(answer["errors"]) || error("a program of the start has an error: $(get(answer, "errors", answer))")
+        end
+    finally
+        helpers = [process.id for process in list_process_tree(getpid(server))]
+        kill(server, Base.SIGKILL)
+        wait(server)
+        # A process of the server can still write into the store.
+        timedwait(() -> !any(id -> isdir("/proc/$id"), helpers), 10.0) == :ok || error("the server of $folder did not end")
+    end
+end
+
+"Copy the store of a server that ended, without the two files that belong to this server."
+function copy_store(store, folder)
+    mkdir(folder)
+    foreach(name -> cp(joinpath(store, name), joinpath(folder, name)), filter(name -> !(name in ("socket", "lock")), readdir(store)))
+end
+
+get_prepared_store(folder, task) = joinpath(folder, task.name)
+
+"""
+Make a store for each task, with the programs of its start. All tasks have the same program. Most of them start with it as it is, and their stores are copies
+of one that has it. A task that starts with another text gets a new store, because an old program in its history can tell more than the task does. A server
+needs 2.6 GB of memory for the large program, so at most `process_count` of them run at the same time.
+"""
+function prepare_task_stores(folder, tasks, process_count)
+    base, base_files = joinpath(folder, "base"), make_program_files(first(tasks).program)
+    has_base(task) = last(first(task.versions)) == base_files
+    new_stores = Any[(get_prepared_store(folder, task), task.versions) for task in tasks if !has_base(task)]
+    any(has_base, tasks) && push!(new_stores, (base, [("main", base_files)]))
+    asyncmap(((store, versions),) -> make_store(store, versions), new_stores; ntasks = process_count)
+    asyncmap(task -> make_store(get_prepared_store(folder, task), task.versions[2:end], base), filter(has_base, tasks); ntasks = process_count)
+end
+
 # The start of a run.
 
 "Make the folder of a run with the program of the start, and call `action` with the run. The server of a store ends after it. The folder goes away."
-function with_agent_run(action, task, way, number)
+function with_agent_run(action, task, way, number, prepared_folder)
     mktempdir(; prefix = "agent-task-") do folder
-        run = AgentRun(task, way, number, folder)
+        run = AgentRun(task, way, number, folder, prepared_folder)
         mkdir(get_work_folder(run))
         mkdir(get_temporary_folder(run))
         way == "tools" ? with_store(() -> action(run), run) : (write_repository(run); action(run))
@@ -71,21 +125,15 @@ get_store_folder(run) = joinpath(get_work_folder(run), "store")
 
 "Call a function with the server of a store that has the programs of the start. The code of the agent runs in processes of the server, so it has a sandbox too."
 function with_store(action, run)
-    mkdir(get_store_folder(run))
+    copy_store(get_prepared_store(run.prepared_folder, run.task), get_store_folder(run))
+    documents = joinpath(dirname(@__DIR__), "documentation")
+    cp(joinpath(documents, "guide", "command-reference.md"), joinpath(get_work_folder(run), "commands.md"))
+    cp(joinpath(documents, "package", "compiler", "language.md"), joinpath(get_work_folder(run), "language.md"))
     server = get_server_program()
     command = Cmd([make_sandbox_words(run, [dirname(server)]); "--chdir"; get_work_folder(run); server; "start"; get_store_folder(run)])
     process = open(pipeline(command; stderr))
     try
         startswith(readline(process), "The server is ready.") || error("the server did not start")
-        branches = Set(["main"])
-        for (branch, files) in run.task.versions
-            branch in branches || check_answer(send_command(get_store_folder(run), "branch", branch, "main"))
-            push!(branches, branch)
-            check_answer(send_command(get_store_folder(run), "set", branch, "--whole"; input = join_files(files)))
-        end
-        documents = joinpath(dirname(@__DIR__), "documentation")
-        cp(joinpath(documents, "guide", "command-reference.md"), joinpath(get_work_folder(run), "commands.md"))
-        cp(joinpath(documents, "package", "compiler", "language.md"), joinpath(get_work_folder(run), "language.md"))
         return action()
     finally
         kill(process, Base.SIGKILL)
@@ -132,7 +180,7 @@ function write_repository(run)
     run_git("config", "user.email", "agent@example.com")
     mkdir(joinpath(folder, "source"))
     write(joinpath(folder, "run-tests.jl"), RUN_TESTS)
-    write(joinpath(folder, "Shop.jl"), "# The shop. The order of the files is one that Julia can load.\n\n", ("include(\"$(get_source_name(file))\")\n" for file in SHOP_FILES)...)
+    write(joinpath(folder, "Shop.jl"), "# The shop. The order of the files is one that Julia can load.\n\n", ("include(\"$(get_source_name(file))\")\n" for (file, _) in last(first(run.task.versions)))...)
     branches = Set{String}()
     for (branch, files) in run.task.versions
         branch in branches ? run_git("checkout", "--quiet", branch) : isempty(branches) || run_git("checkout", "--quiet", "-b", branch, "main")
@@ -180,22 +228,26 @@ function make_agent_command(run, model, effort, variables = Pair{String,String}[
     return setenv(command, environment; dir = get_work_folder(run))
 end
 
-"The numbers of a run. A character counts one time when the agent sends it, and one time when it reads it. `error_count` counts the requests with an error."
+"""
+The numbers of a run. A character counts one time when the agent sends it, and one time when it reads it. `error_count` counts the requests with an error.
+`model_seconds` is the time in which the model answered.
+"""
 struct RunNumbers
     request_count::Int
     error_count::Int
     sent::Int
     read::Int
+    model_seconds::Float64
 end
 
 "Count what an agent did, from the lines that the agent program printed. Also say whether it came to its end."
 function count_run(prompt, output)
-    request_count, error_count, sent, read, has_ended = 0, 0, 0, length(prompt), false
+    request_count, error_count, sent, read, model_seconds, has_ended = 0, 0, 0, length(prompt), 0.0, false
     for line in eachline(IOBuffer(output))
         startswith(line, "{\"") || continue
         event = first(read_json_value(line))
         kind = get(event, "type", "")
-        kind == "result" && (has_ended = get(event, "is_error", true) === false)
+        kind == "result" && ((has_ended, model_seconds) = (get(event, "is_error", true) === false, get(event, "duration_api_ms", 0) / 1000))
         kind in ("assistant", "user") || continue
         blocks = event["message"]["content"]
         for block in (blocks isa AbstractString ? [] : blocks)
@@ -210,7 +262,7 @@ function count_run(prompt, output)
             end
         end
     end
-    return RunNumbers(request_count, error_count, sent, read), has_ended
+    return RunNumbers(request_count, error_count, sent, read, model_seconds), has_ended
 end
 
 "The characters of all texts in a value of JSON."

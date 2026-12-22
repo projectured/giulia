@@ -11,9 +11,11 @@ The program is in a store of Giulia, and not in files. Giulia is a system for pr
 | see the groups, or the definitions of a group | `store/giulia list main`, `store/giulia list main --in order.gl` |
 | find a text | `store/giulia list main "a text"` |
 | read definitions, or a group | `store/giulia show main add_line! Order`, `store/giulia show main order.gl` |
-| read the whole program, 38 KB | `store/giulia show main > all.txt`, and then read the file `all.txt`, because the shell shows only the start of an output of more than 30 KB |
+{shop}| read the whole program, 38 KB | `store/giulia show main > all.txt`, and then read the file `all.txt`, because the shell shows only the start of an output of more than 30 KB |
 | see who uses a function, a type or a field | `store/giulia uses main add_line!`, `store/giulia uses main Order.lines` |
 | see what differs between two branches | `store/giulia compare <branch> main` |
+{large}
+{large}A long list in an answer is not complete, and `left_out` says how many entries are missing. With `--all` at the end of the command, you get each one.
 
 ## Change
 
@@ -36,8 +38,10 @@ END
   to the end of the group that the line `# group` names. A definition that you do not send stays.
 - The answer has the errors, and the results of the tests that the edit reaches. So you need no other command after it.
 - `store/giulia rename main --from 5 Order.day date` gives a thing another name in all its uses. `store/giulia delete main --from 5 'count_lines(Order)'` removes a thing.
-- For many changes: put the whole program into `all.txt` as above, change this file with any tool, and then `store/giulia set main --from 5 --whole < all.txt`. With `--whole`, a
-  definition that is not in the text is deleted.
+{shop}- For many changes: put the whole program into `all.txt` as above, change this file with any tool, and then `store/giulia set main --from 5 --whole < all.txt`. With `--whole`, a
+{shop}  definition that is not in the text is deleted.
+{large}- For an edit of many definitions: `store/giulia show main > all.txt` writes the whole program into a file. Change this file with any tool, and then send it with
+{large}  `store/giulia set main --from 5 --whole < all.txt`. With `--whole`, a definition that is not in the text is deleted.
 - `store/giulia merge <branch> main` brings a branch into `main`. When both changed the same definition, nothing changes, and the answer has both texts under
   `conflicts`. Then send the definitions that must hold: `store/giulia merge <branch> main - <<'END'`.
 

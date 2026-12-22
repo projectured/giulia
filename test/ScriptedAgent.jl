@@ -11,19 +11,29 @@ make_shell_step(command) = ("Bash", Dict("command" => command, "description" => 
 "The steps of a run, as the name and the input of a tool. A file that the first step writes to `/tmp` must be there for the last one."
 make_script_steps(run) = [make_shell_step("echo kept > /tmp/a-file"); make_solution_steps(run); make_shell_step("cat /tmp/a-file")]
 
+# Puts the groups of the file `changes.txt` in the place of those in `all.txt`. A text with a whole large program is too long for a step.
+const CHANGE_GROUPS = raw"""
+const GROUP = r"^# group (\S+)\n.*?(?=^# group |\z)"ms
+const CHANGES = Dict(found[1] => found.match for found in eachmatch(GROUP, read("changes.txt", String)))
+write("all.txt", replace(read("all.txt", String), GROUP => text -> get(CHANGES, match(GROUP, text)[1], text)))
+"""
+
 "The steps that solve the task of a run."
 function make_solution_steps(run)
     (; task, way) = run
     task.solution isa String && return [make_shell_step("cat > answer.txt <<'END_OF_ANSWER'\n$(task.solution)END_OF_ANSWER")]
-    files = change_files(get_start_files(task), task.solution)
+    start_files = Dict(get_start_files(task))
+    changed_files = filter(((file, text),) -> text != start_files[file], task.solution)
+    get_path(file) = joinpath(get_work_folder(run), file)
     if way == "tools"
-        read_number = "number=\$(store/giulia show main | sed -n '1s/^# program \\([0-9]*\\).*/\\1/p')"
-        return [make_shell_step("store/giulia list main"), make_shell_step("$read_number\nstore/giulia set main --from \$number --whole <<'END_OF_PROGRAM'\n$(join_files(files))END_OF_PROGRAM")]
+        read_number = "number=\$(sed -n '1s/^# program \\([0-9]*\\).*/\\1/p' all.txt)"
+        return [make_shell_step("store/giulia list main"), ("Write", Dict("file_path" => get_path("changes.txt"), "content" => join_files(changed_files))),
+                ("Write", Dict("file_path" => get_path("change-groups.jl"), "content" => CHANGE_GROUPS)),
+                make_shell_step("store/giulia show main > all.txt && julia change-groups.jl && $read_number\nstore/giulia set main --from \$number --whole < all.txt")]
     end
     steps = []
-    for ((file, text), (_, old_text)) in zip(files, get_start_files(task))
-        text == old_text && continue
-        path = joinpath(get_work_folder(run), get_source_name(file))
+    for (file, text) in changed_files
+        path = get_path(get_source_name(file))
         push!(steps, ("Read", Dict("file_path" => path)), ("Write", Dict("file_path" => path, "content" => text)))
     end
     return push!(steps, make_shell_step("julia run-tests.jl"))

@@ -110,6 +110,8 @@ const SOLUTION_OF_MERGE = [
                    "test.gl" => TOTAL_IN_TEST => "           $(WEIGHT_IN_TEST)lines[10] == \"Total                                   100.83 EUR\"\n"],
     ],
     keeps_tests = false,
+    # Each of the two works has changes in the areas too, and the solution has all of them.
+    large = (areas = [AreaSettings(), AreaSettings(changes = 1:20), AreaSettings(changes = 21:AREA_CHANGE_COUNT)], solution_areas = AreaSettings(changes = 1:AREA_CHANGE_COUNT)),
     solution = SOLUTION_OF_MERGE,
     wrong_solutions = [
         "the row of the weight is lost" => [SOLUTION_OF_MERGE; "invoice.gl" => WEIGHT_ROW => ""; "test.gl" => "length(lines) == 10 && lines[2] == \"Bruno" => "lines[2] == \"Bruno";

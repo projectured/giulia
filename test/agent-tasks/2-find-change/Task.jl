@@ -54,14 +54,17 @@ end
 # The customer with the largest sales.""",
 ]
 
-"The changed definition of `main` that alone gives the total of `release` when it goes back to its old text."
+"The changed definition of the shop in `main` that alone gives the total of `release` when it goes back to its old text."
 function find_cause(definitions)
     release = read_shop_definitions(join_files(change_files(read_shop(), CHANGE_OF_RELEASE)))
     compute_sample_total(shop) = last(split(Base.invokelatest(() -> shop.print_invoice(shop.make_sample_shop(), 3)), '\n'))
     total = compute_sample_total(load_shop(release))
     held = Dict(definition.slot => definition.expression for definition in definitions)
     changed = filter(definition -> held[definition.slot] != definition.expression, release)
-    causes = filter(definition -> compute_sample_total(load_shop(replace_definitions(definitions, [definition]))) == total, changed)
+    # No function of the shop calls one of an area, so the shop alone gives the same total.
+    names = Set(definition.name for definition in read_shop_definitions(join_files(change_files(read_shop(), CHANGES_SINCE_RELEASE))))
+    shop_definitions = filter(definition -> definition.name in names, definitions)
+    causes = filter(definition -> compute_sample_total(load_shop(replace_definitions(shop_definitions, [definition]))) == total, changed)
     length(changed) == 10 && length(causes) == 1 || error("$(length(changed)) changed definitions, and $(length(causes)) of them give the old total")
     return only(causes).name
 end
@@ -71,6 +74,7 @@ const CHANGE_OF_RELEASE = ["test.gl" => " && compute_line_net(line, Customer(\"K
 
 (
     versions = ["main" => CHANGE_OF_RELEASE, "release" => [], "main" => CHANGES_SINCE_RELEASE],
+    large = (areas = [AreaSettings(), AreaSettings(), AreaSettings(changes = 1:AREA_CHANGE_COUNT)],),
     failing_tests = ["test_total_with_both_discounts", "test_reminder", "test_sales_of_month", "test_sales_of_category", "test_month_report", "test_late_report"],
     solution = "compute_line_net\n",
     wrong_solutions = ["the rounding" => "compute_part\n", "the discount for many pieces" => "get_count_percent\n", "two names" => "compute_line_net\ncompute_part\n"],

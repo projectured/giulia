@@ -49,18 +49,29 @@ const SOLUTION_OF_ERRORS = [
 
 count_errors(expression) = expression isa Expr ? (expression.head == :call && expression.args[1] == :error) + sum(count_errors, expression.args; init = 0) : 0
 
+"The calls that end with an error in the areas of the large program, as those of the shop."
+list_area_calls() = [definition.name => shop -> Core.eval(shop, Meta.parse(definition.failing_call)) for definition in make_area_definitions() if !isempty(definition.failing_call)]
+
+function names_each_error(result, calls)
+    sum(definition -> count_errors(definition.expression), result.start_definitions) == length(calls) || error("the check does not know each error")
+    wrong = [name for (name, action) in calls if find_error_text(() -> action(result.program)) != "$name: $(find_error_text(() -> action(result.start)))"]
+    return isempty(wrong) || error(join(wrong, ", "))
+end
+
+const WRONG_SOLUTIONS_OF_ERRORS = [
+    "one place is missing" => SOLUTION_OF_ERRORS[1:end-1],
+    "the name of the caller" => [SOLUTION_OF_ERRORS; "stock.gl" => "release_stock!: only" => "take_stock!: only"],
+]
+
 (
     versions = ["main" => []],
     solution = SOLUTION_OF_ERRORS,
-    wrong_solutions = [
-        "one place is missing" => SOLUTION_OF_ERRORS[1:end-1],
-        "the name of the caller" => [SOLUTION_OF_ERRORS; "stock.gl" => "release_stock!: only" => "take_stock!: only"],
-    ],
-    requirements = [
-        "each error starts with the name of its function" => result -> begin
-            sum(definition -> count_errors(definition.expression), result.start_definitions) == length(CALLS_WITH_ERROR) || error("the check does not know each error")
-            wrong = [name for (name, action) in CALLS_WITH_ERROR if find_error_text(() -> action(result.program)) != "$name: $(find_error_text(() -> action(result.start)))"]
-            isempty(wrong) || error(join(wrong, ", "))
-        end,
-    ],
+    wrong_solutions = WRONG_SOLUTIONS_OF_ERRORS,
+    requirements = ["each error starts with the name of its function" => result -> names_each_error(result, CALLS_WITH_ERROR)],
+    large = (
+        solution_areas = AreaSettings(has_error_names = true),
+        wrong_solutions = [WRONG_SOLUTIONS_OF_ERRORS;
+                           "one place of an area is missing" => [SOLUTION_OF_ERRORS; "hall.gl" => "\"remove_hall!: there" => "\"there"]],
+        requirements = ["each error starts with the name of its function" => result -> names_each_error(result, [CALLS_WITH_ERROR; list_area_calls()])],
+    ),
 )
