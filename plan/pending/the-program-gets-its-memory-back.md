@@ -875,7 +875,7 @@ call that it leaves. An exception that only one of the two runs has is a differe
         crashed the run. The code gave the parameter the type of all values of the variable, and the caller gives the type of the signature. Now
         the checker keeps the two types apart, and the code converts the argument at the start of the method.
       - A request of an instance now gives back the variable of a `catch`, and keeps what it assigned before a throw.
-      - `ExplanationTest` lost its 5 random faults here, as cut b of [the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md) says,
+      - `ExplanationTest` lost its 5 random faults here, as cut b of [the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md) says,
         which the owner chose on 2026-12-21. The file went over its 3,500 MB on this branch. The memory of one check did not grow: each question
         about the same program takes as much as on main. The questions start again when their region is over `2 * first size + 256 MB`. On
         main this came just before the last part of the file (2,573 MB, the limit was 2,458 MB), and here one part earlier, so the last part

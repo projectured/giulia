@@ -95,8 +95,8 @@ An agent that changes the compiler with `giulia set` is step 7 of
 The tests of the system stay short while the system grows. An agent waits at most 60 s for all test files and at most 30 s for the random
 comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files after each push, and the heavy random work
 each night. This requirement comes from the owner, 2026-12-20: "guards to protect against the test framework becoming so big and slow that the
-development cycle becomes slow". The runs of the night are open
-([the plan of the short tests](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md)).
+development cycle becomes slow". The plan is
+[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md).
 
 ## Many agents on one machine
 
