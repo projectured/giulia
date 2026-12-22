@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows which step of a plan needs which other step, which steps are in work, and which steps can start now. It has the state of
-2026-12-22, 10:02. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+2026-12-22, 10:14. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 17 open plans in [plan/pending/](../../plan/pending/) have 110 steps: 31 are done and on `main`, and 79 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
@@ -114,13 +114,13 @@ those of `main`.
 | Branch | Step | State |
 | --- | --- | --- |
 | `open-types-proof` | B2, part 6 | The random programs of the language have open types. The programs with tests, the rows of the real server and the limits are open. |
-| `closures` | B3 | The design is on `main`. Part 1 of 5 is in work: the text of closures, of local functions and of functions as values. |
-| `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. Part 2, in which each fault of Julia throws its exception, is in work. |
+| `closures` | B3 | The design is on `main`. Part 1 of 5 is done on the branch: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, waits for `open-types-proof`. |
+| `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. The design of part 2, in which each fault of Julia throws its exception, is done, and its code is in work. |
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done. Two questions wait for the owner. |
 | `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits of a large program much slower. It is written, and its measures run. |
-| `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The branch lands after the correction of `facts-cost` and a new run of the measures, as the owner decided. |
+| `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. The correction of the frame pointers is on `main`, and that of `facts-cost` is open. |
 | `short-tests` | Short tests 2 | Step 1 and seven parts of step 2 are done. The last runs of its measures are in work. |
-| `agent-tasks` | Tools 7, part 4 | The ten tasks and the check of each one are done. The run of the agents waits for the owner. |
+| `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks, the texts for the agents and the command that runs them are done. The run of the agents waits for the owner. |
 
 ## How to change the map
 
