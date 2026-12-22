@@ -692,8 +692,8 @@ One run of each program at a load of about 13, on 2026-12-22:
 - **An exact run runs three groups at a time.** A whole exact run took 173 s on 8 cores at a load of 3 to 8 with one group at a time, and
   91 s at a load of 7 to 9 with three. A run of the times keeps one group at a time.
 - **The rule before a land** is in `CLAUDE.md` and in the section "Before a land" of the testing guide.
-- **The proposals of section 2 became two decisions:** 125 for the table, the kinds, the record, the history and the measures of each plan
-  (P2, P3, P4, P7, P11), and 126 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
+- **The proposals of section 2 became two decisions:** 126 for the table, the kinds, the record, the history and the measures of each plan
+  (P2, P3, P4, P7, P11), and 127 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
   their decision with steps 6 and 7, which build them.
 - **An exact run gives each server 8 processors.** The server splits a compile among the processors that it can use. In a job with 4, 6 and 8
   processors, `set` with 100 texts counted 950.6, 967.5 and 984.2 million instructions, the same in two runs each: 8.3 million for each more compile
@@ -713,7 +713,21 @@ One run of each program at a load of about 13, on 2026-12-22:
 
 ### 19.2 The proof, open
 
-- **Measure 1** held in one run: 91 s on 8 cores at a load of 7 to 9.
+- **The code without a change** must hold each rule before the proof starts. On 529b07e, one row did not: "`show main wrap` after an edit of 100
+  functions of another branch" gave 3,080,081 instructions, against a record of 8,575,434 that an exact run of the same code wrote 31 minutes
+  before. Two causes came together. The holder of `main` reads an edit of another branch one time since it answers a read itself, so only
+  the first of the seven requests after the one edit had the cost that the row names. The server also works on after the answer to an edit, for 180
+  million instructions, and each request before the end of this work counted a part of them. Now each counted request has its own edit
+  of the other branch, and waits until the processes of the server need less than 100,000 instructions in 200 ms. Three runs gave
+  28,010,591 to 28,025,179, a range of 0.05 %.
+- **The steps of three more rows are wider than before.** A whole exact run of ca54270 took 114 s on 8 cores at a load of 9 to 13. Two rows broke
+  their rule against the records, which an exact run of the same code wrote: `list main` by 0.65 % and `set` with the same 100 texts by 1.03 %.
+  The samples show no other cause than the spread of the row. The reads of `list main` in one run differ by 50,000 and 100,000 instructions, which is
+  0.35 to 0.65 % of its 15.8 million, so `list main` and `list main --in main.gl` have the step of the smallest queries, at least 200,000
+  instructions. The counted runs of `set` with the 100 texts differ by 1.8 % in one run, and the least of them by 1.0 to 1.8 % between runs, so its
+  step is 2 %. A wait for a quiet server before each request changes neither spread. More rows can need a wider step: ten exact runs of one
+  commit give the range of each row before the proof of measure 2.
+- **Measure 1** held in two runs: 91 s on 8 cores at a load of 7 to 9, and 114 s at a load of 9 to 13.
 - **Measure 2:** the first two of the 20 exact runs of b4b62e7 ended with each rule held. The owner asked to stop at a safe point, so the run
   stopped there. [guard-proof-runs.sh](../../probe/guard-proof-runs.sh) runs 10 exact runs alone and 10 beside a loop of all test
   files.
@@ -805,6 +819,7 @@ walks through the calls yet.
 - **A query reads the edits of another branch again each time.** After an edit of 100 functions of another branch, each
   request on `main` needs 26.5 million instructions more, until the next edit of `main`: `show main wrap` needs 29.0 million in place of 2.5. A request most likely reads the new rows of the store again each time,
   because only an edit moves the holder. The row "`show main wrap` after an edit of 100 functions of another branch" keeps this number.
+  Since the holder answers a read itself, only the first request pays: 28.0 million, and 1.8 million for each next one. Section 19.2 says what this did to the row.
 
 **The owner decided on 2026-12-22:** "wait for the correction, then measure again and land". After the exact run with the exceptions:
 "wait for both corrections, then measure again and land". The two corrections are that of the facts and that of the frame pointer.
