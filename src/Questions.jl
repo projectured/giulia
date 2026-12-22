@@ -132,7 +132,8 @@ function make_check(questions::Questions, slot::String)
     definition isa Union{StructDefinition,AbstractTypeDefinition,ConstantDefinition} && return StructCheck(errors, obstacle)
     called_slots = [program.names.texts[name] for name in answer.called_slots]
     warnings = map(CodeError, Compiler.find_lines(program, number, answer.warning_nodes), answer.warning_messages)
-    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings)
+    value_slots = [program.names.texts[name] for name in answer.value_slots]
+    return FunctionCheck(find_name(questions, answer.result_type), called_slots, errors, obstacle, warnings, value_slots)
 end
 
 function read_answer(questions::Questions, slot::String)
@@ -166,7 +167,7 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START))
+                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START))
 
 """
 The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran.
@@ -181,13 +182,16 @@ is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
-constructor of a struct, a method of the language, a method of default values, or a slot with keywords.
+constructor of a struct, a method of the language, a method of default values, a slot with keywords, or the code of a closure.
 """
 is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
 
-"Whether the compiler makes the tree of a slot: a method of the language, a method of default values, or a slot with keywords."
-has_made_tree(slot::String) =
-    startswith(slot, Compiler.LANGUAGE_SLOT_START) || startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && occursin(';', slot)
+"Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, or the code of a closure."
+has_made_tree(slot::String) = is_closure_slot(slot) ||
+    startswith(slot, Compiler.LANGUAGE_SLOT_START) || startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
+
+"Whether a slot is that of the code of a closure."
+is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)
 
 """
 The slots without a definition that the functions in some slots need, and the slots without a definition that the code of these needs in turn, such as
@@ -213,7 +217,7 @@ field with an error, and a method of the language by the definition that its bod
 """
 function make_made_check(questions::Questions, slot::String)
     called_slots = filter(!=(slot), last(get_llvm_text(questions, slot)))
-    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [])
+    return FunctionCheck(nothing, called_slots, [], find_made_obstacle(questions, slot), [], [])
 end
 
 "The definition that blocks a slot without a definition, or `nothing`. The answer about the code of the slot read the answer about its function."

@@ -8,14 +8,20 @@
 # `ExecutableBytes.S` puts the small run process into it. The server calls functions of `giulia` by name, so `giulia` exports its names.
 #
 # The C compiler joins no two operations on floats into one, so a float has the same bits on each processor, as in Julia.
+#
+# The version of the run process is the SHA-256 of the files of this folder, in the order of the bytes of their names, and of the options of cc. So two C
+# compilers give one version, and `giulia runtime-version` prints it. The version is a part of the key of a block and of the result of a test.
 
 set -e
+LC_ALL=C
+export LC_ALL
 path=$1
 shift
 folder=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-options="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -ffp-contract=off"
+version=$({ cat "$folder"/*; printf '%s' "$*"; } | sha256sum | cut -c 1-64)
+options="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -ffp-contract=off -DRUNTIME_VERSION=\"$version\""
 
 processes=""
 for source in "$folder"/*.c; do

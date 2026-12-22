@@ -37,7 +37,7 @@ BinderTest           over the limit of 180 s  181.1 s    9.6 %
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the 47 files, and says which 13 need the setting `copy limit=0`. These tests say which
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the 49 files, and says which 13 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
 process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
@@ -142,10 +142,12 @@ A test file starts with the names of the helper files that it uses, for example
 | `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl` | the texts of programs, and pieces of text for each place of a definition |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, and edits of values of open types and of addresses for a report |
+| `OutputProgram.jl` | a program whose tests write to the standard output and read the standard input |
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
 | `NewServerUse.jl` | the server in the language for a test: its build, and its start with a seed and with settings of the compiler |
+| `EditCost.jl` | a program whose calls select their method, edits of it, and the names of the functions that each edit checks and compiles and of the tests that it runs, read from the store of the server in the language |
 | `InstanceUse.jl` | the answers of the server in the language as values of JSON |
 | `CloneUse.jl` | a clone of this commit as a person makes it, with a seed, and the start of its server in rounds |
 | `JuliaComparison.jl`, `JuliaReader.jl`, `StockJulia.jl` | the same program in stock Julia; the same text with the parser of Julia; the functions of the language that stock Julia does not have |
@@ -189,6 +191,8 @@ Some kinds of tests are special:
   report, and the report must name the changed function or one that calls it.
 - **The measures:** [run-measures.jl](../../test/run-measures.jl) measures the requests of an agent to the server in the language, the memory of
   the programs that run and of the server, and the executables. It compares each number with its row in [record.tsv](../../measure/record.tsv).
+- **The cost of an edit with selections:** [run-selection-measures.jl](../../test/run-selection-measures.jl) makes the edits of a program with abstract types and 100 callers of
+  each kind, and prints how many functions each edit checks and compiles and how many tests it runs. `NewServerTest` compares the names with 3 callers.
 - **The memory:** each run process searches for free memory after each 100 values, moves each page that can move, puts a pattern into each free page,
   and checks its values after each call. Two functions of [LanguageTest.jl](../../test/LanguageTest.jl) make 20 MB of short-lived values in a run of 1 MB.
   The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.

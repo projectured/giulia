@@ -59,6 +59,10 @@ const USAGE = """
                                                 stops after 10 s of processor time, or after the seconds of --time
       giulia copy-instance <name> <new name>    make a copy of an instance with all its variables; the copy is an
                                                 instance with a name of its own, and lives until giulia stop
+      giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]
+                                                let an instance and a copy of it change places, so the copy has the
+                                                name from then on; first the code of --before runs in the instance, and
+                                                then the code of --then in the copy; a fault changes no name
       giulia update <name> [--branch <branch>]  give an instance the newest program of its branch, or of another
                                                 branch, to which it belongs then; it is refused when a variable holds
                                                 a struct that changed
@@ -162,7 +166,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language writes a seed"))
     elseif command == "build" && length(parameters) == 3
         throw(RequestException("only the server in the language builds an executable"))
-    elseif command in ("start", "evaluate", "copy-instance", "update", "forget", "stop", "instances")
+    elseif command in ("start", "evaluate", "copy-instance", "exchange-instances", "update", "forget", "stop", "instances")
         throw(RequestException("only the server in the language has instances"))
     end
     return Answer(false, USAGE)
@@ -399,7 +403,9 @@ function describe_changes(before::CheckedProgram, after::CheckedProgram, edited:
         result = results[slot]
         result.old == result.new && return (; slot, change, result)
         # A function that selects the method when it runs calls it only through slots that the compiler makes, so it is no direct caller.
-        callers = filter(caller -> haskey(after.checks, caller) && !is_selection_slot(caller), union(old_callers[slot], new_callers[slot]))
+        # The code of a closure is a part of its method, which is the caller.
+        is_shown(caller) = haskey(after.checks, caller) && !is_selection_slot(caller) && !is_closure_slot(caller)
+        callers = filter(is_shown, union(old_callers[slot], new_callers[slot]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
     end
 end

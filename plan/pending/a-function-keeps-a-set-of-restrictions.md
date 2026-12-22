@@ -362,6 +362,11 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
 - **A set has no question of its own.** The rule and the local facts read the trees of the sets, so an edit of a set reaches each method that names it.
 - **An operation of a struct counts as each other call,** such as `a < b` and `stack[1] = value` with methods of the program. A value that it gives to an argument of an open type gets
   a box. The error names a method that the language makes as the program writes it: `<(Card, Card) calls isless(Card, Card)`.
+- **A closure counts as the method that it is in the code.** `add = (value::Int) -> value + count` and then `add(1)` keeps each word that the code of the closure keeps. The call of
+  a value whose code only the run finds, such as `compute(1)` with `compute::Function`, breaks each word: the first five are unknown, and `exact_types` is a no. Step 3 gives such an
+  argument a set.
+- **A value without data gets no box.** Since the closures, a value of a struct without fields is the address of a constant in a place of an open type. The fact counted a box
+  for it, and the machine code had none. The comparison `questions` found this in the merge with the closures, with the seeds 16 and 17, and `CheckerTest` has a test for it.
 - **The condition of a method with an unknown type is in the local facts.** A call in it that finds no method has no type. The first form of the rule asked for the fields of this type, and the compiler
   stopped. A seed of the random edits in `BinderTest` found the fault, and `CheckerTest` has a test for it.
 
@@ -372,5 +377,5 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
 - **The comparison `conditions`** gives methods and tests a `keeps` with words that `explain --facts` shows, and with random ones. After each edit, a second program has a `declares` for
   each word of each `keeps`, which the run checks at level 2, and each test must have the same outcome. A test that keeps `ends` must end. In 4 rounds with 28 edits, 67 times a method
   kept its set and 34 times a method broke it, with 0 differences.
-- **The proof found two faults,** both in section 16. The random programs found the word `same_result` without its second fact. The test of measure 4 found the rule that read the whole
-  summary.
+- **The proof found three faults,** all in section 16. The random programs found the word `same_result` without its second fact. The test of measure 4 found the rule that read the whole
+  summary. The machine code of random programs showed no box for a value without data, for which the fact counted one.

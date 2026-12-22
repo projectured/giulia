@@ -1,0 +1,431 @@
+# The closures of a method, from the text of the method alone: which variables each one uses, and the tree of its code.
+#
+# The number of a closure is its place among the closures of the tree of its method, in the order of the text. A closure in another closure has a
+# number in the method too. The code of a closure has a slot of its own, such as `Closure{1, f(Int)}(Any)`: the type of the closure, and the types that
+# its arguments have in the text.
+
+# ------------------------------------------------------------------------------------------------------------------------------ the slots
+
+# Whether a slot is that of the code of a closure.
+function is_closure_slot(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    return starts_with(text, CLOSURE_TYPE_START) && get_byte(text, ncodeunits(text)) == 41
+end
+
+# The slot of the code of a closure with a type.
+function make_closure_slot(names::TextTable, type::Int, closure::Node)
+    types = Int[]
+    for argument in closure.children[1].children
+        push!(types, argument.children[1].name)
+    end
+    return get_slot!(names, type, types)
+end
+
+# The layout of the type of a closure, from the answer about it, or of the type of a function with a name, which has no field. A closure without an
+# answer has its method as the obstacle.
+function ask_function_layout(program::Program, type::Int)
+    if !is_closure_type(program.names, type)
+        return make_function_layout()
+    end
+    text = ask(program, ASK_CLOSURE, type)
+    if text == ""
+        layout = make_function_layout()
+        layout.obstacle = get_closure_method(program.names, type)
+        return layout
+    end
+    reader = TextReader(text, 1)
+    skip_field!(reader)
+    return read_layout_part!(reader, program)
+end
+
+# The layout of a function without a used value. A function with a name has it, and a closure adds its variables.
+function make_function_layout()
+    layout = make_layout(false)
+    layout.fields_type = "{  }"
+    return layout
+end
+
+# The slot of the code of a closure of another method, or 0 when its method gives no answer.
+function ask_closure_slot(program::Program, type::Int)
+    text = ask(program, ASK_CLOSURE, type)
+    if text == ""
+        return 0
+    end
+    return read_name_field!(TextReader(text, 1), program)
+end
+
+# The answer about the closure with a type: a part of the answer about the body of its method, so that a change of another closure or of another
+# statement of the method reaches no function that uses this closure.
+function compute_closure(program::Program, type::Int)
+    names = program.names
+    body = ask(program, ASK_BODY, get_closure_method(names, type))
+    if program.needed != 0 || body == ""
+        return ""
+    end
+    answer = read_function_answer(program, body)
+    number = get_closure_number(names, type)
+    if number > length(answer.closures)
+        return ""
+    end
+    return answer.closures[number]
+end
+
+# A closure that the check of a method found.
+mutable struct CheckedClosure
+    type::Int
+    slot::Int                                # that of its code
+    result_type::Int                         # `NAME_NOTHING` for a closure without a value, and 0 when an error hides the type
+    layout::Layout                           # the variables that it uses
+    is_open::Bool                            # the check of its block runs now, so only a written result type is known
+    called_slots::Vector{Int}                # the slots that the calls in its block have as their targets
+end
+
+# ----------------------------------------------------------------------------------------------------------------- the variables of a closure
+
+# The variables from outside that a closure uses.
+mutable struct ClosureUse
+    closure::Node
+    names::Vector{Int}                       # in the order of the first use in the text
+    variables::Vector{Int}                   # the place of each one in the variables of the scan
+    owner::Int                               # the number of the closure around it, or 0
+    own_variable::Int                        # the variable with the name of a local function, or 0
+    uses_itself::Bool                        # a local function uses its own name, which is no variable from outside
+end
+
+# A walk through a method in the order in which it runs. A variable belongs to a scope, as Julia finds it: the function, a closure, a loop, and each
+# block of a `try` are scopes, and a name that a scope assigns is a variable of the outermost scope around it that has the name.
+mutable struct ClosureScan
+    names::TextTable
+    uses::Vector{ClosureUse}
+    variables::Vector{Int}                   # the name of each variable
+    owners::Vector{Int}                      # the number of the closure whose variable it is, or 0 for one of the method
+    scopes::Vector{Int}                      # the scope of each variable: 0 for the function, or the number of the node of a closure, of a loop or of a
+                                             # block of a `try`
+    outer_loops::Vector{Int}                 # how many loops are around the scope of each variable; each pass of them has a new variable
+    assigned_steps::Vector{Int}              # the step of the last assignment before the place of the walk
+    captured::Vector{Bool}                   # whether a closure before the place of the walk uses the variable
+    shared::Vector{Bool}                     # whether the variable can get a value after a closure that uses it was made, or in the closure
+    visible::Vector{Int}                     # the variables that the place of the walk sees, the innermost one last
+    loop_steps::Vector{Int}                  # the step at the start of each loop around the place
+    owner::Int                               # the number of the closure around the place, or 0
+    scope::Int                               # the scope of the place
+    step::Int
+end
+
+# The variables that the closures of a tree use, one entry for each closure in the order of the text.
+function scan_closures(names::TextTable, tree::Node)
+    requires(tree.kind == NODE_FUNCTION)
+    scan = ClosureScan(names, ClosureUse[], Int[], Int[], Int[], Int[], Int[], Bool[], Bool[], Int[], Int[], 0, 0, 0)
+    for argument in tree.children[1].children
+        typed = get_argument(argument)
+        if length(typed.children) == 2
+            scan_node!(scan, typed.children[2])
+        end
+        add_scan_variable!(scan, typed.name)
+    end
+    open_scan_scope!(scan, tree.children[3])
+    scan_node!(scan, tree.children[3])
+    return scan
+end
+
+# Add a variable that has a value from now on.
+function add_scan_variable!(scan::ClosureScan, name::Int)
+    scan.step = scan.step + 1
+    push!(scan.variables, name)
+    push!(scan.owners, scan.owner)
+    push!(scan.scopes, scan.scope)
+    push!(scan.outer_loops, length(scan.loop_steps))
+    push!(scan.assigned_steps, scan.step)
+    push!(scan.captured, false)
+    push!(scan.shared, false)
+    push!(scan.visible, length(scan.variables))
+end
+
+# Add the variables that the block of a scope assigns, when the scopes around it do not have them.
+function open_scan_scope!(scan::ClosureScan, block::Node)
+    assigned = Int[]
+    collect_scope_names!(assigned, block)
+    for name in assigned
+        if find_scan_variable(scan, name) == 0
+            add_scan_variable!(scan, name)
+        end
+    end
+end
+
+function close_scan_scope!(scan::ClosureScan, visible_count::Int)
+    while length(scan.visible) > visible_count
+        pop!(scan.visible)
+    end
+end
+
+# The names that a part of the code assigns outside the scopes in it. The values of a `for` and the test of a `while` belong to the scope around the loop.
+function collect_scope_names!(found::Vector{Int}, node::Node)
+    name = 0
+    if node.kind == NODE_FOR || node.kind == NODE_WHILE
+        collect_scope_names!(found, node.children[1])
+        return
+    elseif node.kind == NODE_TRY
+        return
+    elseif node.kind == NODE_CLOSURE
+        name = node.name
+    elseif node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME
+        name = node.children[1].name
+    end
+    if name != 0 && !has_number(found, name)
+        push!(found, name)
+    end
+    if node.kind != NODE_CLOSURE
+        for child in node.children
+            collect_scope_names!(found, child)
+        end
+    end
+end
+
+# The variable with a name that the place of the walk sees, or 0.
+function find_scan_variable(scan::ClosureScan, name::Int)
+    place = length(scan.visible)
+    while place >= 1 && scan.variables[scan.visible[place]] != name
+        place = place - 1
+    end
+    if place == 0
+        return 0
+    end
+    return scan.visible[place]
+end
+
+function scan_node!(scan::ClosureScan, node::Node)
+    if node.kind == NODE_NAME
+        note_use!(scan, node.name)
+        return
+    elseif node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_NAME
+        scan_node!(scan, node.children[2])
+        note_assignment!(scan, node.children[1].name)
+        return
+    elseif node.kind == NODE_FOR || node.kind == NODE_WHILE
+        scan_loop!(scan, node)
+        return
+    elseif node.kind == NODE_TRY
+        scope = scan.scope
+        for index in 1:length(node.children)
+            count = length(scan.visible)
+            scan.scope = node.children[index].number
+            open_scan_scope!(scan, node.children[index])
+            if index == 2 && node.name != 0
+                if find_scan_variable(scan, node.name) == 0
+                    add_scan_variable!(scan, node.name)
+                end
+                note_assignment!(scan, node.name)
+            end
+            scan_node!(scan, node.children[index])
+            close_scan_scope!(scan, count)
+            scan.scope = scope
+        end
+        return
+    elseif node.kind == NODE_CLOSURE
+        scan_closure!(scan, node)
+        return
+    elseif node.kind == NODE_EMPTY_ARRAY || is_condition(node)
+        return
+    elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA
+        # The second child is a type.
+        scan_node!(scan, node.children[1])
+        return
+    elseif node.kind == NODE_CALL && node.name == NAME_HASMETHOD
+        for member in node.children[2].children
+            if member.kind == NODE_CALL
+                scan_node!(scan, member)
+            end
+        end
+        return
+    end
+    first = 1
+    if node.kind == NODE_C_CALL
+        first = 4
+    end
+    for index in first:length(node.children)
+        scan_node!(scan, node.children[index])
+    end
+end
+
+# The variable of a `for` and the variables of the block of a loop are new ones in each pass.
+function scan_loop!(scan::ClosureScan, node::Node)
+    count = length(scan.visible)
+    scope = scan.scope
+    if node.kind == NODE_FOR
+        scan_node!(scan, node.children[1])
+    end
+    scan.step = scan.step + 1
+    push!(scan.loop_steps, scan.step)
+    if node.kind == NODE_WHILE
+        scan_node!(scan, node.children[1])
+    end
+    scan.scope = node.number
+    if node.kind == NODE_FOR
+        add_scan_variable!(scan, node.name)
+    end
+    open_scan_scope!(scan, node.children[2])
+    scan_node!(scan, node.children[2])
+    close_scan_scope!(scan, count)
+    scan.scope = scope
+    pop!(scan.loop_steps)
+end
+
+# A name that the scopes around a closure have is their variable in the closure too, but its arguments hide them.
+function scan_closure!(scan::ClosureScan, node::Node)
+    own_variable = 0
+    if node.name != 0
+        note_assignment!(scan, node.name)
+        own_variable = find_scan_variable(scan, node.name)
+    end
+    push!(scan.uses, ClosureUse(node, Int[], Int[], scan.owner, own_variable, false))
+    owner = scan.owner
+    scope = scan.scope
+    count = length(scan.visible)
+    scan.owner = length(scan.uses)
+    scan.scope = node.number
+    for argument in node.children[1].children
+        add_scan_variable!(scan, get_argument(argument).name)
+    end
+    open_scan_scope!(scan, node.children[3])
+    scan_node!(scan, node.children[3])
+    close_scan_scope!(scan, count)
+    scan.owner = owner
+    scan.scope = scope
+end
+
+# A closure and each closure around it up to the owner of a variable use the variable. A loop around the closure can give the variable another value
+# after the closure was made when it assigns the variable before the closure, and the variable is not a new one in each pass.
+function note_use!(scan::ClosureScan, name::Int)
+    variable = find_scan_variable(scan, name)
+    if variable == 0 || scan.owners[variable] == scan.owner
+        return
+    end
+    number = scan.owner
+    while number != scan.owners[variable]
+        use = scan.uses[number]
+        if use.own_variable == variable
+            use.uses_itself = true
+        elseif !has_number(use.names, name)
+            push!(use.names, name)
+            push!(use.variables, variable)
+        end
+        number = use.owner
+    end
+    scan.captured[variable] = true
+    loop = scan.outer_loops[variable] + 1
+    if loop <= length(scan.loop_steps) && scan.assigned_steps[variable] >= scan.loop_steps[loop]
+        scan.shared[variable] = true
+    end
+end
+
+# An assignment after a closure that uses the variable, or in a closure, makes the variable a shared one.
+function note_assignment!(scan::ClosureScan, name::Int)
+    note_use!(scan, name)
+    variable = find_scan_variable(scan, name)
+    scan.step = scan.step + 1
+    scan.assigned_steps[variable] = scan.step
+    if scan.captured[variable]
+        scan.shared[variable] = true
+    end
+end
+
+# ----------------------------------------------------------------------------------------------------------------- the tree of a closure
+
+# The name of the closure itself in the tree of its code, which no text can have.
+const CLOSURE_VALUE = "closure value"
+
+# The tree of the code of a closure in a slot such as `Closure{1, f(Int)}(Any)`. Its first argument is the closure itself, and its block starts with
+# an assignment of each variable that the closure uses: `limit = closure value.limit`. A local function that uses its own name has the assignment
+# `add = closure value` too. A kept program can still ask about the slot after an edit took the closure away, and the slot then has no tree.
+function make_closure_tree(program::Program, slot::Int)
+    names = program.names
+    type = find_function_name(program, slot)
+    method = get_closure_method(names, type)
+    tree = get_code_tree(program, method, ask_tree(program, method))
+    if tree.kind != NODE_FUNCTION
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    scan = scan_closures(names, tree)
+    number = get_closure_number(names, type)
+    if number > length(scan.uses) || make_closure_slot(names, type, scan.uses[number].closure) != slot
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    use = scan.uses[number]
+    closure = use.closure
+    value = get_number!(names, CLOSURE_VALUE)
+    arguments = [make_node(NODE_TYPED_NAME, value, [make_node(NODE_NAME, type, Node[])])]
+    for argument in closure.children[1].children
+        push!(arguments, make_node(NODE_TYPED_NAME, get_argument_name(names, argument, length(arguments)), [argument.children[1]]))
+    end
+    statements = Node[]
+    for name in use.names
+        field = make_node(NODE_FIELD, name, [make_node(NODE_NAME, value, Node[])])
+        push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, name, Node[]), field]))
+    end
+    if use.uses_itself
+        push!(statements, make_node(NODE_ASSIGNMENT, 0, [make_node(NODE_NAME, closure.name, Node[]), make_node(NODE_NAME, value, Node[])]))
+    end
+    mark_short_result!(closure)
+    for statement in closure.children[3].children
+        push!(statements, statement)
+    end
+    return make_node(NODE_FUNCTION, type, [make_node(NODE_LIST, 0, arguments), closure.children[2], make_node(NODE_BLOCK, 0, statements)])
+end
+
+# The number that a node of the code of a closure has in the tree of its method, or 0 for a node that `make_closure_tree` added and for a closure of a method
+# that the compiler made. The statements of the closure are the last ones of its code.
+function find_method_node(program::Program, slot::Int, number::Int)
+    type = find_function_name(program, slot)
+    method = get_closure_method(program.names, type)
+    code = ask_tree(program, slot)
+    if code.kind != NODE_FUNCTION || find_code_definition(program, method) == 0
+        return 0
+    end
+    uses = scan_closures(program.names, ask_tree(program, method)).uses
+    statements = uses[get_closure_number(program.names, type)].closure.children[3].children
+    made = code.children[3].children
+    for index in 1:length(statements)
+        place = length(statements) - index + 1
+        first = made[length(made) - index + 1].number
+        if first <= number
+            return statements[place].number + number - first
+        end
+    end
+    return 0
+end
+
+# The nodes that `make_closure_tree` adds to the text of a closure: its first argument, and an assignment for each variable that it uses. The rule for a copy
+# counts only what the text has. For another function it is 0.
+function count_made_nodes(program::Program, tree::Node)
+    if !is_closure_type(program.names, tree.name)
+        return 0
+    end
+    count = count_nodes(tree.children[1].children[1])
+    value = get_number!(program.names, CLOSURE_VALUE)
+    for statement in tree.children[3].children
+        if statement.kind != NODE_ASSIGNMENT
+            return count
+        end
+        source = statement.children[2]
+        if source.kind == NODE_FIELD
+            source = source.children[1]
+        end
+        if source.kind != NODE_NAME || source.name != value
+            return count
+        end
+        count = count + count_nodes(statement)
+    end
+    return count
+end
+
+# `x -> show!(x)` returns the value of a call that can give no value, and so does `() -> pop!(stack)` with an own `pop!`. The name `nothing` of its `return` says
+# so, as in a made function.
+function mark_short_result!(closure::Node)
+    statements = closure.children[3].children
+    if closure.children[2].kind == NODE_NONE && length(statements) == 1 && statements[1].kind == NODE_RETURN && length(statements[1].children) == 1
+        call = statements[1].children[1]
+        if call.kind == NODE_VALUE_CALL || call.kind == NODE_CALL && (!is_language_name(call.name) || call.name < FIRST_SIGN && takes_methods(call.name))
+            statements[1].name = NAME_NOTHING
+        end
+    end
+end

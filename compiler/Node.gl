@@ -177,9 +177,11 @@ function has_loop_measure(loop::Node)
     return loop.kind == NODE_WHILE && length(loop.children[2].children) > 0 && loop.children[2].children[1].kind == NODE_DECLARES
 end
 
-# Add each loop with a measure in a node to a list, in the order of the text.
+# Add each loop with a measure in a node to a list, in the order of the text. A closure has code of its own, so its loops are not in the list.
 function add_measured_loops!(loops::Vector{Node}, node::Node)
-    if has_loop_measure(node)
+    if node.kind == NODE_CLOSURE
+        return
+    elseif has_loop_measure(node)
         push!(loops, node)
     end
     for child in node.children
@@ -187,10 +189,10 @@ function add_measured_loops!(loops::Vector{Node}, node::Node)
     end
 end
 
-# The loops with a measure in the body of a method, in the order of the text.
+# The loops with a measure in the body of a method or of a closure, in the order of the text.
 function list_measured_loops(tree::Node)::Vector{Node}
     loops = Node[]
-    if tree.kind == NODE_FUNCTION
+    if tree.kind == NODE_FUNCTION || tree.kind == NODE_CLOSURE
         add_measured_loops!(loops, tree.children[3])
     end
     return loops

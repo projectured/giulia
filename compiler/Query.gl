@@ -83,14 +83,15 @@ function list_call_questions!(program::Program, slot::Int)
     return questions
 end
 
-# The slots of the functions that call the function in a slot now.
+# The slots of the functions that call the function in a slot now. A call in a closure is a call of the method that has the closure.
 function list_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     callers = Int[]
     for read in list_call_questions!(program, slot)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
-            if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) && !has_number(callers, question.name)
+            if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && is_calling(program, question.answer, slot) &&
+               !has_number(callers, question.name) && !is_closure_slot(program.names, question.name)
                 push!(callers, question.name)
             end
         end
@@ -104,8 +105,7 @@ function is_calling(program::Program, answer::Int, slot::Int)
     if text == ""
         return false
     end
-    function_answer = read_function_answer(program, text)
-    return has_number(function_answer.called_slots, slot)
+    return has_number(read_reached_slots(program, text), slot)
 end
 
 # The definitions that call a method of a function of the language. A content does not name such a method, as in `a + b`, so the answers of the compiler
@@ -141,18 +141,38 @@ end
 function find_calling_nodes(bound::BoundProgram, index::Int, slots::Vector{Int})
     slot = load_thing!(bound, index).slot
     tree = ask_tree(bound.program, slot)
+    # The check takes the code that never runs out of the tree, and the other nodes keep their numbers.
+    calls = make_zeros(count_nodes(tree))
     checker = check_function(bound.program, slot, tree)
+    note_called_slots!(calls, checker, checker.called_slots, tree)
     nodes = Int[]
-    add_calling_nodes!(nodes, checker, slots, tree)
+    add_calling_nodes!(nodes, calls, slots, tree)
     return nodes
 end
 
-function add_calling_nodes!(nodes::Vector{Int}, checker::FunctionChecker, slots::Vector{Int}, node::Node)
-    if calls_method(node) && has_number(slots, checker.called_slots[node.target])
-        push!(nodes, node.number)
+function add_calling_nodes!(nodes::Vector{Int}, calls::Vector{Int}, slots::Vector{Int}, node::Node)
+    # The list that the check adds to a closure has no number.
+    if node.number != 0 && has_number(slots, calls[node.number])
+        add_number!(nodes, node.number)
     end
     for child in node.children
-        add_calling_nodes!(nodes, checker, slots, child)
+        add_calling_nodes!(nodes, calls, slots, child)
+    end
+end
+
+# Put the slot of each call in a node into `calls`, at the number of the call. The calls in a closure have their targets in the list of the closure. A closure without a
+# type has an error or never runs, so nothing is known about its calls.
+function note_called_slots!(calls::Vector{Int}, checker::FunctionChecker, called_slots::Vector{Int}, node::Node)
+    slots = called_slots
+    if node.kind == NODE_CLOSURE && node.type == 0
+        return
+    elseif node.kind == NODE_CLOSURE
+        slots = find_checked_closure(checker, node.type).called_slots
+    elseif calls_method(node)
+        calls[node.number] = slots[node.target]
+    end
+    for child in node.children
+        note_called_slots!(calls, checker, slots, child)
     end
 end
 
@@ -210,12 +230,12 @@ function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName
     program = bound.program
     slot = load_thing!(bound, index).slot
     tree = ask_tree(program, slot)
-    called_slots = Int[]
+    calls = make_zeros(count_nodes(tree))
     has_error = true
     # A struct with an error can have a function in the place of a type.
     if searched.slot != 0 && tree.kind == NODE_FUNCTION
         checker = check_function(program, slot, tree)
-        called_slots = checker.called_slots
+        note_called_slots!(calls, checker, checker.called_slots, tree)
         has_error = length(checker.error_nodes) > 0
     end
     nodes = Int[]
@@ -227,10 +247,9 @@ function find_used_nodes(bound::BoundProgram, index::Int, searched::SearchedName
         is_found = is_found && (searched.slot == 0 || use.role == USE_CALL)
         # The checker does not know the method when an argument has an error. Without an error, a call without a method is the default constructor
         # of a struct, whose value the code makes in place.
-        if is_found && searched.slot != 0 && node.target != 0
-            is_found = called_slots[node.target] == searched.slot
-        elseif is_found && searched.slot != 0
-            is_found = has_error
+        if is_found && searched.slot != 0
+            called = calls[node.number]
+            is_found = called == searched.slot || called == 0 && has_error
         end
         if is_found
             push!(nodes, node.number)

@@ -283,7 +283,7 @@ end
 function describe_changed_objects(checker::FunctionChecker, step::Int)
     program = checker.program
     facts = make_local_facts(length(checker.argument_types), length(checker.variables))
-    add_method_steps!(facts, checker)
+    add_all_steps!(facts, checker)
     summaries = read_called_summaries!(facts, program)
     if program.needed != 0 || step < 1 || step > length(facts.kinds)
         return ""
@@ -308,7 +308,9 @@ const WAY_LIMIT = 4                          # the most methods that an error na
 # The way from the method that a call calls to the cause, as the end of a sentence about the call.
 function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
     count = length(parts)
-    if count == 1 && fact == FACT_ENDS
+    if count == 1 && is_open_call(names, parts[1].step)
+        return ": it is the call of a value, whose code the run finds"
+    elseif count == 1 && fact == FACT_ENDS
         return combine_texts([": ", describe_method(names, parts[1].step.name), " is in the same cycle of calls"])
     elseif count == 1 && fact == FACT_THROWS_NOTHING
         return combine_texts([": ", describe_method(names, parts[1].step.name), " can throw before its body, as for a broken `requires`"])

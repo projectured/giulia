@@ -51,7 +51,15 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
             name = node.name
         end
     end
-    return CauseStep(kind, definition, facts.nodes[step], name)
+    number = facts.nodes[step]
+    if definition != 0 && is_closure_slot(program.names, slot)
+        # The text of a closure is a part of the text of its method, so the line comes from the node of this text.
+        number = find_method_node(program, slot, number)
+        if number == 0
+            definition = 0
+        end
+    end
+    return CauseStep(kind, definition, number, name)
 end
 
 # The way from the method in a slot to the cause of the value of a fact: its own step, and then the step of each method that the step before calls,
@@ -117,12 +125,17 @@ end
 # method ends, and so is a call whose method can throw only before its body.
 function find_next_method(program::Program, slot::Int, fact::Int, part::CausePart)
     called = part.step.name
-    if !is_call_step(part.step.kind) || fact == FACT_ENDS && is_in_cycle_of(program, slot, called)
+    if !is_call_step(part.step.kind) || is_open_call(program.names, part.step) || fact == FACT_ENDS && is_in_cycle_of(program, slot, called)
         return 0
     elseif fact == FACT_THROWS_NOTHING && throws_only_at_start(program, called)
         return 0
     end
     return called
+end
+
+# Whether a step is the call of a value whose code the run finds. No method is behind it, so it is the last step of a way.
+function is_open_call(names::TextTable, cause::CauseStep)
+    return is_call_step(cause.kind) && get_text(names, cause.name) == OPEN_CALL_SLOT
 end
 
 # Whether the exceptions of a method can only leave it before its body.
@@ -177,7 +190,9 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
     if cause.name != 0
         name = get_text(names, cause.name)
     end
-    if is_call_step(kind) && !is_promise && fact == FACT_ENDS && is_in_cycle_of(program, slot, cause.name)
+    if is_open_call(names, cause)
+        return "calls a value, whose code the run finds"
+    elseif is_call_step(kind) && !is_promise && fact == FACT_ENDS && is_in_cycle_of(program, slot, cause.name)
         return combine_texts(["calls ", name, ", which is in the same cycle of calls"])
     elseif is_call_step(kind) && !is_promise && fact == FACT_THROWS_NOTHING && throws_only_at_start(program, cause.name)
         return combine_texts(["calls ", name, ", which can throw before its body, as for a broken `requires`"])
@@ -203,6 +218,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["`", name, "` changes a value"])
     elseif kind == STEP_STORE
         return "an assignment changes a value"
+    elseif kind == STEP_SELECT && name == OPEN_CALL_SLOT
+        return "the call of a value finds its code when the program runs"
     elseif kind == STEP_SELECT
         return combine_texts(["the call ", name, " selects its method when the program runs"])
     elseif kind == STEP_BOX

@@ -179,7 +179,7 @@ function list_open_steps(program, slot)
     slots = program.names.texts[code.slots]
     used = unique(parse(Int, found[1]) for found in eachmatch(r"\$(\d+)", code.text))
     steps = filter(startswith("select "), slots[used.+1])                # the first slot has the number 0
-    append!(steps, (found.match for found in eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id)\b", code.text)))
+    append!(steps, (found.match for found in eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry)\b", code.text)))
     for found in eachmatch(r"(%\w+) = call ptr @make_object\(ptr %table, i64 \$(\d+)", code.text)
         # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.
         rest = first(eachsplit(SubString(code.text, found.offset), "\n}"))
@@ -359,6 +359,7 @@ function compare_questions(random, edit_count)
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
     set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0)
     programs = make_programs(random)
+    set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
     try
         for _ in 1:edit_count
             choice = rand(random)
@@ -455,5 +456,7 @@ function compare_answers(questions, limit)
     for key in union(keys(kept), keys(new))
         get(kept, key, nothing) == get(new, key, nothing) || println("The answer to $key differs.\nkept: $(get(kept, key, nothing))\nnew:  $(get(new, key, nothing))")
     end
+    # The garbage collector does not see how large the memory of the new questions is.
+    Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(expected.program))
     return (; answers = length(new), different = Int(kept != new))
 end

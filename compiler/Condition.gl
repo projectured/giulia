@@ -240,6 +240,8 @@ function get_exception_type(kind::Int)
         return NAME_INVALID_CHAR_ERROR
     elseif kind == FAULT_METHOD
         return NAME_METHOD_ERROR
+    elseif kind == FAULT_TYPE
+        return NAME_TYPE_ERROR
     elseif kind == FAULT_STACK
         return NAME_STACK_OVERFLOW_ERROR
     elseif is_condition_fault(kind)
