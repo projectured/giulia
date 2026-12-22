@@ -399,17 +399,17 @@ Step 4 ran on 2026-12-22, with the form of step 4 in [section 3](#3-the-design).
 memory (`search_when_idle!`, `search_memory!`). `is_holder_read` in `server/Server.gl` names the reads.
 
 **The measures 1 and 7.** The machine had other work during all measures. The load is the average count of busy tasks, and the machine has 32 hardware threads.
-The first column of numbers is `main` before step 4, and the second one is step 4, both at the same time and with a load of 56. The last column has three runs of
-the end of step 4 with a load of 129 to 138. Each number is the median of 100.
+The first column of numbers is `main` before step 4, and the second one is step 4, both at the same time and with a load of 56. The last column has four runs of
+the end of step 4 with a load of 70 to 138. Each number is the median of 100.
 
-| | Request | Before step 4 | Step 4 | Three runs at the end | Limit |
+| | Request | Before step 4 | Step 4 | Four runs at the end | Limit |
 |---|---|---|---|---|---|
 | 1 | `list main` | 93.5 ms | 2.6 ms | 4.8 to 5.8 ms | 10 ms, holds |
-| 1 | `list main --in main.gl` | 101.5 ms | 5.9 ms | 6.0 to 6.5 ms | 10 ms, holds |
-| 1 | `list main position` | 339.6 ms | 12.5 ms | 14.8 to 19.0 ms | 10 ms, does not hold |
-| 7 | an edit of 100 definitions by code | 1,751.5 ms | | 215.7 to 233.8 ms | |
-| 7 | `set` with the same texts | 1,574.6 ms | | 124.2 to 131.7 ms | |
-| 7 | the difference | 176.9 ms | | 91.5 to 102.1 ms | 20 ms, does not hold |
+| 1 | `list main --in main.gl` | 101.5 ms | 5.9 ms | 4.7 to 6.5 ms | 10 ms, holds |
+| 1 | `list main position` | 339.6 ms | 12.5 ms | 13.1 to 19.0 ms | 10 ms, does not hold |
+| 7 | an edit of 100 definitions by code | 1,751.5 ms | | 204.6 to 233.8 ms | |
+| 7 | `set` with the same texts | 1,574.6 ms | | 123.2 to 131.7 ms | |
+| 7 | the difference | 176.9 ms | | 81.4 to 102.1 ms | 20 ms, does not hold |
 
 The other requests of measure 1, from `run-measures.jl 10000 --server language`, one run each:
 
@@ -423,7 +423,7 @@ The other requests of measure 1, from `run-measures.jl 10000 --server language`,
 `save` does not hold. The SHA-256 of the language needs about 40 ms for the text of 10,000 functions ([section 7](#7-what-step-1-gave)). Nobody made a profile
 of the rest again.
 
-**Why `list main position` does not hold.** In 13 runs of the branch it took 8.4 to 21.2 ms, and two of them were below 10 ms. The time is the work of the
+**Why `list main position` does not hold.** In 14 runs of the branch it took 8.4 to 21.2 ms, and two of them were below 10 ms. The time is the work of the
 processor in the holder itself: no copy, and nearly no page that the system must give. About half of it checks, for each of the 10,000 definitions, whether its kept
 text is still correct (`keep_thing_text!`). The rest loads each definition and sorts the members of its group. *A proposal of the assistant, not in this
 plan:* one mark for the whole program says that no definition changed since the last read, and the edit takes it away.
@@ -481,6 +481,9 @@ no longer ends its process. `disconnect_store!` ends each statement of SQLite, b
 with `set`, after 5 edits by code and after 1,000 reads. The first test of the memory fails
 on `main`, the second one without change 3, and the third one without change 4. A private build searched and dropped the texts at each edit and at each
 pause: 18 rounds of `servers` and `store`, no difference.
+
+**The results,** with `main` merged (761d704): the whole suite passes, 41 files, 29,069 checks, 74.5 s, 98.8 % of the budget. HolderTest needs 2.3 % of it, and 1.2 % before the tests of
+the memory. The kinds `servers`, `store` and `instances` of `test/run-comparisons.jl` find no difference: 26 rounds before the last change of the search, and 8 after the merge.
 
 ## 11. Risks
 
