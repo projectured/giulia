@@ -453,7 +453,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
    nothing and needs only `Example.jl`.
 2. **Done on 2026-12-22 ([section 14](#part-2-the-printer-the-names-and-the-requests)).** `PrinterTest`, `NamesTest`, `RequestTest`, `SelfCompileTest` and `MutationTest`.
 3. **Done on 2026-12-22 ([section 14](#part-3-the-checker)).** `CheckerTest` and `CheckedProgramTest`, with the tables of types as arrays.
-4. `QuestionTest`, `BinderTest` and `CodeTest`.
+4. **Done on 2026-12-22 ([section 14](#part-4-the-questions-and-the-binder)).** `QuestionTest`, `BinderTest` and `CodeTest`.
 5. `LanguageTest`, with the expected results of its 24 places that ask Julia.
 6. **`comparison/`** for the reader, the language, the names and the compiler: the places of parts 1 to 5 that asked Julia, and the comparisons of
    these four, with only the commands of `giulia`. If a comparison needs a command that `giulia` does not have, the part stops for a decision of the owner.
@@ -561,3 +561,35 @@ Part 3 ran on 2026-12-22. The design of section 13 holds. Each choice below is a
   directly. "Two functions that begin to call each other have no type" edits one program with `set_definition!` and `update_program!` in place
   of `make_checked_program` with a program before.
 - **The time:** `TestProgramTest.jl` needs 28.7 s for the 267 tests.
+
+### Part 4: the questions and the binder
+
+Part 4 ran on 2026-12-22. The design of section 13 holds. Each choice below is a proposal of the assistant.
+
+| File in Julia | Tests in Giulia | What goes to another part |
+|---|---|---|
+| `QuestionTest.jl` | `QuestionTest.gl`: 40 tests from 14 of its 18 test sets | four test sets go to step 5: "the table of section 3 of the plan" starts a server, "an edit of a body of the compiler …" needs the whole compiler as a program, "a kept answer is the one of a new computation" changes the machine code of the compiler with LLVM, and "the questions start again when they use too much memory" reads the memory regions of `src/` |
+| `BinderTest.jl` | `BinderTest.gl`: 6 tests from "between two keys there is another one" | the other 20 test sets edit with `edit_program` of `src/Edit.jl`: step 5, where they test the edit commands of the server |
+| `CodeTest.jl` | none | each test set runs machine code in a store. The four that compare its results with Julia go to part 6, and the other three go to step 5. |
+
+- **The order of the work:** the table above came from a survey of each test set first. A Sonnet agent then converted the two files, and I checked its
+  work. Each text of the 14 test sets is in the Giulia file, except the names of the test sets and the docstrings. The new names are free in the
+  program. A run with two wrong expected values failed in these two tests only, and `giulia explain` showed the wrong calls.
+- **One program for each test.** A test set in Julia makes its edits one after another on one program. Each test in Giulia starts from the first
+  program and makes only the edits that its check needs. So two checks start from another program than in Julia: the two edits of `broken` in "a
+  fact of a method is yes, no or unknown …" start from the first text of `add`, and "the first texts again" in "a declaration of what a method
+  changes …" removes only the declarations that its test made. The expected values are the values of Julia, and the tests pass with them.
+- **An edit without `src/`:** "an edit that lets a function write …" uses one program of the compiler, `set_definition!` for each definition,
+  `update_program!` and `check_definition` of `Checking.gl`, in place of `use_program!` and `make_check` of `src/`.
+- **The order of texts:** the six lists are three tests with `NumberSource`, which takes the place of `MersenneTwister`. In place of the
+  comparison with `sort` of Julia, each test checks that no text comes before the text ahead of it, and that the result has each input text one
+  time. A sorted list with the same texts is the one list that `sort` gives, so this check is equal to the check in Julia, and part 6 does not
+  need it.
+- **The random keys:** the 200 rounds are four tests of 50 rounds. The keys with a count must each come after the one before. Julia only needs
+  them in order, so this check is stronger.
+- **The groups of methods** have 600 methods, as in Julia. The agent first used 300, and a run with 600 showed that each test stays in its 1 s.
+- **The answer from a circle:** `isa FunctionAnswer` has no form in Giulia. The test reads the answer with `read_function_answer`, and an answer
+  that can not be read stops the test with an error.
+- **The checks for step 5 stay in Julia after part 7.** `QuestionTest.jl`, `BinderTest.jl` and `CodeTest.jl` then keep only the test sets of the
+  table above that go to step 5. Part 6 moves the four comparisons of `CodeTest.jl` into `comparison/`.
+- **The time:** `TestProgramTest.jl` needs 29.2 s for the 313 tests.

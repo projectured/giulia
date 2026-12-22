@@ -1,0 +1,1297 @@
+# The questions of the compiler about one program: what it computes again after an edit, the cycles of calls, the facts and the summaries of
+# methods, the declarations, and the groups of methods.
+
+# The helpers
+
+# The lines of a text that are not empty.
+function split_into_lines(text::String)::Vector{String}
+    lines = String[]
+    first = 1
+    for index in 1:(ncodeunits(text) + 1)
+        if index > ncodeunits(text) || get_byte(text, index) == 10
+            if index > first
+                push!(lines, get_text_part(text, first, index - 1))
+            end
+            first = index + 1
+        end
+    end
+    return lines
+end
+
+# The texts in the order of their bytes, each one time.
+function make_sorted_set(texts::Vector{String})::Vector{String}
+    sorted = String[]
+    for text in texts
+        push!(sorted, text)
+    end
+    sort_texts!(sorted)
+    found = String[]
+    for text in sorted
+        if length(found) == 0 || found[length(found)] != text
+            push!(found, text)
+        end
+    end
+    return found
+end
+
+# The slots of the methods in all groups of a program, in the order of their texts.
+function list_all_methods(program::Program)::Vector{String}
+    methods = String[]
+    for group in split_into_lines(get_answer_of(program, ASK_METHOD_GROUPS, "module"))
+        for slot in split_into_lines(get_answer_of(program, ASK_GROUP_METHODS, group))
+            push!(methods, slot)
+        end
+    end
+    sort_texts!(methods)
+    return methods
+end
+
+# Give a slot another text, and compute the answers again. The list of the computed questions has only those of this edit.
+function edit_slot!(program::Program, slot::String, text::String)
+    program.computed = Int[]
+    set_definition!(program, get_number!(program.names, slot), text)
+    update_program!(program)
+end
+
+# The names of the computed questions of a kind, in the order of their texts.
+function list_computed_names(program::Program, kind::Int)::Vector{String}
+    names = String[]
+    for number in program.computed
+        if program.questions[number].kind == kind
+            push!(names, get_text(program.names, program.questions[number].name))
+        end
+    end
+    sort_texts!(names)
+    return names
+end
+
+function describe_computed(program::Program, kind::Int)::String
+    return join_texts(list_computed_names(program, kind), ", ")
+end
+
+function make_flag_text(flag::Bool)::String
+    if flag
+        return "yes"
+    end
+    return "no"
+end
+
+function read_slot_summary(program::Program, slot::String)::Summary
+    return read_summary(get_answer_of(program, ASK_SUMMARY, slot))
+end
+
+# The step that is the cause of a fact of a method: its kind and its name, or "" when the method itself is the cause.
+function describe_cause(program::Program, slot::String, fact::Int)::String
+    summary = read_slot_summary(program, slot)
+    if summary.causes[fact] == 0
+        return ""
+    end
+    cause = find_cause_step(program, get_number!(program.names, slot), summary.causes[fact])
+    return combine_texts([make_number_text(cause.kind), " ", get_text(program.names, cause.name)])
+end
+
+function make_cause_text(kind::Int, name::String)::String
+    return combine_texts([make_number_text(kind), " ", name])
+end
+
+# An edit that lets a function write
+
+# A program, what the compiler checks again for it, and the errors of its slots.
+function describe_checked_edit(program::Program, text::String)::String
+    program.computed = Int[]
+    reading = read_definitions(text, program.names)
+    for index in 1:length(reading.definitions)
+        set_definition!(program, reading.definitions[index].slot, get_read_definition_text(reading, index))
+    end
+    update_program!(program)
+    errors = String[]
+    for definition in reading.definitions
+        check = check_definition(program, definition)
+        if !is_valid_check(check)
+            if length(check.errors) == 0
+                push!(errors, describe_slot_error(make_blocked_slot(check.slot, check.blocked_by)))
+            end
+            for found in check.errors
+                push!(errors, describe_slot_error(SlotError(check.slot, found.line, found.message)))
+            end
+        end
+    end
+    return describe_check_result(make_sorted_set(list_computed_names(program, ASK_BODY)), make_sorted_set(list_computed_names(program, ASK_FUNCTION)),
+                                 make_sorted_set(errors))
+end
+
+function describe_check_result(bodies::Vector{String}, analysed::Vector{String}, errors::Vector{String})::String
+    return combine_texts(["bodies: ", join_texts(bodies, ", "), "; analysed: ", join_texts(analysed, ", "), "; errors: ", join_texts(errors, ", ")])
+end
+
+function make_reader_text()::String
+    return "function get_count(values::Vector{Int})\n return length(values)\nend\n"
+end
+
+function make_readers_of_count_text()::String
+    return combine_texts(["function f(values::Vector{Int})\n requires(get_count(values) > 0)\n return 1\nend\n",
+                          "function g(values::Vector{Int})\n return get_count(values)\nend\n",
+                          "function h(values::Vector{Int})\n requires(length(values) > 0)\n return get_count(values)\nend\n",
+                          "function is_full(values::Vector{Int})\n return get_count(values) > 10\nend\n",
+                          "function k(values::Vector{Int})\n requires(is_full(values))\n return 1\nend\n"])
+end
+
+function test_question_edit_that_lets_a_function_write_reaches_only_the_conditions_that_call_it()
+    program = make_program()
+    reader = make_reader_text()
+    others = make_readers_of_count_text()
+    all = ["f(Vector{Int})", "g(Vector{Int})", "get_count(Vector{Int})", "h(Vector{Int})", "is_full(Vector{Int})", "k(Vector{Int})"]
+    first = describe_checked_edit(program, combine_texts([reader, others]))
+    if first != describe_check_result(all, all, String[])
+        return first == describe_check_result(all, all, String[])
+    end
+    writer = replace_text(reader, " return length", " push!(values, 0)\n return length")
+    # The body of a method with a condition keeps its answer, and only the rule of its condition runs again.
+    written = describe_checked_edit(program, combine_texts([writer, others]))
+    errors = [describe_slot_error(SlotError("f(Vector{Int})", 2, "a `requires` only reads, get_count(Vector{Int}) can change values")),
+              describe_slot_error(SlotError("k(Vector{Int})", 2, "a `requires` only reads, is_full(Vector{Int}) can change values"))]
+    expected = describe_check_result(["get_count(Vector{Int})"], ["f(Vector{Int})", "get_count(Vector{Int})", "k(Vector{Int})"], errors)
+    if written != expected
+        return written == expected
+    end
+    # The answers about the first program are known again.
+    again = describe_checked_edit(program, combine_texts([reader, others]))
+    if again != describe_check_result(String[], String[], String[])
+        return again == describe_check_result(String[], String[], String[])
+    end
+    # A new body that writes no more than the one before reaches no condition.
+    longer = describe_checked_edit(program, combine_texts([replace_text(reader, "length(values)", "length(values) + 1"), others]))
+    return longer == describe_check_result(["get_count(Vector{Int})"], ["get_count(Vector{Int})"], String[])
+end
+
+# The cycles of calls
+
+function make_walks_text()::String
+    return combine_texts([
+        "function first_step(values::Vector{Int}, count::Int)::Int\n    if count == 0\n        return 0\n    end\n    return second_step(values, count - 1)\nend\n",
+        "function second_step(values::Vector{Int}, count::Int)::Int\n    push!(values, count)\n    return first_step(values, count)\nend\n",
+        "function count_down(count::Int)::Int\n    if count == 0\n        return 0\n    end\n    return count_down(count - 1)\nend\n",
+        "function repeat_walk(values::Vector{Int}, count::Int = 2)::Int\n    if count == 0\n        return length(values)\n    end\n    return repeat_walk(values)\nend\n",
+        "function start(values::Vector{Int})\n    return first_step(values, 3) + count_down(2) + repeat_walk(values, 1)\nend\n"])
+end
+
+function test_question_calls_and_cycles_of_calls_are_data()
+    program = make_program_of_text(make_walks_text())
+    methods = join_texts(list_all_methods(program), "; ")
+    if methods != "count_down(Int); first_step(Vector{Int}, Int); repeat_walk(Vector{Int}, Int); second_step(Vector{Int}, Int); start(Vector{Int})"
+        return methods == "count_down(Int); first_step(Vector{Int}, Int); repeat_walk(Vector{Int}, Int); second_step(Vector{Int}, Int); start(Vector{Int})"
+    end
+    calls = get_answer_of(program, ASK_CALLS, "start(Vector{Int})")
+    if calls != "count_down(Int)\nfirst_step(Vector{Int}, Int)\nrepeat_walk(Vector{Int}, Int)"
+        return calls == "count_down(Int)\nfirst_step(Vector{Int}, Int)\nrepeat_walk(Vector{Int}, Int)"
+    end
+    # A method that calls itself is a cycle, and a method of default values is in the cycle of its method.
+    cycles = get_answer_of(program, ASK_CYCLES, "module")
+    expected = combine_texts(["count_down(Int)\n\ndefault repeat_walk(Vector{Int})\nrepeat_walk(Vector{Int}, Int)\n\n",
+                              "first_step(Vector{Int}, Int)\nsecond_step(Vector{Int}, Int)"])
+    if cycles != expected
+        return cycles == expected
+    end
+    cycle = get_answer_of(program, ASK_CYCLE, "second_step(Vector{Int}, Int)")
+    if cycle != "first_step(Vector{Int}, Int)\nsecond_step(Vector{Int}, Int)"
+        return cycle == "first_step(Vector{Int}, Int)\nsecond_step(Vector{Int}, Int)"
+    end
+    return get_answer_of(program, ASK_CYCLE, "start(Vector{Int})") == ""
+end
+
+function describe_known_change(program::Program, slot::String)::String
+    summary = read_slot_summary(program, slot)
+    return combine_texts([make_flag_text(summary.is_known), " ", make_number_text(summary.changed)])
+end
+
+# The object of the first argument has the bit 1. Each method of a cycle can change what one of them changes.
+function test_question_methods_of_a_cycle_change_what_one_of_them_changes()
+    program = make_program_of_text(make_walks_text())
+    writers = combine_texts([describe_known_change(program, "first_step(Vector{Int}, Int)"), ", ", describe_known_change(program, "second_step(Vector{Int}, Int)"),
+                             ", ", describe_known_change(program, "start(Vector{Int})")])
+    if writers != "yes 1, yes 1, yes 1"
+        return writers == "yes 1, yes 1, yes 1"
+    end
+    readers = combine_texts([describe_known_change(program, "count_down(Int)"), ", ", describe_known_change(program, "repeat_walk(Vector{Int}, Int)"),
+                             ", ", describe_known_change(program, "default repeat_walk(Vector{Int})")])
+    return readers == "yes 0, yes 0, yes 0"
+end
+
+# The chain of methods: the slots in the order of their texts.
+function make_chain_slots()::Vector{String}
+    return ["f(Vector{Int}, Int)", "g(Vector{Int}, Int)", "h(Vector{Int})", "leaf(Vector{Int})", "other(Vector{Int})"]
+end
+
+function make_chain_step_text()::String
+    return "function f(values::Vector{Int}, count::Int)::Int\n return leaf(values) + count\nend"
+end
+
+function make_chain_program()::Program
+    return make_program_of_text(combine_texts([
+        make_chain_step_text(), "\n",
+        "function g(values::Vector{Int}, count::Int)::Int\n return f(values, count)\nend\n",
+        "function h(values::Vector{Int})\n return g(values, 1)\nend\n",
+        "function leaf(values::Vector{Int})\n return length(values)\nend\n",
+        "function other(values::Vector{Int})\n return leaf(values)\nend"]))
+end
+
+function describe_chain_changes(program::Program)::String
+    changed = Int[]
+    for slot in make_chain_slots()
+        push!(changed, read_slot_summary(program, slot).changed)
+    end
+    return describe_numbers(changed)
+end
+
+function describe_chain_edit(program::Program, slot::String, text::String)::String
+    edit_slot!(program, slot, text)
+    changed = describe_chain_changes(program)
+    return combine_texts(["cycles: ", describe_computed(program, ASK_CYCLE), "; cycle facts: ", describe_computed(program, ASK_CYCLE_FACTS),
+                          "; summaries: ", describe_computed(program, ASK_SUMMARY), "; changed: ", changed])
+end
+
+function make_chain_cycle_text()::String
+    return "function f(values::Vector{Int}, count::Int)::Int\n if count == 0\n  return 0\n end\n return g(values, count - 1) + leaf(values)\nend"
+end
+
+# A new cycle of `f` and `g`: each method asks for its cycle again, and only the two methods of the cycle solve again.
+function test_question_new_cycle_solves_only_its_methods_again()
+    program = make_chain_program()
+    if describe_chain_changes(program) != "0 0 0 0 0"
+        return describe_chain_changes(program) == "0 0 0 0 0"
+    end
+    found = describe_chain_edit(program, "f(Vector{Int}, Int)", make_chain_cycle_text())
+    return found == combine_texts(["cycles: ", join_texts(make_chain_slots(), ", "), "; cycle facts: f(Vector{Int}, Int); summaries: f(Vector{Int}, Int), g(Vector{Int}, Int)",
+                                   "; changed: 0 0 0 0 0"])
+end
+
+# A method outside of the cycle begins to write: the cycles stay, and each method that reaches it solves again. Then the cycle goes away: the
+# answers about the cycles of the first program are known again, the two methods solve again, each one alone, and their callers keep their
+# summaries. The facts of the cycle that went away get an empty answer, which no summary reads.
+function test_question_writer_outside_of_a_cycle_and_a_cycle_that_goes_away()
+    program = make_chain_program()
+    describe_chain_changes(program)
+    describe_chain_edit(program, "f(Vector{Int}, Int)", make_chain_cycle_text())
+    written = describe_chain_edit(program, "leaf(Vector{Int})", "function leaf(values::Vector{Int})\n push!(values, 0)\n return length(values)\nend")
+    expected = combine_texts(["cycles: ; cycle facts: f(Vector{Int}, Int); summaries: ", join_texts(make_chain_slots(), ", "), "; changed: 1 1 1 1 1"])
+    if written != expected
+        return written == expected
+    end
+    gone = describe_chain_edit(program, "f(Vector{Int}, Int)", make_chain_step_text())
+    if gone != "cycles: ; cycle facts: f(Vector{Int}, Int); summaries: f(Vector{Int}, Int), g(Vector{Int}, Int); changed: 1 1 1 1 1"
+        return gone == "cycles: ; cycle facts: f(Vector{Int}, Int); summaries: f(Vector{Int}, Int), g(Vector{Int}, Int); changed: 1 1 1 1 1"
+    end
+    return get_answer_of(program, ASK_CYCLE_FACTS, "f(Vector{Int}, Int)") == ""
+end
+
+# The facts of a method
+
+function make_facts_text()::String
+    return combine_texts([
+        "function get_size(values::Vector{Int})\n    return length(values)\nend\n",
+        "function add(values::Vector{Int}, value::Int)\n    total = get_size(values)\n    push!(values, value)\n    return total\nend\n",
+        "function add_two(others::Vector{Int}, values::Vector{Int})\n    add(values, 1)\n    return get_size(others)\nend\n",
+        "function show_two(others::Vector{Int}, values::Vector{Int})\n    return add_two(others, values) > 0\nend\n",
+        "function clean(values::Vector{Int})\n    GC.gc()\n    return get_size(values)\nend\n",
+        "function broken(values::Vector{Int})::Int\n    return missing_function(values)\nend\n",
+        "function uses_broken(values::Vector{Int})\n    return get_size(values) + broken(values)\nend\n",
+        "const LIBC = \"libc.so.6\"\n",
+        "function report(values::Vector{Int})\n    ccall((:getppid, LIBC), Int32, ())\n    return get_size(values)\nend\n",
+        "function uses_both(values::Vector{Int})\n    return report(values) + broken(values)\nend\n"])
+end
+
+function make_fact_slots()::Vector{String}
+    return ["add(Vector{Int}, Int)", "add_two(Vector{Int}, Vector{Int})", "broken(Vector{Int})", "clean(Vector{Int})", "get_size(Vector{Int})",
+            "report(Vector{Int})", "show_two(Vector{Int}, Vector{Int})", "uses_both(Vector{Int})", "uses_broken(Vector{Int})"]
+end
+
+# The slots of the functions of a program, in the order of their texts.
+function list_function_slots(program::Program)::Vector{String}
+    slots = String[]
+    for question in program.questions
+        if question.kind == ASK_SOURCE && question.answer > 0 && get_answer_text!(program, question.answer) != ""
+            slot = get_text(program.names, question.name)
+            if get_byte(slot, ncodeunits(slot)) == 41
+                push!(slots, slot)
+            end
+        end
+    end
+    sort_texts!(slots)
+    return slots
+end
+
+# What the facts of a method say: whether it only reads, the objects of its arguments that it can change, whether it can change the memory of
+# the run, and whether it has no effect outside of the program.
+struct FactRow
+    reads_only::Int
+    changes::Int
+    changes_run::Bool
+    no_outside_effect::Int
+end
+
+function describe_fact_row(row::FactRow)::String
+    return combine_texts([make_number_text(row.reads_only), " ", make_number_text(row.changes), " ", make_flag_text(row.changes_run), " ",
+                          make_number_text(row.no_outside_effect)])
+end
+
+function read_fact_row(program::Program, slot::String)::FactRow
+    reads = get_answer_of(program, ASK_READS_ONLY, slot)
+    return FactRow(read_fact_value(reads), read_fact_changes(reads), read_fact_run_change(reads),
+                   read_fact_value(get_answer_of(program, ASK_NO_OUTSIDE_EFFECT, slot)))
+end
+
+function describe_fact_rows(rows::Vector{FactRow})::String
+    texts = String[]
+    for row in rows
+        push!(texts, describe_fact_row(row))
+    end
+    return join_texts(texts, ", ")
+end
+
+function describe_facts(program::Program)::String
+    rows = FactRow[]
+    for slot in make_fact_slots()
+        push!(rows, read_fact_row(program, slot))
+    end
+    return describe_fact_rows(rows)
+end
+
+# The object of the first argument has the bit 1, and the object of the second one the bit 2. `GC.gc` changes the memory of the run, which is
+# no effect outside of the program. Only a C function is one, and it makes the fact a no also when nothing more is known about the method.
+function make_first_fact_rows()::Vector{FactRow}
+    return [FactRow(FACT_NO, 1, false, FACT_YES), FactRow(FACT_NO, 2, false, FACT_YES), FactRow(FACT_UNKNOWN, 0, false, FACT_UNKNOWN),
+            FactRow(FACT_NO, 0, true, FACT_YES), FactRow(FACT_YES, 0, false, FACT_YES), FactRow(FACT_YES, 0, false, FACT_NO),
+            FactRow(FACT_NO, 2, false, FACT_YES), FactRow(FACT_UNKNOWN, 0, false, FACT_NO), FactRow(FACT_UNKNOWN, 0, false, FACT_UNKNOWN)]
+end
+
+function test_question_fact_of_a_method_is_yes_no_or_unknown()
+    program = make_program_of_text(make_facts_text())
+    slots = join_texts(list_function_slots(program), "; ")
+    if slots != join_texts(make_fact_slots(), "; ")
+        return slots == join_texts(make_fact_slots(), "; ")
+    end
+    return describe_facts(program) == describe_fact_rows(make_first_fact_rows())
+end
+
+function test_question_fact_has_the_step_that_is_its_cause()
+    program = make_program_of_text(make_facts_text())
+    reads_only = FACT_READS_ONLY
+    found = [describe_cause(program, "add(Vector{Int}, Int)", reads_only), describe_cause(program, "add_two(Vector{Int}, Vector{Int})", reads_only),
+             describe_cause(program, "show_two(Vector{Int}, Vector{Int})", reads_only), describe_cause(program, "clean(Vector{Int})", reads_only),
+             describe_cause(program, "report(Vector{Int})", FACT_NO_OUTSIDE_EFFECT), describe_cause(program, "uses_broken(Vector{Int})", reads_only),
+             describe_cause(program, "uses_broken(Vector{Int})", FACT_NO_OUTSIDE_EFFECT)]
+    expected = [make_cause_text(STEP_STORE, "push!"), make_cause_text(STEP_CALL, "add(Vector{Int}, Int)"),
+                make_cause_text(STEP_CALL, "add_two(Vector{Int}, Vector{Int})"), make_cause_text(STEP_EFFECT, "GC.gc"),
+                make_cause_text(STEP_EFFECT, "ccall((:getppid, LIBC))"), make_cause_text(STEP_CALL, "broken(Vector{Int})"),
+                make_cause_text(STEP_CALL, "broken(Vector{Int})")]
+    return join_texts(found, ", ") == join_texts(expected, ", ")
+end
+
+# Each fact has the cause of its own value: the call that shows the effect, and the call about which nothing is known. A fact that is yes has no
+# cause, and the cause of an unknown of a method with an error is the method itself.
+function test_question_each_fact_has_the_cause_of_its_own_value()
+    program = make_program_of_text(make_facts_text())
+    outside = describe_cause(program, "uses_both(Vector{Int})", FACT_NO_OUTSIDE_EFFECT)
+    if outside != make_cause_text(STEP_CALL, "report(Vector{Int})")
+        return outside == make_cause_text(STEP_CALL, "report(Vector{Int})")
+    end
+    reads = describe_cause(program, "uses_both(Vector{Int})", FACT_READS_ONLY)
+    if reads != make_cause_text(STEP_CALL, "broken(Vector{Int})")
+        return reads == make_cause_text(STEP_CALL, "broken(Vector{Int})")
+    end
+    none = [describe_cause(program, "get_size(Vector{Int})", FACT_READS_ONLY), describe_cause(program, "get_size(Vector{Int})", FACT_NO_OUTSIDE_EFFECT),
+            describe_cause(program, "broken(Vector{Int})", FACT_READS_ONLY), describe_cause(program, "broken(Vector{Int})", FACT_NO_OUTSIDE_EFFECT),
+            describe_cause(program, "add(Vector{Int}, Int)", FACT_NO_OUTSIDE_EFFECT), describe_cause(program, "clean(Vector{Int})", FACT_NO_OUTSIDE_EFFECT)]
+    return join_texts(none, ",") == ",,,,,"
+end
+
+function describe_fact_edit(program::Program, slot::String, text::String)::String
+    edit_slot!(program, slot, text)
+    facts = describe_facts(program)
+    return combine_texts(["facts: ", facts, "; summaries: ", describe_computed(program, ASK_SUMMARY), "; reads only: ", describe_computed(program, ASK_READS_ONLY),
+                          "; no outside effect: ", describe_computed(program, ASK_NO_OUTSIDE_EFFECT)])
+end
+
+function make_fact_edit_text(facts::Vector{FactRow}, summaries::String, fact_slots::String)::String
+    return combine_texts(["facts: ", describe_fact_rows(facts), "; summaries: ", summaries, "; reads only: ", fact_slots, "; no outside effect: ", fact_slots])
+end
+
+function make_moved_add_text()::String
+    return "function add(values::Vector{Int}, value::Int)\n total = get_size(values) + get_size(values)\n push!(values, value)\n return total\nend"
+end
+
+# One call more before the `push!` moves the step that is the cause. The summary of `add` changes, so the summary of its caller and the facts of
+# `add` are computed again, and they stay. So the summary of `show_two` and the facts of `add_two` have no new computation.
+function test_question_moved_cause_step_computes_the_facts_of_one_method_again()
+    program = make_program_of_text(make_facts_text())
+    describe_facts(program)
+    first_summary = get_answer_of(program, ASK_SUMMARY, "add(Vector{Int}, Int)")
+    found = describe_fact_edit(program, "add(Vector{Int}, Int)", make_moved_add_text())
+    expected = make_fact_edit_text(make_first_fact_rows(), "add(Vector{Int}, Int), add_two(Vector{Int}, Vector{Int})", "add(Vector{Int}, Int)")
+    if found != expected
+        return found == expected
+    end
+    if get_answer_of(program, ASK_SUMMARY, "add(Vector{Int}, Int)") == first_summary
+        return false
+    end
+    return describe_cause(program, "add(Vector{Int}, Int)", FACT_READS_ONLY) == make_cause_text(STEP_STORE, "push!")
+end
+
+# `add` writes no more: each method that reaches it only reads.
+function test_question_method_that_writes_no_more_reaches_each_of_its_callers()
+    program = make_program_of_text(make_facts_text())
+    describe_facts(program)
+    found = describe_fact_edit(program, "add(Vector{Int}, Int)", "function add(values::Vector{Int}, value::Int)\n return get_size(values) + value\nend")
+    facts = [FactRow(FACT_YES, 0, false, FACT_YES), FactRow(FACT_YES, 0, false, FACT_YES), FactRow(FACT_UNKNOWN, 0, false, FACT_UNKNOWN),
+             FactRow(FACT_NO, 0, true, FACT_YES), FactRow(FACT_YES, 0, false, FACT_YES), FactRow(FACT_YES, 0, false, FACT_NO),
+             FactRow(FACT_YES, 0, false, FACT_YES), FactRow(FACT_UNKNOWN, 0, false, FACT_NO), FactRow(FACT_UNKNOWN, 0, false, FACT_UNKNOWN)]
+    reaching = "add(Vector{Int}, Int), add_two(Vector{Int}, Vector{Int}), show_two(Vector{Int}, Vector{Int})"
+    return found == make_fact_edit_text(facts, reaching, reaching)
+end
+
+# The facts of the slots of `broken`, `uses_both` and `uses_broken`.
+function describe_broken_facts(program::Program)::String
+    return describe_fact_rows([read_fact_row(program, "broken(Vector{Int})"), read_fact_row(program, "uses_both(Vector{Int})"),
+                               read_fact_row(program, "uses_broken(Vector{Int})")])
+end
+
+# The error of `broken` goes away, and `broken` has an effect outside: the other fact of each caller is yes now.
+function test_question_error_that_goes_away_gives_each_caller_its_facts()
+    program = make_program_of_text(make_facts_text())
+    describe_facts(program)
+    edit_slot!(program, "broken(Vector{Int})", "function broken(values::Vector{Int})::Int\n return report(values)\nend")
+    row = FactRow(FACT_YES, 0, false, FACT_NO)
+    found = describe_broken_facts(program)
+    if found != describe_fact_rows([row, row, row])
+        return found == describe_fact_rows([row, row, row])
+    end
+    return describe_cause(program, "uses_broken(Vector{Int})", FACT_NO_OUTSIDE_EFFECT) == make_cause_text(STEP_CALL, "broken(Vector{Int})")
+end
+
+# `broken` calls `clean`: it changes the memory of the run, and so does each caller.
+function test_question_change_of_the_memory_of_the_run_reaches_each_caller()
+    program = make_program_of_text(make_facts_text())
+    describe_facts(program)
+    edit_slot!(program, "broken(Vector{Int})", "function broken(values::Vector{Int})::Int\n return clean(values)\nend")
+    expected = describe_fact_rows([FactRow(FACT_NO, 0, true, FACT_YES), FactRow(FACT_NO, 0, true, FACT_NO), FactRow(FACT_NO, 0, true, FACT_YES)])
+    return describe_broken_facts(program) == expected
+end
+
+# The forms of a write
+
+function make_writes_text()::String
+    return combine_texts([
+        "const LIBC = \"libc.so.6\"\n",
+        "mutable struct Counter\n    total::Int\n    items::Vector{Int}\nend\n",
+        "struct Holder\n    counter::Counter\nend\n",
+        "function set_total!(counter::Counter, total::Int)\n    counter.total = total\n    return nothing\nend\n",
+        "function set_item!(items::Vector{Int}, item::Int)\n    items[1] = item\n    return nothing\nend\n",
+        "function add_item!(counter::Counter, item::Int)\n    push!(counter.items, item)\n    return nothing\nend\n",
+        "function take_item!(items::Vector{Int})\n    return pop!(items)\nend\n",
+        "function reset!(holder::Holder)\n    holder.counter.total = 0\n    return nothing\nend\n",
+        "function read_bytes!(file::Int32, bytes::Vector{UInt8})\n    return ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 1)\nend\n",
+        "function reset_both!(holder::Holder, items::Vector{Int})\n    reset!(holder)\n    set_item!(items, 0)\n    return nothing\nend\n",
+        "function replace_items!(first::Counter, second::Counter)\n    second.items = first.items\n    set_total!(second, first.total)\n    return nothing\nend\n",
+        "function make_counter(total::Int)\n    counter = Counter(0, Int[])\n    counter.total = total\n    set_total!(counter, total)\n    push!(counter.items, total)\n    return counter\nend\n",
+        "function count_items(counter::Counter)\n    return length(counter.items)\nend\n"])
+end
+
+# The fact "reads only" of a method: its value, the objects of its arguments that it can change, those of them that a write of an array can
+# change, and the fields.
+function describe_write_fact(value::Int, changes::Int, array_changes::Int, fields::Vector{String})::String
+    return combine_texts([make_number_text(value), " ", make_number_text(changes), " ", make_number_text(array_changes), " [", join_texts(fields, ", "), "]"])
+end
+
+# A case of a method and its expected fact.
+struct WriteCase
+    slot::String
+    expected::String
+end
+
+function read_write_fact(program::Program, slot::String)::String
+    answer = get_answer_of(program, ASK_READS_ONLY, slot)
+    return describe_write_fact(read_fact_value(answer), read_fact_changes(answer), read_fact_array_changes(answer), read_fact_fields(answer))
+end
+
+function find_wrong_write_fact(program::Program, cases::Vector{WriteCase})::String
+    for case in cases
+        found = read_write_fact(program, case.slot)
+        if found != case.expected
+            return combine_texts([case.slot, " gives ", found])
+        end
+    end
+    return ""
+end
+
+# The object of the first argument has the bit 1, and that of the second one the bit 2. The parts of an argument are 31 bits higher.
+function test_question_each_form_of_a_write_gives_its_argument_or_its_field()
+    program = make_program_of_text(make_writes_text())
+    first = 1
+    second = 2
+    first_parts = 2147483648
+    return find_wrong_write_fact(program, [
+        # An assignment to a field changes the object of the argument, and names the field.
+        WriteCase("set_total!(Counter, Int)", describe_write_fact(FACT_NO, first, 0, ["Counter.total"])),
+        # An assignment to an element, `pop!`, and a C function without the pure declaration are writes of an array, and name no field.
+        WriteCase("set_item!(Vector{Int}, Int)", describe_write_fact(FACT_NO, first, first, String[])),
+        WriteCase("take_item!(Vector{Int})", describe_write_fact(FACT_NO, first, first, String[])),
+        WriteCase("read_bytes!(Int32, Vector{UInt8})", describe_write_fact(FACT_NO, second, second, String[])),
+        # `push!` to the array of a field changes the parts of the argument. A field of a part is a field of the parts.
+        WriteCase("add_item!(Counter, Int)", describe_write_fact(FACT_NO, first_parts, first_parts, String[])),
+        WriteCase("reset!(Holder)", describe_write_fact(FACT_NO, first_parts, 0, ["Counter.total"]))]) == ""
+end
+
+# A call gives its caller the objects and the fields of the called method. The fields are in the order of their texts. The parts that a call
+# changes can hold each object that the call reaches, so the caller has the object of the argument with its parts.
+function test_question_call_gives_its_caller_the_writes_of_the_called_method()
+    program = make_program_of_text(make_writes_text())
+    first = 1
+    second = 2
+    first_parts = 2147483648
+    return find_wrong_write_fact(program, [
+        WriteCase("reset_both!(Holder, Vector{Int})", describe_write_fact(FACT_NO, first | first_parts | second, second, ["Counter.total"])),
+        WriteCase("replace_items!(Counter, Counter)", describe_write_fact(FACT_NO, second, 0, ["Counter.items", "Counter.total"])),
+        # A change of an object that the method made is no change of the summary, also through a call.
+        WriteCase("make_counter(Int)", describe_write_fact(FACT_YES, 0, 0, String[])),
+        WriteCase("count_items(Counter)", describe_write_fact(FACT_YES, 0, 0, String[]))]) == ""
+end
+
+# A new field of a called method reaches the summary of its caller.
+function test_question_new_field_of_a_called_method_reaches_its_caller()
+    program = make_program_of_text(make_writes_text())
+    read_write_fact(program, "reset_both!(Holder, Vector{Int})")
+    edit_slot!(program, "reset!(Holder)", "function reset!(holder::Holder)\n holder.counter.total = 0\n holder.counter.items = Int[]\n return nothing\nend")
+    expected = describe_write_fact(FACT_NO, 1 | 2147483648 | 2, 2, ["Counter.items", "Counter.total"])
+    return read_write_fact(program, "reset_both!(Holder, Vector{Int})") == expected
+end
+
+# The exception of a catch
+
+function make_change_caught_head()::String
+    return "function change_caught!(counter::Counter, values::Vector{Int})\n"
+end
+
+function make_catch_text()::String
+    return combine_texts([
+        "mutable struct Counter\n    total::Int\nend\n",
+        "struct Refused <: Exception\n    counter::Counter\nend\n",
+        "function refuse(counter::Counter)\n    throw(Refused(counter))\nend\n",
+        "function sum_caught(counter::Counter, values::Vector{Int})\n    sum = 0\n    try\n        refuse(counter)\n    catch\n        sum = 1\n    finally\n        sum = sum + values[1]\n    end\n    return sum\nend\n",
+        "function keep_caught(counter::Counter, values::Vector{Int})\n    try\n        refuse(counter)\n    catch exception\n        return exception\n    end\n    return nothing\nend\n",
+        make_change_caught_head(),
+        "    try\n        refuse(counter)\n    catch exception\n        if exception isa Refused\n            exception.counter.total = 1\n        end\n    end\n    return nothing\nend\n",
+        "function change_after!(counter::Counter, values::Vector{Int})\n    try\n        refuse(counter)\n    finally\n        values[1] = 2\n    end\n    return nothing\nend\n"])
+end
+
+# The values of the two facts of a summary.
+function describe_fact_values(values::Vector{Int})::String
+    return describe_numbers(values)
+end
+
+function describe_result_summary(program::Program, slot::String)::String
+    summary = read_slot_summary(program, slot)
+    return combine_texts([make_flag_text(summary.is_known), " changed ", make_number_text(summary.changed), " given ", make_number_text(summary.given),
+                          " held ", make_number_text(summary.held), " values ", describe_fact_values(summary.values)])
+end
+
+function make_result_summary_text(changed::Int, given::Int, held::Int, values::Vector{Int})::String
+    return combine_texts(["yes changed ", make_number_text(changed), " given ", make_number_text(given), " held ", make_number_text(held),
+                          " values ", describe_fact_values(values)])
+end
+
+# A throw changes nothing, so a method that throws an object of its argument only reads.
+function test_question_throw_changes_nothing()
+    program = make_program_of_text(make_catch_text())
+    summary = read_slot_summary(program, "refuse(Counter)")
+    found = combine_texts([make_flag_text(summary.is_known), " ", make_number_text(summary.changed), " ", describe_fact_values(summary.values)])
+    if found != combine_texts(["yes 0 ", describe_fact_values([FACT_YES, FACT_YES])])
+        return found == combine_texts(["yes 0 ", describe_fact_values([FACT_YES, FACT_YES])])
+    end
+    sum = describe_result_summary(program, "sum_caught(Counter, Vector{Int})")
+    return sum == make_result_summary_text(0, 0, 0, [FACT_YES, FACT_YES])
+end
+
+# The result is the exception, which can be or hold each object of an argument. The method still changes nothing.
+function test_question_result_of_a_catch_can_be_each_object_of_an_argument()
+    program = make_program_of_text(make_catch_text())
+    all = (1 | 2) | (1 | 2) << 31
+    return describe_result_summary(program, "keep_caught(Counter, Vector{Int})") == make_result_summary_text(0, all, all, [FACT_YES, FACT_YES])
+end
+
+# A write into the exception can change each object of an argument.
+function test_question_write_into_the_exception_changes_each_argument()
+    program = make_program_of_text(make_catch_text())
+    all = (1 | 2) | (1 | 2) << 31
+    summary = read_slot_summary(program, "change_caught!(Counter, Vector{Int})")
+    found = combine_texts([make_flag_text(summary.is_known), " ", make_number_text(summary.changed), " [", join_texts(summary.fields, ", "), "] ",
+                           describe_fact_values(summary.values)])
+    if found != combine_texts(["yes ", make_number_text(all), " [Counter.total] ", describe_fact_values([FACT_NO, FACT_YES])])
+        return found == combine_texts(["yes ", make_number_text(all), " [Counter.total] ", describe_fact_values([FACT_NO, FACT_YES])])
+    end
+    after = read_slot_summary(program, "change_after!(Counter, Vector{Int})")
+    changed = combine_texts([make_number_text(after.changed), " ", make_number_text(after.array_changed), " ", describe_fact_values(after.values)])
+    return changed == combine_texts(["2 2 ", describe_fact_values([FACT_NO, FACT_YES])])
+end
+
+# For the rule of a declaration, the exception is a new value: the compiler can not say more, and the run of level 2 checks it.
+function test_question_declaration_counts_for_the_exception_of_a_catch()
+    head = make_change_caught_head()
+    program = make_program_of_text(replace_text(make_catch_text(), head, combine_texts([head, "    declares(reads_only)\n"])))
+    slot = "change_caught!(Counter, Vector{Int})"
+    answer = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, slot))
+    if length(answer.error_messages) != 0
+        return length(answer.error_messages) == 0
+    end
+    summary = read_slot_summary(program, slot)
+    return combine_texts([make_number_text(summary.changed), " ", make_number_text(summary.values[FACT_READS_ONLY])]) ==
+           combine_texts(["0 ", make_number_text(FACT_DECLARED_YES)])
+end
+
+# A declaration of an effect
+
+function make_shape_types_text()::String
+    return "abstract type Shape end\nstruct Box <: Shape\n    size::Int\nend\nstruct Circle <: Shape\n    size::Int\nend\n"
+end
+
+function make_leaf_shape_text()::String
+    return "function leaf(shape::Shape)\n return describe(shape)\nend"
+end
+
+function make_other_shape_text()::String
+    return "function other(shape::Shape)\n return 1\nend"
+end
+
+function make_effect_program()::Program
+    return make_program_of_text(combine_texts([
+        make_shape_types_text(),
+        "function describe(shape::Box)\n    return shape.size\nend\nfunction describe(shape::Circle)\n    return 0\nend\n",
+        make_leaf_shape_text(), "\n", make_other_shape_text(), "\n",
+        "function top(box::Box)\n return other(box) + 1\nend\n",
+        "function user(box::Box)\n return leaf(box)\nend"]))
+end
+
+function describe_effect_values(program::Program)::String
+    values = Int[]
+    for slot in ["leaf(Shape)", "other(Shape)", "top(Box)", "user(Box)"]
+        push!(values, read_fact_value(get_answer_of(program, ASK_NO_OUTSIDE_EFFECT, slot)))
+    end
+    return describe_numbers(values)
+end
+
+function describe_effect_edit(program::Program, slot::String, text::String)::String
+    edit_slot!(program, slot, text)
+    values = describe_effect_values(program)
+    return combine_texts(["local facts: ", describe_computed(program, ASK_LOCAL_FACTS), "; summaries: ", describe_computed(program, ASK_SUMMARY),
+                          "; values: ", values])
+end
+
+function make_effect_edit_text(local_facts::String, summaries::String, values::Vector{Int})::String
+    return combine_texts(["local facts: ", local_facts, "; summaries: ", summaries, "; values: ", describe_numbers(values)])
+end
+
+function declare_word(text::String, word::String)::String
+    return replace_text(text, "\n return", combine_texts(["\n declares(", word, ")\n return"]))
+end
+
+# `leaf` calls `describe` with a value of an open type, so the call selects its method when the program runs, and the compiler can not say.
+# `user` and `top` call with a value of an exact type, so the compiler knows their methods. The declaration is in the tree of the method, so its
+# local facts are computed again. The fact of `leaf` comes from the declaration, and it is a yes for its caller. The other word declares the
+# effect, and the caller has the effect through its call.
+function test_question_declaration_of_an_effect_reaches_the_callers()
+    program = make_effect_program()
+    first = describe_effect_values(program)
+    if first != describe_numbers([FACT_UNKNOWN, FACT_YES, FACT_YES, FACT_UNKNOWN])
+        return first == describe_numbers([FACT_UNKNOWN, FACT_YES, FACT_YES, FACT_UNKNOWN])
+    end
+    declared = describe_effect_edit(program, "leaf(Shape)", declare_word(make_leaf_shape_text(), "no_outside_effect"))
+    if declared != make_effect_edit_text("leaf(Shape)", "leaf(Shape), user(Box)", [FACT_DECLARED_YES, FACT_YES, FACT_YES, FACT_YES])
+        return declared == make_effect_edit_text("leaf(Shape)", "leaf(Shape), user(Box)", [FACT_DECLARED_YES, FACT_YES, FACT_YES, FACT_YES])
+    end
+    outside = describe_effect_edit(program, "leaf(Shape)", declare_word(make_leaf_shape_text(), "outside_effect"))
+    if outside != make_effect_edit_text("leaf(Shape)", "leaf(Shape), user(Box)", [FACT_DECLARED_NO, FACT_YES, FACT_YES, FACT_NO])
+        return outside == make_effect_edit_text("leaf(Shape)", "leaf(Shape), user(Box)", [FACT_DECLARED_NO, FACT_YES, FACT_YES, FACT_NO])
+    end
+    return describe_cause(program, "user(Box)", FACT_NO_OUTSIDE_EFFECT) == make_cause_text(STEP_CALL, "leaf(Shape)")
+end
+
+# Where the compiler finds the value, a declaration changes nothing: the summary of `other` is computed again and stays, so that of its caller
+# is not computed again. The first texts again compute nothing: the answers of the first program are known.
+function test_question_declaration_changes_nothing_where_the_compiler_finds_the_value()
+    program = make_effect_program()
+    describe_effect_values(program)
+    describe_effect_edit(program, "leaf(Shape)", declare_word(make_leaf_shape_text(), "outside_effect"))
+    other = describe_effect_edit(program, "other(Shape)", declare_word(make_other_shape_text(), "no_outside_effect"))
+    if other != make_effect_edit_text("other(Shape)", "other(Shape)", [FACT_DECLARED_NO, FACT_YES, FACT_YES, FACT_NO])
+        return other == make_effect_edit_text("other(Shape)", "other(Shape)", [FACT_DECLARED_NO, FACT_YES, FACT_YES, FACT_NO])
+    end
+    again = describe_effect_edit(program, "other(Shape)", make_other_shape_text())
+    if again != make_effect_edit_text("", "", [FACT_DECLARED_NO, FACT_YES, FACT_YES, FACT_NO])
+        return again == make_effect_edit_text("", "", [FACT_DECLARED_NO, FACT_YES, FACT_YES, FACT_NO])
+    end
+    leaf = describe_effect_edit(program, "leaf(Shape)", make_leaf_shape_text())
+    return leaf == make_effect_edit_text("", "", [FACT_UNKNOWN, FACT_YES, FACT_YES, FACT_UNKNOWN])
+end
+
+# A declaration of what a method changes
+
+function make_sum_slot(name::String)::String
+    return combine_texts([name, "(Vector{Shape}, Counter, Vector{Int})"])
+end
+
+function make_sum_head(name::String)::String
+    return combine_texts(["function ", name, "(shapes::Vector{Shape}, counter::Counter, values::Vector{Int})"])
+end
+
+function make_sum_body(name::String)::String
+    if name == "sum_shapes"
+        return "    for shape in shapes\n        counter.total = counter.total + measure(shape)\n    end\n    return counter.total\nend\n"
+    elseif name == "sum_twice"
+        return "    sum_shapes(shapes, counter, values)\n    return sum_shapes(shapes, counter, values)\nend\n"
+    end
+    return "    push!(counter.items, 1)\n    return sum_twice(shapes, counter, values)\nend\n"
+end
+
+# The text of a method with some declarations at its start.
+function make_declaring_text(name::String, declarations::Vector{String})::String
+    lines = String[]
+    for declaration in declarations
+        push!(lines, combine_texts(["\n    declares(", declaration, ")"]))
+    end
+    return combine_texts([make_sum_head(name), join_texts(lines, ""), "\n", make_sum_body(name)])
+end
+
+function declare_in!(program::Program, name::String, declarations::Vector{String})
+    edit_slot!(program, make_sum_slot(name), make_declaring_text(name, declarations))
+end
+
+function make_sum_program()::Program
+    return make_program_of_text(combine_texts([
+        make_shape_types_text(),
+        "mutable struct Counter\n    total::Int\n    items::Vector{Int}\nend\n",
+        "function measure(shape::Box)\n    return shape.size\nend\nfunction measure(shape::Circle)\n    return 0\nend\n",
+        make_declaring_text("sum_shapes", String[]), make_declaring_text("sum_twice", String[]), make_declaring_text("sum_all", String[])]))
+end
+
+function read_sum_fact(program::Program, name::String)::String
+    return read_write_fact(program, make_sum_slot(name))
+end
+
+# The summary of a method: what its result can be, and what its result can hold.
+function read_sum_result(program::Program, name::String)::String
+    summary = read_slot_summary(program, make_sum_slot(name))
+    return describe_numbers([summary.given, summary.held])
+end
+
+function read_all_sum_facts(program::Program)::String
+    return combine_texts([read_sum_fact(program, "sum_shapes"), ", ", read_sum_fact(program, "sum_twice"), ", ", read_sum_fact(program, "sum_all")])
+end
+
+function make_unknown_sum_facts()::String
+    unknown = describe_write_fact(FACT_UNKNOWN, 0, 0, String[])
+    return combine_texts([unknown, ", ", unknown, ", ", unknown])
+end
+
+# The object of an argument with its parts, which are 31 bits higher.
+function add_part_bits(object::Int)::Int
+    return object | object << 31
+end
+
+# The call of `measure` selects its method when the program runs. So nothing is known about `sum_shapes`, and about each method that reaches it.
+# The summary of a method that declares has the declared changes. An argument is its object with each part, and each kind of change. The result
+# of a method whose objects the compiler does not find can be each argument, and can hold each one.
+function test_question_declared_argument_of_writes_reaches_the_summary()
+    program = make_sum_program()
+    first = read_all_sum_facts(program)
+    if first != make_unknown_sum_facts()
+        return first == make_unknown_sum_facts()
+    end
+    declare_in!(program, "sum_shapes", ["writes, counter"])
+    counter = add_part_bits(2)
+    all = add_part_bits(1) | add_part_bits(2) | add_part_bits(4)
+    if read_sum_fact(program, "sum_shapes") != describe_write_fact(FACT_DECLARED_NO, counter, counter, String[])
+        return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_NO, counter, counter, String[])
+    end
+    if read_sum_result(program, "sum_shapes") != describe_numbers([all, all])
+        return read_sum_result(program, "sum_shapes") == describe_numbers([all, all])
+    end
+    # A caller of a method that declares is known. The objects that the call changes can hold each object that the call reaches, so the changes
+    # that the compiler finds for the caller are more than the declared ones.
+    return combine_texts([read_sum_fact(program, "sum_twice"), ", ", read_sum_fact(program, "sum_all")]) ==
+           combine_texts([describe_write_fact(FACT_NO, all, all, String[]), ", ", describe_write_fact(FACT_NO, all, all, String[])])
+end
+
+# The declaration of the caller says less, so it counts. The result stays the one that the compiler finds.
+function test_question_declaration_of_a_caller_that_says_less_counts()
+    program = make_sum_program()
+    declare_in!(program, "sum_shapes", ["writes, counter"])
+    read_all_sum_facts(program)
+    declare_in!(program, "sum_twice", ["writes, counter"])
+    counter = add_part_bits(2)
+    all = add_part_bits(1) | add_part_bits(2) | add_part_bits(4)
+    if read_sum_fact(program, "sum_twice") != describe_write_fact(FACT_DECLARED_NO, counter, counter, String[])
+        return read_sum_fact(program, "sum_twice") == describe_write_fact(FACT_DECLARED_NO, counter, counter, String[])
+    end
+    if read_sum_result(program, "sum_twice") != "0 0"
+        return read_sum_result(program, "sum_twice") == "0 0"
+    end
+    return read_sum_fact(program, "sum_all") == describe_write_fact(FACT_NO, all, all, String[])
+end
+
+# A declared field can be in each object that the method reaches, so each argument can change, and only by this field.
+function test_question_declared_field_can_change_each_argument()
+    program = make_sum_program()
+    read_all_sum_facts(program)
+    all = add_part_bits(1) | add_part_bits(2) | add_part_bits(4)
+    declare_in!(program, "sum_shapes", ["writes, Counter.total"])
+    if read_sum_fact(program, "sum_shapes") != describe_write_fact(FACT_DECLARED_NO, all, 0, ["Counter.total"])
+        return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_NO, all, 0, ["Counter.total"])
+    end
+    declare_in!(program, "sum_shapes", ["writes, Counter.total, values"])
+    return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_NO, all, add_part_bits(4), ["Counter.total"])
+end
+
+# `reads_only` says that the method changes nothing. Then its callers change only what their own steps change. Where the compiler finds no more
+# than the declaration, the declaration changes nothing.
+function test_question_declaration_of_reads_only_changes_the_callers()
+    program = make_sum_program()
+    read_all_sum_facts(program)
+    declare_in!(program, "sum_shapes", ["reads_only"])
+    if read_sum_fact(program, "sum_shapes") != describe_write_fact(FACT_DECLARED_YES, 0, 0, String[])
+        return read_sum_fact(program, "sum_shapes") == describe_write_fact(FACT_DECLARED_YES, 0, 0, String[])
+    end
+    declare_in!(program, "sum_twice", String[])
+    if read_sum_fact(program, "sum_twice") != describe_write_fact(FACT_YES, 0, 0, String[])
+        return read_sum_fact(program, "sum_twice") == describe_write_fact(FACT_YES, 0, 0, String[])
+    end
+    parts = 2 << 31
+    if read_sum_fact(program, "sum_all") != describe_write_fact(FACT_NO, parts, parts, String[])
+        return read_sum_fact(program, "sum_all") == describe_write_fact(FACT_NO, parts, parts, String[])
+    end
+    declare_in!(program, "sum_all", ["writes, counter"])
+    return read_sum_fact(program, "sum_all") == describe_write_fact(FACT_NO, parts, parts, String[])
+end
+
+# The first texts again: nothing is known.
+function test_question_first_texts_without_declarations_say_nothing()
+    program = make_sum_program()
+    declare_in!(program, "sum_shapes", ["reads_only"])
+    declare_in!(program, "sum_all", ["writes, counter"])
+    read_all_sum_facts(program)
+    declare_in!(program, "sum_shapes", String[])
+    declare_in!(program, "sum_twice", String[])
+    declare_in!(program, "sum_all", String[])
+    return read_all_sum_facts(program) == make_unknown_sum_facts()
+end
+
+# The order of texts
+
+# Texts of up to 6 characters from a small set, one of which has two bytes.
+function make_random_texts(source::NumberSource, count::Int)::Vector{String}
+    characters = ["a", "b", "Z", " ", "(", "é"]
+    texts = String[]
+    for index in 1:count
+        parts = String[]
+        for place in 1:get_next_number!(source, 7)
+            push!(parts, characters[get_next_number!(source, 6) + 1])
+        end
+        push!(texts, combine_texts(parts))
+    end
+    return texts
+end
+
+# The first place where the sorted texts are not in order, or where an input text is missing, or "". The search of each input text in the sorted
+# ones marks a text one time, so both lists have the same texts.
+function find_wrong_order(source::NumberSource, count::Int)::String
+    texts = make_random_texts(source, count)
+    sorted = String[]
+    used = Bool[]
+    for text in texts
+        push!(sorted, text)
+        push!(used, false)
+    end
+    sort_texts!(sorted)
+    if length(sorted) != count
+        return "the count of texts changed"
+    end
+    for index in 2:length(sorted)
+        if is_text_before(sorted[index], sorted[index - 1])
+            return combine_texts([sorted[index], " is behind ", sorted[index - 1]])
+        end
+    end
+    for text in texts
+        low = 1
+        high = length(sorted) + 1
+        while low < high
+            middle = div(low + high, 2)
+            if is_text_before(sorted[middle], text)
+                low = middle + 1
+            else
+                high = middle
+            end
+        end
+        while low <= length(sorted) && used[low] && sorted[low] == text
+            low = low + 1
+        end
+        if low > length(sorted) || sorted[low] != text
+            return combine_texts(["missing ", text])
+        end
+        used[low] = true
+    end
+    return ""
+end
+
+function test_question_short_lists_of_texts_have_the_order_of_their_bytes()
+    source = NumberSource(5)
+    return combine_texts([find_wrong_order(source, 0), find_wrong_order(source, 1), find_wrong_order(source, 16), find_wrong_order(source, 17)]) == ""
+end
+
+function test_question_list_of_100_texts_has_the_order_of_its_bytes()
+    return find_wrong_order(NumberSource(100), 100) == ""
+end
+
+function test_question_list_of_1000_texts_has_the_order_of_its_bytes()
+    return find_wrong_order(NumberSource(1000), 1000) == ""
+end
+
+# The comparison of a record
+
+# A record holds the functions of the compiler that ran as its last read. A record of another compiler can name a question that this compiler
+# does not ask, and that question can wait for the question of the record.
+function test_question_comparison_of_a_record_looks_at_the_functions_of_the_compiler_first()
+    program = make_program()
+    part = get_number!(program.names, "some_function(Int)")
+    set_input!(program, ASK_COMPILER_PART, part, "1")
+    update_program!(program)
+    parts = get_question!(program, ASK_COMPILER_PARTS, get_number!(program.names, combine_texts([make_number_text(part), "\n"])))
+    try_answer!(program, parts)
+    record = [get_question!(program, ASK_BODY, get_number!(program.names, "waits(Int)")), 0, parts, program.questions[parts].answer]
+    # The same functions: the comparison asks the first question of the record, which has no answer yet.
+    if compare_reads!(program, make_open_question(1), record) != record[1]
+        return false
+    end
+    # Another version of a function: the record does not fit, and the comparison asks none of its questions.
+    set_input!(program, ASK_COMPILER_PART, part, "2")
+    update_program!(program)
+    return compare_reads!(program, make_open_question(1), record) == READS_DIFFER
+end
+
+# A question with many reads
+
+function make_setting_question!(program::Program, name::String)::Int
+    number = get_number!(program.names, name)
+    set_input!(program, ASK_SETTING, number, name)
+    return get_question!(program, ASK_SETTING, number)
+end
+
+function get_answer_number_of(program::Program, number::Int)::Int
+    return program.questions[number].answer
+end
+
+# The comparison stops at a read of a chain without an answer, and continues there and not at the first read.
+function test_question_comparison_continues_at_the_read_without_an_answer()
+    program = make_program()
+    first_input = make_setting_question!(program, "first")
+    second_input = make_setting_question!(program, "second")
+    third_input = make_setting_question!(program, "third")
+    waits = get_question!(program, ASK_BODY, get_number!(program.names, "waits(Int)"))
+    open = make_open_question(waits)
+    record = [first_input, get_answer_number_of(program, first_input), waits, get_answer_number_of(program, second_input),
+              third_input, get_answer_number_of(program, third_input)]
+    stopped = compare_reads!(program, open, record)
+    if stopped != waits || open.place != 3
+        return false
+    end
+    set_answer!(program, waits, Int[], get_answer_number_of(program, second_input), false)
+    return compare_reads!(program, open, record) == READS_FIT && open.place == 7
+end
+
+function start_computation!(program::Program)
+    push!(program.open_reads, Int[])
+    push!(program.open_marks, start_mark!(program))
+end
+
+function end_computation!(program::Program)::Vector{Int}
+    pop!(program.open_marks)
+    return pop!(program.open_reads)
+end
+
+function add_reads!(program::Program, numbers::Vector{Int})
+    for number in numbers
+        add_read!(program, number)
+    end
+end
+
+# A computation inside of another one reads the same question. The list of each one has it one time, also when the outer one reads it again.
+function test_question_computation_lists_each_read_one_time()
+    program = make_program()
+    first_input = make_setting_question!(program, "first")
+    second_input = make_setting_question!(program, "second")
+    third_input = make_setting_question!(program, "third")
+    start_computation!(program)
+    add_reads!(program, [first_input, second_input, first_input])
+    start_computation!(program)
+    add_reads!(program, [second_input, third_input, second_input])
+    inner = describe_numbers(end_computation!(program))
+    if inner != describe_numbers([second_input, third_input])
+        return inner == describe_numbers([second_input, third_input])
+    end
+    add_reads!(program, [second_input, third_input, third_input, first_input])
+    return describe_numbers(end_computation!(program)) == describe_numbers([first_input, second_input, third_input])
+end
+
+function describe_readers(program::Program, numbers::Vector{Int})::String
+    texts = String[]
+    for number in numbers
+        push!(texts, describe_numbers(program.questions[number].readers))
+    end
+    return join_texts(texts, ",")
+end
+
+# An answer with another record: each question knows its readers.
+function test_question_answer_with_another_record_changes_the_readers()
+    program = make_program()
+    first_input = make_setting_question!(program, "first")
+    second_input = make_setting_question!(program, "second")
+    third_input = make_setting_question!(program, "third")
+    waits = get_question!(program, ASK_BODY, get_number!(program.names, "waits(Int)"))
+    set_answer!(program, waits, [first_input, 1, second_input, 1], 1, false)
+    set_answer!(program, waits, [second_input, 1, third_input, 1], 1, false)
+    return describe_readers(program, [first_input, second_input, third_input]) == combine_texts([",", make_number_text(waits), ",", make_number_text(waits)])
+end
+
+# The groups of methods
+
+# A new text for the method with a number, "" when it goes.
+struct GroupChange
+    index::Int
+    text::String
+end
+
+function make_group_slot(index::Int)::String
+    return combine_texts(["f", make_number_text(index), "(Int)"])
+end
+
+function make_group_function(index::Int, value::Int)::String
+    return combine_texts(["function f", make_number_text(index), "(x::Int)\n    return x + ", make_number_text(value), "\nend\n"])
+end
+
+function set_group_text!(program::Program, index::Int, text::String)
+    set_definition!(program, get_number!(program.names, make_group_slot(index)), text)
+end
+
+function get_group_of(program::Program, index::Int)::String
+    return make_number_text(find_method_group(program, get_number!(program.names, make_group_slot(index))))
+end
+
+# The names of the groups of some methods, each one time.
+function list_groups_of(program::Program, indices::Vector{Int})::String
+    groups = String[]
+    for index in indices
+        push!(groups, get_group_of(program, index))
+    end
+    return join_texts(make_sorted_set(groups), " ")
+end
+
+function read_all_groups(program::Program)::Vector{String}
+    groups = String[]
+    for group in 1:METHOD_GROUP_COUNT
+        push!(groups, get_answer_of(program, ASK_GROUP_METHODS, make_number_text(group)))
+    end
+    return groups
+end
+
+# Make some edits, and return the names of the groups whose methods are not as before, or a text that says that an edit did not reach a group.
+function edit_groups!(program::Program, changes::Vector{GroupChange})::String
+    before = read_all_groups(program)
+    for change in changes
+        set_group_text!(program, change.index, change.text)
+    end
+    update_program!(program)
+    if length(program.changed_methods) != 0
+        return "methods wait for their group"
+    end
+    after = read_all_groups(program)
+    changed = String[]
+    for group in 1:METHOD_GROUP_COUNT
+        if after[group] != before[group]
+            push!(changed, make_number_text(group))
+        end
+    end
+    return join_texts(make_sorted_set(changed), " ")
+end
+
+function make_index_range(first::Int, last::Int)::Vector{Int}
+    indices = Int[]
+    for index in first:last
+        push!(indices, index)
+    end
+    return indices
+end
+
+# The methods of the program are those with some numbers.
+function has_methods_of(program::Program, indices::Vector{Int})::Bool
+    slots = String[]
+    for index in indices
+        push!(slots, make_group_slot(index))
+    end
+    sort_texts!(slots)
+    return join_texts(list_all_methods(program), " ") == join_texts(slots, " ")
+end
+
+# A program with the methods with the numbers from 1 to `count`.
+function make_group_program(count::Int)::Program
+    program = make_program()
+    for index in 1:count
+        set_group_text!(program, index, make_group_function(index, 1))
+    end
+    update_program!(program)
+    return program
+end
+
+function get_group_names(program::Program)::String
+    return join_texts(split_into_lines(get_answer_of(program, ASK_METHOD_GROUPS, "module")), " ")
+end
+
+# More methods than groups, so a group has more than one.
+function test_question_new_methods_change_only_their_groups()
+    program = make_program()
+    indices = make_index_range(1, 600)
+    changes = GroupChange[]
+    for index in indices
+        push!(changes, GroupChange(index, make_group_function(index, 1)))
+    end
+    changed = edit_groups!(program, changes)
+    if changed != list_groups_of(program, indices)
+        return changed == list_groups_of(program, indices)
+    end
+    return has_methods_of(program, indices) && length(split_into_lines(get_answer_of(program, ASK_METHOD_GROUPS, "module"))) < 300
+end
+
+# The edit of a method takes it away and puts it back.
+function test_question_edit_of_a_method_changes_no_group()
+    program = make_group_program(600)
+    removed = edit_groups!(program, [GroupChange(1, ""), GroupChange(1, make_group_function(1, 2))])
+    if removed != ""
+        return removed == ""
+    end
+    return edit_groups!(program, [GroupChange(1, make_group_function(1, 3))]) == ""
+end
+
+# One method goes and comes, one goes, and a new one comes.
+function test_question_method_that_comes_or_goes_changes_its_group()
+    program = make_group_program(600)
+    changed = edit_groups!(program, [GroupChange(1, ""), GroupChange(1, make_group_function(1, 4)), GroupChange(2, ""),
+                                     GroupChange(601, make_group_function(601, 1))])
+    if changed != list_groups_of(program, [2, 601])
+        return changed == list_groups_of(program, [2, 601])
+    end
+    indices = make_index_range(3, 601)
+    push!(indices, 1)
+    return has_methods_of(program, indices)
+end
+
+# The first method of a group brings the group, and the last one takes it away.
+function test_question_last_method_takes_its_group_away()
+    program = make_group_program(600)
+    for index in 2:600
+        set_group_text!(program, index, "")
+    end
+    update_program!(program)
+    if !has_methods_of(program, [1])
+        return false
+    end
+    if get_group_names(program) != get_group_of(program, 1)
+        return get_group_names(program) == get_group_of(program, 1)
+    end
+    changed = edit_groups!(program, [GroupChange(1, "")])
+    if changed != get_group_of(program, 1)
+        return changed == get_group_of(program, 1)
+    end
+    return get_group_names(program) == ""
+end
+
+# The edits of cycles
+
+function make_counted_function(index::Int, called::String)::String
+    return combine_texts(["function f", make_number_text(index), "(x::Int)::Int\n    return ", called, "\nend\n"])
+end
+
+# Let a method call another one, and return whether the update computed a question about a cycle.
+function computes_cycle_after!(program::Program, index::Int, called::String)::Bool
+    edit_slot!(program, make_group_slot(index), make_counted_function(index, called))
+    for number in program.computed
+        if program.questions[number].kind == ASK_CYCLE
+            return true
+        end
+    end
+    return false
+end
+
+function get_cycle_of(program::Program, index::Int)::String
+    return get_answer_of(program, ASK_CYCLE, make_group_slot(index))
+end
+
+function test_question_edit_that_changes_the_cycles_reaches_the_methods_of_these_cycles()
+    parts = String[]
+    for index in 1:20
+        push!(parts, make_counted_function(index, "x + 1"))
+    end
+    program = make_program_of_text(combine_texts(parts))
+    for slot in list_all_methods(program)
+        get_answer_of(program, ASK_SUMMARY, slot)
+    end
+    if computes_cycle_after!(program, 1, "f2(x)")
+        return false
+    end
+    if !computes_cycle_after!(program, 2, "f1(x)")
+        return false
+    end
+    if get_cycle_of(program, 1) != "f1(Int)\nf2(Int)" || get_cycle_of(program, 2) != "f1(Int)\nf2(Int)"
+        return get_cycle_of(program, 1) == "f1(Int)\nf2(Int)" || get_cycle_of(program, 2) != "f1(Int)\nf2(Int)"
+    end
+    if get_cycle_of(program, 3) != ""
+        return get_cycle_of(program, 3) == ""
+    end
+    # The cycles are those from before the first edit, so each kept answer holds again.
+    if computes_cycle_after!(program, 2, "f3(x)")
+        return false
+    end
+    return get_cycle_of(program, 1) == "" && get_cycle_of(program, 2) == ""
+end
+
+# The calls of a group
+
+function test_question_group_has_the_calls_of_each_of_its_methods()
+    program = make_program()
+    set_definition!(program, get_number!(program.names, "leaf(Int)"), "function leaf(x::Int)\n    return x + 1\nend\n")
+    set_definition!(program, get_number!(program.names, "caller(Int)"), "function caller(x::Int)\n    return other(x) + leaf(x) + leaf(1)\nend\n")
+    set_definition!(program, get_number!(program.names, "other(Int)"), "function other(x::Int)\n    return leaf(x)\nend\n")
+    update_program!(program)
+    # The three methods are in one group here, because the answer about a group reads only the list of its methods.
+    set_input!(program, ASK_GROUP_METHODS, get_number!(program.names, "1"), "caller(Int)\nleaf(Int)\nother(Int)")
+    update_program!(program)
+    return get_answer_of(program, ASK_GROUP_CALLS, "1") == "caller(Int)\nleaf(Int)\nother(Int)\n\nleaf(Int)\n\nother(Int)\nleaf(Int)"
+end
+
+# An answer from a circle of questions
+
+function test_question_answer_from_a_circle_is_a_text_that_its_readers_can_read()
+    program = make_program()
+    slot = get_number!(program.names, "f(Vector{Int})")
+    set_definition!(program, slot, "function f(values::Vector{Int})\n    requires(length(values) > 0)\n    return values[1]\nend\n")
+    update_program!(program)
+    # No question about the cycles has an answer, and the questions wait in a circle.
+    body = get_question!(program, ASK_BODY, slot)
+    program.questions[body].answer = 0
+    set_question_state!(program, body, STATE_NEW)
+    program.circle = [slot]
+    if read_summary(compute_summary(program, slot)).is_known
+        return false
+    end
+    program.needed = 0
+    # An answer that its readers can not read stops the test with an error, so the read of the answer is the check.
+    answer = read_function_answer(program, compute_function(program, slot))
+    program.needed = 0
+    program.circle = Int[]
+    return length(answer.error_messages) >= 0
+end

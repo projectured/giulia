@@ -51,3 +51,5 @@ test/RequestTest.gl
 test/Checking.gl
 test/CheckerTest.gl
 test/CheckedProgramTest.gl
+test/QuestionTest.gl
+test/BinderTest.gl
