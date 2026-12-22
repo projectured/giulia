@@ -1546,6 +1546,205 @@ function run_keywords(text::String)
     return join_texts([describe(numbers), join_texts(texts, ",")], " / ")
 end
 
+# The values before the `;` select the method also when the program runs, among the methods that have a keyword. Then the selected method looks at its
+# keywords in the order of the definition: a value with another type throws a `TypeError`, a keyword without a value gets its default value or
+# throws an `UndefKeywordError`, and a keyword that the method does not have throws a `MethodError` after them.
+function show_row(item; indent::Int = 2)
+    return combine_texts(["any ", describe(indent)])
+end
+
+function show_row(item::Box; indent::Int = 3, name::String = "box")
+    return combine_texts([name, " ", describe(indent)])
+end
+
+function show_row(item::Symbol)
+    return "symbol"
+end
+
+function show_row(item::Circle; indent::Union{String,Nothing} = nothing)
+    if indent === nothing
+        return "circle"
+    end
+    return combine_texts(["circle ", indent])
+end
+
+function show_row(item::Tag; depth::Int)
+    return combine_texts(["tag ", describe(depth)])
+end
+
+function make_items()
+    items = Any[]
+    push!(items, 1)
+    push!(items, "text")
+    push!(items, :name)
+    push!(items, Box(1, 2))
+    push!(items, Circle(2))
+    push!(items, Tag("t", Int[]))
+    return items
+end
+
+function run_keyword_selection(text::String)
+    texts = [show_row(:name; indent = 7)]
+    for item in make_items()
+        try
+            push!(texts, show_row(item))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(item; indent = 4))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(item; depth = 4))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(item; name = "x", indent = 4))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# A keyword gets a value of an open type, for a method that the compiler selects and for one that the run process selects.
+function run_open_keyword(text::String)
+    texts = String[]
+    for value in make_items()
+        for item in make_items()
+            try
+                push!(texts, show_row(item; indent = value))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+        try
+            push!(texts, show_row(Box(1, 2); indent = value))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(Circle(1); indent = value))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# Each default value adds a mark, so the result shows which ones ran before the exception, and in which order.
+function add_step(steps::Vector{String}, step::String)
+    push!(steps, step)
+    return 1
+end
+
+function sum_steps(steps::Vector{String}, item; first::Int = add_step(steps, "a"), second::Int = add_step(steps, "b"), third::String = "c")
+    return first + second
+end
+
+function sum_steps(steps::Vector{String}, item::Box; first::Int = add_step(steps, "c"), third::Int, second::Int = add_step(steps, "d"))
+    return first + second + third
+end
+
+function sum_steps(steps::Vector{String}, item::Circle; first::Int = add_step(steps, "e"), fourth::Int = 1)
+    return first + fourth
+end
+
+function run_keyword_order(text::String)
+    steps = String[]
+    for item in make_items()
+        for value in make_items()
+            try
+                push!(steps, describe(sum_steps(steps, item; second = value)))
+            catch exception
+                push!(steps, describe_exception(exception))
+            end
+            try
+                push!(steps, describe(sum_steps(steps, item; third = value)))
+            catch exception
+                push!(steps, describe_exception(exception))
+            end
+            try
+                push!(steps, describe(sum_steps(steps, item; fourth = value, first = 3)))
+            catch exception
+                push!(steps, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(steps, "; ")
+end
+
+# A method of default values calls the function again with all values and with the keywords, and this call selects its method again. An exact call can
+# then reach a method that always throws.
+function stretch(item, size::Int = 5; scale::Int = 1)
+    return size + scale
+end
+
+function stretch(item::Box, size::Int; scale::Int = 1, more::Int = 100)
+    return size + 10 * scale + more
+end
+
+function stretch(item::Circle, size::Int)
+    return 7
+end
+
+function stretch(item::Tag, size::Int; factor::Int)
+    return factor
+end
+
+function run_keyword_defaults(text::String)
+    texts = [describe(stretch(1)), describe(stretch(Box(1, 2); more = 1)), describe(stretch(Tag("t", Int[]); factor = 9)), describe(stretch(Circle(1)))]
+    for item in make_items()
+        try
+            push!(texts, describe(stretch(item)))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        for value in make_items()
+            try
+                push!(texts, describe(stretch(item; scale = value)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, describe(stretch(item; more = value)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, describe(stretch(item; factor = value)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# The argument is the place of the value of the keyword. The run ends when it does not fit.
+function fail_open_keyword(text::String)
+    return show_row(Box(1, 2); indent = make_items()[find_digit(text)])
+end
+
+function fail_selected_keyword(text::String)
+    return show_row(make_items()[find_digit(text)]; indent = make_items()[1])
+end
+
+function fail_missing_keyword(text::String)
+    return show_row(make_items()[find_digit(text)])
+end
+
+function fail_unknown_keyword(text::String)
+    return show_row(make_items()[find_digit(text)]; depth = 3)
+end
+
+function find_digit(text::String)
+    return Int(codeunit(text, 1)) - 48
+end
+
 # -------------------------------------------------------------------------------------------------------------------- exceptions
 # A `try` keeps a handler in the frame, and a throw jumps to the handler of the last `try` that waits. A variable that gets a value in the `try`
 # keeps its last value in the `catch`. Without a `catch`, the type of the exception gives the reason: the text of an `ErrorException`, and the
@@ -2099,6 +2298,19 @@ function describe_exception(exception::Any)
     elseif exception isa UndefKeywordError
         push!(texts, "UndefKeywordError")
         exception.var === :factor && push!(texts, "factor")
+        exception.var === :depth && push!(texts, "depth")
+        exception.var === :third && push!(texts, "third")
+    elseif exception isa TypeError
+        push!(texts, "TypeError")
+        exception.func === Symbol("keyword argument") && push!(texts, "keyword")
+        context = exception.context
+        context === :indent && push!(texts, "indent")
+        context === :second && push!(texts, "second")
+        context === :third && push!(texts, "third")
+        context === :fourth && push!(texts, "fourth")
+        context === :scale && push!(texts, "scale")
+        context === :factor && push!(texts, "factor")
+        context === :more && push!(texts, "more")
     elseif exception isa ErrorException
         push!(texts, "ErrorException")
         push!(texts, exception.msg)

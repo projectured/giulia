@@ -105,7 +105,10 @@ end
             # A default value with an error. The definition has the error also when the call gives that keyword.
             "function f(a::Int; j::Int = 1, k::Int = nothing_here())\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
             "function f(a::Int; j::Int = nothing_here(), k::Int = 2)::Int\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
-            "function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n" => "f(Int, Int)"]
+            "function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n" => "f(Int, Int)",
+            # A call that selects its method when the program runs reaches the slot with keywords of each method that can fit.
+            bad * "function f(a::Any; j::Int = 1)::Int\n return j\nend\nfunction f(a::Int; j::Int = 1, k::Int = 2)::Int\n return a + j + k + bad()\nend\n" *
+                "function g()\n items = Any[]\n return f(items[1]; j = 3)\nend\n" => "bad()"]
         for (text, error_slot) in cases
             checks = check_program(make_program(text))
             @test Giulia.find_obstacles(checks)["g()"] == error_slot

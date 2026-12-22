@@ -513,7 +513,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     for child in node.children
         push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
     end
-    if node.target == 0
+    if node.target == 0 || is_block_slot(program.names, checker.called_slots[node.target])
         return 0
     end
     value = 0

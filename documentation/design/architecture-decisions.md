@@ -836,6 +836,8 @@ Julia with many random arguments.
   a small code calls the body with a call of the same form. The definition stays in `draw(String)`, whose code is the small code for a call
   without keywords. The body is the slot with all keywords in the order of the definition and their declared types. Its check finds the
   errors of the definition, so the definition is checked once. The result type of the slot of a call gives the error of a keyword, such as ``error: draw(String) has no keyword weight``, so the caller reads no list of keywords.
+- **A small code belongs to one method.** It calls the slot of the body of this method and selects nothing, so a method with an open argument has
+  keywords as each other one. [Decision 144](#144-a-call-with-keywords-selects-its-method-when-the-program-runs) gives the calls that select when the program runs.
 - **A made slot is blocked by its definition.** An agent reads and edits only definitions, so the obstacle of a function and the walk to an
   error name the definition of the method in place of a slot with keywords or of `default f(Int)` (`find_made_method`). The check of the
   definition covers each default value and the body, so the definition is not valid when such a slot is not valid. Both servers take such a
@@ -2784,6 +2786,38 @@ proposal of the assistant: `giulia test <branch> --again [<test>...]`.
 - **Cost:** the server in Julia does not have it, because it goes away.
 - **Shown by:** the test "a test runs again with --again, and the answer names each kept outcome that is not the new one" of
   [NewServerTest.jl](../../test/NewServerTest.jl), and the random comparison `again` of [AgainComparison.jl](../../test/AgainComparison.jl).
+
+## 144. A call with keywords selects its method when the program runs
+
+**Built in [Keyword.gl](../../compiler/Keyword.gl), [Selection.gl](../../compiler/Selection.gl) and [SelectionCode.gl](../../compiler/SelectionCode.gl)** by step 3 of
+[an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md). **The owner, 2026-12-22:** a call with keywords selects its
+method when the program runs. When some of the methods that can fit do not have the keyword, the run stops with a `MethodError` for their values, as in
+Julia. When none of them has it, the edit is refused. The rest is **a proposal** of the assistant.
+
+- **The slots** are those of [decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs), with the keywords of the call: `area(shape; scale = 2)` calls
+  `select area(Shape; scale::Int)`. Its block `methods area(Shape; scale::Int)` has an entry `open area(Box; scale::Int)` for each method that can fit.
+  Behind the entry stands the small code of this method for exactly these keywords.
+- **The small code does what the call of Julia does, in the same order.** It goes over the keywords of the definition. A keyword that the call gives with a
+  value of a type that does not fit throws a `TypeError`. A keyword that the call does not give gets its default value, or throws an `UndefKeywordError`. A
+  keyword that the method does not have throws a `MethodError` after them. So the default values before the exception have their effects, as in Julia.
+- **Only the methods that have a keyword take part** in the selection of a call with keywords, when one of them fits. Stock Julia does the same: it gives each
+  such method a second method for the calls with keywords, and the call selects among these. So `wide(:name; size = 2)` runs `wide(value; size)` also when
+  `wide(::Symbol)` has no keyword. Without this rule, an accepted program gives another result than Julia.
+- **The result type** is the join of the result types of the methods that can fit. A method that always throws for the keywords adds nothing, because the compiler
+  knows it from the keywords of the call and the definition. When all of them always throw, the call gets their errors, with a `; ` between two.
+- **A value of an open type for a keyword** keeps its type in the slot, as `area(Box; scale::Any)`, when it can fit and does not always fit. The small code
+  of the slot has the test. A type that always fits becomes the declared type, so two calls with other types share one small code.
+- **A method of default values** calls the function again with all values and the keywords, and this call selects its method again. So the method
+  with all values can throw where the method of the default values has the keyword. The call gets the error of the second call then.
+- **`TypeError`** is a type of the language with the fields of Julia. A program can not read `expected` and `got` yet, because Julia gives two tuples there for
+  an `invoke`.
+- **Rejected:** only a function with one method takes such a call. A second method then breaks callers that worked before.
+- **Rejected:** the names of the keywords as arguments of `select`, and a search for each name when the program runs. The compiler knows the names of each call.
+- **Cost:** a small code and an entry for each method that can fit, for each set of keywords and types that a call has.
+- **Shown by:** the functions after `run_keyword_selection` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which `LanguageTest` compares with stock Julia,
+  also the order of the default values and each exception, the test "a call with keywords can select its method when the program runs" of
+  [CheckerTest.jl](../../test/CheckerTest.jl), and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl), whose functions and families have
+  keywords of open types and get values that do not fit.
 
 ## Open decisions
 

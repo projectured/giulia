@@ -169,12 +169,14 @@ is_selection_slot(slot::String) =
                                           Compiler.HAS_SLOT_START))
 
 """
-The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran.
-`select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
+The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran, and
+with the keywords of the call. `select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
 """
 function make_selected_name(select::String, type_slots)
     call = select[findfirst(' ', select)+1:end]
-    return string(Compiler.SELECTED_NAME_START, call[1:findfirst('(', call)], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "), ")")
+    keywords = findfirst(';', call)
+    return string(Compiler.SELECTED_NAME_START, call[1:findfirst('(', call)], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "),
+                  keywords === nothing ? ")" : call[keywords:end])
 end
 
 is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START)
@@ -183,8 +185,10 @@ is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
 constructor of a struct, a method of default values, or a slot with keywords.
 """
-is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) ||
-    startswith(slot, Compiler.DEFAULT_SLOT_START) || occursin(';', slot)
+is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
+
+"Whether the compiler makes the tree of a slot: a method of default values, or a slot with keywords. A slot behind a call with values of open types has none."
+has_made_tree(slot::String) = startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && !is_selection_slot(slot) && occursin(';', slot)
 
 """
 The slots without a definition that the functions in some slots need, and the slots without a definition that the code of these needs in turn, such as

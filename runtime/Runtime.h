@@ -178,7 +178,8 @@ typedef struct {
 //   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
 //   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character
-//   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it
+//   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it; then the slot of
+//                                                      the block of a call that no method fits, or 0
 // The fault that a run gives has the number of the elements or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times

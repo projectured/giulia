@@ -125,10 +125,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(draw * "function g()\n return draw(\"a\")\nend") == Dict("g()" => [(2, "draw(String) needs the keyword size")])
         @test find_check_errors(draw * "function g()\n return draw(1; size = 1)\nend") == Dict("g()" => [(2, "there is no draw(Int); draw exists as draw(String)")])
         @test find_check_errors("function f(a::Int; b::Float64 = a)\n return b\nend") == Dict("f(Int)" => [(1, "the keyword b needs Float64, a gives Int")])
-        # The limits: the values before the `;` select the method in the compiler, a method with keywords has no conditions, and it is no test.
-        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction area(shape::Box; scale::Int = 1)\n return scale\nend\n"
-        @test find_check_errors(shapes * "function g(shape::Shape)\n return area(shape; scale = 2)\nend") ==
-              Dict("g(Shape)" => [(2, "a call with keywords needs a value of an exact type, shape gives Shape; test it with `isa` first")])
+        # The limits: a method with keywords has no conditions, and it is no test.
         @test find_check_errors("function f(a::Int; b::Int = 1)\n requires(a > 0)\n return b\nend") ==
               Dict("f(Int)" => [(2, "a condition of a method with keywords is not in the language yet")])
         @test find_check_errors("function f(a::Int; b::Int = 1)\n declares(no_outside_effect)\n return b\nend") ==
@@ -140,6 +137,68 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(replace(down, "down(n - 1; total = total + n)" => "down(n - 1)")) ==
               Dict("down(Int)" => [(5, "down(Int) calls itself and has no written result type")])
         @test find_check_errors(replace(down, "total::Int = 0)" => "total::Int = 0)::Int")) == Dict()
+    end
+
+    @testset "a call with keywords can select its method when the program runs" begin
+        shapes = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            struct Text <: Shape
+            end
+            function area(shape::Box; scale::Int = 1)
+                return scale
+            end
+            function area(shape::Circle; scale::Float64, mark::Any = 1)
+                return scale
+            end
+            """
+        make_call(call) = shapes * "function g(shape::Shape, value::Any)\n return $call\nend"
+        find_errors(call) = find_check_errors(make_call(call))
+        find_type(call) = find_result_types(make_program(make_call(call)))["g(Shape, Any)"]
+        # A value of an open type selects among the methods that can fit. A method that always throws for the keywords adds no type.
+        @test find_type("area(shape; scale = value)") == "Any"
+        @test find_type("area(shape; scale = 2)") == "Int"
+        @test find_type("area(shape; scale = 2.0)") == "Float64"
+        @test find_type("area(shape; scale = 2.0, mark = 1)") == "Float64"
+        @test find_type("area(shape)") == "Int"
+        # An open value of a keyword gets a test when the program runs.
+        @test find_type("area(Box(1); scale = value)") == "Int"
+        # The compiler refuses a call that throws for each method.
+        obstacles(texts...) = Dict("g(Shape, Any)" => [(2, join(texts, "; "))])
+        @test find_errors("area(shape; weight = 1)") in
+              [obstacles(texts...) for texts in (("area(Box) has no keyword weight", "area(Circle) has no keyword weight"),
+                                                 ("area(Circle) has no keyword weight", "area(Box) has no keyword weight"))]
+        box, circle = "the keyword scale of area(Box) needs Int, the call gives String", "the keyword scale of area(Circle) needs Float64, the call gives String"
+        @test find_errors("area(shape; scale = \"a\")") in [obstacles(box, circle), obstacles(circle, box)]
+        @test find_errors("area(1; scale = value)") in
+              [obstacles("there is no area(Int); area exists as $texts") for texts in ("area(Box), area(Circle)", "area(Circle), area(Box)")]
+        # As in Julia, a call with keywords selects only among the methods that have a keyword, when one has.
+        plain = "function wide(value::Any; size::Int = 1)\n return size\nend\nfunction wide(value::String)\n return value\nend\n"
+        call(text) = plain * "function g(value::Any)\n return $text\nend"
+        @test find_result_types(make_program(call("wide(\"a\"; size = 2)")))["g(Any)"] == "Int"
+        @test find_result_types(make_program(call("wide(value; size = 2)")))["g(Any)"] == "Int"
+        @test find_result_types(make_program(call("wide(\"a\")")))["g(Any)"] == "String"
+        @test find_result_types(make_program(call("wide(value)")))["g(Any)"] == "Any"
+        # Two methods with a keyword and no winner are an error, and a method without a keyword does not decide between them.
+        pair = """
+            function meet(a::Int, b::Any; size::Int = 1)
+                return 1
+            end
+            function meet(a::Any, b::Int; size::Int = 1)
+                return 2
+            end
+            function meet(a::Int, b::Int)
+                return 3
+            end
+            """
+        @test find_check_errors(pair * "function g()\n return meet(1, 2)\nend") == Dict()
+        messages = find_check_errors(pair * "function g()\n return meet(1, 2; size = 1)\nend")["g()"]
+        @test only(messages)[1] == 2 && occursin("meet(Int, Any)", only(messages)[2]) && occursin("meet(Any, Int)", only(messages)[2])
     end
 
     @testset "a call with exact types calls the method that accepts the fewest types" begin

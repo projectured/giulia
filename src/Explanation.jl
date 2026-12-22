@@ -178,6 +178,14 @@ find_select_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LO
     program.answers.texts[program.questions[number].answer], length(Compiler.get_slot_types(program.names, slot_number))
 end
 
+"The arguments and the result type of a function whose tree the compiler makes."
+find_made_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    get_text(number) = program.names.texts[number]
+    arguments = Compiler.list_code_arguments(program, Compiler.get_number!(program.names, slot))
+    [TypedName(get_text(argument.name), get_text(first(argument.children).name), 0) for argument in arguments], first(find_select_signature(checked, slot))
+end
+
 "A call in an answer of the run process. `node` is the number of the expression that the function computes, or 0."
 struct TracedCall
     slot::String
@@ -291,10 +299,11 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
     foreach(slot -> write(io, get_number!(slot), normal_offsets[slot], -1, 0), data_slots)
 
-    slots = filter(!is_made_slot, traced_slots)
+    slots = filter(slot -> !is_made_slot(slot) || has_made_tree(slot), traced_slots)
+    made_signatures = Dict(slot => find_made_signature(traced.checked, slot) for slot in slots if has_made_tree(slot))
     get_arguments(slot) = is_select_slot(slot) ? [TypedName("argument $index", "Any", 0) for index in 1:last(select_signatures[slot])] :
-                                                  program.definitions[slot].arguments
-    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) : checks[slot].result_type
+                          has_made_tree(slot) ? first(made_signatures[slot]) : program.definitions[slot].arguments
+    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) : has_made_tree(slot) ? last(made_signatures[slot]) : checks[slot].result_type
     signature_slots = [slots; sort!(collect(keys(select_signatures)))]
     foreach(slot -> add_type!(types, program, String(chopprefix(slot, Compiler.TYPE_SLOT_START))), type_slots)
     foreach(slot -> (add_type!(types, program, get_result_type(slot)); foreach(argument -> add_type!(types, program, argument.type), get_arguments(slot))),
@@ -337,22 +346,22 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------- the answer
 
-"A call with the values of its arguments. A call of `select f(T)` is a call of `f`."
-function describe_call(call::TracedCall)
-    slot = chopprefix(call.slot, Compiler.SELECT_SLOT_START)
-    return string(slot[1:prevind(slot, findfirst('(', slot))], call.arguments)
-end
+"A call with the values of its arguments, as the program wrote it."
+describe_call(call::TracedCall) = Compiler.get_called_name(call.slot) * call.arguments
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
-function ended before its first call and before its first operation that can end the run.
+function ended before its first call and before its first operation that can end the run, and for a function whose code the
+compiler makes.
 """
 function get_expression(program::TracedProgram, call::TracedCall)
     call.node <= 0 && return nothing
     text = @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
-        Compiler.find_shown_expression(questions.bound, Compiler.find_slot_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot)), call.node)
+        thing = Compiler.find_code_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot))
+        thing == 0 ? "" : Compiler.find_shown_expression(questions.bound, thing, call.node)
     end
+    isempty(text) && return nothing
     line = replace(text, r"\s+" => " ")
     return length(line) > 100 ? first(line, 99) * "…" : line
 end
@@ -396,7 +405,9 @@ function describe_end_of_run(program::TracedProgram, fault::RunFault, call::Trac
     return @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         (; bound) = questions
-        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, call.slot)))
+        thing = Compiler.find_code_thing(bound, Compiler.get_number!(questions.program.names, call.slot))
+        thing == 0 && return reason
+        definition = Compiler.show_definition(bound, thing)
         Compiler.describe_fault_at_node(Compiler.read_shown_tree(bound, definition), definition, call.slot, call.node, reason)
     end
 end

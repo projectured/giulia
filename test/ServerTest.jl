@@ -56,7 +56,8 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
     end
 
     # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
-    @testset "a new method runs again only the tests whose selection it changes" begin
+    # The call selects in the same way with a keyword.
+    @testset "a new method runs again only the tests whose selection it changes$given" for (keyword, given) in (("", ""), ("; scale::Int = 1", "; scale = 2"))
         program = """
             abstract type Shape end
             struct Box <: Shape
@@ -65,13 +66,13 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
             struct Circle <: Shape
                 size::Int
             end
-            function area(shape::Shape)
+            function area(shape::Shape$keyword)
                 return 0
             end
             function measure(shapes::Vector{Shape})
                 total = 0
                 for shape in shapes
-                    total = total + area(shape)
+                    total = total + area(shape$given)
                 end
                 return total
             end
@@ -91,7 +92,7 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
                 @test set_without_tests(server, "main", program)
                 exit_code, answer = send("test", "main")
                 @test exit_code == 0 && read_list(answer, "ran") == Set(["test_boxes()", "test_circles()"])
-                @test set_without_tests(server, "main", "function area(box::Box)\n    return 4\nend\n")
+                @test set_without_tests(server, "main", "function area(box::Box$keyword)\n    return 4\nend\n")
                 exit_code, answer = send("test", "main")
                 @test exit_code == 1 && read_list(answer, "ran") == Set(["test_boxes()"])
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")

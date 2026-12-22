@@ -150,20 +150,24 @@ end
 """
 A function with two to four methods, which take one or two arguments of open and exact types and give one result type. A call with values of
 open types selects one of them when the program runs. The methods call only the functions that give a value an open type, so a call ends
-whichever method it selects, and each function after them can call them.
+whichever method it selects, and each function after them can call them. The methods of some families have keywords, each method its own ones.
 """
 function make_family!(generator, name)
     argument_count, result_type = choose(generator, 1:2), choose(generator, generator.types)
+    has_keywords = has_chance(generator, 0.5)
     pool = unique(filter(type -> is_open(type) || find_struct_of(generator, type) !== nothing || type in ("Int", "String"), generator.types))
-    lists, texts = Vector{String}[], String[]
+    lists, texts, methods = Vector{String}[], String[], LanguageFunction[]
     for _ in 1:choose(generator, 2:4)
         argument_types = [choose(generator, pool) for _ in 1:argument_count]
         argument_types in lists && continue                   # Julia keeps only the later one of two methods with the same types
         push!(lists, argument_types)
         generator.call_count = 0
-        variables = Dict("a$place" => type for (place, type) in enumerate(argument_types))
+        keywords = has_keywords && has_chance(generator, 0.75) ? make_keywords(generator) : LanguageKeyword[]
+        method = LanguageFunction(name, argument_types, 0, keywords, result_type)
+        push!(methods, method)
+        variables = Dict{String,String}()
+        arguments = make_arguments_text(generator, method, variables)
         body, _ = make_statements(generator, variables, result_type, 1, true, false)
-        arguments = join((write_typed_name(generator, "a$place", type) for (place, type) in enumerate(argument_types)), ", ")
         push!(texts, "function $name($arguments)::$result_type\n$(body)end\n")
     end
     # A method for all other values that never comes back, so it adds nothing to the result type of a call. No call of the generator names it.
@@ -172,8 +176,25 @@ function make_family!(generator, name)
         ending = choose(generator, ["error(\"no $name for these values\")", "throw(a1)", "if a1 isa Int\n        throw(ErrorException(\"a number\"))\n    else\n        error(\"no number\")\n    end"])
         push!(texts, "function $name($arguments)\n    $ending\nend\n")
     end
-    append!(generator.functions, LanguageFunction(name, argument_types, 0, LanguageKeyword[], result_type) for argument_types in lists)
+    append!(generator.functions, methods)
     return join(texts, "\n")
+end
+
+"One to three keywords in a random order, of which most have a default value."
+make_keywords(generator) = [LanguageKeyword("k$place", choose(generator, generator.types), has_chance(generator, 0.7))
+                            for place in shuffle(generator.random, 1:3)[1:choose(generator, 1:3)]]
+
+"""
+The keywords of a call with their values, in a random order: each one without a default value and some of the others. Some values have the type
+`Any`, and few of them do not fit, so the run throws a `TypeError`.
+"""
+function make_given_keywords(generator, variables, callee, depth)
+    keywords = shuffle(generator.random, [keyword for keyword in callee.keywords if !keyword.has_default || has_chance(generator, 0.5)])
+    return join(map(keywords) do keyword
+        has_chance(generator, 0.75) && return "$(keyword.name) = $(make_value(generator, variables, keyword.type, depth - 1))"
+        type = has_chance(generator, 0.8) ? keyword.type : "Any"
+        return "$(keyword.name) = as_$(make_tag("Any"))($(make_value(generator, variables, type, depth - 1)))"
+    end, ", ")
 end
 
 """
@@ -194,7 +215,8 @@ function make_selecting_call(generator, variables, method, depth)
             push!(values, "as_$(make_tag(open))($(make_value(generator, variables, inner, depth - 1)))")
         end
     end
-    return "$(method.name)($(join(values, ", ")))"
+    given = make_given_keywords(generator, variables, method, depth)
+    return "$(method.name)($(join(values, ", "))$(isempty(given) ? "" : "; ")$given)"
 end
 
 "A value of an open type: a value of a type below it, sometimes through the function of the type that gives it the open type."
@@ -326,13 +348,7 @@ before it. Julia keeps only the later one of two methods with the same types, so
 function make_function(generator, name, index)
     argument_types = [choose(generator, generator.types) for _ in 1:choose(generator, 0:3)]
     default_count = !isempty(argument_types) && has_chance(generator, 0.25) ? choose(generator, 1:length(argument_types)) : 0
-    keywords = LanguageKeyword[]
-    if has_chance(generator, 0.25)
-        # A call with keywords needs values of exact types.
-        exact_types = filter(!is_open, generator.types)
-        keywords = [LanguageKeyword("k$place", choose(generator, exact_types), has_chance(generator, 0.7)) for place in 1:choose(generator, 1:3)]
-        argument_types = [is_open(type) ? choose(generator, exact_types) : type for type in argument_types]
-    end
+    keywords = has_chance(generator, 0.25) ? make_keywords(generator) : LanguageKeyword[]
     callee = LanguageFunction(name, argument_types, default_count, keywords, "")
     any(other -> other.name == name && !isempty(intersect(list_method_types(other), list_method_types(callee))), generator.functions) && (name = "g$index")
     # A call selects among the methods of a name when the program runs only in a family, so a function with an open argument has a name of its own.
@@ -603,9 +619,8 @@ function make_call(generator, variables, callee, depth)
     generator.call_count -= 1
     count = length(callee.argument_types) - choose(generator, 0:callee.default_count)
     values = [make_value(generator, variables, argument, depth - 1) for argument in callee.argument_types[1:count]]
-    keywords = shuffle(generator.random, [keyword for keyword in callee.keywords if !keyword.has_default || has_chance(generator, 0.5)])
-    isempty(keywords) && return "$(callee.name)($(join(values, ", ")))"
-    given = join(("$(keyword.name) = $(make_value(generator, variables, keyword.type, depth - 1))" for keyword in keywords), ", ")
+    given = make_given_keywords(generator, variables, callee, depth)
+    isempty(given) && return "$(callee.name)($(join(values, ", ")))"
     separator = has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "
     return "$(callee.name)($(join(values, ", "))$separator$given)"
 end

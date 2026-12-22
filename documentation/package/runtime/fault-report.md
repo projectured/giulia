@@ -78,6 +78,19 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **The types that the server sends** are those that the code that ran reaches, with each type that they hold. A value can only have a type
   whose number this code writes.
 
+## Calls of functions that have no text in the program
+
+The compiler makes the function that a call with fewer arguments or with keywords calls. The list of the callers has its calls with their names and
+their arguments. The field `expression` of such a call is `null`, because the program has no text of it:
+
+```json
+{"call": "grow(1, 5, 0)", "place": "result", "before": "8", "now": "4",
+ "callers": [{"call": "grow(1, 5)", "expression": null},
+             {"call": "test_grow()", "expression": "grow(1; by = 5)"}]}
+```
+
+The first call is that of the body of `grow(size; by, more)`. It has the value of each keyword, and its expressions are those of the definition.
+
 ## The bounds of a traced run
 
 | Bound | Value |

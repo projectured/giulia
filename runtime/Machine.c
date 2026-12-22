@@ -95,12 +95,15 @@ _Noreturn static void jump_to_handler(Machine *machine) {
     __builtin_unreachable();
 }
 
+_Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t first, int64_t second);
+
 // Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends. The fault then keeps the numbers that
 // its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
 // the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
 // the number of the fact, and its text is the name of the function that the run called, or "" when the run changed an argument.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
+    if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
     if (machine->handler && is_exception(kind)) {
         thrown.kind = kind;
         thrown.first = first;
@@ -446,8 +449,8 @@ static const Text *find_symbol(char **table, const Text *text) {
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
 // the values in them.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
-                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, CONDITION_ERROR, TEXT_TYPE, INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE,
-                     NOTHING_TYPE };
+                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, CONDITION_ERROR, TYPE_ERROR, TEXT_TYPE, INT_TYPE, FLOAT64_TYPE,
+                     FLOAT32_TYPE, NOTHING_TYPE };
 
 // Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
 // memory sees them in the stack.

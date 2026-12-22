@@ -30,9 +30,15 @@ the call selects its method as in Julia, and the method with the fewest types wi
 the function, because Julia keeps only the later one of the two.
 
 A call gives a keyword as `draw(text; size = 14)`, as `draw(text, size = 14)` or as `draw(text; size)`, which gives the variable `size`. The
-values before the `;` select the method, and the keywords do not, as in Julia. A keyword that the call does not give gets its default value,
-which can use each argument before it. A call that gives a keyword that the method does not have, a value that does not fit the type of its
-keyword, or no value for a keyword without a default value is an error at the call. The order of the keywords in a call changes nothing.
+values before the `;` select the method, and the keywords do not, as in Julia. But a call with keywords selects only among the methods that have
+a keyword, when one of them fits. A keyword that the call does not give gets its default value, which can use each argument before it. The order
+of the keywords in a call changes nothing.
+
+When the compiler knows the method, a call that gives a keyword that the method does not have, a value that never fits the type of its keyword, or no
+value for a keyword without a default value is an error at the call. With a value of an open type before the `;`, the method is selected
+when the program runs. Then the call is an error only when it can fit no method, and else the run throws the exception of Julia for each
+of the three cases: a `MethodError`, a `TypeError` or an `UndefKeywordError`. A value of an open type for a keyword gets a test when the program runs
+too ([decision 144](../../design/architecture-decisions.md#144-a-call-with-keywords-selects-its-method-when-the-program-runs)).
 
 A struct without an inner method has a default constructor: a method with the types of the fields, as in Julia. A call of a struct selects from
 its methods and the default constructor, as each other call does
@@ -59,7 +65,7 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | `DataType` | the type of a type, such as the value of `typeof(value)` |
 | `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
-| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `UndefKeywordError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
+| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `UndefKeywordError`, `TypeError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
 | the name of an abstract type | each value of a struct below it |
 | `Any` | each value |
 | `Union{A,B}` | each value of one of the types |
@@ -211,14 +217,15 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | `pop!` of an empty array, `Symbol` of a text with a byte 0 | `ArgumentError` | `msg` |
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
-| a call that selects its method and finds none, or two without a winner | `MethodError` | |
+| a call that selects its method and finds none, or two without a winner; a keyword that the selected method does not have | `MethodError` | |
+| a value of a keyword that does not fit the type of the keyword | `TypeError` | `func` is `Symbol("keyword argument")`, `context` is the name of the keyword |
+| a call that gives no value for a keyword without a default value, when the program selects the method | `UndefKeywordError` | `var` |
 | a C function or its library that the system does not have | `ErrorException` | `msg` |
 | a broken `requires` or `provides` | `ConditionError`, a type of the language that stock Julia does not have | `kind`: `:requires` when the caller is wrong, `:provides` when the method is wrong; `value`: what the method gave when the condition names it, else `nothing` |
 
-- **Three fields are not in the language yet:** `i` of a `BoundsError` and `args` of an `InexactError` or a `MethodError` are tuples, and `f` of a
-  `MethodError` is a function as a value. The compiler refuses to read them and names the plan that gives them. A program can not make a value of these three
-  types itself. The print of such an exception shows what the field holds now: `BoundsError([5, 2, 3], 6)`, where Julia prints `BoundsError([5, 2, 3], (6,))`.
-- **`UndefKeywordError`** is only for a `throw` of the program. The compiler finds each call that does not give a keyword without a default value.
+- **Some fields are not in the language yet:** `i` of a `BoundsError` and `args` of an `InexactError` or a `MethodError` are tuples, `f` of a
+  `MethodError` is a function as a value, and `expected` and `got` of a `TypeError` hold tuples for an `invoke`. The compiler refuses to read them and
+  names the plan that gives them. A program can not make a value of these four types itself. The print of such an exception shows what the field holds now: `BoundsError([5, 2, 3], 6)`, where Julia prints `BoundsError([5, 2, 3], (6,))`.
 - **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, and the exponent of a float outside of -4096 to 24576. A broken
   declaration ends the run too, because the program then states a wrong fact about itself. A full stack ends the run until part 3 of step 3 of
   [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) gives it its exception.
@@ -242,7 +249,7 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``visit(Vector{Int}, Shape) gives no value; a method that can fit has no `return` with a value`` | a use of the result of a call with a value of an open type, when one of the methods that can fit comes back without a value |
 | ``draw(String) needs the keyword size`` | a call that gives no value for a keyword without a default value |
 | ``the keyword size needs Int, color gives Float64`` | a default value of a keyword that does not fit the type of the keyword |
-| ``a call with keywords needs a value of an exact type, shape gives Shape; test it with `isa` first`` | a value of an open type before the `;` of a call with keywords |
+| ``area(Box) has no keyword weight; area(Circle) has no keyword weight`` | a call that selects its method when the program runs, and that always throws for each method that can fit: the errors of all of them |
 | ``a condition of a method with keywords is not in the language yet`` | a `requires` or a `provides` of a method with keywords; a `declares` there gets ``a `declares` of a method with keywords is not in the language yet`` |
 | `` `terminates` is no fact that a method can declare`` | a `declares` with a word that names no fact with a declaration. The words are `no_outside_effect` and `outside_effect` ([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)), and `reads_only` and `writes` ([decision 123](../../design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)) |
 | `` `no_outside_effect` takes no value`` | a value after a word that is not `writes` |
@@ -338,8 +345,6 @@ Each of them has a plan:
 
 ## Limits of today
 
-- A call with keywords needs values of exact types before the `;`, because only the compiler selects its method. Julia also selects it when
-  the program runs.
 - A method with keywords has no conditions, and it is no test, also when it has no argument before the `;`.
 - `f(items...)` and `draw(text; options...)` are not in the language yet, because they need tuples.
 - A default value that does not fit the type of its argument is an error, also when another method of the function takes it. Julia

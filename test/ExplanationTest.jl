@@ -186,6 +186,18 @@ const LETTER_PROGRAM = """
                                       "{\"call\": \"test_total()\", \"expression\": \"total(make_shapes())\"}]")
     end
 
+    @testset "a call with keywords has two calls in the report, and the expressions of its method" begin
+        answer = explain_edits("test_grow()", KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "+ halve(by)" => "- halve(by)"))
+        @test read_difference(answer) == ("grow(1, 5, 0)", "result", "8", "4")
+        @test contains(answer, "\"callers\": [{\"call\": \"grow(1, 5)\", \"expression\": null}, {\"call\": \"test_grow()\", \"expression\": \"grow(1; by = 5)\"}]")
+        answer = explain_edits("test_grow()", KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "sizes[2]" => "sizes[3]"))
+        @test contains(answer, "\"call\": \"grow(1, 5, 0)\", \"expression\": \"sizes[3]\"")
+        shrink = "function shrink(size::Int, by::Int = 4)\n    return size - by\nend\nfunction test_shrink()\n    return shrink(9) == 5\nend\n"
+        answer = explain_edits("test_shrink()", shrink, replace(shrink, "size - by" => "size + by"))
+        @test read_difference(answer) == ("shrink(9, 4)", "result", "5", "13")
+        @test contains(answer, "\"callers\": [{\"call\": \"shrink(9)\", \"expression\": null}, ")
+    end
+
     @testset "an exception of the language as an argument" begin
         program = """
             function get_code(exception::Any)

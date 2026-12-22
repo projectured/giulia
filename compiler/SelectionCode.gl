@@ -42,11 +42,13 @@ function make_slot_writer(checker::FunctionChecker, is_traced::Bool)
                       false, false, "", "", make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[])
 end
 
-# The result type of a call or of a method, or 0 while it is not known.
+# The result type of a call or of a method, or 0 while it is not known. A method that always throws for the keywords of a call gives nothing.
 function find_known_result_type(program::Program, slot::Int)
     text = ask(program, ASK_RESULT_TYPE, slot)
-    if program.needed != 0 || text == "" || text == NO_FUNCTION || is_call_error(text)
+    if program.needed != 0 || text == "" || text == NO_FUNCTION
         return 0
+    elseif is_call_error(text)
+        return NAME_NOTHING
     end
     return get_number!(program.names, text)
 end
@@ -100,7 +102,7 @@ function write_pointer_arguments(count::Int)
 end
 
 # The code of `select f(T)`. The run process gives the entry of the method that wins for the types of the values: the type in a value of an
-# open type, and the type of the call at each other place.
+# open type, and the type of the call at each other place. It gets no type of a keyword, because a keyword selects no method.
 function compute_select_code(program::Program, slot::Int, is_traced::Bool)
     names = program.names
     result = find_known_result_type(program, slot)
@@ -126,9 +128,10 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
         add_line!(writer, ["store volatile i64 ", make_number_text(SELECTION_NODE), ", ptr %node"])
     end
     write_slot_mark!(writer)
-    count = make_number_text(length(types))
+    selecting_types = get_selecting_types(names, call)
+    count = make_number_text(length(selecting_types))
     keys = add_value!(writer, ["alloca [", count, " x i64]"])
-    for index in 1:length(types)
+    for index in 1:length(selecting_types)
         type = ""
         if is_open_type(program, types[index])
             header = add_value!(writer, ["getelementptr i8, ptr %a", make_number_text(index), ", i64 -8"])
@@ -270,13 +273,11 @@ function write_slot_module(program::Program, slot::Int, checker::FunctionChecker
     return write_code(program, module_writer.slots, text)
 end
 
-# The block of `methods f(T)` or of `has f(T)`, which the run process reads when the table of selections has no row for the types of the
-# open values. A `hasmethod` calls no method, so its block needs no result type.
-# The names of a block of methods: those of the call and of each method, with a line end between two.
+# The names of a block of methods: those of the call and of each method, with a line end between two. A method has its name without the keywords.
 function join_selection_names(names::TextTable, call::Int, methods::Vector{Int})
     texts = [get_text(names, call)]
     for method in methods
-        push!(texts, get_text(names, get_shown_method(names, method)))
+        push!(texts, get_text(names, get_shown_method(names, get_positional_slot(names, method))))
     end
     return join_texts(texts, "\n")
 end
@@ -288,6 +289,8 @@ function make_methods_names(program::Program, slot::Int)
     return join_selection_names(program.names, call, find_possible_methods(program, call))
 end
 
+# The block of `methods f(T)` or of `has f(T)`, which the run process reads when the table of selections has no row for the types of the
+# open values. A `hasmethod` calls no method, so its block needs no result type.
 function compute_methods_block(program::Program, slot::Int)
     names = program.names
     call = get_inner_slot(names, slot)
@@ -302,7 +305,7 @@ function compute_methods_block(program::Program, slot::Int)
         end
     end
     methods = find_possible_methods(program, call)
-    place_count = length(get_slot_types(names, call))
+    place_count = length(get_selecting_types(names, call))
     checker = make_slot_checker(program, slot)
     words = [make_number_text(length(methods)), make_number_text(place_count), ""]
     for index in 1:length(methods)
@@ -312,7 +315,7 @@ function compute_methods_block(program::Program, slot::Int)
         else
             push!(words, combine_texts(["\$", make_number_text(add_slot!(checker, make_selection_slot(names, start, method)))]))
         end
-        method_types = get_slot_types(names, method)
+        method_types = get_selecting_types(names, method)
         for place in 1:place_count
             accepted = method_types[place]
             if accepted == NAME_ANY

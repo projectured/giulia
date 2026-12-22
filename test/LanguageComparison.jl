@@ -210,7 +210,7 @@ function is_no_winner(program_module, reason::AbstractString)
         named = Set(normalize_signature.(found.captures[3:4]))
         pair = [method for method in methods(function_value) if write_julia_signature(found[1], method) in named]
         length(pair) == 2 || error("stock Julia has not the two methods of the text: $reason")
-        call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(found[2])]
+        call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(first(split(found[2], ';')))]
         choices = [filter(type -> type <: call_type, list_exact_types(program_module)) for call_type in call_types]
         for types in Iterators.product(choices...)
             signature = Tuple{typeof(function_value),types...}

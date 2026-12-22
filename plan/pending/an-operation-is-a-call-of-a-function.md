@@ -341,9 +341,14 @@ such a call itself.
 - **The call.** `show_row(item; indent = 4)` calls the slot `select show_row(Any; indent::Int)`. The values before the `;` select the method, as in Julia. The block of the methods has the
   small code of each method for exactly these keywords.
 - **A method without the keyword** has an entry that throws the `MethodError` of Julia. When no method that can fit has the keyword, the edit is refused (decision 2).
+  **This holds only for a method with other keywords.** Step 3 found that stock Julia selects a call with keywords only among the methods that have a keyword. A method without any keyword
+  does not take part, so `show_row(:name; indent = 7)` runs the method of `Any` and throws nothing, also when `show_row(::Symbol)` exists. Giulia does the same, because an accepted program gives
+  the result of Julia. When no method that fits has a keyword, all of them stay, and each gives its error.
 - **A method with another type for the keyword.** The value must fit the type that the selected method declares. When it does not, the run throws the `TypeError` of Julia. When it fits no method, the edit is refused.
 - **A keyword without a default value** that the call does not give throws the `UndefKeywordError` of Julia.
 - **A value of an open type for a keyword** is tested in the entry of the method.
+- **The order** of Julia, found in step 3: the method looks at its keywords in the order of the definition. Each one gets its test, its default value or the `UndefKeywordError`. A keyword that the
+  method does not have throws the `MethodError` after them, so the default values run before it.
 
 **Rejected:** only a function with one method takes such a call. It covers 1,321 of the 1,416 pairs, but a second method then breaks callers that worked before.
 
@@ -428,7 +433,12 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* this plan has the list and the numbers. **If a limit does not hold, or a method of the editor does not fit a rule, the plan stops for a decision of the owner.**
 - [ ] **Step 2: brackets and operations of a struct, with exact types.** Section 4: the names with `Base.`, the methods in the store, P1, the fallbacks, and `==` of two arrays with the same type of elements.
   *Done when* each form of section 4 has a test with a struct that compares with stock Julia, a program without such a method has the machine code of today, and the first two rows of section 10 come from the real server.
-- [ ] **Step 3: keywords and `invoke`.** Sections 7 and 8.
+- [ ] **Step 3: keywords and `invoke`.** Sections 7 and 8. The branch is `keyword-calls`.
+  - [x] *Part 1: the keywords* (2026-12-22), with [decision 144](../../documentation/design/architecture-decisions.md#144-a-call-with-keywords-selects-its-method-when-the-program-runs).
+    The tests found a fault of `main` in `giulia explain`: a call with keywords that differs ended the server in the language with an index of 0, and the server in Julia named no function. Step 2
+    found the same fault for the calls of the language and corrected it in the branch `own-operations`. This branch has the same lines, and three things more: the server in Julia takes a keyword with a
+    default value, an expression in the body of a function with keywords has its text, and a run can end there.
+  - [ ] *Part 2: `invoke`.*
   *Done when* each rule of the two sections has a test that compares with stock Julia, also the ones that throw. *Needs* no more than `main` has.
 - [ ] **Step 4: two kinds of numbers, with exact types.** Section 5: the operations, the places with a type, the index, and `==` of two arrays with
   different numbers, such as `[1] == [1.0]`.
