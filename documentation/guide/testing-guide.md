@@ -279,7 +279,7 @@ ways.
 `julia --project test/check-agent-tasks.jl [--program large] [<task>...]` checks the tasks without an agent. For each task, the check must refuse the start
 and each wrong solution, and it must accept the solution, also in the text that Giulia prints. The start and the solution must have no error in Giulia, and the same
 tests must fail at the start in Giulia and in stock Julia. Each task has a process of its own, and so has each wrong solution. The command needs two to three minutes
-for the shop, and more for the large program. It is not a part of `runtests.jl`.
+for the shop, and 13 minutes for the large program with one process. It is not a part of `runtests.jl`.
 
 A task in the large program needs up to 7 GB of memory. The server keeps a process for each version that it holds, with 0.4 to 1 GB each, and the process that compiles
 and tests a changed version needs up to 2 GB more. `--processes 1` does one part at a time.
@@ -308,7 +308,7 @@ reach a change, because all of them need more time. In task 3, many tests of the
   of this account. The head of the file has the options.
 
 `--program large` gives the agents the large program. To store it in Giulia takes half a minute, so the command prepares a store for each task one time, and a run gets a
-copy of it.
+copy of it. A run needs up to 4 GB of memory, and `--processes` says how many run at the same time.
 
 An agent gets the text of its way of work ([tools.md](../../test/agent-tasks/ways/tools.md) or [files.md](../../test/agent-tasks/ways/files.md)), the rules
 ([both.md](../../test/agent-tasks/ways/both.md)) and the task. It gets no setting, no instruction and no memory of the person who starts it. Both ways have the same

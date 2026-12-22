@@ -332,7 +332,7 @@ agreed that the table leaves this plan, because it needs functions as values (10
   [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. The ten tasks of part 4 are written, see
   10.11, and so are the command that runs the agents and the texts for them, see 10.12. A trial with four runs of a model worked, see 10.13. The 60 runs are done, see 10.14: each one
   is solved, and in this small program the tools cost a little more than text files. The design of the comparison in a large program is in
-  10.15. The owner approved it on 2026-12-22, and its steps 1 to 4 are in work.
+  10.15. The owner approved it on 2026-12-22, and its steps 1 to 4 are done. They use no model. Steps 5 and 6 let agents run, and each waits for the owner.
 
 ### 10.1 What step 1 gave
 
@@ -1620,8 +1620,8 @@ program, and the same command then measures each improvement.
 |---|---|---|---|
 | 1, done | the limit of the answers | the tests of these commands pass, and the edit of the probe gives an answer that the shell shows as a whole | no |
 | 2, done | the generator and its table | all tests pass in stock Julia and in Giulia, and the sizes are those of decision 1 | no |
-| 3 | the ten tasks in the large program | `check-agent-tasks.jl` accepts each solution and refuses each wrong one | no |
-| 4 | the command with `--program large`, the texts and the numbers | the script without a model solves 20 of 20 runs, each one with a start of less than 2 s | no |
+| 3, done | the ten tasks in the large program | `check-agent-tasks.jl` accepts each solution and refuses each wrong one | no |
+| 4, done | the command with `--program large`, the texts and the numbers | the script without a model solves 20 of 20 runs, each one with a start of less than 2 s | no |
 | 5 | the trial with 4 runs | the four runs come to their end, and the counts are right | yes |
 | 6 | the 100 runs and the report | the table and the rule of decision 5 are in this plan | yes |
 
@@ -1653,6 +1653,27 @@ functions in [area-parts.txt](../../test/agent-tasks/area-parts.txt). All 2,914 
   makes a test fail.
 - **Each error has a call that ends with it,** in the text of the functions. The check of task 8 needs it.
 - **A change in the history** gives a function another one of its forms, so the program does the same.
+
+**Step 3, the ten tasks in the large program,** is done on 2026-12-22. `check-agent-tasks.jl --program large` accepts the ten solutions and refuses all 45 wrong ones. In each task, the
+same tests fail at the start in Giulia and in stock Julia. The part `large` of a `Task.jl` says what is different in the large program, so the text of a task has one form for both programs.
+
+- **In task 3, 136 tests fail at the start,** and 134 of them are tests of the areas. The function with the fault, `is_before`, is one that the areas use too. This stays, because it is what an
+  agent finds in a large program: many tests that fail for one cause. The answer of `test` shows the first ones and the number of the others.
+- **Each task and each wrong solution is checked in a process of its own.** Julia keeps the code of each program that it loads, so one process for all of them filled 6 GB.
+- **The check needs 13 minutes** with one process, and 3 minutes for the shop.
+
+**Step 4, the command with `--program large`,** is done on 2026-12-22. The script without a model solves 20 of 20 runs in the large program, and 40 of 40 in the shop with two
+runs of each task. Each run starts in 0.2 s or less. In one run at a time, all 20 need 17 minutes, and 4 of them are for the stores.
+
+- **A run gets a copy of a store that the command prepared.** The first store of the program takes half a minute, and a store for each task takes some seconds more. Task 2 gets a store of
+  its own from the start, because in a copy the numbers of the versions would show which edits came later.
+- **The comparison follows decision 5:** the geometric mean of the ratios, an interval of 95 % from 10,000 new samples of the runs, and Fisher's exact test. `check-agent-tasks.jl` checks them
+  with numbers that have a known result.
+- **The seconds of the model come from Claude Code,** which counts them apart. The other seconds of a run are those of the commands.
+
+**The memory of the server in the large program.** The server keeps a process for each version that it holds, with 0.4 to 1 GB each. The process that compiles and tests a changed version needs
+up to 2 GB more. With one run at a time, the script needed at most 4.3 GB. The memory is not one of the numbers of decision 5, so the report of the
+runs can name it, but no rule uses it.
 
 ## 11. The proof and the measures
 
