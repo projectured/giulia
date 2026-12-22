@@ -68,6 +68,14 @@ command of the file. The line of each file ends with its share of the budget. A 
 | one file: over 13 % of the budget | This file did not pass. |
 | a run of chosen files | It shows the share of each file, and checks no sum. |
 
+A run of all files builds the server one time before the test files, and each file uses this build. The first line of the output has the time and the
+cost of the build. The first build in a folder costs much more than a later one, so the build belongs to no file and is not in the sum. A run of chosen
+files does not build the server first: a file that needs the server builds it.
+
+Do not start a second command that builds the server in the same folder during a run, such as a comparison or a run of chosen files. Each build replaces
+the files in `build/seed`, also with the same bytes. Then the check in [HolderTest.jl](../../test/HolderTest.jl) that a holder has the same open files
+before and after a fault can fail. Use a worktree for each command that runs at the same time.
+
 When the budget is nearly full, the agent that adds a test makes room. It makes a test cheaper, or it moves random rounds from a test file to
 the [random comparison](#the-random-comparisons) of the part, or it asks the owner. Only the owner changes the budget, in a commit of its own.
 A count holds for one processor and one version of Julia and of LLVM, so a change of one of them measures the budget again. A machine that can
@@ -312,7 +320,8 @@ its kind, its limit, its step and its record.
 | `julia --project test/run-measures.jl times` | each number, with many runs. Run it on a quiet machine. |
 | `julia --project test/run-measures.jl report` | each row, with its limit, its record and the values of the last 30 days |
 | `julia --project test/run-measures.jl record <measure>...` | the newest exact value of this commit becomes the record of the row |
-| `... record <measure>... --reason <text>` | the same for a worse value, or the reason of a row of a time; a worse record needs the word of the owner |
+| `... record <measure>... --reason <text>` | the same for a worse value, or the reason of a row of a time |
+| `... record <measure>... --reason <text> --owner` | the same for a value that is worse than the record on `main` by more than 2 %, with the word of the owner |
 | `julia --project test/run-measures.jl record --new` | the record of each exact row that has none, such as a new row |
 
 The instructions of a request are the least of its runs, and a time is the median. The server still works after an answer: the process of a request ends,
@@ -329,8 +338,9 @@ the bytes of the seed in git, of `giulia`, of the small run process in it, and o
 and its code files, without the log of SQLite. Five groups give only times, so `exact` leaves them out: `server-memory`, the
 memory of the server between two requests; `idle-server`, the processor time of a server in 60 s without a request; `clone`, the first start of a
 clone from the seed; `long-chain`, the longest chain of calls that the compiler checks; and `work`, all test files in 8 processes and a build of
-the server into an empty folder. Run the command in a job with 8 cores. The server splits a compile among the processors that
-it can use, and each more compile process counts more instructions. So `exact` gives each server 8 processors, and stops when the job has fewer.
+the server into an empty folder. Run `exact` in a job with 4 cores and 8 GB, and `times` in a job with 8 cores. The server splits a
+compile among the processors that it can use, and each more compile process counts more instructions. So `exact` gives each server 4 processors, and
+stops when the job has fewer. In a job with more cores each server still gets 4.
 The group `work` runs the test files, so its job needs 24 GB. Each result goes into the history
 `~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions
 of LLVM, the C compiler, the C library and Julia. The variable `GIULIA_MEASURES_HOME` puts the history into another folder. An exact value of
@@ -342,11 +352,12 @@ or when a measure finds a fault in the work of the server, such as a rename that
 The exact run is the guard of the numbers before a land, as the test files are the guard of the results
 ([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
 
-1. Run `julia --project test/run-measures.jl exact` in a job with 8 cores. It takes about one minute.
+1. Run `julia --project test/run-measures.jl exact` in a job with 4 cores and 8 GB. It takes about one minute.
 2. If a value is better than its record by more than the step, write the new record: `run-measures.jl record <measure>`. Then the gain stays.
-3. If a value is worse than its record by more than the step, correct the change. If the loss is the price of the change, ask the owner. With
-   the word of the owner, write `record <measure> --reason <text>`.
-4. Name each record that moved in the report of the land.
+3. If a value is worse than its record by more than the step, correct the change. If the loss is the price of the change, write
+   `record <measure> --reason <text>`. A loss of more than 2 % against the record on `main`, or one that goes over a limit which holds on `main`, needs
+   the word of the owner first, and then `--owner`. The losses of one branch count together.
+4. The end of the run lists each record that the branch makes worse. Name these records and the gains in the report of the land.
 5. After a merge of `main` into the branch, run the exact run again. A conflict in `measure/record.tsv` says that two branches moved one number,
    so measure the merged code again and write the record of the merged code.
 
@@ -359,6 +370,7 @@ a request in an instance with 100 MB and with 1,000 MB, the memory of a new inst
 | Variable | What it does |
 | --- | --- |
 | `GIULIA_SETTINGS` | the settings of the compiler for a test file, such as `copy limit=0` |
+| `GIULIA_TEST_SERVER` | the path of the server that a run of all files built before the test files |
 | `GIULIA_CHECK_MEMORY`, `GIULIA_SEARCH_EACH`, `GIULIA_MOVE_ALL` | the settings of the search for free memory, which `Setup.jl` sets |
 | `GIULIA_SEARCH_EACH_CHECKS` | a search at the checks of the code, for the test of the checks and the random comparison `memory` |
 | `GIULIA_SEED` | gives the server in the language the random numbers of the server in Julia, for the comparisons |

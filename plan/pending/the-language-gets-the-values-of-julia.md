@@ -46,6 +46,7 @@ threads.
 | 10 | `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on each machine. On a processor with AVX2, the result differs from Julia in the last bits. | the owner, 2026-12-20, "I agree" to the proposal of step 1 |
 | 11 | A tuple whose types only the run knows carries the types of its parts, and makes no new type. So a program that runs for days does not collect types. | the owner, 2026-12-22, "yes" |
 | 12 | The library contains definitions as each other program. A use holds the number of its thing, so a function of the library and an own function can have the same name, and the library needs no rule for names. | the owner, 2026-12-22: "the base library contains [definitions] just like any program or library" |
+| 13 | `sum(f, items)` of floats adds one item after the other, in halves of at most 1,024 items, for each function `f`. Julia has no rule: LLVM decides for each `f`. For an `f` that LLVM puts into rows, such as `abs`, the result can differ from Julia in the last bits. | the owner, 2026-12-22, "yes, keep the order of sum that the code has now" |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -1201,7 +1202,7 @@ Equal means the type and the bits of the result, the exception, the changes of t
 
 **A form for each need of the editor.** A count of its calls with the parser of Julia chose the kinds of values. `resize!` only makes a list shorter, as in all 6 places. `something` takes one to four values, and a `Some`.
 
-**The order of the additions of `sum(f, items)` with 16 floats or more. A proposal of the assistant, open for the owner.** Julia has no rule for it: LLVM decides for each function `f`. Of 100 lists for each `f`, so many had the sum of
+**The order of the additions of `sum(f, items)` with 16 floats or more** (decision 13). Julia has no rule for it: LLVM decides for each function `f`. Of 100 lists for each `f`, so many had the sum of
 only one order ([library-of-arrays-times.jl](../../probe/library-of-arrays-times.jl)):
 
 | `f` | One after the other | Rows of 8 | Another order |
@@ -1211,7 +1212,7 @@ only one order ([library-of-arrays-times.jl](../../probe/library-of-arrays-times
 | a field of an immutable struct | 13 | 55 | 16 |
 | `2.1x`, a product of two fields | 7 to 9 | 39 | 45 to 48 |
 
-In the other lists, both orders gave the same bits. So no fixed rule gives the bits of Julia for each `f`. **The proposal:** one after the other, in halves of at most 1,024 items. This is the order of Julia for the documents of the editor, which are
+In the other lists, both orders gave the same bits. So no fixed rule gives the bits of Julia for each `f`. **The owner decided on 2026-12-22:** one after the other, in halves of at most 1,024 items. This is the order of Julia for the documents of the editor, which are
 mutable structs. Below 16 floats and for whole numbers, no order makes a difference. `sum(items)` without a function keeps the rows of decision 10.
 
 **What the functions wait for.** The reader of the branch `type-parameters` (f6aaeab) accepts the form of 101 of the 112 definitions.
