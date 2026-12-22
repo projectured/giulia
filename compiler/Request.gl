@@ -247,17 +247,13 @@ end
 
 # Check the paths through a request, as for a function. The last statement can be a value. Return whether a path reaches the end.
 function check_request_paths!(reading::Reading, tree::Node)
-    reader = PathReader(reading, Int[], has_result(tree.children[3]), 0, 0, -1)
+    reader = make_path_reader(reading, has_result(tree.children[3]))
     assigned = Bool[]
     for argument in tree.children[1].children
-        push!(reader.variables, argument.name)
-        push!(assigned, true)
+        add_path_variable!(reader, assigned, argument.name, true)
     end
     block = tree.children[3]
-    collect_variables!(reader.variables, block)
-    while length(assigned) < length(reader.variables)
-        push!(assigned, false)
-    end
+    add_block_variables!(reader, assigned, block)
     count = length(block.children)
     for index in 1:count
         statement = block.children[index]
@@ -277,7 +273,8 @@ end
 function is_request_value(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_INTEGER || node.kind == NODE_FLOAT || node.kind == NODE_CHARACTER || node.kind == NODE_SYMBOL ||
            node.kind == NODE_BOOL || node.kind == NODE_TEXT || node.kind == NODE_FIELD ||
-           node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY ||
+           node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TYPED_VALUE ||
+           (node.kind == NODE_TYPED_NAME && node.name != 0) || node.kind == NODE_CLOSURE && node.name == 0 ||
            node.kind == NODE_CALL && node.name >= FIRST_SIGN && node.name <= LAST_SIGN
 end
 

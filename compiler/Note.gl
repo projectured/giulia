@@ -57,12 +57,18 @@ end
 # The notes of a definition, a field or a statement. `limit` is the place of the next one, or of the end of the block.
 function read_statement_notes!(reader::NoteReader, node::Node, limit::Int)
     if is_struct(node) || node.kind == NODE_FUNCTION || node.kind == NODE_IF && !is_guard(node) || node.kind == NODE_FOR || node.kind == NODE_WHILE ||
-       node.kind == NODE_TRY
+       node.kind == NODE_TRY || node.kind == NODE_CLOSURE && !has_short_text(reader, node)
         # A comment behind the `end` belongs to the last block.
         read_construct_notes!(reader, node, find_line_stop(reader, node.last, limit))
     else
-        read_head_notes!(reader, node, node.last, limit)
+        read_head_notes!(reader, node, node, node.last, limit)
     end
+end
+
+# Whether the text of a closure is `x -> value` or `name(x) = value`. It has no `end` of its own, but the value can have one.
+function has_short_text(reader::NoteReader, closure::Node)
+    block = closure.children[3]
+    return length(block.children) > 0 && block.last == closure.last || get_text_part(reader.text, closure.last - 2, closure.last) != "end"
 end
 
 # The place after the last comment in the line of some code, whose last byte is at `last`. Without such a comment, it is `last`.
@@ -81,23 +87,27 @@ end
 function read_construct_notes!(reader::NoteReader, node::Node, stop::Int)
     if is_struct(node)
         block = get_field_block(node)
-        read_head_notes!(reader, node, node.first, get_start(block, stop))
+        read_head_notes!(reader, node, make_node(NODE_NONE, 0, Node[]), node.first, get_start(block, stop))
         read_block_notes!(reader, block, stop)
     elseif node.kind == NODE_IF
         read_if_notes!(reader, node, stop)
     elseif node.kind == NODE_TRY
         read_try_notes!(reader, node, stop)
-    elseif node.kind == NODE_FUNCTION
-        head = node.children[1]
-        if node.children[2].kind != NODE_NONE
-            head = node.children[2]
-        end
-        read_head_notes!(reader, node, head.last, get_start(node.children[3], stop))
+    elseif node.kind == NODE_FUNCTION || node.kind == NODE_CLOSURE
+        read_head_notes!(reader, node, node.children[1], get_signature_last(node), get_start(node.children[3], stop))
         read_block_notes!(reader, node.children[3], stop)
     else
-        read_head_notes!(reader, node, node.children[1].last, get_start(node.children[2], stop))
+        read_head_notes!(reader, node, node.children[1], node.children[1].last, get_start(node.children[2], stop))
         read_block_notes!(reader, node.children[2], stop)
     end
+end
+
+# The place where the signature of a function ends.
+function get_signature_last(node::Node)
+    if node.children[2].kind != NODE_NONE
+        return node.children[2].last
+    end
+    return node.children[1].last
 end
 
 # Whether the first statement of an `else` can be an `elseif`.
@@ -115,7 +125,7 @@ function read_if_notes!(reader::NoteReader, node::Node, stop::Int)
     elseif length(else_block.children) == 0 && get_text_part(reader.text, else_block.first, else_block.first + 2) == "end"
         then_stop = stop
     end
-    read_head_notes!(reader, node, node.children[1].last, get_start(then_block, then_stop))
+    read_head_notes!(reader, node, node.children[1], node.children[1].last, get_start(then_block, then_stop))
     read_block_notes!(reader, then_block, then_stop)
     if then_stop == else_block.first
         read_construct_notes!(reader, else_block.children[1], stop)
@@ -129,7 +139,7 @@ end
 # the one behind `else`.
 function read_try_notes!(reader::NoteReader, node::Node, stop::Int)
     block = node.children[1]
-    read_head_notes!(reader, node, node.first + 2, get_start(block, block.last))
+    read_head_notes!(reader, node, make_node(NODE_NONE, 0, Node[]), node.first + 2, get_start(block, block.last))
     for index in 2:3
         next = node.children[index]
         if next.kind == NODE_BLOCK
@@ -149,10 +159,75 @@ function get_start(block::Node, stop::Int)
     return stop
 end
 
-# The comments before a statement and in it stand above it. Those after the place `last` in the same line stand behind it.
-function read_head_notes!(reader::NoteReader, node::Node, last::Int, limit::Int)
-    add_note!(reader, node, NOTE_ABOVE, take_comments!(reader, last))
+# The comments before a statement and in it stand above it, but those in the block of a closure stay there. Those after the place `last` in the same
+# line stand behind it. `head` is the part of the statement up to `last`.
+function read_head_notes!(reader::NoteReader, node::Node, head::Node, last::Int, limit::Int)
+    closures = Node[]
+    collect_long_closures!(reader, closures, head)
+    notes = reader.notes
+    reader.notes = Note[]
+    above = ""
+    for closure in closures
+        above = join_comments(above, take_comments!(reader, get_signature_last(closure)))
+        read_closure_notes!(reader, closure)
+    end
+    inner_notes = reader.notes
+    reader.notes = notes
+    add_note!(reader, node, NOTE_ABOVE, join_comments(above, take_comments!(reader, last)))
     add_note!(reader, node, NOTE_BEHIND, join_lines(take_comments!(reader, find_line_stop(reader, last, limit))))
+    sort_notes!(inner_notes)
+    for note in inner_notes
+        push!(reader.notes, note)
+    end
+end
+
+# Collect the outermost closures of a node whose text has an `end`, in the order of the text. The closure of a `do` block is the first value of its call,
+# and stands after the others.
+function collect_long_closures!(reader::NoteReader, closures::Vector{Node}, node::Node)
+    if node.kind == NODE_CLOSURE && !has_short_text(reader, node)
+        push!(closures, node)
+        place = length(closures)
+        while place > 1 && closures[place - 1].first > node.first
+            closures[place] = closures[place - 1]
+            closures[place - 1] = node
+            place = place - 1
+        end
+        return
+    end
+    for child in node.children
+        collect_long_closures!(reader, closures, child)
+    end
+end
+
+# The comments in the block of a closure, and the one behind its signature.
+function read_closure_notes!(reader::NoteReader, closure::Node)
+    block = closure.children[3]
+    stop = closure.last
+    head_stop = find_line_stop(reader, get_signature_last(closure), get_start(block, stop))
+    add_note!(reader, closure, NOTE_BEHIND, join_lines(take_comments!(reader, head_stop)))
+    read_block_notes!(reader, block, stop)
+end
+
+# Sort notes by their nodes. The printer can write two closures of a call in another order, and the notes then stay in the same one.
+function sort_notes!(notes::Vector{Note})
+    for index in 2:length(notes)
+        note = notes[index]
+        place = index
+        while place > 1 && notes[place - 1].node > note.node
+            notes[place] = notes[place - 1]
+            place = place - 1
+        end
+        notes[place] = note
+    end
+end
+
+function join_comments(first::String, second::String)
+    if first == ""
+        return second
+    elseif second == ""
+        return first
+    end
+    return combine_texts([first, "\n", second])
 end
 
 function read_block_notes!(reader::NoteReader, block::Node, stop::Int)
