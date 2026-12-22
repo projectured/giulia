@@ -362,6 +362,16 @@ of the owner.
   - **`reader`** found 6 differences in 40 rounds. Giulia refuses these texts on purpose, and the comparison did not know it: a condition such
     as `requires(x).y` inside of a value, and a field with the name `^` or `$`. `LanguageComparison.jl` has both forms now. The seed 1018 also showed a fault of the parser, which came with
     the closures: it read `! () -> 1` as `!(() -> 1)`, and Julia refuses this text. Now the parser refuses it too.
+  - The texts of `reader` come from the sources of the compiler, so each change of the compiler gives other texts for the same seeds. After the merge with the
+    exceptions, the short comparison found 2 differences again, and 120 rounds with new seeds found 12. Most are forms that Giulia refuses on purpose, such as
+    `requires(x, )`, `32 *==(x)` and an operator as a field. The comparison knows them now. In one text the comparison itself was wrong: the name of a
+    keyword in a call can be `Vector`.
+  - **Open:** two faults of the parser that these 120 rounds found, in the head of an `if` or of a `while`. Giulia accepts `if kind"text"` and
+    `if x || abstract type == y`, and Julia refuses both. The seeds 6001, 6010 and 6028 of `reader` showed them on 2026-12-22.
+  - **Room in the budget.** After the merge with the exceptions, all files needed 94.3 %, and 100.4 % in a run that builds the server again, so such a run did not
+    pass. In `ExplanationTest`, one test started a server with the whole compiler, for 5.4 % of the budget: a change without an effect in many functions
+    of the compiler is in no report. It is a random comparison of its own now, `harmless`, and each round changes other functions.
+    `ExplanationTest` needs 2.2 % in place of 7.6 %, and all files need 88.9 %.
   - **`texts`** found 2 differences in 200 rounds, with the seeds 1045 and 1103. A program has two structs or functions of one name, and the text of
     one group removes one of them. The result is another one than with the whole text. This fault needs a task of its own.
   *Done when* measure 6 holds for each kind.

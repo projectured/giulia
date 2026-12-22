@@ -27,8 +27,8 @@
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
 #   instances  15 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
-#   reports    3 faults in the compiler: the report names the changed function, or one that calls it. A change without an effect in many functions
-#              of the compiler is in no report
+#   reports    3 faults in the compiler: the report names the changed function, or one that calls it
+#   harmless   a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
 #   builds     50 edits: a build with the kept code gives the answer and the bytes of a build after all code went away
 #   conditions 10 edits of a program with conditions and declarations in the server in the language: at each safety level, each test gives the
@@ -62,6 +62,7 @@ const COMPARISONS = Dict(
     "store" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true)),
     "exchange" => (; helper = "ExchangeComparison", short = 32, night = 1100, compare = random -> compare_exchanges(random, 60)),
     "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
+    "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_harmless_change(random)),
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
     "builds" => (; helper = "ExecutableComparison", short = 24, night = 1000, compare = random -> compare_kept_builds(random, 50)),
     "conditions" => (; helper = "ConditionComparison", short = 8, night = 340, compare = random -> compare_conditions(random, 10)))
@@ -71,8 +72,8 @@ const START_OF_PROCESS = "--rounds"
 const IS_PROCESS = first(ARGS, 1) == [START_OF_PROCESS]
 # Julia never frees the modules that a round makes, so a process ends after at most this many rounds.
 const ROUNDS_OF_A_PROCESS = 5
-# A round of this kind has a server with the whole compiler, and it tests compilers with a fault.
-find_process_count(kind::String) = find_process_count(kind == "reports" ? 2 * MEMORY_OF_A_PROCESS : MEMORY_OF_A_PROCESS)
+# A round of these kinds has a server with the whole compiler, and it tests changed compilers.
+find_process_count(kind::String) = find_process_count(kind in ("reports", "harmless") ? 2 * MEMORY_OF_A_PROCESS : MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws found a difference."
 function run_round(compare, seed)
