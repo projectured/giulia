@@ -11,7 +11,7 @@ approved.
 
 ## 1. A subset of Julia, with the same result
 
-**Built. The syntax: the owner. The same result: a proposal, open. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
+**Built. The syntax: the owner. The same result: a proposal, in use. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
 reject a Julia program, but a Julia program that it accepts gives the result that stock Julia gives. The compatibility goes one way, as
 [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs) says: a program of Giulia can use names that stock Julia does not have.
 
@@ -20,6 +20,12 @@ reject a Julia program, but a Julia program that it accepts gives the result tha
 - **Rejected:** a new syntax, because agents have no examples of it. Equal syntax with another meaning,
   because an agent then makes errors that nobody sees.
 - **Cost:** the language can not correct a rule of Julia. It can only forbid its use.
+- **The decided exceptions:** the order of the entries of a dictionary ([decision 52](#52-a-dictionary-gives-its-entries-in-the-order-of-the-program)), the
+  numbers that `objectid` gives ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)), and the bits of a
+  `NaN` ([decision 58](#58-a-float-has-the-bits-that-it-has-in-julia)). A struct whose inner method does not call `new` keeps its default constructor
+  ([decision 110](#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). A program can also stop with a message where Julia goes on: at a use of the result of a method
+  without a `return`, and at a call for which only Julia finds a winner. A difference that is not in this list is a fault.
+- **Later:** when the editor runs in Giulia, the owner decides whether this rule stays ([the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md)).
 
 ## 2. The program is in a database
 
@@ -339,7 +345,7 @@ continues with its old code, and it takes a later edit that brings the old struc
 - **Why:** a step would read the values of the old state with the meaning of the new struct.
 - **Rejected:** a check of the places in memory only. Two fields that change their places have the same memory, so
   the program would take a speed for a position.
-- **Open:** a function that makes a new state from an old one. The agent must start the program again today.
+- **Planned:** the update converts the values of an old struct ([decision 51](#51-an-update-looks-at-the-real-values)). The agent must start the program again today.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
 ## 25. A step that breaks a limit does not end the program
@@ -509,6 +515,10 @@ takes its place only when the code fails.
 - **Without a backup:** the owner decided on 2026-12-18 that the backup is there by default, and that `giulia start --no-backup` makes an instance
   without it. It is for many short requests in a large instance, and for a C library with threads of its own, which a copy can stop. When the code of
   such an instance fails, the variables can be changed in part, and the answer says so. The branch still takes an edit only when the code ends well.
+- **Planned: a program with a window** has a backup only when the request asks for it with `--copy`. The owner decided on 2026-12-22 that this is an exception
+  to the rule: when a request without `--copy` fails, its changes stay, and the answer says so
+  ([section 3.7 of the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)). **Rejected:** a backup
+  before each request. A copy of the process needs a closed window, so the window of the person then goes away for a moment at each request of an agent.
 - **Shown by:** [instance-kill.c](../../probe/instance-kill.c), where a process dies at each point of a request, and
   [instance-copy.c](../../probe/instance-copy.c) for the cost.
 
@@ -742,13 +752,13 @@ full stack. Full memory ends the process. An exception holds the list of the cal
 
 ## 51. An update looks at the real values
 
-**Planned** in the same plan. **The owner.** An update of a running program is refused while the program can reach a value of an old struct. The search of decision 47 counts
-these values, and the answer names the way to the first few. The system converts nothing. The agent does this.
+**Planned** in the same plan. **The owner.** An update of a running program looks at the values that the program can reach. The search of decision 47 counts
+the values of old structs, and the answer names the way to the first few. **The owner, 2026-12-22:** the update converts them. The system copies each field that
+stayed, and the agent writes an expression for the rest ([its plan](../../plan/pending/a-live-program-takes-a-changed-struct.md)). Until this plan is built, such an update is refused.
 
 - **Why:** a field can hold a value of any type. A check of the types alone would then refuse each update of a struct.
-- **Rejected:** a conversion by the system alone. No general rule says what the new data must be.
-- **Planned after it:** the update converts the old values, and does not refuse them. The system copies each field that stayed, and the agent writes an
-  expression for the rest ([its plan](../../plan/pending/a-live-program-takes-a-changed-struct.md), which the owner approved on 2026-12-22).
+- **Rejected:** a conversion by the system alone. No general rule says what the new data must be. So the agent asks for each update, and an update that needs an
+  expression gives a list first and changes nothing.
 - **Cost:** one full search for each update that changes a struct.
 
 ## 52. A dictionary gives its entries in the order of the program
@@ -904,6 +914,8 @@ temporary folder, and what is in it is no input.
 - **Why:** 107 of the 741 test files of projectured use files and nothing else from outside.
 - **Rejected:** a test that reads a file runs each time.
 - **Limit:** the system sees only files that the library of Giulia opens. A C library that opens a file is the outside.
+- **An input is no effect.** The owner confirmed it on 2026-12-22 for a file that the test reads through the library, for the clock of the test, and for its random numbers. So such a
+  test needs no `declares(outside_effect)` ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
 - **Shown by:** [count-outside.jl](../../probe/count-outside.jl).
 
 ## 63. The waits are our own code on the functions of Linux
@@ -2320,6 +2332,12 @@ that reaches C: the owner, 2026-12-19 and [decision 61](#61-each-test-is-determi
 test, and the word of the machine: a proposal.** The fact "no effect outside of the program" is a no when the method reaches a C function
 without the pure declaration of [decision 9](#9-a-library-is-a-definition). Files, processes, sockets and output all go through C.
 
+**What the system records or replaces is no effect outside (the owner, 2026-12-22). Planned,** with step 3 of
+[plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md): a file that the library reads, the clock of the test, and its random numbers. They
+are inputs of the result ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)). A process, the network, an environment variable, a write outside
+of the temporary folder, and each other C function without the pure declaration stay outside. Today the language has no function for a file or a clock, so the rule
+below is exact. When these functions come, each of them says that it is an input, and the form of this word is a part of the same step.
+
 ```julia
 function show_shape(shape::Shape)                    # unknown by the compiler: the call selects its method when the program runs
     declares(no_outside_effect)                      # yes by the declaration
@@ -2526,12 +2544,34 @@ and its last 4,950 bytes, with whole UTF-8 characters.
 - **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
   shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
+## 125. A copy of an instance is an instance
+
+**Built** in step 2 of [the plan of the copy](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md)
+([InstanceRun.c](../../runtime/InstanceRun.c), [Instance.gl](../../server/Instance.gl), [instance.md](../package/runtime/instance.md#a-copy)). **The owner**,
+on 2026-12-22, on proposals of the assistant. `giulia copy-instance <name> <new name>` makes a copy of an instance with all its variables. The copy has a name
+of its own, and each command of an instance works on it. `giulia update <name> --branch <branch>` gives an instance the program of another branch.
+
+- **How:** the instance makes a copy of its process with `fork`, as it does for the backup before each request. The copy takes a socket file and a control
+  socket of its own, which the request made and gave to the instance. It searches its memory, and then answers the request. The instance does not wait for it.
+- **Why:** a table that took 3 s to make can then serve five versions of a function, each in a process of its own. An edit that is wrong ends or changes
+  only the copy. A copy costs only the pages that one of the two processes writes.
+- **The life:** a copy ends with `giulia stop`, with its branch or with the server. It has no pause of one hour, because the copy can be the way back to older
+  data. `giulia instances` shows its origin and its own memory.
+- **The memory:** a copy is refused when the machine has less free memory than the process of the instance uses. The system ends no copy to make room, because a copy
+  can hold the only values that are right.
+- **Rejected:** commands of their own for a try and for a question, because they repeat `copy-instance`, `evaluate` and `stop` with all their options. Also
+  rejected: the branch as an option of `copy-instance`, because the program of an instance then changes in two ways.
+- **Cost:** a search moves no value out of a page that both processes have, so while a copy lives, the instance can keep pages with few values
+  ([decision 97](#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). A copy that nobody stops keeps this memory.
+- **Shown by:** the tests of [InstanceTest.jl](../../test/InstanceTest.jl) with a copy, one of them with a kill at each point, and the test "five copies of an
+  instance run the programs of five branches, and the instance stays as it was" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+
 ## Open decisions
 
 | Question | Used now |
 | --- | --- |
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
-| Must an accepted program give the result of stock Julia? | Yes |
+| Must an accepted program still give the result of stock Julia when the editor runs in Giulia? | Yes, with the exceptions of [decision 1](#1-a-subset-of-julia-with-the-same-result) |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
 | How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
 | How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |

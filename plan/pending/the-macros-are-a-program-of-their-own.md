@@ -334,7 +334,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   table of `get_document` in section 4 holds with one stored copy of each version.
 - [ ] **Step 4: the macro step.** The calls run in copies of a process, with their records. The binder finds the fields that
   a macro adds.
-  *Done when* the real commands give the table of section 7, and each rule for a field that a macro adds has a test.
+  *Done when* the real commands give the table of section 7, and each rule for a field that a macro adds has a test. So has a field in a macro call, such as
+  `@reference ::SyntaxNode.children`: it holds the number of the field, as [plan D](a-field-is-found-by-its-name.md) says.
 - [ ] **Step 5: the errors.** The links, the limits, and the command `plain`.
   *Done when* each rule of section 8 has a test, and 100 random faults in macros and in calls each give an error that
   names the faulty part.

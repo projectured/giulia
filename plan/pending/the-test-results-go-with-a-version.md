@@ -258,6 +258,9 @@ If a limit does not hold, the report names the cause. The owner then decides how
   each store.
 - **The time limit and the stack.** A test passes on a fast processor and reaches its limit on a slow one. The result of Alice then says "passed" for Bob. This is the meaning of a result: it
   speaks of the code, and not of the computer.
+- **A test that reads a file.** Today it runs each time, so it has no result to give. With step 3 of [plan E](a-program-has-tasks-files-and-processes.md), its files are inputs of its result
+  ([decision 62](../../documentation/design/architecture-decisions.md#62-a-file-that-a-test-reads-is-an-input-of-its-result)). A copy then brings the paths and the hashes with the result, and
+  the store of Bob compares them with his files before it uses the result.
 
 ## 8. Not in this plan
 

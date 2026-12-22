@@ -14,6 +14,8 @@ const MESSAGE_ANSWERED = 10                  # from a holder: the three numbers 
 const MESSAGE_TAKEOVER = 5                   # from a copy: the program of the next holder and its process, with the branch, and with the end of its pair for the server
 const MESSAGE_STALE = 6                      # from a copy: the branch has another program than the holder whose process this is
 const MESSAGE_INSTANCE = 7                   # from a copy: the process of an instance that it started, its program, and 1 when it listens, with its name, a line end and its branch, and with the end of its pair for the server
+const MESSAGE_COPY = 8                       # from a copy: a new copy of an instance, with its name, a line end and its branch, its program, the end of its pair for the server, and its socket without a path. The answer on the pair is 0, or the number of an error
+const MESSAGE_BRANCH = 9                     # from a copy: an instance belongs to another branch now, with its name, a line end and this branch
 
 const MESSAGE_WORDS = 5
 const MESSAGE_SIZE = 296                     # the five numbers, and a branch of at most 256 bytes
@@ -446,6 +448,7 @@ const ROW_HOLDING = 1                        # it gets the requests of its branc
 const ROW_ENDING = 2                         # it got `END`; it ends after the requests that it has
 const ROW_INSTANCE = 3                       # an instance, whose text is its name, a line end and its branch; it ends after the pause of the instances
 const ROW_INSTANCE_ENDING = 4                # an instance that got `END`
+const ROW_COPY = 5                           # an instance that is a copy of another one; it has no pause
 
 # A row of the table of the holders. A row stays until the process of its holder ended, and each process with the other end of the pair closed it. So no
 # other file gets the number of its socket while an event has the number.
@@ -723,6 +726,10 @@ function take_holder_message!(state::ServerState, socket::Int, message::HolderMe
         end_holder_row!(state, index, rows[index])
     elseif kind == MESSAGE_INSTANCE && length(message.files) == 1
         add_instance!(state, message)
+    elseif kind == MESSAGE_COPY && length(message.files) == 2
+        add_instance_copy!(state, message)
+    elseif kind == MESSAGE_BRANCH
+        change_instance_branch!(state, message.text)
     else
         for file in message.files
             close_file(file)
@@ -801,7 +808,7 @@ end
 # ---------------------------------------------------------------------------------------------------------------------------- the instances in the server
 
 function is_instance_row(row::HolderRow)
-    return row.state == ROW_INSTANCE || row.state == ROW_INSTANCE_ENDING
+    return row.state == ROW_INSTANCE || row.state == ROW_INSTANCE_ENDING || row.state == ROW_COPY
 end
 
 function get_row_pause(state::ServerState, row::HolderRow)
@@ -843,10 +850,41 @@ function add_instance!(state::ServerState, message::HolderMessage)
     add_holder_row!(state, HolderRow(row_state, socket, process_file, message.words[2], message.words[3], get_time(), true, message.text))
 end
 
+# A request wants a copy of an instance, and the copy starts after the answer. The server knows it only by its pair: when each process with the other end
+# closed it, the copy ended, or it never started, and the server deletes its socket file. The server also makes this file, so each file has a row at each time,
+# also when the agent leaves.
+function add_instance_copy!(state::ServerState, message::HolderMessage)
+    socket = message.files[1]
+    listener = message.files[2]
+    row = HolderRow(ROW_COPY, socket, 0, 0, message.words[3], get_time(), true, message.text)
+    reason = listen_as_instance(listener, get_instance_name(row))
+    close_file(listener)
+    send_message(socket, [reason], "", Int[], SEND_NO_WAIT)
+    if reason == 0
+        add_event!(state.events, socket, EVENT_READ, join_files(EVENT_HOLDER, 0, 0, 0, socket))
+        add_holder_row!(state, row)
+    else
+        close_file(socket)
+    end
+end
+
+# An instance belongs to another branch now, so the holder of this branch gets its requests.
+function change_instance_branch!(state::ServerState, text::String)
+    name = get_text_part(text, 1, find_line_end(text) - 1)
+    rows = list_holder_rows(state)
+    for index in 1:length(rows)
+        if is_instance_row(rows[index]) && get_instance_name(rows[index]) == name
+            rows[index].branch = text
+            write_holder_row!(state, index, rows[index])
+        end
+    end
+end
+
 # A request that names an instance is a use of it, so its pause starts again. Return the branch of the instance when its request goes to the holder of the
-# branch, which is the case of `evaluate` and `update`, or "".
+# branch, which is the case of `evaluate`, `update` and `copy-instance`, or "".
 function use_instance_row!(state::ServerState, command::String, name::String)
-    if command != "evaluate" && command != "update" && command != "forget" && command != "stop"
+    is_for_holder = command == "evaluate" || command == "update" || command == "copy-instance"
+    if !is_for_holder && command != "forget" && command != "stop"
         return ""
     end
     rows = list_holder_rows(state)
@@ -854,7 +892,7 @@ function use_instance_row!(state::ServerState, command::String, name::String)
         if is_instance_row(rows[index]) && get_instance_name(rows[index]) == name
             rows[index].last_use = get_time()
             write_holder_row!(state, index, rows[index])
-            if command == "evaluate" || command == "update"
+            if is_for_holder
                 return get_instance_branch(rows[index])
             end
             return ""
