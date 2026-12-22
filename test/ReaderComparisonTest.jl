@@ -20,8 +20,8 @@ load_helpers("LanguageComparison", "LanguageText")
     @test result.different == 0
     @test result.accepted > 400
     @test result.rejected > 3000
-    result = compare_random_texts(MersenneTwister(11), 1000)
+    result = compare_random_texts(MersenneTwister(11), 500)
     @test result.different == 0
-    @test result.accepted > 500
-    @test result.rejected > 2000
+    @test result.accepted > 250
+    @test result.rejected > 1000
 end

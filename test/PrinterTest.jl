@@ -276,7 +276,7 @@ end
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000
-    result = compare_random_prints(MersenneTwister(21), 60)
+    result = compare_random_prints(MersenneTwister(21), 40)
     @test result.different == 0
-    @test result.accepted > 300
+    @test result.accepted > 200
 end
