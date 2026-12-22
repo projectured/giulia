@@ -305,10 +305,10 @@ builds each program of [measure/](../../measure/) and gives the cost of a round:
 divided by R. A run of the times also runs each program in stock Julia, and compares the processor time and the memory of the two systems.
 [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl) checks that each program writes the same number in both systems. The group `disk` gives
 the bytes of the seed in git, of `giulia`, of the small run process in it, and of a store after a fixed list of edits: the pages of its database
-and its code files, without the log of SQLite. Six groups give only times, so `exact` leaves them out: `first-edits`, the edit that
-makes each program in an empty store; `server-memory`, the memory of the server between two requests; `idle-server`, the processor time of a
-server in 60 s without a request; `clone`, the first start of a clone from the seed; `long-chain`, the longest chain of calls that
-the compiler checks; and `work`, all test files in 8 processes and a build of the server into an empty folder. Run the command in a job with 8 cores. The server splits a compile among the processors that
+and its code files, without the log of SQLite. Five groups give only times, so `exact` leaves them out: `server-memory`, the
+memory of the server between two requests; `idle-server`, the processor time of a server in 60 s without a request; `clone`, the first start of a
+clone from the seed; `long-chain`, the longest chain of calls that the compiler checks; and `work`, all test files in 8 processes and a build of
+the server into an empty folder. Run the command in a job with 8 cores. The server splits a compile among the processors that
 it can use, and each more compile process counts more instructions. So `exact` gives each server 8 processors, and stops when the job has fewer.
 The group `work` runs the test files, so its job needs 24 GB. Each result goes into the history
 `~/.local/state/giulia-measures/history.tsv`, with the commit, the load of the machine and the configuration: the processor and the versions

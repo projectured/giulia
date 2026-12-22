@@ -12,7 +12,7 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `first-edits`, `server-memory`,
+# `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
 # Run it in a job with 8 cores: `exact` gives each server 8 processors, and stops when the job has fewer. The group `work` runs all test files,
 # so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
@@ -233,11 +233,13 @@ const LABELED_PROGRAMS = ["the example" => EXAMPLE; ["$FUNCTION_COUNT functions,
 # The groups of measures. Each one gives its results.
 
 """
-Make the edit many times. The results: the time of `set`, which also runs the tests, its instructions, and how many functions compiled
-and how many tests ran.
+Make the edit many times. The results: the time of `set`, which also runs the tests, its instructions, the time of the first edit, and how many
+functions compiled and how many tests ran. The server makes the program itself: after a load of a program with 10,000 functions from the store, each edit
+of it needs up to 52 % more instructions.
 """
 function measure_cycles(label, program)
-    with_counted_server(; program = program) do server
+    with_counted_server() do server
+        first_time = @elapsed send_edit(server.folder, "set"; input = program)
         warm_count, counted_count = CYCLE_RUNS
         samples, answer = RequestSamples(), ""
         for index in 1:warm_count+counted_count
@@ -247,14 +249,11 @@ function measure_cycles(label, program)
         compiled_count = find_count(answer, "compiled_count")
         compiled_count == 3 || push!(CHECK_FAILURES, "the edit of `wrap` compiles $compiled_count functions, and not 3, $label")
         return [make_request_results("from the edit to its results, $label", samples);
+                MeasureResult("the first edit with its tests, $label", 1000first_time);
                 MeasureResult("functions that the edit compiles, $label", compiled_count);
                 MeasureResult("tests that the edit runs, $label", find_count(answer, "ran_count"))]
     end
 end
-
-"The time of the edit that makes a program in an empty store, with its tests."
-measure_first_edit(label, program) =
-    with_counted_server(server -> MeasureResult("the first edit with its tests, $label", 1000 * @elapsed send_edit(server.folder, "set"; input = program)))
 
 "Run a program in many processes. The results: the memory that each one has alone, the copies of the machine code in all of them, and the code file."
 function measure_memory(label, program)
@@ -1003,11 +1002,11 @@ const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" =
                 "queries" => [measure_queries], "executables" => [measure_executables],
                 "quiet-edits" => [measure_quiet_edits], "whole-texts" => [measure_whole_texts], "renames" => [measure_renames],
                 "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
-                "first-edits" => [() -> measure_first_edit(label, program) for (label, program) in LABELED_PROGRAMS],
-                "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts], "long-chain" => [measure_long_chain], "work" => [measure_work]]
+                "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],
+                "long-chain" => [measure_long_chain], "work" => [measure_work]]
 
 "The groups that give only times. An exact run leaves them out."
-const TIME_GROUPS = ["first-edits", "server-memory", "idle-server", "clone", "long-chain", "work"]
+const TIME_GROUPS = ["server-memory", "idle-server", "clone", "long-chain", "work"]
 
 # The commands of this file.
 
