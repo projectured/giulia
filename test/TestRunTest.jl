@@ -1,4 +1,4 @@
-load_helpers("Example", "MachineCode", "NamedProgram", "StoreUse")
+load_helpers("Example", "MachineCode", "NamedProgram", "OutputProgram", "StoreUse")
 
 "Compile and run tests of the branch `main` after an edit, or all of them. Return the results by test, with names."
 function run_branch_tests(store, text; tests = nothing, runtime_path = get_runtime_path(), options...)
@@ -139,6 +139,15 @@ make_deep_test(depth) = """
         @test length(results) == 300
         @test all(i -> results["test_$i()"].outcome == (i % 7 == 0 ? Giulia.failed : Giulia.passed), 1:300)
         @test all(i -> results["test_$i()"].used_slots == Set(["test_$i()"]), 1:300)
+    end
+
+    @testset "the standard files of a test are empty, and what it writes there is not in the answer" begin
+        with_store() do store
+            tests = ["test_write()", "test_puts()", "test_read()", "test_plain()"]
+            results = run_branch_tests(store, OUTPUT_PROGRAM; tests)
+            @test get_outcomes(results) == Dict(test => Giulia.passed for test in tests)
+            @test results["test_write()"].used_slots == Set(["test_write()", "compute_size(String)", "write_text(String)", "ccall((:write, LIBC))"])
+        end
     end
 
     @testset "the machine does not change a result" begin
