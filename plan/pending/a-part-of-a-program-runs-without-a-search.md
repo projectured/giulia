@@ -1,6 +1,6 @@
 # A part of a program runs without a search
 
-> **Status (2026-12-22):** a proposal, which waits for the approval of the owner. No step started. The design is in
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with the proposals P1 to P11. Step 1, the probe, is in work. The design is in
 > [memory without a search](../../documentation/design/memory-without-a-search.md).
 
 ## 1. The goal
@@ -22,11 +22,11 @@ This plan answers one question:
 ## 2. What is decided
 
 [The design document](../../documentation/design/memory-without-a-search.md#what-is-decided) has the decisions of the owner. All other choices are proposals of the
-assistant. The owner approves them with the plan.
+assistant. The owner approved them with the plan on 2026-12-22.
 
 | | Proposal | Rejected |
 |---|---|---|
-| P1 | **The words.** An *arena* is what the design document calls a region. "The place that owns a value" is what it calls a holder. The type is `Arena`. The design document gets these words with the approval. | `Region`, which is the memory of a run, and "holder", which is a process of the server. |
+| P1 | **The words.** An *arena* is memory with values of its own, which one task at a time can enter. A variable, a field or an element that keeps a value alive is "the place that owns the value". The type is `Arena`. | `Region`, which is the memory of a run, and "holder", which is a process of the server. |
 | P2 | **The probe chooses the form of the early release** (section 4), and it can stop step 2. | The most exact form from the start. It is the most work, and nobody knows its gain. |
 | P3 | **A new answer of the compiler: a call leaves no value behind.** It is not among the eleven facts of [the plan of the facts](the-summary-of-a-method-holds-its-facts.md), and the owner wants a question before each new one. This is the question. | The facts 6 and 11 alone. They speak about the arguments and the result, and not about a new value that an argument holds. |
 | P4 | **A loan of a `Counted` value only reads.** So a shared value holds only values that existed before it, and a cycle can not come into being. | An array that can not change. The language has none, and stock Julia has none. |

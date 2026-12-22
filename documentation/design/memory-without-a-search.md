@@ -3,8 +3,9 @@
 > **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [memory.md](../package/runtime/memory.md), [architecture-invariants.md](../rule/architecture-invariants.md)
 
 This document says how a program could get memory back before a search, and how a part of a program could run without any search. **Nothing of it is
-built.** It is the result of a discussion with the owner on 2026-12-22, and [a plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) waits for approval. All names of functions, types and restrictions in it are
-working names.
+built.** It is the result of a discussion with the owner on 2026-12-22. The owner approved [the
+plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md) on the same day, with its proposals P1 to P11. The names of functions, types and
+restrictions are those of the plan, and nobody used them yet.
 
 ## The goals
 
@@ -24,24 +25,24 @@ The result must be a part of the language, and not a tool for one kind of progra
 | One program can use the search in one part, and other ways in another part | the owner asked for this |
 | A part with memory of its own can have two variants: it can search this memory, or it can not | the owner |
 | A free thread can take such a part over from another thread | the owner |
-| The same type can be an ordinary shared value in one place and have one holder in another place | the owner |
+| The same type can be an ordinary shared value in one place and have one owner in another place | the owner |
 | So a wrapper type says how a place holds a value, and not the type of the value | the owner proposed it, and the assistant agreed |
 | Each loan is visible in the text | the owner |
 | A loan is a call of a function, and not an operator | the owner asked for it, and the assistant agreed |
 
-Everything else in this document is a proposal of the assistant.
+Everything else in this document is a proposal of the assistant. The owner approved P1 to P11 of the plan with the plan.
 
 ## The words
 
 | Word | What it means here |
 | --- | --- |
-| region | memory with values of its own, which one task at a time can enter |
-| holder | a variable, a field or an element of an array that keeps a value alive |
-| loan | the use of a value by code that is not its holder |
+| arena | memory with values of its own, which one task at a time can enter |
+| place that owns a value | a variable, a field or an element of an array that keeps a value alive |
+| loan | the use of a value by code that does not own it |
 | fresh value | a value that nothing else holds. It is fact 11 of [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). |
 
-Two of these words already have another meaning in Giulia ([concepts.md](concepts.md#the-words)): a region is the memory of one run, and a holder is a
-process of the server. This document says "the memory of a run" for the first one. The plan proposes other words.
+Two other words have a different meaning in Giulia ([concepts.md](concepts.md#the-words)): a region is the memory of one run, and a holder is a process
+of the server.
 
 ## The parts
 
@@ -50,7 +51,7 @@ Each part is useful alone, and each one needs less from the programmer than the 
 | Part | Who needs it | What the programmer writes |
 | --- | --- | --- |
 | [early release](#early-release-at-the-end-of-a-call) at the end of a call | each program | nothing |
-| [regions](#a-region) | programs with tasks, or with data that dies together | `Region`, `enter`, `try_enter`, `close` |
+| [arenas](#an-arena) | programs with tasks, or with data that dies together | `Arena`, `enter`, `try_enter`, `close` |
 | [wrappers](#the-wrappers) | code that must not search | `Owned`, `Counted`, `lend`, `share` |
 | [restrictions](#a-function-that-never-searches) | code with a deadline | `keeps(never_searches, never_waits)` |
 
@@ -92,50 +93,51 @@ The 90 % is an assumption. Nobody measured this share.
 - **A lower limit works without any proof** when few values are alive. In the probe of the plan, a search with one document takes about 4 ms. With a
   limit of 64 MB, 1,000 keys would need about 73 searches, so 0.3 s in all.
 
-## A region
+## An arena
 
 ```julia
-index = Region(() -> build_index(folder))   # makes its first value inside a new region
+index = Arena(() -> build_index(folder))    # makes its first value inside a new arena
 
 count = enter(index) do root                # another task that enters waits
-    add_file!(root, path)                   # new values lie in the region
+    add_file!(root, path)                   # new values lie in the arena
     length(root.names)                      # the result goes out as a copy
 end
 
 close(index)                                # all its memory becomes free at once
 ```
 
-A region is a value of the program. One task at a time can enter it, on any thread, and `try_enter` does not wait. So a free thread can take over the
-work on a region from another one. The room of the machine, from `next` to `end`, belongs to the region that the task entered.
+An arena is a value of the program. One task at a time can enter it, on any thread, and `try_enter` does not wait. So a free thread can take over the
+work on an arena from another one. The room of the machine, from `next` to `end`, belongs to the arena that the task entered.
 
-**No reference goes into a region or out of it.** Giulia has no global state
-([GAR-NO-GLOBAL-STATE](../rule/architecture-invariants.md#gar-no-global-state)), so code inside a region reaches only what came through a door. The
+**No reference goes into an arena or out of it.** Giulia has no global state
+([GAR-NO-GLOBAL-STATE](../rule/architecture-invariants.md#gar-no-global-state)), so code inside an arena reaches only what came through a door. The
 compiler checks the doors, and not each write:
 
 | Door | Rule |
 | --- | --- |
-| an argument, and a variable that the block uses | it is copied into the region |
-| a scoped value | open, see [the open questions](#open-questions) |
+| an argument, and a variable that the block uses | it is copied into the arena |
+| a scoped value whose type can change | an error. The program gives the value as an argument. |
 | the result, and an exception that leaves the block | it is copied out |
-| the end of the region | `close` frees it, or the region becomes ordinary memory of the run without a copy |
+| the end of the arena | `close` frees it, or the arena becomes ordinary memory of the run without a copy. An arena that nobody closes becomes free when a search finds no reference to it. |
+| another arena | an error. An arena does not lie in another one, and a block can not enter a second one. A mailbox of a fixed size carries copies between two arenas. |
 
 This gives four things:
 
-- **A search of the run does not read a region,** and it does not wait for a thread that keeps `never_searches` inside one. The thread counts as
+- **A search of the run does not read an arena,** and it does not wait for a thread that keeps `never_searches` inside one. The thread counts as
   stopped, as a thread inside a C function does ([the plan of the
   tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md#6-the-stop-of-a-thread)).
-- **A region can have a search of its own.** This search stops only the task inside, and `search_region()` starts it at a moment that the program
+- **An arena can have a search of its own.** This search stops only the task inside, and `search_arena()` starts it at a moment that the program
   chooses.
 - **The same machine code runs inside and outside.** The code takes memory from the room of the machine, and `enter` exchanges the room. So `sort` has
   one code, and no signature mentions memory.
-- **A value that never changes can be common.** Tasks can read a common region without a lock and without a count when all types in it can not change.
+- **A value that never changes can be common.** Tasks can read a common arena without a lock and without a count when all types in it can not change.
 
-**The two variants** belong to the functions, and not to the region. So one program can use both at different times:
+**The two variants** belong to the functions, and not to the arena. So one program can use both at different times:
 
 ```julia
-function simulate(configuration::Configuration)   # runs inside a region
+function simulate(configuration::Configuration)   # runs inside an arena
     network = build_network(configuration)        # can search: ordinary code
-    search_region()                               # one search before the clock starts
+    search_arena()                                # one search before the clock starts
     run_events!(network)                          # keeps `never_searches`
     return get_results(network)                   # can search again
 end
@@ -149,21 +151,21 @@ A wrapper says how a place holds a value. The type of the value knows nothing ab
 
 ```julia
 shared = Packet(chunk)                    # an ordinary value, as today
-packet = Owned(Packet(chunk))             # one holder
-queue::Vector{Owned{Packet}}              # the queue holds its packets
+packet = Owned(Packet(chunk))             # this place owns the packet
+queue::Vector{Owned{Packet}}              # the queue owns its packets
 
 if is_for_me(state, lend(packet))         # the function can use the packet only during the call
     state.count += 1
 else
-    push!(queue, packet)                  # no `lend`, so the queue is the holder now
+    push!(queue, packet)                  # no `lend`, so the queue owns it now
 end                                       # in the first case, the packet becomes free here
 ```
 
-| Type of a place | Holders | The value becomes free |
+| Type of a place | Places that own it | The value becomes free |
 | --- | --- | --- |
 | `Packet` | any number | in a search, or earlier with a proof |
 | `Owned{Packet}` | one | at the last use, or when its place gets another value |
-| `Counted{Chunk}` | counted | when the last holder goes |
+| `Counted{Chunk}` | counted | when the last place that owns it goes |
 
 `is_for_me(state::Controller, packet::Packet)` works for all three, with one machine code. `lend` and `share` are small functions of the library, and
 a small function is copied into its callers ([decision 18](architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)):
@@ -184,13 +186,13 @@ end
    that `Owned` includes.
 4. **`Owned` includes each value that its value reaches,** but stops at a `Counted`. So the parts of a packet become free with it, and a chunk that
    other packets share does not. A value that goes into an owned value must be fresh, or a wrapper.
-5. **`share` adds a holder to a `Counted`,** and a loan of a `Counted` only reads. So a counted value holds only values that existed before it, and no
-   cycle can come into being, also with arrays. Each other use of a `Counted` moves it, as rule 1 says.
+5. **`share` adds a place that owns a `Counted`,** and a loan of a `Counted` only reads. So a counted value holds only values that existed before it,
+   and no cycle can come into being, also with arrays. Each other use of a `Counted` moves it, as rule 1 says.
 6. **While a loan is in use, nothing can release what it names.** The compiler refuses this program:
 
    ```julia
    tags = lend(packet).tags
-   replace_tags!(lend(packet))         # the old tags have no holder now, so they would become free
+   replace_tags!(lend(packet))         # nothing owns the old tags now, so they would become free
    print_tags(tags)                    # this would read free memory
    ```
 
@@ -208,8 +210,8 @@ restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md)). As
 | The compiler refuses in such a function | Why |
 | --- | --- |
 | a new ordinary value that something holds after the call | nothing says when it becomes free |
-| a reference to a value outside of the region | a search can move this value |
-| an ordinary holder of a `Counted` in a new value | the count would never go down |
+| a reference to a value outside of the arena | a search can move this value |
+| a `Counted` in a new ordinary value | the count would never go down |
 | with `never_waits`: a lock, `enter`, and each other wait | the wait can be long |
 | a C function without a declaration | nothing says what it does |
 
@@ -217,7 +219,7 @@ A program can start with the search and get the restriction later. Each error th
 
 **What remains is not a pause of Giulia, but it takes time:**
 
-- The program must reserve the memory of the region and write to it before the start, because Linux gives a new page slowly.
+- The program must reserve the memory of the arena and write to it before the start, because Linux gives a new page slowly.
 - An array that grows copies its elements. A deadline needs an array with enough room from the start.
 - The release of a large structure takes time for each of its values. It must become free in small parts.
 - A long loop is still long, and Linux can interrupt a thread.
@@ -234,7 +236,7 @@ A program can start with the search and get the restriction later. Each error th
 
 - **Lifetimes in the signature of a function,** as in Rust. The compiler has the summary of each method, so it computes them. A signature then says
   nothing about memory.
-- **A word at the type,** such as "each `Packet` has one holder". The same type could then not be an ordinary shared value, not even in a test.
+- **A word at the type,** such as "each `Packet` has one owner". The same type could then not be an ordinary shared value, not even in a test.
 - **The operator `packet[]` for a loan.** It looks like the read of an array, `queue[1][]` is hard to read, and nobody can search for it.
 - **A loan without a sign in the text.** It is shorter, but a reader does not see where a value is lent and where it is given away.
 - **A release by hand.** A wrong one breaks memory.
@@ -269,19 +271,18 @@ pages of a region never go back to the system.
   restrictions.
 - **An edit reaches further.** When a method starts to keep its argument, each caller that relied on the proof needs new machine code. A restriction
   at the method stops this there.
-- **The search of a region is short only for a small region.** Its time follows the live values. In the probe of the plan of the memory, a search with
+- **The search of an arena is short only for a small arena.** Its time follows the live values. In the probe of the plan of the memory, a search with
   1.5 million of them took 59 to 87 ms.
-- **A region needs at least one page of 64 KB,** so 10,000 regions need 655 MB. Small parts of a program must share a region.
+- **An arena needs at least one page of 64 KB,** so 10,000 arenas need 655 MB. Small parts of a program must share an arena.
 - **A `throw` cleans nothing on its way.** It jumps to the `catch`, so a function that holds a wrapper needs a hidden `finally`. In the same probe, to
   enter and leave a `try` took 1.2 ns.
 - **One small value can not become free today.** New values lie one after the other in a page. The wrappers need places of equal size that a new value
   can use again.
-- **General code can make a second holder.** `values[index]` in a `Vector{Owned{Packet}}` can only lend, and `pop!` must move. A library function that
+- **General code can make a second owner.** `values[index]` in a `Vector{Owned{Packet}}` can only lend, and `pop!` must move. A library function that
   copies an element is refused for this type.
 - **A count can be too high.** Giulia has no finalizers, so a search that frees an ordinary value does not lower the counts in it. This is safe,
   because the counted value then waits for a search too.
-- **Two regions at once.** Two tasks that enter two regions in opposite order wait forever, as with locks. An exception can leave a region with data
-  that is half changed, also as with locks.
+- **An exception can leave an arena with data that is half changed,** as with locks.
 - **A request of an agent** stops all tasks and copies the process, and after the copy the first write to each page is slow. So a request must wait
   for the end of a part that never pauses.
 
@@ -291,14 +292,13 @@ pages of a region never go back to the system.
 | --- | --- | --- |
 | facts 6 and 11: a method keeps no reference to an argument, and its result is fresh | [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), steps 7 and 8 | each part |
 | type parameters, and functions as values | [the plan of the calls](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | the wrappers, the block of `enter` |
-| tasks, threads and locks | [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) | the regions |
+| tasks, threads and locks | [the plan of the tasks](../../plan/pending/a-program-has-tasks-files-and-processes.md) | the arenas |
 | a set of restrictions for a function | [the plan of the restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) | `never_searches`, `never_waits` |
 
 ## Open questions
 
-[The plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided) has a proposal for each question that the discussion left open:
-the words, a scoped value inside a region, a region that nobody closes, a region inside another one, a full reserve, and a wrapper in a place of an
-open type. Two questions need a measurement first, which is step 1 of the plan:
+[The plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided) answers each question that the discussion left open. Two
+questions need a measurement first, which is step 1 of the plan:
 
 1. **How much dies early?** The share of the bytes that die before the call that made them returns, and the part of this share that the compiler can
    show, decide the value of the early release.
