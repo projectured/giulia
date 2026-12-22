@@ -345,7 +345,7 @@ adds `ends` to a method where the end matters.
 
 ## 16. The rule, as built
 
-The rule is [decision 153](../../documentation/design/architecture-decisions.md#153-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it). The facts that the assistant found while it built the rule:
+The rule is [decision 154](../../documentation/design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it). The facts that the assistant found while it built the rule:
 
 - **The summary has two more things for each method:** for each fact the first step whose part of the value rests on a promise, and the facts that its `keeps` names. A caller does
   not read the summary of a callee as it is. It reads a view of it, in which each word that the callee keeps is a yes without a promise. In a cycle of calls the view does not have

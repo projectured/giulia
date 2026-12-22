@@ -36,7 +36,7 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   side parts out of its tree, and `read_content` joins the five parts into one text again
   ([decision 103](../../design/architecture-decisions.md#103-the-conditions-of-a-method-are-two-parts-of-its-thing),
   [decision 121](../../design/architecture-decisions.md#121-a-method-declares-a-fact-with-a-statement-and-its-declarations-are-a-third-side-part-of-its-thing),
-  [decision 153](../../design/architecture-decisions.md#153-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
+  [decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
   So the checker and the uses see one definition, and a merge takes a new body, a new condition and a new declaration together.
 - **The field of a use** depends on the type of its object. So the compiler checks the function first, and then the binder writes the number of
   the field. The number stays when the object gets another type, and then the use has an error.

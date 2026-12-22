@@ -180,7 +180,7 @@ which is in the same cycle of calls".
 
 A `yes` can rest on a promise in what the method calls: on a `declares`, or on a measure. The fact then has `"from": "a promise in what the method calls"`, and its `cause` is
 the way to this promise. No `keeps` accepts such a `yes`. The facts of a method that keeps a set are those of its own steps, also when it breaks the set. Its callers read each word of the
-set as a `yes` ([decision 153](../../design/architecture-decisions.md#153-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
+set as a `yes` ([decision 154](../../design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
 
 ## The keeper
 

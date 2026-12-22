@@ -1371,6 +1371,43 @@ end
     @test read_fact("use_twice(Box)", FACT_NO_OUTSIDE_EFFECT) == read_fact("use_twice(Box)", FACT_SAME_RESULT) == (FACT_YES, nothing)
 end
 
+"The text of a method with a `keeps` after its `declares`."
+function add_restrictions(text, words)
+    lines = split(text, '\n')
+    place = something(findfirst(!contains(r"^ *(requires|provides|declares)\("), lines[2:end]))
+    return join([lines[1:place]; " keeps($(join(words, ", ")))"; lines[place+1:end]], '\n')
+end
+
+@testset "a method keeps each fact that the compiler shows, and its machine code stays the same" begin
+    random = MersenneTwister(3)
+    facts = [(word, Compiler.find_restricted_fact(word)) for word in RESTRICTIONS]
+    kept = Dict(word => 0 for word in RESTRICTIONS)
+    for _ in 1:4
+        definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM)
+        program = ask_about(join((definition.text for definition in definitions), '\n'))
+        "The words that the compiler shows for a method, or none for a method that can have no `keeps`."
+        function find_shown_words(definition)
+            slot = get_slot(definition)
+            definition isa Giulia.FunctionDefinition && isempty(definition.keywords) && get_answer(program, Compiler.ASK_CODE, slot) != "" || return String[]
+            return [word for (word, fact) in facts if Compiler.is_shown_fact(get_answer(program, Compiler.get_fact_question(fact), slot))]
+        end
+        "The machine code of a method: the text for LLVM and the names of its slots."
+        function read_code(program, slot)
+            code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+            return program.names.texts[code.slots], code.text
+        end
+        words = Dict(get_slot(definition) => find_shown_words(definition) for definition in definitions)
+        texts = [isempty(words[get_slot(definition)]) ? definition.text : add_restrictions(definition.text, words[get_slot(definition)]) for definition in definitions]
+        other = ask_about(join(texts, '\n'))
+        for (slot, shown) in words
+            isempty(shown) && continue
+            foreach(word -> kept[word] += 1, shown)
+            @test (slot, read_code(other, slot)) == (slot, read_code(program, slot))
+        end
+    end
+    @test all(>=(5), values(kept))
+end
+
 @testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
     program = COMPILER_PROGRAM               # a second program with the whole compiler would need nearly 2 GB more
     methods = list_all_methods(program)

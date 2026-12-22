@@ -3071,7 +3071,7 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
 
-## 153. A method keeps a set of restrictions, and each caller can rely on it
+## 154. A method keeps a set of restrictions, and each caller can rely on it
 
 **Built in [Restriction.gl](../../compiler/Restriction.gl), [Cause.gl](../../compiler/Cause.gl) and [Summary.gl](../../compiler/Summary.gl)** by step 1 of
 [a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). **Named sets that a function uses, and an error for code against them: the
