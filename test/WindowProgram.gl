@@ -1,0 +1,228 @@
+# A program that draws into a window of SDL2. An address of C is an `Int` here, and a struct of C is an array of its numbers.
+#
+# `show_window` opens the window on the screen. The other start functions use the driver `dummy` of SDL, which needs no screen, and the
+# renderer that draws into memory, so each run gives the same pixels. WindowTest.jl runs them.
+
+const SDL = "libSDL2-2.0.so.0"
+const LIBC = "libc.so.6"
+
+const START_VIDEO = 32                       # SDL_INIT_VIDEO
+const ANY_PLACE = 536805376                  # SDL_WINDOWPOS_UNDEFINED
+const DRAW_IN_MEMORY = 1                     # SDL_RENDERER_SOFTWARE
+const FOUR_BYTES = 372645892                 # SDL_PIXELFORMAT_ARGB8888: a pixel is blue, green, red and alpha
+const EVENT_SIZE = 56
+const EVENT_QUIT = 256
+const EVENT_KEY_DOWN = 768
+const KEY_ESCAPE = 27
+
+const WINDOW_WIDTH = 320
+const WINDOW_HEIGHT = 240
+
+struct Window
+    window::Int
+    renderer::Int
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ bytes
+
+function make_bytes(count::Int)
+    bytes = UInt8[]
+    for index in 1:count
+        push!(bytes, UInt8(0))
+    end
+    return bytes
+end
+
+# The text that starts at an address of C, up to its byte 0.
+function copy_c_text(address::Int)
+    bytes = make_bytes(ccall((:strlen, LIBC), Int, (Int,), address))
+    ccall((:memcpy, LIBC), Int, (Ptr{UInt8}, Int, Int), bytes, address, length(bytes))
+    return String(copy(bytes))
+end
+
+# The number of 32 bits that starts `offset` bytes after the start.
+function read_number(bytes::Vector{UInt8}, offset::Int)
+    number = 0
+    for place in 1:4
+        number = number | Int(bytes[offset + place]) << (8 * (place - 1))
+    end
+    return number
+end
+
+function write_number!(bytes::Vector{UInt8}, offset::Int, number::Int)
+    for place in 1:4
+        bytes[offset + place] = UInt8(number >>> (8 * (place - 1)) & 255)
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the window
+
+function stop_with_sdl_error()
+    error(copy_c_text(ccall((:SDL_GetError, SDL), Int, ())))
+end
+
+function check_code(code::Int32)
+    if code < Int32(0)
+        stop_with_sdl_error()
+    end
+end
+
+# Open a window with a driver of SDL, or with the driver that SDL chooses when the name is empty. SDL leaves the signals to the program,
+# so a signal ends it.
+function open_window(driver::String)
+    ccall((:SDL_SetHint, SDL), Int32, (Ptr{UInt8}, Ptr{UInt8}), "SDL_NO_SIGNAL_HANDLERS", "1")
+    if ncodeunits(driver) > 0
+        ccall((:SDL_SetHint, SDL), Int32, (Ptr{UInt8}, Ptr{UInt8}), "SDL_VIDEODRIVER", driver)
+    end
+    check_code(ccall((:SDL_Init, SDL), Int32, (UInt32,), UInt32(START_VIDEO)))
+    window = ccall((:SDL_CreateWindow, SDL), Int, (Ptr{UInt8}, Int32, Int32, Int32, Int32, UInt32),
+        "Giulia", Int32(ANY_PLACE), Int32(ANY_PLACE), Int32(WINDOW_WIDTH), Int32(WINDOW_HEIGHT), UInt32(0))
+    if window == 0
+        stop_with_sdl_error()
+    end
+    renderer = ccall((:SDL_CreateRenderer, SDL), Int, (Int, Int32, UInt32), window, Int32(-1), UInt32(DRAW_IN_MEMORY))
+    if renderer == 0
+        stop_with_sdl_error()
+    end
+    return Window(window, renderer)
+end
+
+function close_window(window::Window)
+    ccall((:SDL_DestroyRenderer, SDL), Cvoid, (Int,), window.renderer)
+    ccall((:SDL_DestroyWindow, SDL), Cvoid, (Int,), window.window)
+    ccall((:SDL_Quit, SDL), Cvoid, ())
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the picture
+
+function set_color(window::Window, red::Int, green::Int, blue::Int)
+    check_code(ccall((:SDL_SetRenderDrawColor, SDL), Int32, (Int, UInt8, UInt8, UInt8, UInt8),
+        window.renderer, UInt8(red), UInt8(green), UInt8(blue), UInt8(255)))
+end
+
+# An SDL_Rect has four numbers: x, y, the width and the height.
+function fill_rectangle(window::Window, x::Int, y::Int, width::Int, height::Int)
+    rectangle = [Int32(x), Int32(y), Int32(width), Int32(height)]
+    check_code(ccall((:SDL_RenderFillRect, SDL), Int32, (Int, Ptr{UInt8}), window.renderer, rectangle))
+end
+
+# An SDL_Vertex has two floats for its place, four bytes for its color, and two floats for the place in a texture.
+function add_corner!(corners::Vector{Float32}, x::Float32, y::Float32)
+    push!(corners, x)
+    push!(corners, y)
+    push!(corners, reinterpret(Float32, UInt32(4278255360)))      # green, with the alpha 255 in the highest byte
+    push!(corners, 0.0f0)
+    push!(corners, 0.0f0)
+end
+
+function fill_triangle(window::Window)
+    corners = Float32[]
+    add_corner!(corners, 200.0f0, 150.0f0)
+    add_corner!(corners, 300.0f0, 150.0f0)
+    add_corner!(corners, 250.0f0, 230.0f0)
+    check_code(ccall((:SDL_RenderGeometry, SDL), Int32, (Int, Int, Ptr{UInt8}, Int32, Int, Int32),
+        window.renderer, 0, corners, Int32(3), 0, Int32(0)))
+end
+
+# A dark background, 200 small rectangles in the upper half, an orange rectangle and a green triangle.
+function draw_picture(window::Window)
+    set_color(window, 20, 30, 40)
+    check_code(ccall((:SDL_RenderClear, SDL), Int32, (Int,), window.renderer))
+    for index in 1:200
+        set_color(window, 255 - index, 60, index)
+        fill_rectangle(window, 10 + rem(index * 37, 280), 10 + rem(index * 53, 100), 12, 8)
+    end
+    set_color(window, 255, 140, 0)
+    fill_rectangle(window, 40, 150, 100, 60)
+    fill_triangle(window)
+end
+
+# The four bytes of each pixel, line by line from the top.
+function read_picture(window::Window)
+    pixels = make_bytes(4 * WINDOW_WIDTH * WINDOW_HEIGHT)
+    check_code(ccall((:SDL_RenderReadPixels, SDL), Int32, (Int, Int, UInt32, Ptr{UInt8}, Int32),
+        window.renderer, 0, UInt32(FOUR_BYTES), pixels, Int32(4 * WINDOW_WIDTH)))
+    return pixels
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the events
+
+# Put an event into the queue of SDL. The number of a key starts at the byte 20 of its event.
+function push_event(kind::Int, key::Int)
+    event = make_bytes(EVENT_SIZE)
+    write_number!(event, 0, kind)
+    write_number!(event, 20, key)
+    check_code(ccall((:SDL_PushEvent, SDL), Int32, (Ptr{UInt8},), event))
+end
+
+# The button that closes the window, or the key Escape.
+function is_end_event(event::Vector{UInt8})
+    kind = read_number(event, 0)
+    return kind == EVENT_QUIT || kind == EVENT_KEY_DOWN && read_number(event, 20) == KEY_ESCAPE
+end
+
+# Draw the window until an event ends it. Give the number of the frames.
+function run_window(window::Window)
+    event = make_bytes(EVENT_SIZE)
+    frame_count = 0
+    is_open = true
+    while is_open
+        draw_picture(window)
+        ccall((:SDL_RenderPresent, SDL), Cvoid, (Int,), window.renderer)
+        frame_count = frame_count + 1
+        has_event = ccall((:SDL_WaitEventTimeout, SDL), Int32, (Ptr{UInt8}, Int32), event, Int32(1000))
+        while has_event == Int32(1)
+            if is_end_event(event)
+                is_open = false
+            end
+            has_event = ccall((:SDL_PollEvent, SDL), Int32, (Ptr{UInt8},), event)
+        end
+    end
+    return frame_count
+end
+
+# ------------------------------------------------------------------------------------------------------------------------ the starts
+
+function show_window()::Int
+    window = open_window("")
+    run_window(window)
+    close_window(window)
+    return 0
+end
+
+function make_picture()
+    window = open_window("dummy")
+    draw_picture(window)
+    pixels = read_picture(window)
+    close_window(window)
+    return pixels
+end
+
+# Write the pixels to the standard output.
+function write_picture()::Int
+    pixels = make_picture()
+    file = ccall((:fdopen, LIBC), Int, (Int32, Ptr{UInt8}), Int32(1), "w")
+    count = ccall((:fwrite, LIBC), Int, (Ptr{UInt8}, Int, Int, Int), pixels, 1, length(pixels), file)
+    if count != length(pixels) || ccall((:fclose, LIBC), Int32, (Int,), file) != Int32(0)
+        return 1
+    end
+    return 0
+end
+
+# A number that changes with each byte and with the order of the bytes.
+function hash_bytes(bytes::Vector{UInt8})
+    hash = 7
+    for byte in bytes
+        hash = rem(hash * 31 + Int(byte), 1000000007)
+    end
+    return hash
+end
+
+# Run a window whose queue has an event that ends it. Give the number of the frames.
+function end_window(kind::Int, key::Int)
+    window = open_window("dummy")
+    push_event(kind, key)
+    frame_count = run_window(window)
+    close_window(window)
+    return frame_count
+end

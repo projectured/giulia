@@ -112,4 +112,5 @@ A run that takes more memory than its region has ends with the outcome `stopped`
 - A program has no weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
 - A large value never moves, so many large values of different sizes can leave free pages that no new large value fits into.
 - The search runs in the thread of the program. A run has one thread.
-- Steps 3 to 6 of the plan are open: exceptions, scoped values and dictionaries, the check before an update, and the proof with its measures.
+- Step 3 of the plan has its part 1: `try`, `catch`, `finally`, `throw` and `rethrow()`. The rest of step 3 and steps 4 to 6 are open: the
+  exceptions of the faults, scoped values and dictionaries, the check before an update, and the proof with its measures.

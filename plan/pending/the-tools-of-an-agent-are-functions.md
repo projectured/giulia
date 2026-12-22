@@ -332,7 +332,7 @@ agreed that the table leaves this plan, because it needs functions as values (10
   [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. The ten tasks of part 4 are written, see
   10.11, and so are the command that runs the agents and the texts for them, see 10.12. A trial with four runs of a model worked, see 10.13. The 60 runs are done, see 10.14: each one
   is solved, and in this small program the tools cost a little more than text files. The design of the comparison in a large program is in
-  10.15. It waits for the approval of the owner.
+  10.15. The owner approved it on 2026-12-22, and its steps 1 to 4 are in work.
 
 ### 10.1 What step 1 gave
 
@@ -1517,7 +1517,7 @@ question of this plan, if the tools make the cycle faster, is open for a large p
 
 ### 10.15 The design of the comparison in a large program
 
-On 2026-12-22 the owner asked for this design. Its decisions are proposals of the assistant until the owner approves them.
+On 2026-12-22 the owner asked for this design, and approved it.
 
 **The question.** Does an agent need less time and less text with the tools than with text files, in a program that it can not read as a whole? The shop has 38 KB, so 10.14 could not
 answer this.

@@ -3,6 +3,56 @@
 const TEXT_FUNCTIONS = read(joinpath(CompilerInJulia.FOLDER, "Text.gl"), String)
 const LANGUAGE_PROGRAM = TEXT_FUNCTIONS * read(joinpath(@__DIR__, "LanguageProgram.gl"), String)
 
+# Each form of a closure, of a local function, of the call of a value, and of the type of a value.
+const CLOSURE_PROGRAM = """
+    # Sum the places of the boxes.
+    function sum_places(boxes::Vector{Box}, limit::Int, show!)::Int
+        total = 0
+        count = 0                                # the boxes that count
+        # A local function with one value, and one with a block.
+        is_wide(box) = box.size > limit
+        function add!(size::Int)::Int            # adds one
+            total = total + size
+            size > limit || return 0
+            return add!(size - limit)
+        end
+        each(boxes) do box                       # each box
+            # only the wide ones
+            is_wide(box)::Bool || return
+            add!(box.size)
+            show!(box.name)
+        end
+        each(() -> (count = count + 1), boxes)
+        each(box -> is_wide(box) && push!(boxes, box), boxes)
+        sizes = map(boxes, function (box::Box, scale::Int)::Int
+            return box.size * scale
+        end)
+        return total + count
+    end
+
+    function make_tools(limit, tools::Vector{Tool})
+        tools[1].show(limit)(2)
+        tools[1].width::Int > (limit - 1)::Int && tools[1].show(limit)
+        choose = (a, b::Int) -> a -> b -> a + b + limit
+        if any(tools) do tool
+            size = tool.width
+            return size > limit && !tool.is_open(size)::Bool
+        end
+            return [() -> nothing, choose(1, 2), x -> x, (::Int, x) -> x]
+        end
+        return call(limit; on_click = (x::Int) -> x, on_key = function (key, count)
+            # The keys come one by one.
+            for index in 1:count
+                push!(key, index)
+            end
+            return map(key) do
+                return try_all(key)
+                # the last one
+            end
+        end, name = :tools)
+    end
+    """
+
 # The server finds the library by its name, so a program names one that each machine has.
 const C_PROGRAM = """
     const LIBC = "libc.so.6"
@@ -52,7 +102,19 @@ const PIECES = [
     ":a", " :a", ":push!", ":end", ":true", ":+", ":(a)", ":1", ":\"a\"", ": a", ":a.b", ":a[1]", ":a :b", ":a:b", "::a", ":a == :b", " ? :a : :b",
     "[:a, :b]", "Symbol(x)", "Symbol(\"a b\")", ":π", ":a'", ":a(1)", ":.", ":.+", ":...", ":&&", ":=", ":-", "[:]", "f(:)",
     ", y::Int = 2", ", y = 2", "; y::Int = 12", "; y = 1", "; y", ";", "; y::Int", " = 1", ", y = 2, z::Int", "; a, b = 1", "; y = x, z = y", " size = 2",
-    "; size = 2", "; size", "size = 2,", "; size::Int = 2", "; a.b", "; size = 2; color = 3", "; size = 2, size = 3", " push!(x; a = 1)", "f(x; a = 1)"]
+    "; size = 2", "; size", "size = 2,", "; size::Int = 2", "; a.b", "; size = 2; color = 3", "; size = 2, size = 3", " push!(x; a = 1)", "f(x; a = 1)",
+    "x -> x", " -> x", "(x) -> x", "(x, y::Int) -> x", "() -> 1", "() -> begin end", "x -> begin f(x) end", "x -> begin\n y = x\n return y\nend", "::Int -> 1", "x::Int -> x", "(x)::Int -> x", "((x)) -> x", "((x, y)) -> x", "(x,) -> x",
+    "(x; y) -> x", "(; y) -> x", "(x = 1) -> x", "(x...) -> x", "x -> y = 1", "x -> y -> x", "x -> x, y", "x -> (x; y)", "x ->\n x", "(x)\n-> x", "x -> return", "x -> return x", "x -> x || return 1", "x -> push!(x, 1)", "x -> x && push!(x, 1)",
+    "x -> if x return 1 end", "x -> for y in x f(y) end", "x -> while x end", "x -> try f(x) catch end", "-x -> x", "!x -> x", "x.y -> x", "f(x) -> x", "x + y -> y", "x -> x + 1", "(x -> x)(1)", "(x -> x).y", "[x -> x]", "[x -> begin f(x) end]",
+    "x[y -> begin f(y) end]", "x[y -> y]", "x -> x::Int", "x -> x where T", "x --> y", "x[begin]", "[begin f(x) end]", "x[f(end)]", "f(return, 1)", "f(x -> return, 1)",
+    " do y\n f(y)\nend", " do\nend", " do; end", " do y f(y) end", " do y, z::Int\n return y\nend", " do y,\n z\n return y\nend", " do (y, z)\n return y\nend", " do y...\n return y\nend", " do y = 1\nend", "\ndo y\nend", " do y\nend.z", " do y\nend(1)",
+    " do y\nend + 1", " do y\nend[1]", " do y\nend do z\nend", " f(x) do y f(y) end", "f(x; a = 1) do y f(y) end", "(f(x)) do y\nend", "x.f(1) do y f(y) end", "f(1)(2) do y f(y) end", "x[1] do y\nend", "[f(x) do y f(y) end]", "f(f(x)\ndo y\nend)",
+    "function (y)\n return y\nend", " function (y) f(y) end", "function(y) end", "function (y)::Int return y end", "function () end", "function g(y) f(y) end", "function g(y)::Int\n return y\nend", "function (g)(y) f(y) end", "function (y) (y) end", "function (y)\n (y).z = 1\nend",
+    "function (g(y)) f(y) end", "function g end", "function (y) f(y) end(1)", "function (y) f(y) end.z", "function (y) f(y) end + 1", "function (y; z) f(y) end", "function (y) where T f(y) end", "function\n(y) f(y) end", "f(function (y)\n f(y)\nend, 2)",
+    "g(y) = y", "g(y)::Int = y", "g(y) = begin f(y) end", "g(y) = begin\n f(y)\n return y\nend", "g(y) = h(z) = y", "g(y) = (z = y)", "g(y, z = 1) = y", "g(y...) = y", "g(y) = y; g(z, y) = y", "g(y) = g(y)", "g = y -> g(y)", "x(y) = y", "(g(y) = y)", "g(y) += 1", "x.g(y) = y",
+    "x(1)", "x.f(1)", " x.f(1)", "f(1)(2)", "x[1](2)", "(x)(1)", "(5)(x)", "(true)(1)", "(\"a\")(1)", "(:a)(1)", "('a')(1)", "[1](2)", "Int[](1)", "(x + 1)(2)", "x.f(a = 1)", "x.f(; a = 1)", "x.f(x...)", "x(y; a = 1)",
+    "::Int::Int", "(x)::Int", "f(x)::Int", " f(x)::Int", "-1::Int", "- 1::Int", "-x::Int", "!x::Bool", "1::Int", "1.5::Float64", "\"a\"::String", ":a::Symbol", "'a'::Char", "x::Int ^ 2", "2 ^ x::Int", "x::Int.y", "(x::Int).y", "x.y::Int", "x[1]::Int", "[x::Int]", "(x + 1)::Int",
+    "x::Vector{Int}[1]", "x::f(x)", "f(x)::Int = 1", "x.y::Int = 1", "x::(Int) -> x", "x::Int < 2", "x::Int:3"]
 const PLACES = [
     "function f(x::Int)|\n return x\nend", "function f(x::Int)\n if x < 1|\n  return 1\n end\n return x\nend",
     "function f(x::Int)\n if x < 1\n  return 1\n else|\n  return 2\n end\n return x\nend", "function f(x::Int)\n y = x|\n return x\nend",

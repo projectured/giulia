@@ -1,8 +1,8 @@
 # Measures the limits of the first plan with a real server and the real commands: the time from an edit to the results of
 # its tests, the time to the report of a fault, the memory of one more program that runs, the copies of the machine code
 # in memory, the time of a rename, the time of an edit from an older program, the times of `save` and `load`, the times
-# of the queries, and the time of an edit with the whole text. The exit code is 1 when a limit does not hold. Other work
-# on the machine makes the times longer.
+# of the queries, the time of an edit with the whole text, and the time of the check of a long chain of calls. The exit code is 1
+# when a limit does not hold. Other work on the machine makes the times longer.
 #
 #   julia --project test/run-measures.jl [<functions>] [--server julia|language]
 #   julia --project test/run-measures.jl [<functions>] --tools
@@ -12,6 +12,8 @@
 #
 # `--tools` measures the limits of the plan of the tools in the server in the language: the queries, a request in an instance with much memory, the
 # memory of a new instance, and an edit by code against `set`. Each number is the median of 100.
+
+import Giulia
 
 const PROJECT = dirname(Base.active_project())
 
@@ -352,6 +354,14 @@ function measure_server_memory(program)
     end
 end
 
+"The time of the check of a chain of 10,000 calls in Julia, after a first check of the same program, in ms."
+function measure_long_chain()
+    text = join("function f$i()\n return f$(i + 1)()\nend\n" for i in 1:10_000) * "function f10001()\n return 1\nend\n"
+    program = Giulia.make_program(text)
+    Giulia.check_program(program)
+    return 1000 * @elapsed(Giulia.check_program(program))
+end
+
 const FAILURES = String[]
 
 # The measures of the plan of the tools.
@@ -521,4 +531,5 @@ if SERVER == "language"
     report("14. memory that one more compile process has alone at the first look", compiler, 512, "kB")
     report("15. memory that one more process of the tests has alone at the first look", tests, 512, "kB")
 end
+report("16. the check of a chain of 10,000 calls, in Julia", round(measure_long_chain(); digits = 1), 2000, "ms")
 isempty(FAILURES) || (println("does not hold: ", join(FAILURES, "; ")); exit(1))
