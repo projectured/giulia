@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 15:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 15:10. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 25 open plans in [plan/pending/](../../plan/pending/) have 150 steps: 48 are done and on `main`, and 102 are open. The port of the editor is a
+The 25 open plans in [plan/pending/](../../plan/pending/) have 150 steps: 49 are done and on `main`, and 101 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -95,7 +95,7 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 | Name | Plan |
 | --- | --- |
-| Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). One point of its step 6 is open: the documents make the server in the language the one that agents use. The owner decided on 2026-12-22 that it does not wait for the limits that do not hold. |
+| Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). Step 6 is done: agents use the server in the language, and its limits of time that do not hold stay goals. |
 | Holder | [a holder keeps the program of a branch](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
 | No Julia | [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) |
 | Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The first comparison is done on a branch: 60 runs of agents in a small program. The owner approved the design of the comparison in a large program, and it is in work. |
@@ -145,7 +145,6 @@ those of `main`.
 | `c-memory` | Window 3 | In work: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The measures are open. |
 | `small-merge` | Small merge 2 | Built: `giulia merge alice main --only wrap`, with an origin for each definition. The merge with `main` is in work. |
 | `test-again` | Results 2 | Built: `giulia test main --again`. The last comparisons run before the land. |
-| `server-of-the-agents` | Compiler 6 | Started: the documents make the server in the language the one that agents use. |
 | `holder-proof` | Holder 5 | Started: the proof and the measures of the holder. |
 | `night-run` | Short tests 6 | Started: GitHub runs the random comparisons and the faults each night. |
 | `stopped-request` | no step | Started: two faults that stop a request, after which the store refuses each later edit. The converter of the editor found them. |
