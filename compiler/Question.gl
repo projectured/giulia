@@ -37,7 +37,8 @@ const ASK_GROUP_METHODS = 30                 # an input: the slots of the method
 const ASK_GROUP_CALLS = 31                   # the calls of each method of a group
 const ASK_ENDS = 32                          # the fact that each call of the method in a slot ends
 const ASK_SAME_RESULT = 33                   # the fact that the method in a slot gives the same result each time
-const KIND_COUNT = 33
+const ASK_THROWS_NOTHING = 34                # the fact that no exception leaves the method in a slot, and the types of those that can
+const KIND_COUNT = 34
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -122,7 +123,7 @@ end
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
-           kind == ASK_ENDS || kind == ASK_SAME_RESULT
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING
 end
 
 function is_input(kind::Int)
@@ -783,7 +784,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind == ASK_ENDS || kind == ASK_SAME_RESULT
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING
         return 3
     end
     return 1
@@ -913,6 +914,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_fact(program, FACT_ENDS, name)
     elseif kind == ASK_SAME_RESULT
         return compute_fact(program, FACT_SAME_RESULT, name)
+    elseif kind == ASK_THROWS_NOTHING
+        return compute_fact(program, FACT_THROWS_NOTHING, name)
     end
     error("there is no such question")
 end

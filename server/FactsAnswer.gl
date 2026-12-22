@@ -71,6 +71,9 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
                 write_texts_field!(writer, "fields", summary.fields)
             end
         end
+        if fact == FACT_THROWS_NOTHING && length(summary.thrown) > 0
+            write_texts_field!(writer, "types", summary.thrown)
+        end
         if value != FACT_YES
             write_cause!(writer, bound, slot, fact, value)
         end
@@ -88,6 +91,8 @@ function get_fact_name(fact::Int)
         return "ends"
     elseif fact == FACT_SAME_RESULT
         return "same_result"
+    elseif fact == FACT_THROWS_NOTHING
+        return "throws_nothing"
     end
     return "no_outside_effect"
 end
@@ -162,12 +167,15 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
                 write_number_field!(writer, "line", line)
             end
             is_cycle_call = fact == FACT_ENDS && is_call_step(cause.kind) && is_in_cycle_of(program, current, cause.name)
+            is_start_call = fact == FACT_THROWS_NOTHING && is_call_step(cause.kind) && length(find_summary!(program, cause.name).thrown) == 0
             if cause.kind == STEP_WHILE && is_declared_value(found)
                 write_text_field!(writer, "step", "a `while` ends by its measure")
+            elseif is_start_call
+                write_text_field!(writer, "step", combine_texts(["calls ", get_text(names, cause.name), ", which can throw before its body, as for a broken `requires`"]))
             else
                 write_text_field!(writer, "step", describe_cause_step(program, cause, fact, is_cycle_call))
             end
-            if is_call_step(cause.kind) && !is_cycle_call
+            if is_call_step(cause.kind) && !is_cycle_call && !is_start_call
                 next = cause.name
             end
         else
@@ -237,6 +245,10 @@ function describe_cause_step(program::Program, cause::CauseStep, fact::Int, is_c
         return combine_texts(["`", get_text(names, cause.name), "` can wait for the outside"])
     elseif cause.kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
         return describe_no_step(names, cause.name, fact)
+    elseif cause.kind == STEP_THROW
+        return combine_texts(["can throw `", get_text(names, cause.name), "`"])
+    elseif cause.kind == STEP_RETHROW
+        return "`rethrow()` throws an exception of its `try` again"
     elseif cause.kind == STEP_EFFECT
         return combine_texts(["`", get_text(names, cause.name), "` changes ", RUN_MEMORY])
     elseif cause.kind == STEP_STORE && cause.name != 0

@@ -445,17 +445,17 @@ end
     all = (counter | values) | (counter | values) << 31
     # A throw changes nothing, so a method that throws an object of its argument only reads.
     summary = read_summary("refuse(Counter)")
-    @test (summary.is_known, summary.changed, summary.values) == (true, 0, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.values[1:4]) == (true, 0, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     summary = read_summary("sum_caught$both")
-    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values[1:4]) == (true, 0, 0, 0, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     # The result is the exception, which can be or hold each object of an argument. The method still changes nothing.
     summary = read_summary("keep_caught$both")
-    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, all, all, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values[1:4]) == (true, 0, all, all, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     # A write into the exception can change each object of an argument.
     summary = read_summary("change_caught!$both")
-    @test (summary.is_known, summary.changed, summary.fields, summary.values) == (true, all, ["Counter.total"], [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.fields, summary.values[1:4]) == (true, all, ["Counter.total"], [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     summary = read_summary("change_after!$both")
-    @test (summary.changed, summary.array_changed, summary.values) == (values, values, [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.changed, summary.array_changed, summary.values[1:4]) == (values, values, [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     # For the rule of a declaration, the exception is a new value: the compiler can not say more, and the run of level 2 checks it.
     head = "function change_caught!(counter::Counter, values::Vector{Int})\n"
     program = ask_about(replace(source, head => "$head    declares(reads_only)\n"))
@@ -463,6 +463,93 @@ end
     @test answer.error_messages == []
     summary = read_summary("change_caught!$both")
     @test (summary.changed, summary.values[Compiler.FACT_READS_ONLY]) == (0, Compiler.FACT_DECLARED_YES)
+end
+
+@testset "the types of the exceptions that can leave a method" begin
+    # Each function has the types that the compiler finds, and the kind of the first step that throws.
+    step_throw, step_call, step_rethrow = Compiler.STEP_THROW, Compiler.STEP_CALL, Compiler.STEP_RETHROW
+    cases = [("read(values::Vector{Int}, i::Int)", "values[i]", ["BoundsError"], step_throw),
+             ("read_text(text::String, i::Int)", "Int(text[i])", ["Base.InvalidCharError{Char}", "BoundsError", "StringIndexError"], step_throw),
+             ("read_byte(text::String, i::Int)", "Int(codeunit(text, i))", ["BoundsError"], step_throw),
+             ("take!(values::Vector{Int})", "pop!(values)", ["ArgumentError"], step_throw),
+             ("divide(a::Int, b::Int)", "div(a, b) + rem(a, b)", ["DivideError"], step_throw),
+             # A written divisor throws only for 0, and for -1 with the smallest number.
+             ("halve(a::Int)", "div(a, 2) + rem(a, -1)", String[], 0),
+             ("negate(a::Int)", "div(a, -1)", ["DivideError"], step_throw),
+             ("narrow(a::Int)", "UInt8(a)", ["InexactError"], step_throw),
+             ("widen(a::UInt8)", "Int(a) + Int(UInt16(a))", String[], 0),
+             ("truncate(a::Float64)", "Int(a) + round(Int, a)", ["InexactError"], step_throw),
+             ("make_float(a::Int)", "Float64(a) + round(1.5)", String[], 0),
+             ("find_root(a::Float64)", "sqrt(a)", ["DomainError"], step_throw),
+             ("raise(a::Int, n::Int)", "a^n", ["DomainError"], step_throw),
+             ("square(a::Int, b::Float64, n::Int)", "a^2 + a^5 + round(Int, 1.0 * (b^n))", ["InexactError"], step_throw),
+             ("make_character(a::UInt32)", "Char(a)", ["Base.CodePointError{UInt32}"], step_throw),
+             ("make_small_character(a::UInt8)", "Char(a)", String[], 0),
+             ("read_number(a::Char)", "UInt32(a)", ["Base.InvalidCharError{Char}"], step_throw),
+             ("make_symbol(text::String)", "Symbol(text)", ["ArgumentError"], step_throw),
+             ("call_outside()", "Int(ccall((:getppid, LIBC), Cint, ()))", ["ErrorException"], step_throw),
+             ("select(kind::Kind)", "describe(kind)", ["Any"], step_call),
+             # A caller has the types of the method that it calls.
+             ("read_twice(values::Vector{Int}, i::Int)", "div(read(values, i), i)", ["BoundsError", "DivideError"], step_call),
+             # The `requires` is a fault of the caller, and an exception of its condition is one too.
+             ("use_first(values::Vector{Int})", "find_first(values)", ["BoundsError", "ConditionError"], step_call),
+             ("use_limit(a::Int)", "limit(a)", ["ConditionError", "DivideError"], step_call)]
+    blocks = [("refuse(a::Int)", " error(\"no\")", ["ErrorException"], step_throw),
+              ("refuse_own(a::Int)", " throw(NotFound(a))", ["NotFound"], step_throw),
+              ("refuse_kind(kind::Kind)", " throw(kind)", ["Kind"], step_throw),
+              ("find_first(values::Vector{Int})", " requires(values[1] > 0)\n return 1", String[], 0),
+              ("limit(a::Int)", " provides(result -> div(10, result) > 0)\n return a", ["ConditionError", "DivideError"], step_throw),
+              ("count_down(a::Int)", " while a > 0\n  declares(ends, measure = div(a, a))\n  a = a - 1\n end\n return a", ["DivideError"], step_throw),
+              ("walk(a::Int)::Int", " declares(ends, measure = div(10, a))\n if a > 0\n  return walk(a - 1)\n end\n return 0", ["DivideError"], step_call),
+              ("write!(values::Vector{Int}, i::Int)", " values[i] = 1\n return 0", ["BoundsError"], step_throw),
+              # A `catch` takes each exception of its `try`, and none of its own block.
+              ("catch_all(values::Vector{Int})", " try\n  return pop!(values) + read(values, 1)\n catch\n  return 0\n end", String[], 0),
+              ("catch_and_divide(a::Int)", " try\n  return div(1, a)\n catch\n  return Int(UInt8(a))\n end", ["InexactError"], step_throw),
+              ("throw_again(values::Vector{Int})", " try\n  return pop!(values)\n catch\n  rethrow()\n end", ["ArgumentError"], step_rethrow),
+              ("throw_caught(values::Vector{Int})", " try\n  return pop!(values)\n catch exception\n  throw(exception)\n end", ["Any"], step_throw),
+              # `rethrow()` throws what the `try` of its own `catch` threw, and an outer `try` takes it.
+              ("catch_inner(values::Vector{Int}, a::Int)",
+               " try\n  try\n   return div(1, a)\n  catch\n   rethrow()\n  end\n catch\n  return values[1]\n end", ["BoundsError"], step_throw),
+              ("catch_outer(values::Vector{Int}, a::Int)",
+               " try\n  return div(1, a)\n catch\n  try\n   return pop!(values)\n  catch\n   a = 0\n  end\n  rethrow()\n end", ["DivideError"], step_rethrow),
+              ("finish(values::Vector{Int}, a::Int)", " try\n  return div(1, a)\n finally\n  push!(values, Int(UInt8(a)))\n end", ["DivideError", "InexactError"], step_throw),
+              # The methods of a cycle of calls have one list.
+              ("even(a::Int, values::Vector{Int})::Int", " if a == 0\n  return values[1]\n end\n return odd(a - 1, values)", ["BoundsError", "DivideError"], step_throw),
+              ("odd(a::Int, values::Vector{Int})::Int", " return even(div(a, values[1]), values)", ["BoundsError", "DivideError"], step_throw)]
+    source = """
+        const LIBC = "libc.so.6"
+        abstract type Kind end
+        struct Box <: Kind
+            size::Int
+        end
+        struct Circle <: Kind
+            size::Int
+        end
+        struct NotFound <: Exception
+            place::Int
+        end
+        function describe(kind::Box)
+            return 1
+        end
+        function describe(kind::Circle)
+            return 2
+        end
+        """ * join("function $head\n return $value\nend\n" for (head, value) in cases) * join("function $head\n$body\nend\n" for (head, body) in blocks)
+    program = ask_about(source)
+    slots = Dict(first(split(slot, '(')) => slot for slot in program.names.texts if endswith(slot, ')') && !startswith(slot, "select ") && !startswith(slot, "ccall"))
+    for (head, _, types, kind) in [cases; blocks]
+        slot = slots[first(split(head, '('))]
+        answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot))
+        @test answer.error_messages == []
+        fact = get_answer(program, Compiler.ASK_THROWS_NOTHING, slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_THROWS_NOTHING])
+        @test (slot, Compiler.read_fact_value(fact), Compiler.read_fact_types(fact), cause.kind) ==
+              (slot, isempty(types) ? Compiler.FACT_YES : Compiler.FACT_UNKNOWN, types, kind)
+    end
+    # The exceptions before the body are a list of their own.
+    read_start(name) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slots[name])).start_thrown
+    @test (read_start("find_first"), read_start("limit"), read_start("walk")) == (["BoundsError", "ConditionError"], [], ["DivideError"])
 end
 
 @testset "a declaration counts where the compiler can not say, and an edit of it reaches the summaries that read it" begin
