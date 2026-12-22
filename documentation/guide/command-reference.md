@@ -3,7 +3,8 @@
 > **Kind:** reference · **For:** user, developer · **Status:** current · **Stands on:** [concepts.md](../design/concepts.md), [agent-tools.md](../design/agent-tools.md)
 
 An agent works with a program through the command `giulia` of its store. This document lists each command, the form of its answer, and the rules
-of the edits by text. Both servers answer the same commands in the same way, but for the commands that the table marks.
+of the edits by text. The server in Julia, which serves only the tests and the comparisons, answers in the same way, and it refuses
+`explain --facts`, `write-seed`, `build`, the commands of the instances and the option `--safety`.
 
 ## The list
 
@@ -24,9 +25,9 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
 | `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
-| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, and whether it has no effect outside of the program, each with its cause; only the server in the language |
+| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, and whether it has no effect outside of the program, each with its cause |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
-| `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
+| `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
 | `giulia copy-instance <name> <new name>` | makes a copy of an instance with all its variables; the copy is an instance, and lives until `giulia stop` |
 | `giulia update <name> [--branch <branch>]` | gives an instance the newest program of its branch, or of another branch, to which it belongs then |
@@ -37,8 +38,8 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
-| `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder; only the server in the language |
-| `giulia build <branch> <function> <file> [--safety <level>]` | writes a file that runs a function with the arguments of its command line; only the server in the language |
+| `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder |
+| `giulia build <branch> <function> <file> [--safety <level>]` | writes a file that runs a function with the arguments of its command line |
 
 ## The safety level
 

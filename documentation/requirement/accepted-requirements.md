@@ -86,8 +86,8 @@ results of the tests in the answer of an edit are built as commands. The instanc
 ### GR-OWN-CYCLE
 
 The compiler and the server are programs of Giulia, so that each gain of the cycle also speeds up the work on
-the system itself. Today the compiler and a second server are programs of Giulia, and a clone starts this server from a seed, without Julia.
-The agents still use the server in Julia. An agent that changes the compiler with `giulia set` is step 7 of
+the system itself. Today the compiler and the server that agents use are programs of Giulia, and a clone starts this server from a seed, without Julia.
+An agent that changes the compiler with `giulia set` is step 7 of
 [the plan of the compiler](../../plan/pending/the-compiler-compiles-itself.md).
 
 ### GR-BOUNDED-TESTS

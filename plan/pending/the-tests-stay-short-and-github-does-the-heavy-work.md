@@ -353,7 +353,7 @@ of the owner.
   *What changed (2026-12-22):*
   - `COMPARISONS` has the two counts beside the round of each kind. `--night` is the first option without a value, so `read_options` has this form.
   - Five kinds needed more than 30 s for 8 rounds, because their rounds got slower since step 1 or were too large before. Their rounds are smaller:
-    `proof` 60 edits in place of 100, `questions` 300 in place of 500, `conditions` 10 in place of 100, `instances` 15 requests in place of 50, and
+    `proof` 60 edits in place of 100, `questions` 150 in place of 500, `conditions` 7 in place of 100, `instances` 15 requests in place of 50, and
     `reports` 3 faults in place of 5. The count of a night is an estimate from the time of a round here, for 4 cores that are 2 times slower.
   - `run-faults.jl report <count>` takes the parts of the compiler from a new table, `COMPILER_PARTS`, with the test files of each part. The command
     stops when a file of the compiler has no part. A report with 3 faults in each part took 4 min 42 s with 4 processes.
@@ -376,16 +376,26 @@ of the owner.
   - **`texts`** found 2 differences in 200 rounds, with the seeds 1045 and 1103. A program has two structs or functions of one name, and the text of
     one group removes one of them. The result is another one than with the whole text. This fault needs a task of its own, and the owner approved the
     land with it open ("yes, land and push step 5 with the texts fault open").
-  - **Measure 6 holds** for the 23 kinds. 22 of them find no difference, and `texts` finds the 2 of above. 8 free cores did not come for more than an hour, because
-    other sessions used 11 to 19 cores. So the times come from smaller runs with the same work for each core:
+  - **Measure 6 holds** for the 23 kinds. 22 of them find no difference, and `texts` finds the 2 of above. The first row of the table has the times on 8 held cores,
+    beside 10 to 19 cores of other work. For the other rows, 8 free cores did not come, so these kinds ran with the same work for each core:
 
     | How | The kinds, with their times in s |
     |---|---|
+    | 8 cores | `programs` 16, `reader` 17, `queries` 19, `reports` 21, `harmless` 22, `merges` 24, `agents` 24, `builds` 25, `proof` 25, `servers` 26, `collect` 26, `executables` 27, `exchange` 29, `store` 30 |
+    | calculated for 8 cores, after their rounds became smaller | `questions` 22, `conditions` 25 |
     | all rounds on 4 cores | `instances` 23, `memory` 26, `printer` 26, `language` 27, `binder` 28, `loads` 30 |
-    | half of the rounds on 4 cores | `programs` 16, `queries` 18, `reader` 22, `agents` 23, `collect` 24, `conditions` 24, `executables` 24, `servers` 25, `texts` 25, `proof` 25, `exchange` 27, `questions` 27, `builds` 27, `store` 28, `merges` 29 |
-    | each of the 4 rounds alone on 2 cores, the longest one | `harmless` 24, `reports` 25 |
+    | half of the rounds on 4 cores | `texts` 25 |
 
+    `questions` needed 42 s with 300 edits, and `conditions` 32 s with 10 edits. So a round has 150 and 7 edits now, and the counts of a night went up. The longest
+    round alone on 2 cores needs 12.4 s in place of 23.1 s, and 14.1 s in place of 18.3 s. The two calculated times have the same ratio.
     A round of `reports` needs up to 6 GB. With 3.9 GB, the system ended its process, and the round then looks like a difference.
+  - **`InstanceComparisonTest`** needed between 1.3 % and 10.5 % of the budget, because the seed decided it. The model of the REPL interpreted a function that counts
+    for the processor of the compiled code. The model compiles it now, and 7 seeds need 1.3 to 1.5 %.
+  - **Before the land,** all 43 files pass and need 93.9 % of the budget in a run that builds the server again. The branch `full-stack`, which has `main` of the same
+    hour, needs 101.5 and 103.5 %.
+  - **The exact measures** of [the other plan](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) end with exit code 1: 5 rows are better than their record, and
+    "an edit that no test reaches" is 0.62 % worse. By turns, this row gave 33.39 and 33.42 million instructions on `main`, and 33.43 and 33.37 million on the
+    branch, so it moves without a change. The owner approved the land with these rows ("yes, land and push steps 5 and 6 under that condition").
   *Done when* measure 6 holds for each kind.
 - [ ] **Step 6: the night run.** `night.yml` with a job for each kind, the seed of the night, the issue, and the report of the faults. The
   rules of section 8 go into `CLAUDE.md` and into the testing guide.
