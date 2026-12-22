@@ -513,7 +513,7 @@ request; the next request gets an answer; and the server has the files and the p
    server sends a zero byte before the fault, and the command `giulia` takes the fault alone. A program that runs with `giulia run` took the fault for a message, and ended with
    `cannot get memory`. It prints the fault now.
 2. **An edit that ran two times.** A holder ended after it made the copy for an edit and before it told the server. Then the copy did the edit, and the server gave the same request
-   to a copy of its own. Now the holder tells the server before it makes the copy.
+   to a copy of its own. Now the holder first writes a mark into the file that it shares with the server for the reason of a fault.
 3. **A lost answer.** When the server closes a connection whose request it did not read to the end, the system gives the client an error after the last byte. The command then ended with
    `cannot read`, and printed nothing of the fault. This was so before the holders. Now it prints the answer.
 4. **An answer without an end.** An agent that takes no bytes gets a part of the answer, and no fault, because the server waits for no agent. The command took this part for a good
@@ -524,7 +524,7 @@ keeps its number until the server ends.
 
 **The tests.** The kind `kills` of `test/run-comparisons.jl` has about 90 kills in each round, in all nine cases. HolderTest runs the case `read` with a kill before each third call, the case `copy` with one before each call, and
 a server that sends an answer in parts and closes the connection early. NewServerTest ends the request of a program that runs. Without the zero byte the case `read` fails, and without
-the message before the copy the case `copy` fails.
+the mark before the copy the case `copy` fails.
 
 **The proof.** The kinds `servers` and `store` found no difference in 10 rounds each with the normal settings, and in 10 rounds each with `GIULIA_HOLDERS=2` and `GIULIA_HOLDER_PAUSE=1`.
 8 rounds of `kills` with 684 kills, and 8 rounds of `instances`, found none.

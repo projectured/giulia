@@ -51,8 +51,8 @@ A process can end at each place of its work
   fault. The command then ends with `the server gave only a part of the answer` and the exit code 100.
 - **An edit is in the store as a whole, or not at all.** The process writes it in one transaction before it sends its answer. So an edit can be in the store
   although its agent got a fault, and `show` tells which program the branch has.
-- **One process at most does a request.** A holder tells the server that it makes the copy for a request, and then it makes the copy. When the holder ends
-  between the two, the server gives the agent the fault, and the copy ends its work without a watch.
+- **One process at most does a request.** A holder writes a mark into the file of the fault before it makes the copy for a request, and it tells the server the number of the
+  copy after it. When the holder ends between the two, the server gives the agent the fault, and the copy ends its work without a watch.
 
 ## The server is a loop
 

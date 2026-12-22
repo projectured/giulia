@@ -363,7 +363,7 @@ function finish_request(connection::Int, fault::Int, process::Int)
         status = FIRST_SIGNAL_CODE + status
     end
     if status != 0
-        text = read_memory_file(fault)
+        text = remove_line_end(read_memory_file(fault))
         if text == "" && is_known
             text = combine_texts(["the process of the request ended with ", describe_process_end(status)])
         elseif text == ""
