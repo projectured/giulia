@@ -10,11 +10,15 @@ list_holders(server) = [process.id for process in list_process_tree(getpid(serve
 
 """
 Whether a server has one holder and no next one. The next holder is a copy of the process of the request that made it, and it has the name `request` until
-it runs. So a server with a process of this name can still get another holder.
+it runs. So a server with a process of this name can still get another holder. A holder has its name before it reads its program, and it waits for a request
+after it closed the store.
 """
 function has_one_holder(server)
-    names = [process.name for process in list_process_tree(getpid(server))]
-    return count(==("holder"), names) == 1 && !("request" in names)
+    processes = filter(process -> process.name in ("holder", "request"), list_process_tree(getpid(server)))
+    length(processes) == 1 && only(processes).name == "holder" || return false
+    holder = only(processes).id
+    is_waiting = contains(try read("/proc/$holder/stat", String) catch; "" end, ") S ")
+    return is_waiting && !any(file -> contains(file, "store.sqlite"), list_open_files(holder))
 end
 
 """
