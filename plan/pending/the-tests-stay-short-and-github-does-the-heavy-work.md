@@ -331,7 +331,7 @@ of the owner.
   *Done when* this plan has the package of LLVM, the result of each file with the official Julia, the time of the setup, of the build and of
   each file, and the list of what must change. If the official Julia can not run the tests, or the run can not fit into 15 minutes, the work
   stops for the owner.
-- [ ] **Step 4: the run after each push.** `tests.yml` with its two jobs, the badge, and the rule of a red run.
+- [x] **Step 4: the run after each push** (done 2026-12-22, on `main` with a9a978d). `tests.yml` with its two jobs, the badge, and the rule of a red run.
   *The form of the workflow (2026-12-22):*
   - The limits of a file are those of this machine: 180 s and 3,500 MB. The runner has 4 cores, so 4 files run at the same time.
   - The version of Julia is `~1.14.0-rc1`: the newest official 1.14, with its release candidates. A new one can make the run red without a
@@ -344,10 +344,25 @@ of the owner.
   - A push of only this document after it (186d0c5) ran only the check of the documents.
   - **Measure 5 holds.** The pull request 1 had one broken test in `NamesTest`. Its run was red after 5 min 47 s, and its summary names the test, with the
     file, the line and both values. The other 40 files passed. The pull request is closed, and its commit is on no branch of this repository.
-  - **Open:** measure 4, the first five pushes to `main`.
+  - **Measure 4 holds.** The first five pushes to `main` in a row are green: a9a978d after 6 min 20 s, 310e73a after 6 min 24 s, 3e320a8 after 5 min
+    45 s, 1275f02 after 7 min 40 s, and 1f17ad9, which changed only documents, after 18 s.
   *Done when* measures 4 and 5 hold.
 - [ ] **Step 5: the two counts of each comparison.** The table of the kinds gets the count of the short comparison and the count of a night.
   `run-comparisons.jl` gets the run without a count and `--night`, and `run-faults.jl` gets the form of a report.
+  *What changed (2026-12-22):*
+  - `COMPARISONS` has the two counts beside the round of each kind. `--night` is the first option without a value, so `read_options` has this form.
+  - Five kinds needed more than 30 s for 8 rounds, because their rounds got slower since step 1 or were too large before. Their rounds are smaller:
+    `proof` 60 edits in place of 100, `questions` 300 in place of 500, `conditions` 10 in place of 100, `instances` 15 requests in place of 50, and
+    `reports` 3 faults in place of 5. The count of a night is an estimate from the time of a round here, for 4 cores that are 2 times slower.
+  - `run-faults.jl report <count>` takes the parts of the compiler from a new table, `COMPILER_PARTS`, with the test files of each part. The command
+    stops when a file of the compiler has no part. A report with 3 faults in each part took 4 min 42 s with 4 processes.
+  - **The faults of step 1:** `servers` and `store` find no difference with their first seeds any more, because another change corrected the kept meaning
+    of a name.
+  - **`reader`** found 6 differences in 40 rounds. Giulia refuses these texts on purpose, and the comparison did not know it: a condition such
+    as `requires(x).y` inside of a value, and a field with the name `^` or `$`. `LanguageComparison.jl` has both forms now. The seed 1018 also showed a fault of the parser, which came with
+    the closures: it read `! () -> 1` as `!(() -> 1)`, and Julia refuses this text. Now the parser refuses it too.
+  - **`texts`** found 2 differences in 200 rounds, with the seeds 1045 and 1103. A program has two structs or functions of one name, and the text of
+    one group removes one of them. The result is another one than with the whole text. This fault needs a task of its own.
   *Done when* measure 6 holds for each kind.
 - [ ] **Step 6: the night run.** `night.yml` with a job for each kind, the seed of the night, the issue, and the report of the faults. The
   rules of section 8 go into `CLAUDE.md` and into the testing guide.
