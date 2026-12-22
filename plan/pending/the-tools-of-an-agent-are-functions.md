@@ -327,9 +327,10 @@ agreed that the table leaves this plan, because it needs functions as values (10
 - [ ] **Step 7: the proof, the measures and the comparison.** Section 11, with a report in this plan.
   *Parts 1 to 3 done 2026-12-19* on the branch `proof-of-the-tools`, see 10.8. The proof found a fault of the rule of a variable of a loop. The
   owner chose the rule of Julia, and the fix is done, see 10.9. The answer of `evaluate` shows at most 10,000 bytes of a value, as the owner
-  agreed, and the proof of 200 rounds then has no difference, see 10.10. Three decisions of the owner are open: the limit of memory of
-  ExplanationTest, which the fix passes (10.9); the limits of `list` in measure 1 and of measure 5, which do not hold; and the word for part 4,
-  the comparison with agents.
+  agreed, and the proof of 200 rounds then has no difference, see 10.10. Parts 1 to 3 landed on 2026-12-22. The limits of
+  `list` in measure 1 and of measure 5 do not hold. The owner kept both on 2026-12-22, and step 4 of
+  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. Part 4, the comparison with agents, waits for
+  the word of the owner.
 
 ### 10.1 What step 1 gave
 
@@ -1009,7 +1010,8 @@ difference, and its cause is known: a fault of the rule of a variable of a loop,
   and the value of the loop is lost with no error.
 
 **Part 2: the measures 1 to 5.** `run-measures.jl --tools` ran three times. The jobs of other sessions gave the machine a load of 7.3, 9.5 and 5.1 of
-32 hardware threads. Each number is the median of 100. The limits of `list` in measure 1 and of measure 5 do not hold in any run, and the owner decides.
+32 hardware threads. Each number is the median of 100. The limits of `list` in measure 1 and of measure 5 do not hold in any run.
+The owner kept both limits on 2026-12-22, and step 4 of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again.
 
 | | Measure | Run 1 | Run 2 | Run 3 | Limit |
 |---|---|---|---|---|---|
@@ -1344,7 +1346,9 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
   decision of this plan is 124. Only two documents had a conflict.
 - [x] The 40 files on the merge, 2026-12-22 with 4 processes: all pass, 72,366 checks, 154.4 s. Also 6 rounds of the comparison `instances` with
   the seeds 2000 to 2005: no difference, 300 requests.
-- [x] The land of parts 1 to 3 on `main` and the push. The owner said yes on 2026-12-22. The limits of the measures 1 and 5 and part 4 stay open.
+- [x] The land of parts 1 to 3 on `main` and the push. The owner said yes on 2026-12-22.
+- [x] The limits of the measures 1 and 5. The owner said on 2026-12-22: "yes, keep both limits and move them". They are the measures 1 and 7 of
+  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#5-the-proof-and-the-measures), after its step 4. Only part 4 is open here.
 
 ## 11. The proof and the measures
 
