@@ -39,13 +39,13 @@ from a failed test to its report, the example	ms	time	100	10 %
 from a failed test to its report, the example, instructions	instructions	exact		0.5 %	43_521_632	
 the first report, the example	ms	time		10 %		
 from a failed test to its report, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from a failed test to its report, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	2_526_570_685	
+from a failed test to its report, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	2_492_186_830	
 the first report, 10000 functions, `advance` reaches all	ms	time		10 %		
 from a failed test to its report, 10000 functions, all others reach `wrap`	ms	time	100	10 %		
-from a failed test to its report, 10000 functions, all others reach `wrap`, instructions	instructions	exact		1 %	44_502_652	
+from a failed test to its report, 10000 functions, all others reach `wrap`, instructions	instructions	exact		1 %	43_775_931	
 the first report, 10000 functions, all others reach `wrap`	ms	time		10 %		
 from a failed test to its report, 10000 functions, no other reaches `wrap`	ms	time	100	10 %		
-from a failed test to its report, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	47_875_683	
+from a failed test to its report, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	47_022_292	
 the first report, 10000 functions, no other reaches `wrap`	ms	time		10 %		
 a rename of a function with 1000 callers, 10000 functions	ms	time	10	10 %		
 a rename of a function with 1000 callers, 10000 functions, instructions	instructions	exact		1 % 200_000	2_029_099	
@@ -74,15 +74,15 @@ from an edit of an older program to its results, 20 edits by others, instruction
 `list main --in main.gl`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 `list main --in main.gl`, 10000 functions, instructions	instructions	exact		0.5 % 200_000	20_813_110	
 `list main position`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`list main position`, 10000 functions, instructions	instructions	exact		0.5 %	54_887_441	
+`list main position`, 10000 functions, instructions	instructions	exact		0.5 %	44_704_226	
 `compare main other`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`compare main other`, 10000 functions, instructions	instructions	exact		1 %	43_507_535	
+`compare main other`, 10000 functions, instructions	instructions	exact		1 %	24_212_149	
 `set --whole` after a change of one function, 10000 functions	ms	time	250	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 `set --whole` after a change of one function, 10000 functions, instructions	instructions	exact		0.5 %	1_197_532_342	
 `show` of the whole program, 10000 functions	ms	time		10 %		
-`show` of the whole program, 10000 functions, instructions	instructions	exact		1 %	87_928_302	
+`show` of the whole program, 10000 functions, instructions	instructions	exact		1 %	77_514_119	
 an edit that no test reaches, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-an edit that no test reaches, 10000 functions, instructions	instructions	exact		1 %	33_390_156	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
+an edit that no test reaches, 10000 functions, instructions	instructions	exact		1 %	34_461_353	since 2026-12-22 the holder loads the program from the store before the first edit, and did not make it itself: 3.2 % more in this row, and 12 to 44 % less in three rows of queries
 memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		
 clean pages of files that only these processes map, the example	kB	time		10 %		
 memory that the server, its keeper and its holder have alone between two requests, 10000 functions	kB	time		10 %		

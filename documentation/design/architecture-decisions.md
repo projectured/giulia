@@ -2598,8 +2598,8 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
 - **The table:** [record.tsv](../../measure/record.tsv) has a row for each number: its name, unit, kind, limit, step, record and reason. A
   smaller value is better in each row.
 - **The kinds:** an `exact` row has a count of instructions in user mode, a size in bytes or in kB, or a count. Each other row is a `time`. An
-  exact run gives the counted server and each executable fixed addresses, gives each server 8 processors, and runs three groups at a time. The
-  instructions of a request are the least of its runs, in different states of the holder, so that they contain no search for free memory.
+  exact run gives the counted server and each executable fixed addresses, gives each server 8 processors, and does six parts of the groups at a time.
+  The instructions of a request are the least of its runs, and each counted request waits until the server is quiet, so that they contain no other work.
 - **The record** moves in one direction without a word: a value better than the record by more than the step must become the new record, and
   a worse one needs the word of the owner and a reason.
 - **The history** of each result is outside of git, in `~/.local/state/giulia-measures/`.
@@ -2607,8 +2607,9 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
 - **Why:** a count of instructions holds under the load of the machine, so an agent can check it before each land. A record in git shows each
   move of a number in the diff of the branch.
 - **Rejected:** times before a land, because the load moves a time. A run of `main` beside each branch, which takes two times as long. A record
-  outside of git, which a branch can not show. The history in git, which each land changes and each merge must join.
-- **Cost:** about 90 s for each land on 8 cores. A record holds for one configuration: the processor and the versions of LLVM, of the C
+  outside of git, which a branch can not show. Three edits of 125 functions before each counted request, which bring the holder into other states: a wait for a
+  quiet server gives a smaller spread and costs no processor time. The history in git, which each land changes and each merge must join.
+- **Cost:** about one minute for each land on 8 cores. A record holds for one configuration: the processor and the versions of LLVM, of the C
   compiler, of the C library and of Julia. A new version is a commit of its own with the new records.
 - **Shown by:** [MeasureTableTest.jl](../../test/MeasureTableTest.jl), which checks each rule with made rows, and the proof of step 5 of the
   plan: 20 exact runs of one commit, and ten changes with a known cost.
