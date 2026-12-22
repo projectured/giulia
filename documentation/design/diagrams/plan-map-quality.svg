@@ -37,7 +37,7 @@
 <text xml:space="preserve" text-anchor="middle" x="665.2" y="-654.47" font-family="Helvetica,sans-Serif" font-size="11.00">steps 1 to 4</text>
 </g>
 <!-- G5 -->
-<g id="node9" class="node">
+<g id="node10" class="node">
 <title>G5</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M724.53,-610.17C724.53,-610.17 605.88,-610.17 605.88,-610.17 599.88,-610.17 593.88,-604.17 593.88,-598.17 593.88,-598.17 593.88,-573.03 593.88,-573.03 593.88,-567.03 599.88,-561.03 605.88,-561.03 605.88,-561.03 724.53,-561.03 724.53,-561.03 730.53,-561.03 736.53,-567.03 736.53,-573.03 736.53,-573.03 736.53,-598.17 736.53,-598.17 736.53,-604.17 730.53,-610.17 724.53,-610.17"/>
 <text xml:space="preserve" text-anchor="middle" x="665.2" y="-595.4" font-family="Helvetica,sans-Serif" font-size="11.00">Measures 5 · the guard</text>
@@ -58,7 +58,7 @@
 <text xml:space="preserve" text-anchor="middle" x="831.2" y="-654.47" font-family="Helvetica,sans-Serif" font-size="11.00">step 1</text>
 </g>
 <!-- Y2 -->
-<g id="node10" class="node">
+<g id="node11" class="node">
 <title>Y2</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M897.65,-616.92C897.65,-616.92 764.75,-616.92 764.75,-616.92 758.75,-616.92 752.75,-610.92 752.75,-604.92 752.75,-604.92 752.75,-566.28 752.75,-566.28 752.75,-560.28 758.75,-554.28 764.75,-554.28 764.75,-554.28 897.65,-554.28 897.65,-554.28 903.65,-554.28 909.65,-560.28 909.65,-566.28 909.65,-566.28 909.65,-604.92 909.65,-604.92 909.65,-610.92 903.65,-616.92 897.65,-616.92"/>
 <text xml:space="preserve" text-anchor="middle" x="831.2" y="-602.15" font-family="Helvetica,sans-Serif" font-size="11.00">Short tests 2 · the budget</text>
@@ -106,7 +106,7 @@
 <polygon fill="#555555" stroke="#555555" points="833.65,-388.12 831.2,-381.12 828.75,-388.12 833.65,-388.12"/>
 </g>
 <!-- Y6 -->
-<g id="node8" class="node">
+<g id="node9" class="node">
 <title>Y6</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M876.65,-313.14C876.65,-313.14 785.75,-313.14 785.75,-313.14 779.75,-313.14 773.75,-307.14 773.75,-301.14 773.75,-301.14 773.75,-276 773.75,-276 773.75,-270 779.75,-264 785.75,-264 785.75,-264 876.65,-264 876.65,-264 882.65,-264 888.65,-270 888.65,-276 888.65,-276 888.65,-301.14 888.65,-301.14 888.65,-307.14 882.65,-313.14 876.65,-313.14"/>
 <text xml:space="preserve" text-anchor="middle" x="831.2" y="-298.37" font-family="Helvetica,sans-Serif" font-size="11.00">Short tests 6 · the</text>
@@ -120,17 +120,18 @@
 <polygon fill="#555555" stroke="#555555" points="833.65,-322.25 831.2,-315.25 828.75,-322.25 833.65,-322.25"/>
 </g>
 <!-- F5 -->
-<g id="node12" class="node">
+<g id="node8" class="node">
 <title>F5</title>
-<path fill="#eeeeee" stroke="#777777" d="M125.4,-517.71C125.4,-517.71 33,-517.71 33,-517.71 27,-517.71 21,-511.71 21,-505.71 21,-505.71 21,-493.71 21,-493.71 21,-487.71 27,-481.71 33,-481.71 33,-481.71 125.4,-481.71 125.4,-481.71 131.4,-481.71 137.4,-487.71 137.4,-493.71 137.4,-493.71 137.4,-505.71 137.4,-505.71 137.4,-511.71 131.4,-517.71 125.4,-517.71"/>
-<text xml:space="preserve" text-anchor="middle" x="79.2" y="-502.76" font-family="Helvetica,sans-Serif" font-size="11.00">Facts 5 · the same</text>
-<text xml:space="preserve" text-anchor="middle" x="79.2" y="-489.26" font-family="Helvetica,sans-Serif" font-size="11.00">result each time</text>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M125.4,-524.28C125.4,-524.28 33,-524.28 33,-524.28 27,-524.28 21,-518.28 21,-512.28 21,-512.28 21,-487.14 21,-487.14 21,-481.14 27,-475.14 33,-475.14 33,-475.14 125.4,-475.14 125.4,-475.14 131.4,-475.14 137.4,-481.14 137.4,-487.14 137.4,-487.14 137.4,-512.28 137.4,-512.28 137.4,-518.28 131.4,-524.28 125.4,-524.28"/>
+<text xml:space="preserve" text-anchor="middle" x="79.2" y="-509.51" font-family="Helvetica,sans-Serif" font-size="11.00">Facts 5 · the same</text>
+<text xml:space="preserve" text-anchor="middle" x="79.2" y="-496.01" font-family="Helvetica,sans-Serif" font-size="11.00">result each time</text>
+<text xml:space="preserve" text-anchor="middle" x="79.2" y="-482.51" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- F4&#45;&gt;F5 -->
 <g id="edge2" class="edge">
 <title>F4&#45;&gt;F5</title>
-<path fill="none" stroke="#555555" d="M79.2,-567.22C79.2,-555.41 79.2,-539.59 79.2,-526.34"/>
-<polygon fill="#555555" stroke="#555555" points="81.65,-526.58 79.2,-519.58 76.75,-526.58 81.65,-526.58"/>
+<path fill="none" stroke="#555555" d="M79.2,-567.22C79.2,-557.41 79.2,-544.83 79.2,-533.26"/>
+<polygon fill="#555555" stroke="#555555" points="81.65,-533.58 79.2,-526.58 76.75,-533.58 81.65,-533.58"/>
 </g>
 <!-- R1 -->
 <g id="node20" class="node">
@@ -145,6 +146,18 @@
 <title>F4&#45;&gt;R1</title>
 <path fill="none" stroke="#555555" d="M110.9,-567.22C131.12,-556.13 157.79,-541.51 180.97,-528.8"/>
 <polygon fill="#555555" stroke="#555555" points="182.07,-530.99 187.03,-525.48 179.71,-526.69 182.07,-530.99"/>
+</g>
+<!-- F6 -->
+<g id="node13" class="node">
+<title>F6</title>
+<path fill="#eeeeee" stroke="#777777" d="M114.9,-445.14C114.9,-445.14 43.5,-445.14 43.5,-445.14 37.5,-445.14 31.5,-439.14 31.5,-433.14 31.5,-433.14 31.5,-421.14 31.5,-421.14 31.5,-415.14 37.5,-409.14 43.5,-409.14 43.5,-409.14 114.9,-409.14 114.9,-409.14 120.9,-409.14 126.9,-415.14 126.9,-421.14 126.9,-421.14 126.9,-433.14 126.9,-433.14 126.9,-439.14 120.9,-445.14 114.9,-445.14"/>
+<text xml:space="preserve" text-anchor="middle" x="79.2" y="-423.44" font-family="Helvetica,sans-Serif" font-size="11.00">Facts 6 · faults</text>
+</g>
+<!-- F5&#45;&gt;F6 -->
+<g id="edge3" class="edge">
+<title>F5&#45;&gt;F6</title>
+<path fill="none" stroke="#555555" d="M79.2,-474.42C79.2,-467.7 79.2,-460.37 79.2,-453.58"/>
+<polygon fill="#555555" stroke="#555555" points="81.65,-453.86 79.2,-446.86 76.75,-453.86 81.65,-453.86"/>
 </g>
 <!-- G6 -->
 <g id="node26" class="node">
@@ -166,7 +179,7 @@
 <polygon fill="#555555" stroke="#555555" points="833.65,-526.33 831.2,-519.33 828.75,-526.33 833.65,-526.33"/>
 </g>
 <!-- S1 -->
-<g id="node11" class="node">
+<g id="node12" class="node">
 <title>S1</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M1091.03,-682.92C1091.03,-682.92 945.38,-682.92 945.38,-682.92 939.38,-682.92 933.38,-676.92 933.38,-670.92 933.38,-670.92 933.38,-658.92 933.38,-658.92 933.38,-652.92 939.38,-646.92 945.38,-646.92 945.38,-646.92 1091.03,-646.92 1091.03,-646.92 1097.03,-646.92 1103.03,-652.92 1103.03,-658.92 1103.03,-658.92 1103.03,-670.92 1103.03,-670.92 1103.03,-676.92 1097.03,-682.92 1091.03,-682.92"/>
 <text xml:space="preserve" text-anchor="middle" x="1018.2" y="-667.97" font-family="Helvetica,sans-Serif" font-size="11.00">Same answers 1 · the probe</text>
@@ -184,18 +197,6 @@
 <title>S1&#45;&gt;S2</title>
 <path fill="none" stroke="#555555" d="M1018.2,-646.37C1018.2,-636.39 1018.2,-623.69 1018.2,-612.57"/>
 <polygon fill="#555555" stroke="#555555" points="1020.65,-612.59 1018.2,-605.59 1015.75,-612.59 1020.65,-612.59"/>
-</g>
-<!-- F6 -->
-<g id="node13" class="node">
-<title>F6</title>
-<path fill="#eeeeee" stroke="#777777" d="M114.9,-445.14C114.9,-445.14 43.5,-445.14 43.5,-445.14 37.5,-445.14 31.5,-439.14 31.5,-433.14 31.5,-433.14 31.5,-421.14 31.5,-421.14 31.5,-415.14 37.5,-409.14 43.5,-409.14 43.5,-409.14 114.9,-409.14 114.9,-409.14 120.9,-409.14 126.9,-415.14 126.9,-421.14 126.9,-421.14 126.9,-433.14 126.9,-433.14 126.9,-439.14 120.9,-445.14 114.9,-445.14"/>
-<text xml:space="preserve" text-anchor="middle" x="79.2" y="-423.44" font-family="Helvetica,sans-Serif" font-size="11.00">Facts 6 · faults</text>
-</g>
-<!-- F5&#45;&gt;F6 -->
-<g id="edge3" class="edge">
-<title>F5&#45;&gt;F6</title>
-<path fill="none" stroke="#555555" d="M79.2,-481.27C79.2,-472.98 79.2,-462.9 79.2,-453.77"/>
-<polygon fill="#555555" stroke="#555555" points="81.65,-453.9 79.2,-446.9 76.75,-453.9 81.65,-453.9"/>
 </g>
 <!-- F7 -->
 <g id="node14" class="node">
