@@ -249,6 +249,10 @@ end
     # The names of C mean the types of the language, and `Cvoid` behind an address is `Nothing`, so the printed text has these types.
     @test print_text("function f(x::Cint, y::Ptr{Cvoid})\n return Cdouble(x) + g(Ptr{Csize_t}(y), Clong[], typeof(x) === Cint)\nend") ==
           "function f(x::Int32, y::Ptr{Nothing})\n    return Float64(x) + g(Ptr{UInt64}(y), Int[], typeof(x) === Int32)\nend\n"
+    # `@noinline` stands in the line of its `function`.
+    marked = "# why no caller copies it\n@noinline function f(a::Int)::Int\n    return a\nend\n"
+    @test print_text(marked) == marked
+    @test print_text("@noinline   function f(a::Int) # one\n return a end") == "@noinline function f(a::Int)                 # one\n    return a\nend\n"
     # A condition is a statement at the start of the body, with its comments.
     conditions = "function f(a::Int)::Int\n    # what the caller gives\n    requires(a > 0)\n    provides(r -> r > a)\n    return a + 1\nend\n"
     @test print_text(conditions) == conditions

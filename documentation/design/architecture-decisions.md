@@ -224,7 +224,7 @@ the run process makes. The store keeps a result under the keys of the functions 
 - **Rejected:** a limit in clock time, which makes a test fail when other agents use the machine. The stack of the
   process, whose size is a setting. A kept `stack_full`: the function that could not start has no mark, so the
   record of the test would not name it. For the same reason, the store keeps no result of a test that caught a `StackOverflowError`
-  and passed.
+  and passed, and of a test in which a search made a `WeakRef` empty ([decision 49](#49-a-weak-reference-does-not-keep-its-value)).
 - **Shown by:** [TestRunTest.jl](../../test/TestRunTest.jl). A test reaches the same depth with each setting, and
   20 tests that share one processor pass. [ServerTest.jl](../../test/ServerTest.jl) makes random edits and merges.
   10,000 of them kept 222,970 results, and all were equal to those of an empty store.
@@ -273,6 +273,9 @@ other calls go through the table, also those in the copy.
   compiled nearly all of them again, and the server used more than 3 GB of memory.
 - **Rejected for now:** two kinds of code, a quick one after an edit and a fast one later. It keeps each edit
   local, but the proof must then cover both.
+- **`@noinline` before a method** says that no caller holds a copy of it, as in Julia. It is a part of the content of the method, so an agent sees it, and a new one gives the
+  callers new code. The owner approved it with the design of the weak references on 2026-12-22. A test needs it: it makes values in a function that ends, and
+  a copy of this function in the test could keep their addresses in the frame of the test.
 - **Cost:** a new body of a small function reaches the functions that call it. In the compiler itself, an edit of one
   function compiles 2.3 functions in the mean, 1 in the median, 3 at 90 %, and 71 at most.
 - **Shown by:** [call-speed.jl](../../probe/call-speed.jl), and the measures in section 8.3 of the plan.
@@ -707,12 +710,19 @@ with its type and its first value. Only `with` sets it, for the call inside. A n
 
 ## 49. A weak reference does not keep its value
 
-**Planned** in the same plan. **The owner.** `WeakRef` has the meaning of Julia. There are no finalizers: a program closes its files itself.
+**Built** by part 1 of step 4 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md). `WeakKeyDict` is planned there. **The owner.** `WeakRef` has the
+meaning of Julia. There are no finalizers: a program closes its files itself.
 
 - **Why:** a cell knows its readers, and it must not keep them alive. With ordinary references, one walk of the caret in projectured left 690 MB that never became free.
 - **Why no finalizers:** they run at a moment that the program does not know. Projectured uses none.
-- **A proposal:** the store keeps no result of a test in which a search made a `WeakRef` empty. Two machine codes of one method can use different amounts of memory, so
-  the search starts at another place.
+- **The store keeps no result of a test** in which a search made a `WeakRef` empty. Two machine codes of one method can use different amounts of memory, so
+  the search starts at another place. The owner approved this with the design on 2026-12-22.
+- **The search finds the weak references by a sign on their pages, a proposal.** The marks of a page say where its values start, so no list is necessary, and a program without a
+  `WeakRef` pays one test for each page. **Rejected:** a list of all weak references. It needs memory in each search, and a program can have a million of them.
+- **The number of the content of an argument skips the value of a `WeakRef`, a proposal.** A search between the two numbers of a method that declares `reads_only` can make the reference
+  empty, and the run would then end with a wrong fault. So a method that writes the field `value` of a kept argument is found by the compiler, and not by the run.
+- **Shown by:** the tests of the weak references in [LanguageTest.jl](../../test/LanguageTest.jl), which compare with stock Julia, also when each page moves at each search, and the tests of the kept results in
+  [ServerTest.jl](../../test/ServerTest.jl) and [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## 50. A fault is an exception
 

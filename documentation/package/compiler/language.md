@@ -16,6 +16,7 @@ A program holds structs, abstract types, functions and constants. The top level 
 | a struct that can change | `mutable struct Name` … `end`, also with `<: Supertype` |
 | an abstract type | `abstract type Name end`, or `abstract type Name <: Supertype end` |
 | a method | `function name(argument::Type)` … `end`, with an optional `::Type` after the arguments. An argument without a type has the type `Any`. An argument can be without a name, as `::Label`. The last arguments can have a default value, as `b::Int = 2`. The arguments after a `;` are keywords, with a default value or without one, as `; color::Int = 0, size::Int`. |
+| a method that no caller copies | `@noinline function name(argument::Type)` … `end`, in one line up to the `)`. The code of the method is then in no caller ([decision 18](../../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). It stands also before an inner method of a struct. |
 | a method of a type | `function Name(argument::Type)` … `end`, where `Name` is a struct. A method that calls `new(...)` is an inner method, and it stands inside its struct, after the fields. |
 | a function without a method | `function name end` |
 | a constant | `const NAME = value`, where the value is an integer, `true`, `false` or a text |
@@ -60,6 +61,7 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
 | `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `UndefKeywordError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
+| `WeakRef` | a reference that does not keep its value, with the field `value::Any`, which can change. After a search for free memory, the field is `nothing` when nothing else holds the value ([memory.md](../runtime/memory.md#weak-references)). |
 | the name of an abstract type | each value of a struct below it |
 | `Any` | each value |
 | `Union{A,B}` | each value of one of the types |
@@ -289,6 +291,7 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``write a loop as `for name in first:last`, …`` | another form of loop |
 | ``write a call of C as `ccall((:name, LIBRARY), …)`, …`` | another form of `ccall` |
 | ``write `hasmethod(f, Tuple{T...})` with the name of a function …`` | another form of `hasmethod` |
+| ``write `@noinline` right before the `function` of a method, in the same line`` | `@noinline` at another place: before a struct, a `function name end`, a call, a closure or a new line |
 | ``write a function as `function name(argument::Type)`, …`` | a function without a name, a name with a module such as `Base.f`, or `where` |
 | ``write each argument as `name` or as `name::Type` `` | `...` or another value in the place of an argument |
 | ``write the arguments with a default value after the others`` | an argument without a default value after one with a default value, as in `f(a::Int = 1, b::Int)` |
@@ -333,7 +336,7 @@ Each of them has a plan:
 | tuples, dictionaries, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | a read and a write of the memory of C, `Ref` | [a-program-opens-a-window.md](../../../plan/pending/a-program-opens-a-window.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
-| weak references, the text of an exception (`showerror`), `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
+| `WeakKeyDict`, the text of an exception (`showerror`), `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |
 
 [delivery-roadmap.md](../../requirement/delivery-roadmap.md) gives the state of each plan.
 
@@ -365,6 +368,9 @@ Each of them has a plan:
   read the table itself.
 - An address has no `<`, a program can not write `n + address` or `address - address`, and `Ptr{T}(n)` of a number and `pointer(values)` do not exist.
   Julia has all of them.
+- `WeakRef(value)` needs a value. Julia also has `WeakRef()`, which is empty from the start: `WeakRef(nothing)` is the same.
+- Two `WeakRef` have `===` and no `==`. In Julia, `==` compares their values.
+- The mark `@noinline` stands only before the `function` of a method. Julia also takes it before a call.
 - `hasmethod` stops the run for two methods without a winner, where Julia gives `false`. The rule of the language finds no winner for some pairs
   where Julia finds one, so it does not give `false`. With written types, the compiler refuses such a question.
 - `hasmethod` of a struct with the default constructor is refused. Julia gives `true` for each type that the default constructor converts.

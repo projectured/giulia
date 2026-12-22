@@ -46,9 +46,12 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             @test is_same_program(one, other)
             ask(one, "set", "main"; input = "function State(position::Int)\n    return State(position, 1)\nend"), save()
             ask(one, "rename", "main", "State", "Body"), save("rename")
+            # `@noinline` is a part of the content of a method, so the files and the other store have it.
+            ask(one, "set", "main"; input = "@noinline function Body(position::Int)\n    return Body(position, 1)\nend"), save()
             ask(one, "set", "main"; input = "function Body(position::Bool)\n    return Body(1, 1)\nend"), save()
-            @test contains(ask(other, "load", folder, "main"), "\"commits\": 3")
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 4")
             @test is_same_program(one, other) && contains(ask(other, "show", "main"), "function Body(position::Bool)")
+            @test contains(ask(other, "show", "main"), "@noinline function Body(position::Int)")
             ask(one, "delete", "main", "Ship"), save()
             @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
             # A method that makes the value with `new` stands inside its struct. In another group, it stands alone there.

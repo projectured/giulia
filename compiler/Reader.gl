@@ -257,7 +257,8 @@ function continue_after_fault!(parser::Parser, place::Int)
     parser.place = place + 1
     while parser.tokens[parser.place].kind != TOKEN_END_OF_TEXT
         token = parser.tokens[parser.place]
-        is_start = token.kind == TOKEN_KEYWORD && (token.name == NAME_FUNCTION || token.name == NAME_STRUCT || token.name == NAME_CONST) ||
+        is_start = is_noinline(parser) ||
+                   token.kind == TOKEN_KEYWORD && (token.name == NAME_FUNCTION || token.name == NAME_STRUCT || token.name == NAME_CONST) ||
                    token.kind == TOKEN_NAME && (token.name == NAME_MUTABLE || token.name == NAME_ABSTRACT)
         if is_start && parser.tokens[parser.place - 1].kind == TOKEN_NEW_LINE && parser.tokens[parser.place - 1].last + 1 == token.first
             return

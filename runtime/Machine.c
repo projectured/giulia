@@ -1015,6 +1015,9 @@ static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, 
 //
 // The declaration lets the method change each object that a declared argument reaches at the start of the call. A kept argument that reaches
 // one of these objects has no check: its number is 0 at the start, and the code asks for no number at the end.
+//
+// A search can make a weak reference empty between the two numbers of a kept argument, so the number does not read the value of a `WeakRef`. The walk
+// of a declared argument follows it, because the method can change an object that it finds there.
 
 typedef struct {
     const char *value;                  // an object, or what a value of an open type holds
@@ -1197,7 +1200,7 @@ static uint64_t walk_content(char **table, int64_t type, const char *value) {
             }
             for (int64_t element = 0; element < array->count; element++)
                 number = mix_content_value(table, part->count, array->elements + element * description->size, number);
-        } else {
+        } else if (description->kind != DESCRIPTION_WEAK || content.found == &content.declared) {
             for (int64_t field = 0; field < part->count; field++)
                 if (!is_skipped_field(found.type, field))
                     number = mix_content_value(table, part->fields[2 * field + 1], found.value + part->fields[2 * field], number);
@@ -1289,6 +1292,7 @@ typedef struct {
     bool is_dirty;                      // it can have bytes other than 0
     bool is_fixed;                      // in a search: a word of the stack points into it, so its values stay
     bool is_shared;                     // in a search: a copy of the process, or the process that this is a copy of, still has it
+    bool has_weak_reference;            // in a search: a marked `WeakRef` lies in it
     bool is_target;                     // in a search: it gets the moved values
     bool is_emptied;                    // in a search: its values moved, and the 8 bytes before each one hold its new address
 } Page;
@@ -1520,6 +1524,16 @@ static void add_fixed_values(char **table) {
     }
 }
 
+static bool has_fields(const TypeDescription *description) { return description->kind == DESCRIPTION_STRUCT || description->kind == DESCRIPTION_WEAK; }
+
+// A weak reference does not mark its value. Its page gets a sign, so that `empty_references` finds the reference without a list. The correction of
+// a reference in a shared page would write into the page, so its value does not move.
+static void note_weak_reference(const char *reference, const TypeDescription *description, bool is_shared) {
+    memory.pages[find_page(reference - HEADER_SIZE)].has_weak_reference = true;
+    const char *value = *(const char *const *)(reference + description->places[0]);
+    if (is_shared && is_value_in_pages(value)) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
+}
+
 static void add_followed_value(char *value, bool is_fixed) {
     if (is_fixed) memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
     add_work(value);
@@ -1544,6 +1558,8 @@ static void follow_values(char **table) {
             step = description->size;
         } else if (description->kind == DESCRIPTION_STRUCT) {
             count = 1;
+        } else if (description->kind == DESCRIPTION_WEAK) {
+            note_weak_reference(value, description, is_shared);
         } else if (description->kind == DESCRIPTION_ARRAY) {
             char *elements = ((const Array *)value)->elements;
             if (is_value_in_pages(elements - 8)) add_followed_value(elements - 8, is_shared);
@@ -1553,6 +1569,35 @@ static void follow_values(char **table) {
                 char *pointer = *(char *const *)(data + element * step + description->places[index]);
                 if (is_value_in_pages(pointer)) add_followed_value(pointer, is_shared);
             }
+    }
+}
+
+// The value `nothing` for a weak reference that a search makes empty. It lies outside of the pages, as the constant of the code does, and the search
+// writes the number of its type, which stands in the description of `WeakRef`.
+static struct { _Alignas(8) int64_t type; char data[8]; } empty_value;
+static bool has_emptied_reference;      // a search of the last run made a weak reference empty
+
+bool was_reference_emptied(void) { return has_emptied_reference; }
+
+static void empty_reference(char *reference, const TypeDescription *description) {
+    char **place = (char **)(reference + description->places[0]);
+    if (!is_value_in_pages(*place) || has_bit(memory.marks, get_mark_bit(*place))) return;
+    const JuliaPart *part = find_julia_part(description);
+    empty_value.type = part->fields[2 * part->count];
+    *place = empty_value.data;
+    has_emptied_reference = true;
+}
+
+// Puts `nothing` into each marked weak reference whose value has no mark, because this value goes. It runs before `free_pages`, which clears marks.
+static void empty_references(char **table) {
+    for (int64_t page = 0; page < memory.page_count; page++) {
+        if (!memory.pages[page].has_weak_reference) continue;
+        for (int64_t last = (page + 1) * (PAGE_SIZE / 8), bit = find_mark(page * (PAGE_SIZE / 8), last); bit < last; bit = find_mark(bit + 1, last)) {
+            char *value = memory.region + bit * 8 + HEADER_SIZE;
+            int32_t type = get_type(value);
+            const TypeDescription *description = type < 0 ? NULL : find_description(table, type, value);
+            if (description && description->kind == DESCRIPTION_WEAK) empty_reference(value, description);
+        }
     }
 }
 
@@ -1658,7 +1703,7 @@ static void correct_value(char **table, char *value) {
         count = *(const int64_t *)value;
         data = value + 8;
         step = description->size;
-    } else if (description->kind == DESCRIPTION_STRUCT) {
+    } else if (has_fields(description)) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
         Array *array = (Array *)value;
@@ -1711,19 +1756,23 @@ static void clear_marks(void) {
         if (memory.pages[page].state != PAGE_UNUSED) memset(&memory.marks[page * (PAGE_SIZE / 512)], 0, PAGE_SIZE / 64);
 }
 
-// Marks each value that the run can reach, frees each page without one, moves the values of the nearly empty pages, and frees these
+// Marks each value that the run can reach, empties the weak references to the others, frees each page without a marked value, moves the values of the nearly empty pages, and frees these
 // pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
 static __attribute__((noinline)) void search_pages(char **table) {
     __builtin_unwind_init();
     close_room(get_machine(table));
     find_held_values(table);
     clear_marks();
-    for (int64_t page = 0; page < memory.page_count; page++) memory.pages[page].live = 0;
+    for (int64_t page = 0; page < memory.page_count; page++) {
+        memory.pages[page].live = 0;
+        memory.pages[page].has_weak_reference = false;
+    }
     memory.live_values = memory.work_count = 0;
     for (int64_t index = 0; index < memory.held_count; index++) add_work(memory.held[index]);
     find_shared_pages();
     add_fixed_values(table);
     follow_values(table);
+    empty_references(table);
     free_pages();
     if (empty_pages(table)) {
         correct_pointers(table);
@@ -1898,7 +1947,7 @@ static void check_value(char **table, char *value, uint64_t *starts) {
         count = *(const int64_t *)value;
         data = value + 8;
         step = description->size;
-    } else if (description->kind == DESCRIPTION_STRUCT) {
+    } else if (has_fields(description)) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
         const Array *array = (const Array *)value;
@@ -1970,6 +2019,7 @@ void start_run(Program *program, const char *stack_end) {
     machine.active_writes_declaration = 0;
     machine.handler = NULL;
     machine.exception = NULL;
+    has_emptied_reference = false;
     clear_fault();
     if (is_region_kept && has_kept_run) {
         memory.stack_end = stack_end;

@@ -35,8 +35,8 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places: their
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
 // place and the size of each part. Only `isa`, a call with values of open types and `===` read what follows the places. No value has the type
-// of a description of the kind `DESCRIPTION_ABSTRACT`.
-enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT };
+// of a description of the kind `DESCRIPTION_ABSTRACT`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
+enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_WEAK };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
@@ -58,7 +58,7 @@ typedef struct {
     int64_t type;                       // the type number of the type itself
     int64_t seed;                       // the number with which `objectid` starts for the type
     int64_t count;                      // for an array the type number of its elements; for a struct the count of its fields
-    int64_t fields[];                   // for each field: its offset, and the type number of its type
+    int64_t fields[];                   // for each field: its offset, and the type number of its type; for `WeakRef` also the type number of `Nothing`
 } JuliaPart;
 
 static inline const JuliaPart *find_julia_part(const TypeDescription *description) {
@@ -249,6 +249,7 @@ void set_stack_limit(const char *page, const char *limit);
 bool is_full_stack_access(const char *instruction);
 const Handler *take_full_stack_handler(const Program *program);
 void note_full_stack(void);
+bool was_reference_emptied(void);
 void start_run(Program *program, const char *stack_end);
 void keep_region(void);
 void search_kept_region(Program *program);

@@ -206,14 +206,17 @@ end
 """
 The walk of the content of a value, as the run process of the language makes it for a method that declares what it changes. An array and a struct
 that can change is an object: it has the number of its place in the order in which the walk finds the objects. Each other value has only its
-content.
+content. A search for free memory can make a weak reference empty at each moment, so only the walk of a declared argument follows a `WeakRef`.
 """
 mutable struct ContentWalk
     objects::IdDict{Any,Int}
     parts::Vector{Any}                  # what the walk still reads, in the order in which it found it
     skipped::Tuple                      # pairs of a type and the name of a field that the walk does not read
+    follows_weak_references::Bool
     number::UInt
 end
+
+ContentWalk(skipped::Tuple, follows_weak_references::Bool) = ContentWalk(IdDict{Any,Int}(), Any[], skipped, follows_weak_references, UInt(0))
 
 "Whether a value is an array or a struct that can change. Julia says that a text and a type can change, but the language does not."
 is_content_object(value) = value isa Union{Array,GenericMemory} || (ismutable(value) && !(value isa Union{String,Symbol,Type,Module}))
@@ -254,6 +257,7 @@ function mix_content_value!(walk::ContentWalk, value, is_inline::Bool)
 end
 
 function read_content_fields!(walk::ContentWalk, value)
+    value isa WeakRef && !walk.follows_weak_references && return nothing
     type = typeof(value)
     for index in 1:nfields(value)
         is_skipped = any(pair -> value isa pair[1] && fieldname(type, index) === pair[2], walk.skipped)
@@ -292,7 +296,7 @@ end
 
 "The objects that the arguments which a declaration names reach, without the fields that it names."
 function find_declared_objects(values::Tuple, skipped::Tuple)
-    walk = ContentWalk(IdDict{Any,Int}(), Any[], skipped, UInt(0))
+    walk = ContentWalk(skipped, true)
     foreach(value -> walk_content!(walk, value), values)
     return walk.objects
 end
@@ -302,7 +306,7 @@ A number of the content of a value and of each value that it reaches, without th
 one of the objects of `declared`, and it is not 0 in each other case.
 """
 function compute_content(value, skipped::Tuple, declared::IdDict{Any,Int})
-    walk = walk_content!(ContentWalk(IdDict{Any,Int}(), Any[], skipped, UInt(0)), value)
+    walk = walk_content!(ContentWalk(skipped, false), value)
     any(object -> haskey(declared, object), keys(walk.objects)) && return UInt(0)
     return walk.number == 0 ? UInt(1) : walk.number
 end

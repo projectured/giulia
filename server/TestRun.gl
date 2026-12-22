@@ -67,13 +67,13 @@ function write_shown_fault!(writer::JsonWriter, bound::BoundProgram, fault::RunF
 end
 
 # The result of a test. `used` has each slot whose function ran, also when the test did not end. `selections` has the name `selected f(M)` of each method
-# that a call with values of open types selected. `signal` is that of a crash, and `fault` says why a test stopped. `was_stack_full` says that the test
-# called too deep, also when a `catch` took the exception and the test passed. The slots are names in the memory.
+# that a call with values of open types selected. `signal` is that of a crash, and `fault` says why a test stopped. `depends_on_memory` says that the test
+# called too deep, also when a `catch` took the exception and the test passed, or that a search for free memory made a `WeakRef` empty. The slots are names in the memory.
 struct TestResult
     test::Int
     outcome::Int
     signal::Int
-    was_stack_full::Bool
+    depends_on_memory::Bool
     used::Vector{Int}
     selections::Vector{Int}
     fault::RunFault
@@ -281,10 +281,11 @@ end
 # ------------------------------------------------------------------------------------------------------------------------ kept results
 
 # Only the code decides whether a test passes or fails. The other outcomes can come from the machine. A test whose stack was full depends on the size of the
-# frames in its code, and on a function that could not start, which has no mark. A C function can also read what the store does not see, such as a file or a
+# frames in its code, and on a function that could not start, which has no mark. A test in which a search made a `WeakRef` empty depends on when the search
+# started, and so on the memory that its code uses. `depends_on_memory` says both. A C function can also read what the store does not see, such as a file or a
 # clock, unless the program declares that its result depends only on its arguments.
 function is_kept(program::Program, result::TestResult)
-    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.was_stack_full
+    if result.outcome != OUTCOME_PASSED && result.outcome != OUTCOME_FAILED || result.depends_on_memory
         return false
     end
     for slot in result.used

@@ -2,7 +2,7 @@
 
 const NODE_NONE = 1                          # a part that is not written
 const NODE_STRUCT = 2                        # its supertype, when it is written, and its fields
-const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block
+const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block, and a `NODE_NOINLINE` when it has one
 const NODE_LIST = 4
 const NODE_TYPED_NAME = 5                    # the name of a field or of an argument, or 0 for an argument without one; the child is its type
 const NODE_BLOCK = 6
@@ -46,6 +46,7 @@ const NODE_CLOSURE = 41                      # a function inside another one: it
                                              # is the name of a local function, which is a statement, or 0 for a value such as `x -> x + 1`
 const NODE_VALUE_CALL = 42                   # the call of a value, as `cell.compute(x)`, or as `f(x)` where `f` is a variable: the value, and what it gets
 const NODE_TYPED_VALUE = 43                  # `value::Type`: the value, and the type
+const NODE_NOINLINE = 44                     # the `@noinline` of a method. It is the last child, so the other nodes have the same numbers without it.
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -95,6 +96,11 @@ end
 
 function is_struct(node::Node)
     return node.kind == NODE_STRUCT || node.kind == NODE_MUTABLE_STRUCT
+end
+
+# Whether a method has `@noinline`, so that no caller holds a copy of its code.
+function has_noinline(node::Node)
+    return node.kind == NODE_FUNCTION && length(node.children) == 4
 end
 
 # Whether a definition makes a type.

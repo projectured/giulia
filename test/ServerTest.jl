@@ -283,6 +283,14 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
                 @test endswith(answer, "\"ran\": [\"test_caught()\", \"test_parser()\"]}\n")
             end
         end
+        with_server() do server
+            set_without_tests(server, "main", WEAK_REFERENCE_TESTS)
+            tests = ["[\"test_empty()\", \"test_held()\"]", "[\"test_empty()\"]", "[\"test_empty()\"]"]
+            for ran in tests
+                answer = ask_server(server, "test", "main").text
+                @test startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": $ran}\n")
+            end
+        end
     end
 
     @testset "a fault in the server is an answer, and the server then starts from the store" begin

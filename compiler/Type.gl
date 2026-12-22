@@ -39,7 +39,13 @@ end
 # with the fields of Julia, such as `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
 # `ConditionError`: `kind` is `:requires` when the caller is wrong and `:provides` when the method is wrong, and `value` is what the method gave, or
 # `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
+# `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 function make_defined_type_tree(names::TextTable, name::Int)
+    if name == NAME_WEAK_REFERENCE
+        fields = Node[]
+        add_field!(fields, names, "value", NAME_ANY)
+        return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    end
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
     if name == NAME_EXCEPTION
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])

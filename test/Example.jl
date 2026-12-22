@@ -68,3 +68,26 @@ const FULL_STACK_TESTS = """
         end
     end
     """
+
+# Two tests with a weak reference. A search makes the reference of the first test empty. In the second test, an array holds its value.
+const WEAK_REFERENCE_TESTS = """
+    mutable struct Knot
+        number::Int
+    end
+    @noinline function make_reference(kept::Vector{Knot}, is_kept::Bool)
+        knot = Knot(7)
+        is_kept && push!(kept, knot)
+        return WeakRef(knot)
+    end
+    function test_empty()
+        reference = make_reference(Knot[], false)
+        GC.gc()
+        return reference.value === nothing
+    end
+    function test_held()
+        kept = Knot[]
+        reference = make_reference(kept, true)
+        GC.gc()
+        return reference.value === kept[1]
+    end
+    """

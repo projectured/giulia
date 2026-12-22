@@ -34,7 +34,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, the place of each pointer in it,
   the abstract types above it, how `===` compares two values of the type, and the place and the size of each part of a value that is no pointer
   ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). A struct that can not change lies inside another value, so it adds its places and its parts to those of the value. Its own description is that
-  of its box. An abstract type and `Any` have the kind 4, and no value has it. The compiler writes a description as a constant in a text for
+  of its box. An abstract type and `Any` have the kind 4, and no value has it. `WeakRef` has the kind 5, because the search for free
+  memory does not follow its pointer ([memory.md](../runtime/memory.md#weak-references)). Its description ends with the type number of `Nothing`, which the search writes for an empty reference. The compiler writes a description as a constant in a text for
   LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions up to the places. `isa` and a
   call with values of open types read the abstract types, and `===` with two values of open types reads the parts ([decision 90](../../design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
   The part for Julia follows: the kind of the value, the type number of the type itself, the number with which `objectid` starts, and the
@@ -205,6 +206,7 @@ So a method that declares the two facts has the two words.
 | Value | What the number reads |
 | --- | --- |
 | an array, and a struct that can change | An object. It gives its place in the order in which the walk finds the objects, so the number depends on no address, and a cycle of objects ends. Its content comes when its turn comes: the count and the elements of an array, and the fields of a struct. |
+| the value of a `WeakRef` | Nothing, because a search between the two numbers can make the `WeakRef` empty. |
 | a field that the declaration names | Nothing. The code gives the machine pairs of the type of a struct and the place of a field. |
 | a text, and a symbol | Its bytes. |
 | a struct that can not change | Its fields. In a place of an open type, the type of the value and then its fields, so the same content in a new box gives the same number. |
@@ -213,7 +215,7 @@ So a method that declares the two facts has the two words.
 The bits of a number, of a character and of a pointer are their whole content. So the walk reads an array of such elements as one row of
 bytes, 8 bytes in each step, and a large array of numbers costs about 1 ns for each element.
 
-The declaration lets a method change each object that a declared argument reaches at the start of the call. So the code also gives the
+The declaration lets a method change each object that a declared argument reaches at the start of the call, also through a `WeakRef`. So the code also gives the
 machine the declared arguments. A kept argument that reaches an object of a declared argument gets the number 0, and the code asks for no
 number of it at the end. A throw that leaves the method skips the check, because the method has no end then.
 The memory of a kept argument is on the stack, so a search of the memory does not move the object of the argument,
@@ -328,7 +330,8 @@ compiler says how small: the default is 20 ([questions.md](questions.md#the-sett
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, a slot with keywords and
 the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key. A function
-with a `try` is never copied either, because its handler belongs to its own frame.
+with a `try` is never copied either, because its handler belongs to its own frame. The word `@noinline` before a method says that no caller holds a copy
+of it, so an edit of the method gives no caller another key.
 
 The nodes of a side statement without code do not count for the limit: a condition whose check does not run at the safety level, and a
 `declares` that the run does not check. So such a statement does not change which callers hold a copy of the method.

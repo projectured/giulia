@@ -34,15 +34,27 @@ end
 "The definitions of a text. Those with a `;` between them are a list in the list."
 collect_definitions(expression) = Meta.isexpr(expression, :toplevel) ? mapreduce(collect_definitions, vcat, get_parts(expression); init = []) : [expression]
 
+"The method that `@noinline` stands before, or `nothing` for each other expression."
+function find_noinline_method(expression)
+    Meta.isexpr(expression, :macrocall, 3) && expression.args[1] === Symbol("@noinline") || return nothing
+    method = expression.args[3]
+    return Meta.isexpr(method, :function, 2) && is_call_definition(method.args[1]) ? method : nothing
+end
+
+is_method(expression) = Meta.isexpr(expression, :function) || find_noinline_method(expression) !== nothing
+
 "A struct and the methods inside it, which stand after the fields and have its name, as definitions of their own. Another definition stays alone."
 function split_struct(definition)
     Meta.isexpr(definition, :struct) || return [definition]
     is_mutable, head, block = definition.args
     parts = get_parts(block)
-    count = something(findfirst(part -> Meta.isexpr(part, :function), parts), length(parts) + 1) - 1
+    count = something(findfirst(is_method, parts), length(parts) + 1) - 1
     methods = parts[(count + 1):end]
     name = Meta.isexpr(head, :(<:)) ? head.args[1] : head
-    check(all(method -> Meta.isexpr(method, :function, 2) && Meta.isexpr(method.args[1], :call) && method.args[1].args[1] === name, methods))
+    check(all(methods) do part
+        method = something(find_noinline_method(part), part)
+        Meta.isexpr(method, :function, 2) && Meta.isexpr(method.args[1], :call) && method.args[1].args[1] === name
+    end)
     return [Expr(:struct, is_mutable, head, Expr(:block, parts[1:count]...)); methods]
 end
 
@@ -52,6 +64,8 @@ describe_variable(name) = (check(!(name in (:end, :begin, :Vector, :Ptr, :Union,
 
 function describe_definition(expression)
     check(expression isa Expr)
+    method = find_noinline_method(expression)
+    method === nothing || return join_parts("noinline", describe_definition(method))
     (; head, args) = expression
     if head === :struct
         return join_parts(args[1] ? "mutable" : "struct", describe_head(args[2])..., map(describe_field, get_parts(args[3]))...)
@@ -380,7 +394,9 @@ function describe_node(names, node)
     kind == Compiler.NODE_STRUCT && return join_parts("struct", name, parts...)
     kind == Compiler.NODE_MUTABLE_STRUCT && return join_parts("mutable", name, parts...)
     kind == Compiler.NODE_CONSTANT && return join_parts("const", name, parts...)
+    kind == Compiler.NODE_FUNCTION && Compiler.has_noinline(node) && return join_parts("noinline", join_parts("function", name, parts[1:3]...))
     kind == Compiler.NODE_FUNCTION && return join_parts("function", name, parts...)
+    kind == Compiler.NODE_NOINLINE && return "@noinline"
     kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
     kind == Compiler.NODE_LIST && return join_parts(parts...)
     kind == Compiler.NODE_NONE && return "-"

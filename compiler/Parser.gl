@@ -16,6 +16,7 @@ const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in val
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
 const TEXT_FORM = "a text has the form `\"…\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"` and `\\\$` as the only signs that start with `\\`"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
+const NOINLINE_FORM = "write `@noinline` right before the `function` of a method, in the same line"
 const CLOSURE_FORM = "write a function inside another one as `argument -> value`, as `function (argument)` or as `function name(argument)`, with an `end` for the last two"
 const PRODUCT_FORM = "write `*` between a number or a text and the value after it"
 const NUMBER_FORM = "write a number with decimal digits, such as `16` or `1.5`"
@@ -257,8 +258,8 @@ function parse_block!(parser::Parser, is_struct_body::Bool)::Node
         if is_block_end(get_token(parser))
             return finish_node(parser, start, NODE_BLOCK, 0, statements)
         end
-        if is_struct_body && is_keyword(get_token(parser), NAME_FUNCTION)
-            push!(statements, parse_function!(parser))
+        if is_struct_body && is_method_start(parser)
+            push!(statements, parse_method!(parser))
         else
             push!(statements, parse_statement!(parser))
         end
@@ -1301,6 +1302,9 @@ function parse_sign_value!(parser::Parser)::Node
         take_token!(parser)
         skip_bracket!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
+    elseif is_noinline(parser)
+        skip_statement!(parser)
+        return finish_other(parser, start, NOINLINE_FORM)
     elseif start.name == NAME_AT
         skip_statement!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
@@ -1580,8 +1584,8 @@ end
 # The next definition. Each other construct gives a `NODE_OTHER` that says what to write.
 function parse_definition!(parser::Parser)::Node
     start = get_token(parser)
-    if is_keyword(start, NAME_FUNCTION)
-        return parse_function!(parser)
+    if is_method_start(parser)
+        return parse_method!(parser)
     elseif is_keyword(start, NAME_STRUCT)
         return parse_struct!(parser, start, NODE_STRUCT)
     elseif start.kind == TOKEN_NAME && start.name == NAME_MUTABLE && is_keyword(parser.tokens[parser.place + 1], NAME_STRUCT)
@@ -1596,6 +1600,9 @@ function parse_definition!(parser::Parser)::Node
         return finish_other(parser, start, TOP_LEVEL_HOLDS)
     elseif start.kind == TOKEN_TEXT && get_byte(parser.text, start.first) == 34
         return parse_documented!(parser)
+    elseif is_noinline(parser)
+        parse_statement!(parser)
+        return finish_other(parser, start, NOINLINE_FORM)
     end
     node = parse_statement!(parser)
     if node.kind == NODE_CLOSURE
@@ -1618,6 +1625,41 @@ function parse_documented!(parser::Parser)::Node
         parser.place = place
     end
     return finish_other(parser, start, TOP_LEVEL_HOLDS)
+end
+
+# Whether the next tokens are `@noinline`.
+function is_noinline(parser::Parser)
+    if !is_sign(parser.tokens[parser.place], NAME_AT)
+        return false
+    end
+    next = parser.tokens[parser.place + 1]
+    return next.kind == TOKEN_NAME && next.name == NAME_NOINLINE && next.first == parser.tokens[parser.place].last + 1
+end
+
+# Whether the next tokens are `function` or `@noinline function`, in one line.
+function is_method_start(parser::Parser)
+    if is_noinline(parser)
+        return is_keyword(parser.tokens[parser.place + 2], NAME_FUNCTION)
+    end
+    return is_keyword(parser.tokens[parser.place], NAME_FUNCTION)
+end
+
+# A function, with `@noinline` before it or without.
+function parse_method!(parser::Parser)::Node
+    if !is_noinline(parser)
+        return parse_function!(parser)
+    end
+    start = take_token!(parser)
+    mark = finish_node(parser, take_token!(parser), NODE_NOINLINE, 0, Node[])
+    node = parse_function!(parser)
+    if node.kind == NODE_FUNCTION_NAME
+        return finish_other(parser, start, NOINLINE_FORM)
+    elseif node.kind == NODE_FUNCTION
+        push!(node.children, mark)
+    end
+    node.first = start.first
+    node.line = start.line
+    return node
 end
 
 function parse_function!(parser::Parser)::Node

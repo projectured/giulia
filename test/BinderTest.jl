@@ -185,6 +185,11 @@ const MOTION = """
         @test isempty(get_errors(checked)) && show_thing(checked, "Box") == inner && show_thing(checked, "Box(Bool)") == outer
         @test Giulia.write_program(checked) == "# group main.gl\n\n" * inner * "\n\n" * outer * "\n"
         @test show_thing(checked, "Box(String)") == "function Box(text::String)\n    return new(ncodeunits(text))\nend"
+        # `@noinline` stays before the method, and a new name of the struct is also the name of the method.
+        checked = start_program(replace(inner, "function Box" => "@noinline function Box"))
+        @test isempty(get_errors(checked)) && show_thing(checked, "Box") == replace(inner, "function Box" => "@noinline function Box")
+        renamed = first(change(checked, "rename", "Box", "Crate"))
+        @test show_thing(renamed, "Crate(String)") == "@noinline function Crate(text::String)\n    return new(ncodeunits(text))\nend"
         # A whole text keeps the method, and the next one without it deletes it.
         checked = start_program(MOTION * "\n" * method)
         @test show_thing(set(checked, MOTION * "\n" * method), "Car(Bool)") == show_thing(checked, "Car(Bool)")

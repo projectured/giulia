@@ -740,6 +740,7 @@ function write_push!(writer::LlvmWriter, node::Node)
     return "zeroinitializer"
 end
 
+# Clears the place of an address, because the search for free memory reads the whole room of an array. Else the value could not become free.
 function write_pop!(writer::LlvmWriter, node::Node)
     array = write_value!(writer, node.children[1])
     type = get_value_type(writer, node)
@@ -748,7 +749,11 @@ function write_pop!(writer::LlvmWriter, node::Node)
     note_write!(writer, node.children[1].type, array, "0")
     elements = add_value!(writer, ["load ptr, ptr ", array])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
-    return add_value!(writer, ["load ", type, ", ptr ", address])
+    value = add_value!(writer, ["load ", type, ", ptr ", address])
+    if holds_pointer(writer.checker.program, node.type)
+        add_line!(writer, ["store ", type, " zeroinitializer, ptr ", address])
+    end
+    return value
 end
 
 # The machine keeps a fixed value at its place, so C can keep its address. `free_address!` of a value that is not fixed ends the run.
