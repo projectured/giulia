@@ -16,7 +16,8 @@ function compute_copy(program::Program, slot::Int)
         return ""
     end
     tree = ask_tree(program, slot)
-    if has_keywords(tree)
+    # LLVM can not copy each function that holds the start of a handler, so a function with a `try` has no copies.
+    if has_keywords(tree) || has_try(tree)
         return ""
     end
     limit = COPY_LIMIT

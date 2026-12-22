@@ -160,6 +160,22 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "a new name in one branch, and a closure with it in the other one" begin
+        with_program("function get_size(x::Int)\n    return x\nend") do store, edit
+            use = "function use(sizes::Vector{Int})\n    limit(x) = get_size(x) + 1\n    each(sizes) do x\n        y = get_size(x)\n        return y < limit(x)\n    end\n    return x -> get_size(x)\nend\n"
+            edit("a", "rename", "get_size", "get_width")
+            edit("b", "set"; input = use)
+            merge_branch!(store, "b", "a")
+            @test contains(show(store, "a"), replace(use, "get_size" => "get_width"))
+            # The new name is that of a variable in a closure, so each use of the function has its number.
+            edit("a", "rename", "get_width", "y")
+            merge_branch!(store, "a", "b")
+            shown = show(store, "b")
+            number = match(r"limit\(x\) = y([₀-₉]+)\(x\)", shown)[1]
+            @test contains(shown, replace(use, "get_size" => "y$number")) && show(store, "a") == shown
+        end
+    end
+
     @testset "each part of a thing has its own version" begin
         text = "struct State\n    speed::Int\nend\n\nfunction wrap(state::State)\n    return state.speed\nend\n"
         with_program(text) do store, edit

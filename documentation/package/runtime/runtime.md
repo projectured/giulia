@@ -88,7 +88,7 @@ outcomes:
 | `passed`, `failed` | The test gave `true` or `false`. |
 | `stack_full` | The program calls too deep. Each test has a stack of 8 MB. |
 | `time_over` | The test used more processor time than the request gives. Both servers give each test 1 s. |
-| `stopped` | The program ended its run, such as with `error`, with an index outside of an array, with a call for which no method fits, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The server writes the reason from it, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
+| `stopped` | The program ended its run, such as with a throw that no `catch` takes, with an index outside of an array, with a call for which no method fits, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The reason of a throw is the text of an `ErrorException`, as for `error(text)`, and the print of another value. The server writes the reason from the fault, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
 | `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function. |
 
 The marks lie in memory that the copy shares with the run process, so they are known after each outcome. Each new row of the table of selections

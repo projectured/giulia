@@ -1,0 +1,70 @@
+// The steps of the language plans B, C, A and D, and of the plan of the window, up to the JSON editor of the port.
+digraph plan_map_language {
+  rankdir=TB;
+  graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
+  node  [fontname="Helvetica", fontsize=11, margin="0.10,0.06", shape=box];
+  edge  [fontname="Helvetica", fontsize=9, color="#555555", arrowsize=0.7];
+
+  // done, and on main
+  node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  B1 [label="B · calls and closures\nstep 1, and parts 1 to 5\nof step 2", group=B];
+  C2 [label="C · memory, exceptions\nsteps 1 and 2", group=C];
+  A1 [label="A · values, library\nstep 1, parts 1 to 5 of step 2,\nparts 1 to 4 of step 3", group=A];
+  D1 [label="D · fields by name\nstep 1", group=D];
+
+  // in work on a branch
+  node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  B3 [label="B3 · closures\npart 1 of 5 is done\n(in work)", group=B];
+  B2 [label="B2 · abstract types\npart 6 of 6\n(in work)", group=B];
+  C3 [label="C3 · exceptions\npart 1 of 6 is done\n(in work)", group=C];
+
+  // can start now, and nobody works on it
+  node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  P1 [label="Port 1 · the converter\n(can start now)", group=P];
+  W1 [label="Window 1 · a window\nas a test\n(can start now)", group=W];
+
+  // waits for the steps that its arrows come from
+  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
+  B4 [label="B4 · type parameters", group=B];
+  B5 [label="B5 · exact codes", group=B];
+  C4 [label="C4 · scoped values,\ndictionaries", group=C];
+  C5 [label="C5 · check before\nan update", group=C];
+  A2 [label="A2 · tuples", group=A];
+  A3 [label="A3 · arguments\nwith tuples", group=A];
+  A4 [label="A4 · texts, print", group=A];
+  A5 [label="A5 · library", group=A];
+  D2 [label="D2 · open uses", group=D];
+  D3 [label="D3 · names as values", group=D];
+  D4 [label="D4 · own getproperty", group=D];
+  D5 [label="D5 · lists for rename\nand merge", group=D];
+  W2 [label="Window 2 · addresses,\nnames of C", group=W];
+  W3 [label="Window 3 · the\nmemory of C", group=W];
+  W4 [label="Window 4 · Ref", group=W];
+  P3 [label="Port 3 · the cells", group=P];
+  P4 [label="Port 4 · the JSON editor", group=P];
+
+  // a step -> a step that needs it
+  B1 -> B2 -> B3 -> B4 -> B5;
+  C2 -> C3 -> C4 -> C5;
+  A1 -> A2 -> A3 -> A4 -> A5;
+  D1 -> D2 -> D3 -> D4 -> D5;
+  B2 -> C3;
+  B3 -> C4;
+  B4 -> C4;
+  B4 -> A2;
+  B3 -> A4;
+  C3 -> A5;
+  C4 -> A5;
+  B2 -> D2;
+  C3 -> D2;
+  B5 -> D4;
+  P1 -> P3 -> P4;
+  B4 -> P3;
+  C4 -> P3;
+  A3 -> P3;
+  D4 -> P4;
+  A5 -> P4;
+  W1 -> W2 -> W3 -> W4;
+  B4 -> W4;
+  W4 -> P4 [style=dashed];
+}

@@ -482,7 +482,8 @@ empty array, a broken condition, too much memory, and a missing C function end t
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
 - **Rejected:** a crash by a signal, as in the prototype. It can not be told from a fault of the compiler.
 - **More:** the report of a fault (decision 8) gives the calls that waited when the run ended.
-- **Planned:** each of these reasons becomes an exception, but for full memory (decision 50). Without a `catch`, the run ends as now.
+- **Planned:** each of these reasons becomes an exception, but for full memory (decision 50). Without a `catch`, the run ends as now. `error`
+  is a throw of an `ErrorException` already.
 - **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl), which compares each such case with stock Julia.
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
@@ -694,15 +695,33 @@ with its type and its first value. Only `with` sets it, for the call inside. A n
 
 ## 50. A fault is an exception
 
-**Planned** in the same plan. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
+**Built in part** by part 1 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
+`finally`, `throw`, `rethrow()`, and `error` as a throw. The exceptions of the other faults, a full stack and the list of the calls are planned
+there. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
 full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
 
 - **Why:** an editor must go on when one part of it has a fault.
 - **Why no lines:** decision 8. An expression says the place, and a comment above it changes nothing.
-- **The way is a proposal:** `try` saves a few registers, and `throw` goes back to them. Each function keeps the address of the call before it, so the list needs no search.
+- **The way is a proposal:** `try` saves the frame pointer, the place and the stack pointer in its frame, and `throw` goes back to them, as
+  `llvm.eh.sjlj.setjmp` and `llvm.eh.sjlj.longjmp` do ([machine-code.md](../package/compiler/machine-code.md#exceptions)). How the list of the calls
+  finds the frames is open until part 4 of step 3.
+- **Rejected, a proposal:** a frame pointer in each function, so that the list can follow the frames. It costs programs without a `try` up to 14 %
+  more instructions: Fibonacci 501,497 and 573,139 for one round, BinaryTree 8.07 and 9.04 million.
+- **The types of the exceptions: the owner, 2026-12-20.** The compiler knows `Exception` and `ErrorException`, as it knows `Symbol`, so each
+  program has them and no program can define them.
+- **The reason without a `catch` is a proposal:** the type of the exception gives it: the text of an `ErrorException`, as for `error(text)`,
+  and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first throw.
+- **The declarations of a method are a proposal:** a `catch` and a `finally` make the declarations active that were active at the start of
+  their `try` (decisions 122 and 123). A method that a throw leaves gets no check of what it declares to change, as it gets none of its
+  `provides`, because it gives no result. So a method that changes a kept argument and then throws breaks its `reads_only`, and the run does
+  not see it.
+- **The facts of a method with a `catch` are a proposal:** a throw changes nothing. The steps of a method do not follow a thrown value. The
+  exception that a `catch` gets is a new object or an object of an argument, and it can hold each one of them, because a call can throw only what it
+  reaches. For the rule of a declaration, it is a new value, as the result of a call about which nothing is known (decision 123).
 - **Rejected:** each function tells its caller if it failed, which costs each call one more test. **Rejected:** tables as in C++, with which a throw is slow.
 - **Shown by:** [exception-and-dictionary-costs.jl](../../probe/exception-and-dictionary-costs.jl) for Julia: 5 ns for a `try`, and 3.5 µs for a throw that is 10 calls deep. [exception-costs.c](../../probe/exception-costs.c)
-  for the form of the plan: 1.2 ns and 0.03 µs.
+  for the form of the plan: 1.2 ns and 0.03 µs. [exception-measures.jl](../../probe/exception-measures.jl) for Giulia: 2.6 ns for a `try`,
+  and 21.7 ns for a throw that is 10 calls deep.
 
 ## 51. An update looks at the real values
 

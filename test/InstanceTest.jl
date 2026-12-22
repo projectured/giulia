@@ -566,6 +566,16 @@ end
         stop_instance(instance)
     end
 
+    @testset "a request with a `try` keeps what its variables got before the throw, and its `catch` can give one the exception" begin
+        instance = start_instance(compiled; has_backup = true)
+        evaluate!(instance, "total = 1")
+        evaluate!(instance, "try\n    total = 2\n    error(\"no\")\ncatch exception\nend")
+        @test evaluate!(instance, "total").text == "2"
+        evaluate!(instance, "try\n    error(\"no\")\ncatch total\nend")
+        @test evaluate!(instance, "total").text == "ErrorException(\"no\")"
+        stop_instance(instance)
+    end
+
     @testset "the values of the variables live through the searches for free memory" begin
         # The setting of the tests searches after each 100 values and moves each page that can move.
         instance = start_instance(compiled)
