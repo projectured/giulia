@@ -457,6 +457,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - *With tuples* (2026-12-23), which came to `main` at the same time too. A call selects no method by the types in a tuple that only the run knows. For a call with keywords, only the methods that have a
     keyword count for this rule, and for an `invoke`, a written type such as `Tuple{Any,Int}` selects itself. So the check of this rule reads the slot of the call, which has the keywords and the written
     types. A keyword and a value of an `invoke` can be a tuple, and the code tests its parts. The program `TUPLES_AND_KEYWORDS` of [TupleTest.jl](../../test/TupleTest.jl) has these cases.
+  - *With the small merge* (2026-12-23). The answer of `giulia merge --only` names each definition that the merged one calls. It missed the calls in the body of a method that has a keyword without a
+    default value, because the code of the definition only throws there. Now it reads the body too, and [SmallMergeTest.jl](../../test/SmallMergeTest.jl) has this case, a call with keywords that selects
+    when the program runs, and an `invoke`.
   - *The first numbers* of measures 3 and 4 of section 12, on a machine that did other work too. A loop over 1,000 values of an open type calls a method of a small body; the best of 7 runs:
 
     | Call | ns for each call |

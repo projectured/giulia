@@ -789,7 +789,12 @@ function write_pop!(writer::LlvmWriter, node::Node)
     elements = add_value!(writer, ["load ptr, ptr ", array])
     address = add_value!(writer, ["getelementptr ", type, ", ptr ", elements, ", i64 ", place])
     value = add_value!(writer, ["load ", type, ", ptr ", address])
-    if holds_pointer(writer.checker.program, node.type)
+    program = writer.checker.program
+    places = String[]
+    if !is_pointer_type(program, node.type)
+        add_places!(program, places, node.type, type, "i32 0")
+    end
+    if is_pointer_type(program, node.type) || length(places) > 0
         add_line!(writer, ["store ", type, " zeroinitializer, ptr ", address])
     end
     return value

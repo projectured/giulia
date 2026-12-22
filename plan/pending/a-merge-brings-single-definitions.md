@@ -3,9 +3,9 @@
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
-> ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done too ([section 10](#10-what-step-2-built)). Step 3
-> is the next one. It needs no other plan, and steps 4 and 5 only need the step before them. Step 6 also waits for step 4 of
-> [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+> ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done ([section 10](#10-what-step-2-built)), and so is
+> step 3, the answer and the options ([section 11](#11-what-step-3-built)). Step 4 is the next one. Steps 4 and 5 only need the step before them. Step 6 also
+> waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -174,10 +174,10 @@ giulia merge alice main --only wrap
 ```json
 {"program": 9,
  "only": [{"definition": "wrap(Int)", "result": "from alice"}, {"definition": "scale(Int)", "result": "main has a newer version"}],
- "missing": [{"definition": "clamp_low", "used_by": ["wrap(Int)"]}],
+ "missing": [{"definition": "clamp_low(Int)", "used_by": ["wrap(Int)"]}],
  "with_used": 1,
  "differ": [{"definition": "LIMIT", "used_by": ["wrap(Int)"]}],
- "tests": ["test_wrap_at_zero()"],
+ "source_tests": ["test_wrap_at_zero()"],
  "still_open": 14,
  "changes": [], "errors": []}
 ```
@@ -188,8 +188,8 @@ giulia merge alice main --only wrap
 | `missing` | what a merged definition uses and the target does not have, also a method that the source selects for a call. `--with-used` brings these, and what they use. A field that the struct of the target does not have is here too. `--with-used` does not bring it, because the struct is in both versions, so the agent names the struct with `--only`. |
 | `with_used` | the number of definitions that `--with-used` brings. In the probe it was 393 for one function. |
 | `differ` | what a merged definition uses and both sides have in two versions. It did not change. |
-| `tests` | the tests of the source that reach a merged definition, and that the target does not have |
-| `still_open` | the number of definitions that a full merge would still change |
+| `source_tests` | the tests of the source that reach a merged definition, and that the target does not have. The field `tests` has the results, as after each merge. |
+| `still_open` | the number of definitions that a full merge would still change or ask about |
 
 ### 3.5 A library
 
@@ -285,8 +285,8 @@ stops the plan and asks the owner.
   *Done when* the three rows of the test of section 1 give one function, no conflict, and `x + 3`. Each row of the table of section 3.3 has a test,
   also for a struct, a field, a constant, a group, a condition, a new name and a deletion. A `collect` between any two commands changes no answer. The
   smallest example of section 9.1 is a test, with and without a `collect`.
-- [ ] **Step 3: the answer and the options.** Sections 3.4 and 3.5: `missing`, `with_used`, `differ`, `tests`, `still_open`, `--with-used`,
-  `--replace` and `--known`.
+- [x] **Step 3: the answer and the options.** Done on 2026-12-22 ([section 11](#11-what-step-3-built)). Sections 3.4 and 3.5: `missing`, `with_used`,
+  `differ`, `source_tests`, `still_open`, `--with-used`, `--replace` and `--known`.
   *Done when* the sentence of stage 9 of the roadmap holds inside one store: Bob takes two functions of Alice without the rest of her program, the
   answer names each thing that is missing, a fix of a function of a library goes from a program into the branch of the library without another thing,
   and the next merge of the library into this program has no conflict.
@@ -324,10 +324,10 @@ too.
 | 3 | the part of the conflicts that are no question, in the model with small merges and `collect` | not more than with only full merges |
 | 4 | the definitions that the median definition of part 3 of the probe misses | 5 |
 | 5 | the time of a small merge of one function, against an edit of this function with `set` | 2 times |
-| 6 | the time that `missing`, `with_used`, `differ`, `tests` and `still_open` add to it | 20 ms |
+| 6 | the time that `missing`, `with_used`, `differ`, `source_tests` and `still_open` add to it | 20 ms |
 | 7 | differences in 100,000 random steps of `merges` | 0 |
 
-[Section 9](#9-the-results-of-the-probe) has the results of the measures 1 to 4.
+[Section 9](#9-the-results-of-the-probe) has the results of the measures 1 to 4, and [section 11](#11-what-step-3-built) first numbers for 5 and 6.
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 
@@ -577,3 +577,70 @@ of the server are the larger part of this, and the reads in the holder the rest.
 and push it".
 
 **Not measured in this step:** the time of a small merge and of the sweep. These are the measures 2 and 5 of section 5, and they need a quiet machine.
+
+## 11. What step 3 built
+
+The answer of a small merge names what is missing, and `--with-used`, `--replace` and `--known` work in the server in the language.
+[Decision 149](../../documentation/design/architecture-decisions.md#149-a-small-merge-says-what-it-leaves-out) has the reasons, and
+[program.md](../../documentation/package/compiler/program.md#a-merge-of-single-definitions) the rules of each field and each option.
+
+| Part | Where |
+|---|---|
+| the fields of the answer | [MergeReport.gl](../../server/MergeReport.gl), new |
+| the three options | [MergeAnswer.gl](../../server/MergeAnswer.gl) |
+| the definitions that two programs know and that changed between them | `list_line_changes` of [QueryAnswer.gl](../../server/QueryAnswer.gl) |
+
+**The sentence of stage 9 is a test** in [SmallMergeTest.jl](../../test/SmallMergeTest.jl): two functions come without the rest, the answer names what is missing,
+a fix goes back into the library with `--known`, and the next merge of the library asks nothing.
+
+**What the work showed.** The plan did not say these things. The rules are choices of the assistant:
+
+| | What | Why |
+|---|---|---|
+| 1 | **The planned field `tests` has the name `source_tests`.** | `tests` has the results of the tests in the answer of each merge. |
+| 2 | **`missing` names the method that the source selects.** It names the whole function when no method fits the call, or when the target has another version of the definition with the call. | The source knows the types of its own calls only. |
+| 3 | **`--known` looks at the versions, and not at the history.** It brings each definition of both programs when the source has a version that the start of the merge does not have. | A `collect` makes the history shorter. A choice by the history then gave another program. |
+| 4 | **A small merge that changes nothing writes a program only when the source has a new version of a named definition.** This replaces row 5 of section 10. | Before, a second `--known` could write one more program, and it depended on a `collect`. |
+| 5 | **`--with-used` also brings a used definition that the target deleted.** | The agent asks for what the function needs. |
+| 6 | **`--known` can stand with `--with-used`, but not with `--replace` or `--only`.** | `--replace` drops a change of the target, so the command must name each definition. |
+| 7 | **A result for each named definition,** such as `from alice` or `main has a newer version`. | Section 3.4 has two examples only. |
+| 8 | **The lists have at most 10,000 characters together,** and `left_out` says how many entries are not there. | The same limit as for the other answers. |
+| 9 | **An answer with conflicts has none of the fields.** | Nothing changed, and the agent sends the command again. |
+| 10 | **The server makes the fields before it takes the lock of the store.** | They can need 437 ms, and no other agent can write while a merge has the lock. The owner decided on 2026-12-22 that a fault in an answer must change nothing. |
+| 11 | **The answers of the compiler find the callers of a method such as `length(Color)`.** | `main` got such methods while this step was in work. No text names them, and `a != b` calls the method of `==`. |
+| 12 | **A call in a closure counts for its method, and `length` as a value counts as a use of each method of `length`.** | `main` got closures too. Only the run knows which method a value calls. |
+
+**The proof of this step,** on 2026-12-22, on a machine with much other work:
+
+| Check | Result |
+|---|---|
+| `SmallMergeTest` | 302 checks pass. It uses 1.7 % of the budget of all test files; before this step, it used 1.1 %. |
+| all 44 test files, on the merged code | They pass. The run needed 106.3 % of the budget, and `main` alone 96.6 % in the next run. See below. |
+| `small-merges`, whose model now gives each field and each option | no difference in 60 rounds, and in 60 rounds after the rows 10 to 12, with methods of `length` |
+| 32 faults, one after the other in the server | `SmallMergeTest` finds each one that is still possible. |
+
+The faults were worth their time. Some changed no answer, because the code around them was not needed, and this code is gone. Others showed cases without a test, and the
+tests have them now. The comparison found that the first form of `--known` depended on a `collect` (row 3).
+
+**The budget of all test files.** The count of a file is not the same in each run: `WholeTextTest` needed 1.6 % in the run with 106.3 %, and 1.2 % in five later runs
+of the same commit. `NewServerTest` changes too, because it sends a kill again until it hits a write three times. The cause for the other files is not known. The
+two parts of `SmallMergeTest` with the largest cost are cheaper now: `NewServerTest` has the four refusals of the server in Julia, and the test of a
+long answer has 60 functions in place of 300.
+
+**The measures 5 and 6,** in a program of 10,000 functions. These are first numbers: each is the median of 4 runs, on a machine with a load of 11 to 15, and
+step 5 measures them again on a quiet one. A definition is open when a full merge would still change it. The callers count also through others. The two
+kinds of times come from two runs:
+
+| A small merge of | Open | The small merge | An edit of this function with `set` | The part of the fields |
+|---|---|---|---|---|
+| a function without callers | 140 | 87 ms | 116 ms | 4 ms |
+| a function with 612 callers | 140 | 106 ms | 156 ms | 25 ms |
+| the function with 9,997 callers | 140 | 279 ms | 398 ms | 84 ms |
+| a function without callers | 1,400 | 103 ms | 122 ms | 36 ms |
+| a function with 612 callers | 1,400 | 158 ms | 175 ms | 101 ms |
+| the function with 9,997 callers | 1,400 | 633 ms | 417 ms | 437 ms |
+| `--known`, with 1,000 changed definitions | 1,400 | 1,116 ms | | 523 ms |
+
+- **Measure 5 holds.** The worst case is 1.5 times the edit, and the limit is 2 times.
+- **Measure 6 holds only for a function with few callers, and with less than about 800 open definitions.** It has two causes. `still_open` needs 17 to
+  25 µs for each open definition. `source_tests` goes from the merged definition to all its callers, until it finds each test that the target does not have.
