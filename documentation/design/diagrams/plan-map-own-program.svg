@@ -41,10 +41,10 @@
 <!-- H4 -->
 <g id="node6" class="node">
 <title>H4</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M626.03,-405.42C626.03,-405.42 525.38,-405.42 525.38,-405.42 519.38,-405.42 513.38,-399.42 513.38,-393.42 513.38,-393.42 513.38,-368.28 513.38,-368.28 513.38,-362.28 519.38,-356.28 525.38,-356.28 525.38,-356.28 626.03,-356.28 626.03,-356.28 632.03,-356.28 638.03,-362.28 638.03,-368.28 638.03,-368.28 638.03,-393.42 638.03,-393.42 638.03,-399.42 632.03,-405.42 626.03,-405.42"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M626.03,-405.42C626.03,-405.42 525.38,-405.42 525.38,-405.42 519.38,-405.42 513.38,-399.42 513.38,-393.42 513.38,-393.42 513.38,-368.28 513.38,-368.28 513.38,-362.28 519.38,-356.28 525.38,-356.28 525.38,-356.28 626.03,-356.28 626.03,-356.28 632.03,-356.28 638.03,-362.28 638.03,-368.28 638.03,-368.28 638.03,-393.42 638.03,-393.42 638.03,-399.42 632.03,-405.42 626.03,-405.42"/>
 <text xml:space="preserve" text-anchor="middle" x="575.7" y="-390.65" font-family="Helvetica,sans-Serif" font-size="11.00">Holder 4 · the reads</text>
 <text xml:space="preserve" text-anchor="middle" x="575.7" y="-377.15" font-family="Helvetica,sans-Serif" font-size="11.00">in the holder</text>
-<text xml:space="preserve" text-anchor="middle" x="575.7" y="-363.65" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="575.7" y="-363.65" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- H3&#45;&gt;H4 -->
 <g id="edge4" class="edge">
