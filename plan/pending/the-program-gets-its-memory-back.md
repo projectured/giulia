@@ -14,7 +14,7 @@
 > **Step 3, the exceptions, starts on 2026-12-20,** as the owner said. [Section 17](#17-the-design-of-step-3) has its design, its parts and three open questions.
 > Part 1, `try`, `catch`, `finally`, `throw` and `rethrow()`, is done on 2026-12-20. Measures 5 and 6 hold.
 >
-> **The design of step 4, the scoped values and the dictionaries, is written on 2026-12-22,** in [section 18](#18-the-design-of-step-4), with the weak references as its part 1.
+> **The design of step 4, the scoped values and the dictionaries, is written and approved by the owner on 2026-12-22,** in [section 18](#18-the-design-of-step-4), with the weak references as its part 1.
 
 ## 1. The goal
 
@@ -999,7 +999,7 @@ Written on 2026-12-22, before the code. It follows sections 6, 8 and 9. **The ow
 | 1 | A loop can remove entries from its dictionary or set. After a new key, the next step of the loop throws an exception. | "yes, removes are allowed, a new key throws an exception" |
 | 2 | A struct with its own `==` and without its own `hash` can not be a key. | "yes, a struct with its own == needs its own hash" |
 
-All other points are proposals of the assistant.
+All other points are proposals of the assistant, which the owner approved with the design on the same day.
 
 **The weak references are a part of this step.** Step 2 left them and `@noinline` for later, and no step had them. What they waited for is on `main`, and the cells of the editor need them for the list of
 their readers. So they are part 1, and they wait for nothing.
