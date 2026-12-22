@@ -501,9 +501,9 @@ end
 Run a command under the counter, and return what it wrote and the numbers that the counter wrote at its end. An exact run gives the command fixed
 addresses: with random addresses, a call that selects its method when the program runs costs more in about one run of five.
 """
-function count_command(command::Cmd)
+function count_command(command::Cmd; has_fixed_addresses = IS_EXACT)
     path = tempname()
-    options = IS_EXACT ? ["--fixed-addresses"] : String[]
+    options = has_fixed_addresses ? ["--fixed-addresses"] : String[]
     output = read(`$COUNTER_PATH $options $path $command`, String)
     words = split(last(readlines(path)))
     rm(path)
@@ -649,10 +649,10 @@ struct ProgramRuns
 end
 
 "Run a command of a count of rounds `run_count` times under the counter."
-function count_program_runs(make_command, rounds, run_count)
+function count_program_runs(make_command, rounds, run_count; options...)
     outputs, counts = String[], Dict{String,Int}[]
     for _ in 1:run_count
-        output, numbers = count_command(make_command(rounds))
+        output, numbers = count_command(make_command(rounds); options...)
         push!(outputs, output)
         push!(counts, numbers)
     end
@@ -663,14 +663,29 @@ end
 "The cost of a round: that of a run with 2R rounds, less that of a run with R rounds, divided by R (P5 of the plan)."
 compute_round_cost(single, double, field, rounds) = (getfield(double, field) - getfield(single, field)) / rounds
 
+"""
+The time in ms of the longest search for free memory in a run of an executable, from the report that it writes at its end: the median of 3 runs,
+because the other work of the machine can make one search longer. A run without a search gives 0.
+"""
+function measure_longest_search(command::Cmd)
+    times = map(1:3) do _
+        path = tempname()
+        read(addenv(command, "GIULIA_SEARCH_REPORT" => path))
+        report = match(r"^searches (\d+) longest_ns (\d+)\n$", read(path, String))
+        rm(path)
+        return parse(Int, report[2]) / 1e6
+    end
+    return round(median(times); digits = 2)
+end
+
 "A memory below 1,024 kB counts as 1,024 kB in a comparison of the two systems, so a work without values gives the ratio 1."
 compute_memory_ratio(giulia, julia) = round(max(giulia, 1024) / max(julia, 1024); digits = 3)
 
 """
 The programs of the measure (section 6 of the plan). The cost of a round in instructions and in processor time, and the memory of the work: the
 largest memory of a run with R rounds, less that of a run with no round. An exact run measures Giulia with one run at each count. A run of the
-times measures both systems with 5 runs at each count, compares the two, and checks with one run at 4R that a round of Giulia does the same work
-at each count.
+times measures both systems with 5 runs at each count, compares the two, and measures the longest search for free memory of a run with R rounds.
+It also checks that a round of Giulia does the same work at each count, with one run at R, 2R and 4R with fixed addresses.
 """
 function measure_programs()
     folder = mktempdir()
@@ -689,13 +704,15 @@ function measure_programs()
             push!(results, MeasureResult("$name: instructions of a round in Giulia", giulia_instructions))
             push!(results, MeasureResult("$name: memory of the work in Giulia", giulia_memory))
             IS_EXACT && continue
-            quadruple = count_program_runs(make_command, 4rounds, 1)
-            later_cost = compute_round_cost(giulia[3], quadruple, :instructions, 2rounds)
+            push!(results, MeasureResult("$name: longest search for free memory", measure_longest_search(make_command(rounds))))
+            single, double, quadruple = [count_program_runs(make_command, count, 1; has_fixed_addresses = true) for count in (rounds, 2rounds, 4rounds)]
+            first_cost = compute_round_cost(single, double, :instructions, rounds)
+            later_cost = compute_round_cost(double, quadruple, :instructions, 2rounds)
             # A round of the compiler makes about 300 MB of values in R = 3 rounds, so one search for free memory more or less in a run moves
             # the cost of its round by about 1.3 %.
             rule_step = MeasureStep(program.is_compiler ? 2 : 0.5, 0)
-            is_within_step(rule_step, giulia_instructions, later_cost) ||
-                push!(CHECK_FAILURES, "$name: a round of Giulia has $(format_value(giulia_instructions)) instructions from R to 2R and " *
+            is_within_step(rule_step, first_cost, later_cost) ||
+                push!(CHECK_FAILURES, "$name: a round of Giulia has $(format_value(first_cost)) instructions from R to 2R and " *
                                       "$(format_value(later_cost)) from 2R to 4R")
             julia = [count_program_runs(count -> make_julia_command([(program, count)]), count, run_count) for count in (0, rounds, 2rounds)]
             first.(getfield.(julia, :outputs)) == first.(getfield.(giulia, :outputs)) ||

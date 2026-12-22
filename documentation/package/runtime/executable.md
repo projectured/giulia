@@ -84,6 +84,9 @@ the largest size that the system gives. The other half is for the stack, the C l
 | a crash in a C library | the signal, such as `SIGSEGV`; the process has no control after it |
 | a fault of the run process itself, such as a file that it can not read | 100, with one line such as `cannot read the program of this executable` |
 
+With the variable `GIULIA_SEARCH_REPORT`, each end but a crash also adds a line about the searches for free memory to a file
+([memory.md](memory.md#the-report-about-the-searches)).
+
 Each end with the exit code 1 has a second line that names the program, such as `count-words: made from program 12 of main`. So the output that a person
 sends names the source. An agent can write a test that calls the start function with the same arguments, and then use `giulia explain`.
 

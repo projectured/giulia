@@ -111,6 +111,7 @@ the highest minor version of the C library 2 that `giulia` needs	count	exact	35	
 Fibonacci: the size of its file	bytes	exact		1 %	153_825	
 Fibonacci: instructions of a round in Giulia	instructions	exact		0.5 %	501_497	
 Fibonacci: memory of the work in Giulia	kB	exact		2 % 2_048	0	
+Fibonacci: longest search for free memory	ms	time		10 %		
 Fibonacci: processor time of a round in Giulia	µs	time		10 %		
 Fibonacci: instructions of a round in Julia	instructions	time		10 %		
 Fibonacci: processor time of a round in Julia	µs	time		10 %		
@@ -120,6 +121,7 @@ Fibonacci: memory of the work, Giulia against Julia	ratio	time	1	10 %
 BinaryTree: the size of its file	bytes	exact		1 %	154_721	
 BinaryTree: instructions of a round in Giulia	instructions	exact		0.5 %	8_066_283	
 BinaryTree: memory of the work in Giulia	kB	exact		2 % 2_048	268_400	
+BinaryTree: longest search for free memory	ms	time		10 %		
 BinaryTree: processor time of a round in Giulia	µs	time		10 %		
 BinaryTree: instructions of a round in Julia	instructions	time		10 %		
 BinaryTree: processor time of a round in Julia	µs	time		10 %		
@@ -129,6 +131,7 @@ BinaryTree: memory of the work, Giulia against Julia	ratio	time	1	10 %		open sin
 Quicksort: the size of its file	bytes	exact		1 %	156_705	
 Quicksort: instructions of a round in Giulia	instructions	exact		0.5 %	1_584_317	
 Quicksort: memory of the work in Giulia	kB	exact		2 % 2_048	0	
+Quicksort: longest search for free memory	ms	time		10 %		
 Quicksort: processor time of a round in Giulia	µs	time		10 %		
 Quicksort: instructions of a round in Julia	instructions	time		10 %		
 Quicksort: processor time of a round in Julia	µs	time		10 %		
@@ -138,6 +141,7 @@ Quicksort: memory of the work, Giulia against Julia	ratio	time	1	10 %
 Mandelbrot: the size of its file	bytes	exact		1 %	154_337	
 Mandelbrot: instructions of a round in Giulia	instructions	exact		0.5 %	1_830_035	
 Mandelbrot: memory of the work in Giulia	kB	exact		2 % 2_048	0	
+Mandelbrot: longest search for free memory	ms	time		10 %		
 Mandelbrot: processor time of a round in Giulia	µs	time		10 %		
 Mandelbrot: instructions of a round in Julia	instructions	time		10 %		
 Mandelbrot: processor time of a round in Julia	µs	time		10 %		
@@ -147,6 +151,7 @@ Mandelbrot: memory of the work, Giulia against Julia	ratio	time	1	10 %
 Bodies: the size of its file	bytes	exact		1 %	156_897	
 Bodies: instructions of a round in Giulia	instructions	exact		0.5 %	388_769	
 Bodies: memory of the work in Giulia	kB	exact		2 % 2_048	21_452	
+Bodies: longest search for free memory	ms	time		10 %		
 Bodies: processor time of a round in Giulia	µs	time		10 %		
 Bodies: instructions of a round in Julia	instructions	time		10 %		
 Bodies: processor time of a round in Julia	µs	time		10 %		
@@ -156,6 +161,7 @@ Bodies: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2
 Fannkuch: the size of its file	bytes	exact		1 %	156_321	
 Fannkuch: instructions of a round in Giulia	instructions	exact		0.5 %	2_190_683	
 Fannkuch: memory of the work in Giulia	kB	exact		2 % 2_048	3_072	
+Fannkuch: longest search for free memory	ms	time		10 %		
 Fannkuch: processor time of a round in Giulia	µs	time		10 %		
 Fannkuch: instructions of a round in Julia	instructions	time		10 %		
 Fannkuch: processor time of a round in Julia	µs	time		10 %		
@@ -165,6 +171,7 @@ Fannkuch: memory of the work, Giulia against Julia	ratio	time	1	10 %
 MatrixProduct: the size of its file	bytes	exact		1 %	155_937	
 MatrixProduct: instructions of a round in Giulia	instructions	exact		0.5 %	939_532	
 MatrixProduct: memory of the work in Giulia	kB	exact		2 % 2_048	0	
+MatrixProduct: longest search for free memory	ms	time		10 %		
 MatrixProduct: processor time of a round in Giulia	µs	time		10 %		
 MatrixProduct: instructions of a round in Julia	instructions	time		10 %		
 MatrixProduct: processor time of a round in Julia	µs	time		10 %		
@@ -174,6 +181,7 @@ MatrixProduct: memory of the work, Giulia against Julia	ratio	time	1	10 %
 GrownArray: the size of its file	bytes	exact		1 %	156_385	
 GrownArray: instructions of a round in Giulia	instructions	exact		0.5 %	1_488_274	
 GrownArray: memory of the work in Giulia	kB	exact		2 % 2_048	267_008	
+GrownArray: longest search for free memory	ms	time		10 %		
 GrownArray: processor time of a round in Giulia	µs	time		10 %		
 GrownArray: instructions of a round in Julia	instructions	time		10 %		
 GrownArray: processor time of a round in Julia	µs	time		10 %		
@@ -183,6 +191,7 @@ GrownArray: memory of the work, Giulia against Julia	ratio	time	1	10 %		open sin
 TextWork: the size of its file	bytes	exact		1 %	155_169	
 TextWork: instructions of a round in Giulia	instructions	exact		0.5 %	638_274	
 TextWork: memory of the work in Giulia	kB	exact		2 % 2_048	266_496	
+TextWork: longest search for free memory	ms	time		10 %		
 TextWork: processor time of a round in Giulia	µs	time		10 %		
 TextWork: instructions of a round in Julia	instructions	time		10 %		
 TextWork: processor time of a round in Julia	µs	time		10 %		
@@ -192,6 +201,7 @@ TextWork: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since
 Shapes: the size of its file	bytes	exact		1 %	161_313	
 Shapes: instructions of a round in Giulia	instructions	exact		0.5 %	116_458	
 Shapes: memory of the work in Giulia	kB	exact		2 % 2_048	266_496	
+Shapes: longest search for free memory	ms	time		10 %		
 Shapes: processor time of a round in Giulia	µs	time		10 %		
 Shapes: instructions of a round in Julia	instructions	time		10 %		
 Shapes: processor time of a round in Julia	µs	time		10 %		
@@ -201,6 +211,7 @@ Shapes: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2
 CompilerRounds: the size of its file	bytes	exact		1 %	899_041	
 CompilerRounds: instructions of a round in Giulia	instructions	exact		0.5 %	5_239_290_218	
 CompilerRounds: memory of the work in Giulia	kB	exact		2 % 2_048	311_900	
+CompilerRounds: longest search for free memory	ms	time		10 %		
 CompilerRounds: processor time of a round in Giulia	µs	time		10 %		
 CompilerRounds: instructions of a round in Julia	instructions	time		10 %		
 CompilerRounds: processor time of a round in Julia	µs	time		10 %		

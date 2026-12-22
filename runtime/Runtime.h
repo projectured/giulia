@@ -193,6 +193,7 @@ void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
+void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
 void start_run(Program *program, const char *stack_end);
 void keep_region(void);
