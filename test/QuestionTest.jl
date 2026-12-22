@@ -1020,11 +1020,11 @@ end
     # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
     @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
     @test counts.changes >= 10 && counts.effects >= 30 && counts.unknown >= 30 && counts.functions >= counts.unknown + 500
-    @test counts.declared_yes >= 3 && counts.declared_no >= 3
+    @test counts.declared_yes >= 8 && counts.declared_no >= 5
     # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
-    @test counts.field_changes >= 10 && counts.declared_reads >= 3 && counts.declared_writes >= 3
+    @test counts.field_changes >= 10 && counts.declared_reads >= 5 && counts.declared_writes >= 5
     # The fact "ends" has a yes, an unknown, and a yes that comes from the measures of a cycle of calls or from the measure of a loop.
-    @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 5 && counts.loop_ends >= 10
+    @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 20 && counts.loop_ends >= 10
 end
 
 "The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."

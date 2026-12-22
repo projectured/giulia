@@ -183,7 +183,8 @@ function make_ring_definition(random)
         unique!(places)
     end
     writes = chance < 0.15 ? " declares(reads_only)\n" : chance < 0.4 ? " declares(writes, $(join(places, ", ")))\n" : ""
-    selection = rand(random) < 0.25 ? " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n" : ""
+    # A declaration of an effect or of the writes counts only when the compiler can not say it, which is after such a call.
+    selection = rand(random) < (isempty(declaration * writes) ? 0.25 : 0.6) ? " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n" : ""
     value = isempty(callees) ? "count" : join(("$callee(values, tally, count - 1)" for callee in callees), " + ")
     name = "r$(rand(random, 1:RING_SIZE))"
     # A loop that changes its array comes only when the function has the write of `values` too, so each declaration stays right or wrong.

@@ -1414,9 +1414,8 @@ Without a measure, a `while` is unknown. A `for` over a range with a `break` end
   method has a slot of its own, `count_named(Int; step::Int)`, and no thing of the store has this slot. Now the reader of a slot goes to the method whose text has the
   code (`find_code_thing` in [ShownText.gl](../../compiler/ShownText.gl)), and a reason names the method. An executable had no reason for such a fault, and has one
   now. **A limit:** the call shows all arguments in the order of the body, `count_named(3, 0)`, and the server in Julia shows none of them.
-- **A changed check:** the small round of `QuestionTest` has the start number 1. Its lower limits for the rare events are 3 in place of 5 or 8, because the random
-  programs have loops with measures now, and 5 in place of 20 for a method that ends by the measure of a cycle. With 10 for this last count, no start number from
-  1 to 70 reached all limits.
-  The random texts of `BinderTest` and `WholeTextTest` can have a loop with a measure, so these rounds have other start numbers too, and keep their limits. The
-  round of `BinderTest` has 1,300 edits in place of 1,800, because it reaches each limit with them.
+- **A changed check:** a function of the random programs with a declaration of an effect or of the writes has a call that selects its method in the run
+  more often, 60 % in place of 25 %. Such a declaration counts only behind such a call, so the small round of `QuestionTest` reaches its limits with
+  more start numbers. The round now has the start number 1. The random texts of `BinderTest` and `WholeTextTest` can have a loop with a measure, so these rounds
+  have other start numbers too, and keep their limits. The round of `BinderTest` has 1,300 edits in place of 1,800, because it reaches each limit with them.
 - **The seed** is new: 2,316 functions and 1,824,827 bytes of code. A second round of its build gives the same bytes.
