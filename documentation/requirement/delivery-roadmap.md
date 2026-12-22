@@ -4,7 +4,7 @@
 
 This document says what Giulia does today, what is in work, and what comes next. It is written from the plans in
 [plan/done/](../../plan/done/) and [plan/pending/](../../plan/pending/). A plan holds the steps, the measures and the reasons, and each line here
-names its plan.
+names its plan. [The map of the plans](plan-map.md) shows in pictures which step needs which other one.
 
 ## Built
 
@@ -86,7 +86,7 @@ These plans have the approval of the owner, and only their probe or no step is d
 | --- | --- | --- |
 | A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
-| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | step 1 of 12 in work, on a branch |
+| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | 3 steps of 12. Step 4 is in work, on a branch. |
 | Two stores copy the versions of a program directly: a name of a version that is equal in each store, an identifier of a store in the small number of a thing, and a copy that only adds | [a-store-copies-the-versions-of-another-store.md](../../plan/pending/a-store-copies-the-versions-of-another-store.md) | no step. Steps 2 to 6 wait for step 6 of the plan of the compiler. |
 | A live program keeps its data when its structs change: the system copies each field that stayed, the agent writes an expression for the rest, and a program that a person starts is an instance | [a-live-program-takes-a-changed-struct.md](../../plan/pending/a-live-program-takes-a-changed-struct.md) | no step. Step 1 is a probe and waits for nothing. Steps 2 to 7 wait for steps of the plans of the calls, the memory and the tasks. |
 | A table of the measures, programs that stock Julia runs too, a guard before each land and a guard of each day, and rounds until the system is as good as Julia | [the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) | step 1 of 7 in work, the probe |

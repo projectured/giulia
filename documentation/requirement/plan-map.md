@@ -1,0 +1,128 @@
+# The map of the plans
+
+> **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
+
+This document shows which step of a plan needs which other step, which steps are in work, and which steps can start now. It has the state of
+2026-12-22, 09:45. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+
+The 16 open plans in [plan/pending/](../../plan/pending/) have 106 steps: 31 are done and on `main`, and 75 are open. The port of the editor is a
+plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
+
+## What can start now
+
+Nobody works on these three steps, and they wait for no other step:
+
+| Step | Plan |
+| --- | --- |
+| the probe of the update: the time and the memory of the conversion of old values, and 50 real changes of structs | [a live program takes a changed struct](../../plan/pending/a-live-program-takes-a-changed-struct.md), step 1 |
+| the probe of the copy: the name of a version, and two stores that merge the same two versions | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md), step 1 |
+| the converter, which puts the Julia program of the editor into a store | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
+
+Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
+
+## How to read the pictures
+
+An arrow goes from a step to a step that needs it. A dashed arrow is an order that the owner or a plan chose, and not a need.
+
+| Box | The step |
+| --- | --- |
+| green | is done, and on `main` |
+| light green with a dashed line | is done only on a branch |
+| blue, "in work" | is in work on a branch |
+| yellow, "can start now" | waits for nothing, and nobody works on it |
+| pink, "waits for the owner" | waits for a decision of the owner |
+| gray | waits for the steps that its arrows come from |
+| white with a dashed line, "no plan yet" | is a stage of the roadmap without a plan |
+| white with gray text | is in another picture |
+
+## All plans and stages
+
+![The plans and the stages of the roadmap, with what each one needs](../design/diagrams/plan-map.svg)
+
+The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-stages).
+
+## The language, up to the JSON editor
+
+![The steps of the language plans up to the JSON editor](../design/diagrams/plan-map-language.svg)
+
+| Name | Plan |
+| --- | --- |
+| B | [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| C | [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md) |
+| A | [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| D | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md) |
+| Port | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md). Its step 2 is the language plans themselves, so it has no box. |
+
+## After the JSON editor
+
+![The proofs, the macros, the executables and the rest of the port](../design/diagrams/plan-map-after-json.svg)
+
+The owner put the proofs of the language plans and the macros after the JSON editor
+([the order of the language plans](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans)).
+
+| Name | Plan |
+| --- | --- |
+| Macros | [the macros are a program of their own](../../plan/pending/the-macros-are-a-program-of-their-own.md) |
+| Executables | [a program becomes an executable](../../plan/pending/a-program-becomes-an-executable.md) |
+
+## A live program
+
+![The tasks, the update of a live program, and stages 5 and 6 of the roadmap](../design/diagrams/plan-map-live-program.svg)
+
+| Name | Plan |
+| --- | --- |
+| E | [a program has tasks, files and processes](../../plan/pending/a-program-has-tasks-files-and-processes.md) |
+| Update | [a live program takes a changed struct](../../plan/pending/a-live-program-takes-a-changed-struct.md) |
+
+## The system becomes its own program
+
+![The compiler, the holder, the system without Julia, the tools, and stage 3 of the roadmap](../design/diagrams/plan-map-own-program.svg)
+
+| Name | Plan |
+| --- | --- |
+| Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). One point of its step 6 is open: the documents make the server in the language the one that agents use. The plan proposes that this point waits for the decision of the owner about the limits that do not hold. |
+| Holder | [a holder keeps the program of a branch](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
+| No Julia | [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) |
+| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md) |
+
+## Two stores
+
+![The copy between two stores, and stages 8 to 10 of the roadmap](../design/diagrams/plan-map-two-stores.svg)
+
+| Name | Plan |
+| --- | --- |
+| Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
+
+## Facts, measures and tests
+
+![The facts of a method, the measures, and the short tests](../design/diagrams/plan-map-quality.svg)
+
+These plans are outside of the roadmap.
+
+| Name | Plan |
+| --- | --- |
+| Facts | [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) |
+| Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
+| Short tests | [the tests stay short, and GitHub does the heavy work](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) |
+
+## The work on branches
+
+Each branch has a worktree of its own on the computer of the owner, and none of them is on GitHub. The plan files of the branches have more than
+those of `main`.
+
+| Branch | Step | State |
+| --- | --- | --- |
+| `open-types-proof` | B2, part 6 | The random programs of the language have open types. The programs with tests, the rows of the real server and the limits are open. |
+| `closures` | B3 | The design is on `main`. The branch holds the work of `exceptions`, on which part 1 builds. |
+| `exceptions` | C3 | Part 1 is done: `try`, `catch`, `finally` and `throw`. Part 2, in which each fault of Julia throws its exception, is next. |
+| `facts` | Facts 4 | Parts 1 to 3 of 4 are done. Two questions wait for the owner. |
+| `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits slower. |
+| `measures` | Measures 5 | Steps 1 to 4 are done. The branch lands after the correction of `facts-cost` and a new run of the measures, as the owner decided. |
+| `short-tests` | Short tests 2 | Step 1 and seven parts of step 2 are done. |
+| `agent-tasks` | Tools 7, part 4 | The tasks for the comparison with agents. |
+
+## How to change the map
+
+Each picture is a file of Graphviz in [design/diagrams/](../design/diagrams/), whose name starts with `plan-map`. Each step is one line there, in
+the block of its state. When the state of a step changes, move its line into another block, and make the pictures again with
+`sh documentation/design/diagrams/build.sh`. Then change the time at the start of this document.
