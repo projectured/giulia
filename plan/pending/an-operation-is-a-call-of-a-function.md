@@ -446,11 +446,12 @@ the backends of an editor in the methods of a function.
 
 ### What step 2 gave
 
-**A program writes methods of 22 functions of the language, of 16 operators and of the types of numbers for its structs,** as in Julia. [language.md](../../documentation/package/compiler/language.md#the-own-methods-of-an-operation) has the
+**A program writes methods of brackets, of 16 operators, of 12 functions of the language and of its types of plain values for its structs,** as in Julia. [language.md](../../documentation/package/compiler/language.md#the-own-methods-of-an-operation) has the
 list, the rules and the messages, and [decision 143](../../documentation/design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs) the design.
 
-**A program without such a method has the machine code of before.** The compiler of `main` and that of the branch compiled the same 302 programs: the compiler itself, the program of the language tests, and 300 random
-programs. The texts for LLVM of all 18,793 functions are equal.
+**A program without such a method has the machine code of before.** The compiler of `main` and that of the branch compiled the same 302 programs with 18,793 functions: the compiler itself, the program of the language tests, and 300 random
+programs. The texts for LLVM of 300 programs are equal. In the other two, a function that only a default value calls has no number in the code any more, so each later number is one lower. This is the
+correction of a fault of `main`, below. Without the numbers, the code of these two is equal too.
 
 **The cost of an edit,** from the server in the language, in a program with 401 functions, where 100 functions compare two colors and 100 tests reach them:
 
@@ -463,7 +464,7 @@ programs. The texts for LLVM of all 18,793 functions are equal.
 
 Section 10 expected 1 function for the first edit. The server compiles a function only when a test needs it.
 
-**The proof against stock Julia.** The random programs have up to eight own operations each. In 42 rounds of `language`, about 5,000 calls gave the result of stock Julia. The other 17 kinds of random comparisons have own
+**The proof against stock Julia.** The random programs have up to eight own operations each. In the last 46 rounds of `language`, all 5,520 calls gave the result of stock Julia. The other kinds of random comparisons have own
 operations in their programs too, where the kind makes programs, and none of them found a difference at the end.
 
 **What the assistant decided in the work.** These are proposals, and the owner can change each one:
@@ -471,15 +472,20 @@ operations in their programs too, where the kind makes programs, and none of the
 1. *The function of the language is a thing that no program has.* Its number is its name. So a method of `length` can belong to it, and an edit of the function itself stops with an error.
 2. *The name alone means its own methods.* `giulia show main length` shows the one own method, or the answer lists all and asks for the types.
 3. *The fallbacks are trees of the language,* in made slots such as `language !=(Color, Color)`. So the first own `==` compiles the callers of `!=` again without a rule of its own.
-4. *Only brackets call `getindex` and `setindex!`.* A call by the name is refused, because one meaning has one form. The editor has no such call.
+4. *Only brackets call `getindex` and `setindex!`.* A call by the name is refused, because one meaning has one form. The editor has one such call, `setindex!(get_document(x), get_document(value), key)` in `ReferencedDocument.jl`, and
+   the converter can write it with brackets.
 5. *`isless` of two numbers of one type, two characters and two `Bool`* came with this step, because an own `isless` of a struct compares its fields with it.
 6. *An operator with a written negative exponent,* `color ^ -1`, is refused. Julia calls `inv` there, and Giulia has no `inv`.
 7. *In git,* the line of an own method in the file `numbers` starts with the name of the function: `==(12, 12) v5t8q1x4zn`.
 8. *`uses` and the callers of an own method* come from the answers of the checker, because the text `a + b` names no method. They go through the made slots, so `uses` of `==(Color, Color)` finds `a != b`.
 9. *A small merge* of an own method, `giulia merge alice main --only '==(Color, Color)'`, brings its group and not the function, which each program has.
 
-**Faults that the work found, and that are corrected:** the reader took `2true` for two values, where Julia reads a product. `[1] == 1` gave an error about `length` in the first version of the step, and the random programs did not find it. They
-now compare an array with values of other types too.
+**Faults of `main` that the work found, and that are corrected:**
+
+- The reader took `2true` for two values, where Julia reads a product.
+- A default value that calls a function, such as `f(x::Int = large(2))`, gave code that LLVM refused, when another function with a copy of its body called `large` too.
+- The server in Julia did not name a function that calls itself as one of its callers.
+- `giulia explain` stopped with an error when the way to the difference goes through a function that the compiler makes, such as that of a default value.
 
 **What stays out until a later step:** an operation with a value of an open type (step 5), two kinds of numbers (step 4), `hasmethod(length, …)`, which needs a function as a value, and `NAME[]` with a constant.
 

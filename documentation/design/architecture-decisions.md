@@ -2772,7 +2772,7 @@ plan with it. The other points are proposals of the assistant in the work on the
 - **The callers** of an own method come from the answers of the checker, also through made slots, because a content has only the operator `+`. For the same reason, `uses` of
   `==(Color, Color)` finds `a != b`.
 - **Rejected:** a method with an argument `Any`, as in Julia. One edit could then change what `values[1]` means in the whole program. **Rejected:** a call `getindex(values, 1)` by its
-  name. One form for one meaning keeps the text of a program equal to its tree, and the editor has no such call. **Rejected:** `Base.:==` without parentheses, which Julia does not read.
+  name. One form for one meaning keeps the text of a program equal to its tree, and the editor has only one such call. **Rejected:** `Base.:==` without parentheses, which Julia does not read.
 - **Cost:** an operation whose values have an open type stays an error until step 5 of the plan, also when the struct has an own method for it. `a ^ -1` is an error for a struct, because Julia calls `inv` there.
 - **Shown by:** the functions `run_own_operators`, `run_equal_fallbacks` and `run_order_fallbacks` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the results of stock Julia; the random programs of
   [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) and [RandomOperation.jl](../../test/RandomOperation.jl); the tests of the rules in [CheckerTest.jl](../../test/CheckerTest.jl) and
