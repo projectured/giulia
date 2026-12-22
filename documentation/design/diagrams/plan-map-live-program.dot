@@ -1,4 +1,4 @@
-// The steps of plan E and of the update of a live program, and stages 5 and 6 of the roadmap.
+// The steps of plan E, of the update and of the copy of a live program, and stage 6 of the roadmap.
 digraph plan_map_live_program {
   rankdir=TB;
   graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
@@ -9,9 +9,10 @@ digraph plan_map_live_program {
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
   E1 [label="E · tasks and files\nstep 1, and part 1 of step 2", group=E];
 
-  // can start now, and nobody works on it
-  node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  L1 [label="Update 1 · the probe\n(can start now)", group=L];
+  // in work on a branch
+  node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  L1 [label="Update 1 · the probe\n(in work)", group=L];
+  V1 [label="Live copy 1 · the probe\n(in work)", group=V];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
@@ -26,11 +27,12 @@ digraph plan_map_live_program {
   L5 [label="Update 5 · the expressions", group=L];
   L6 [label="Update 6 · tasks and C", group=L];
   L7 [label="Update 7 · proof", group=L];
+  V2 [label="Live copy 2 · an instance\nof an agent", group=V];
+  V3 [label="Live copy 3 · the change\nof places", group=V];
+  V4 [label="Live copy 4 · tasks and\nthe outside", group=V];
+  V5 [label="Live copy 5 · a program\nof a person", group=V];
+  V6 [label="Live copy 6 · proof", group=V];
   S6 [label="Stage 6 · the editor from within", group=L];
-
-  // a stage of the roadmap without a plan
-  node [style="rounded,filled,dashed", fillcolor="#ffffff", color="#777777"];
-  S5 [label="Stage 5 · the copy of a live program\n(no plan yet)", group=L];
 
   // a step that another picture shows
   node [style="filled", fillcolor="#ffffff", color="#bbbbbb", fontcolor="#666666"];
@@ -44,7 +46,12 @@ digraph plan_map_live_program {
 
   // a step -> a step that needs it
   E1 -> E2 -> E3 -> E4 -> E5 -> E6;
-  L1 -> L2 -> L3 -> L4 -> L5 -> L6 -> L7 -> S5 -> S6;
+  L1 -> L2 -> L3 -> L4 -> L5 -> L6 -> L7;
+  V1 -> V2 -> V3 -> V4 -> V5 -> V6 -> S6;
+  E6 -> V4;
+  L2 -> V5;
+  L5 -> V5;
+  L7 -> V6;
   B3 -> E2;
   C3 -> E2;
   C4 -> E2;

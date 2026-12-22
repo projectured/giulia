@@ -239,3 +239,4 @@ processor time of a server without a request in 60 s, 10000 functions	ms	time		1
 the first start of a clone from the seed	ms	time	20_000	10 %		
 all test files in 8 processes	ms	time	60_000	10 %		open since 2026-12-20: 86.0 s in the first run, at a load of 1 to 9; the plan of the short tests makes the files shorter
 a build of the server into an empty folder	ms	time		10 %		
+the check of a chain of 10,000 calls, in Julia	ms	time	2_000	10 %		

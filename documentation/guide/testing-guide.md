@@ -12,7 +12,7 @@ This guide says which command to run after a change, how the test command works,
 | a document | `julia --project test/runtests.jl DocumentationTest` |
 | what a kept answer depends on | the random comparison of the part, with 20 to 100 rounds ([the table](#the-random-comparisons)) |
 | a test | `test/run-faults.jl` for the code that the test must guard ([The faults](#the-faults)) |
-| before a merge into `main` | `julia --project test/runtests.jl`, which runs each file |
+| before a merge into `main` | `julia --project test/runtests.jl`, which runs each file and checks [the budget](#the-budget-of-all-test-files) |
 
 Run the smallest set of files that covers the change first.
 
@@ -20,33 +20,63 @@ Run the smallest set of files that covers the change first.
 
 `julia --project test/runtests.jl` runs them all, and `julia --project test/runtests.jl StoreTest BinderTest` runs two of the files.
 `Pkg.test()` runs the same file. The exit code is 1 when a file did not pass, and 2 when a name is no test file. The answer has one line for each
-file that passed. For each other one, it has the tests that did not pass:
+file that passed, and under it a line for each test that this machine can not run. For each other one, it has the tests that did not pass:
 
 ```
-StoreTest            16,918 checks         3.2 s
-MergeTest            failed                5.2 s
+StoreTest            16,918 checks         3.2 s    0.9 %
+MergeTest            failed                5.2 s    2.1 %
   a merge keeps both names: MergeTest.jl:96
     Expression: get_name(merged, thing) == "wrap"
      Evaluated: "warp" == "wrap"
-BinderTest           over the limit of 60 s  62.1 s
+BinderTest           over the limit of 180 s  181.1 s    9.6 %
   in the test: random edits keep the thing of each name
   at: Edit.jl:41, BinderTest.jl:489
-2 of 3 files did not pass, 18,137 checks, 62.4 s
+2 of 3 files did not pass, 18,137 checks, 181.4 s
 ```
 
 ## How the test command works
 
-[TestFiles.jl](../../test/TestFiles.jl) has the list of the 40 files, and says which 13 need the setting `copy limit=0`. These tests say which
+[TestFiles.jl](../../test/TestFiles.jl) has the list of the 41 files, and says which 13 need the setting `copy limit=0`. These tests say which
 functions an edit compiles, so they hold only when no function is copied into another. The command gives them the setting in the variable
 `GIULIA_SETTINGS`. [runtests.jl](../../test/runtests.jl) gives each file a
-process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 60 s and
-3,500 MB. The options `--processes`, `--limit` and `--memory` change these numbers. The memory of a process is `Pss_Anon` of
+process of its own. At most 8 run at the same time, and fewer on a machine with fewer free cores or less free memory. A file has limits: 13 % of
+[the budget](#the-budget-of-all-test-files), 180 s and 3,500 MB. The options `--processes`, `--limit` and `--memory` change the last three numbers. The memory of a process is `Pss_Anon` of
 `/proc/<pid>/smaps_rollup`. A page that many processes share counts in each one only for its part, so a fork that only reads the memory of its parent
 adds little. The runner reads this file only for the processes of the test files, because one read takes about 0.4 ms. [Workers.jl](../../test/Workers.jl) starts the processes. When one reaches
 its limit, the answer says which test ran and in which lines. When the memory of the machine is
 full, the system ends a process. Such a file runs again when there is room, at most two more times. Each process has a group of its own for the processes that it starts, such as a server. This group ends
 with the file, and also when someone stops the command. A path in place of a name runs a file that is not a part of the tests, with all
 the helpers.
+
+## The budget of all test files
+
+Each new test adds a little time, and no single test is the cause when all of them are slow. So all test files have a budget: an agent waits
+at most 60 s for them with 8 free cores. The budget counts instructions in user mode, because their count does not change with the work of other
+processes on the machine, and the clock does. `BUDGET` in [TestFiles.jl](../../test/TestFiles.jl) is the count that the files used in 60 s on
+the machine that measured it.
+
+The runner counts the instructions of a file with each thread and process that the file starts, such as a server. The first process of each
+job is a shell that stops itself. While it is stopped, the runner opens a counter of `perf_event_open` on it, and then lets it go on into the
+command of the file. The line of each file ends with its share of the budget. A run of all files adds the share of all of them to its last line:
+
+| The cost | What the command does |
+|---|---|
+| all files: at most 90 % of the budget | Nothing more. |
+| all files: over 90 % | It says that the budget is nearly full, and names the five files with the largest cost. |
+| all files: over the budget | The exit code is 1, and it names the five files with the largest cost. |
+| one file: over 13 % of the budget | This file did not pass. |
+| a run of chosen files | It shows the share of each file, and checks no sum. |
+
+When the budget is nearly full, the agent that adds a test makes room. It makes a test cheaper, or it moves random rounds from a test file to
+the [random comparison](#the-random-comparisons) of the part, or it asks the owner. Only the owner changes the budget, in a commit of its own.
+A count holds for one processor and one version of Julia and of LLVM, so a change of one of them measures the budget again. A machine that can
+not count says so, and the command checks no budget there.
+
+A test that waits for another process or for an agent waits for an event, such as a file or a folder, and never with a loop that computes. Such a
+loop uses the budget, and the load of the machine decides if it is long enough.
+
+A test file has no check of a time, because the load of the machine decides it. A time is a row of
+[run-measures.jl](../../test/run-measures.jl).
 
 ## The helper files
 
@@ -57,6 +87,7 @@ A test file starts with the names of the helper files that it uses, for example
 |---|---|
 | `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
 | `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl` | the texts of programs, and pieces of text for each place of a definition |
+| `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |
@@ -88,7 +119,8 @@ Some kinds of tests are special:
 - **The table of costs:** the real commands give each row of section 5 of the first plan.
 - **The compiler:** it runs with its own machine code in all tests. The reader agrees with the parser of Julia. Each part of the language, and random programs that use all
   parts, give the results of stock Julia. After random edits of a program and of the compiler, each answer and each record is
-  equal to a new one. The machine code of the compiler gives the same texts as Julia, and compiles the compiler to the same bytes.
+  equal to a new one. The machine code of the compiler gives the same texts as Julia, and the compiler of a clone compiles itself to the same
+  bytes.
 - **The printer:** the text that it makes of a definition gives the same tree, the same comments and the same bytes again, and Julia reads
   the same program. The test uses the sources of the compiler and random programs with random spaces, lines and comments.
 - **The binder:** random edits with each command, in programs where many things have the same name. After each edit, each use that meant a
@@ -106,8 +138,8 @@ Some kinds of tests are special:
   The first one ends only when the search gives their memory back. The second one keeps each 100th value, so it ends only when the moves empty the pages.
 - **The checks:** a test of the text shows the check at the start of a function that calls a function, of its copy and of the code for a traced
   run, no check in a function that calls none, and the checks after the blocks of each kind of loop. The language program gives the results of stock Julia with a search at each check ([LanguageTest.jl](../../test/LanguageTest.jl)).
-- **The seed:** the seed in git starts a clone of this commit, and the compiler of the clone compiles itself to the same bytes. A source with an
-  error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl),
+- **The seed:** the seed in git starts a clone of this commit, and the compiler of the clone compiles itself to the same bytes. `write-seed`
+  writes the code of the store of this clone, and no test starts a clone from the written seed. A source with an error stops the start with the error ([SeedTest.jl](../../test/SeedTest.jl), [CloneTest.jl](../../test/CloneTest.jl),
   [CloneErrorTest.jl](../../test/CloneErrorTest.jl)).
 - **An executable:** [BuildTest.jl](../../test/BuildTest.jl) builds a program and runs the file, also in a container of `bwrap` with only the C library
   and its loader. Two builds of one program give the same bytes, and a build after an edit of one function compiles one function. A machine where
@@ -118,6 +150,9 @@ Some kinds of tests are special:
   [measure-spread.jl](../../probe/measure-spread.jl) shows which numbers of a run are the same in each run, alone and beside the test files, with
   [ProcessCounts.c](../../measure/ProcessCounts.c), which counts the instructions, the processor time and the largest memory of a process and of
   each process that it starts.
+- **A window:** a program opens a window of SDL2, draws, reads its pixels and takes an event out of the queue. A test of the program in the server, an
+  executable and stock Julia give the same pixels ([WindowTest.jl](../../test/WindowTest.jl)). It uses the driver `dummy` of SDL, so it needs no
+  screen.
 - **The documents:** [DocumentationTest.jl](../../test/DocumentationTest.jl) checks the header and the links.
 
 ## The random comparisons
@@ -273,4 +308,5 @@ The tests of the holders and of the instances also set variables of the server, 
 - The tests need Julia, because the helpers compare each result with stock Julia, and because the Julia package builds the server for them.
   Steps 4 and 5 of [the plan](../../plan/pending/the-system-needs-no-julia.md) change this.
 - A test file can not run inside the store as a program of the language yet.
-- A machine where `bwrap` can not make a container skips the container test of `BuildTest`.
+- A machine where `bwrap` can not make a container skips the container test of `BuildTest`, and a machine without `libSDL2-2.0.so.0` skips `WindowTest`.
+- A machine that can not count instructions checks no budget of the test files.

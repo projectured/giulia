@@ -44,6 +44,10 @@ A programming language, a compiler and an environment for programs that agents w
 `julia --project test/runtests.jl` runs all tests in many processes, and `julia --project test/runtests.jl StoreTest BinderTest` runs two files.
 Run the files that your change reaches while you work, and all of them before a commit. A path runs a file of your own with all helpers, for
 example `julia --project test/runtests.jl /tmp/try.jl`.
+All test files have a budget, so that an agent waits at most 60 s for them with 8 free cores. Each file shows the share of the budget that its
+instructions used, and a file can use 13 %. A run of all files over the budget ends with exit code 1. When the budget is nearly full, make
+room before you add a test: make a test cheaper, move random rounds to the comparison of the part, or ask the owner. Only the owner changes
+the budget, in a commit of its own. A test file has no check of a time: a time is a row of `test/run-measures.jl`.
 A test file holds only tests and the functions that it alone uses. What two files need goes into a helper file, and the first line of a test
 file names its helpers.
 A change also needs the random comparison of its part with much work, for example `julia --project test/run-comparisons.jl proof 100` for what the

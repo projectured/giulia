@@ -12,7 +12,8 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `server-memory`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `idle-server`, `clone` and `work`.
+# `server-memory`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `idle-server`, `clone`,
+# `long-chain` and `work`.
 # Run it in a job with 8 cores: `exact` gives each server 8 processors, and stops when the job has fewer. The group `work` runs all test files,
 # so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
 
@@ -955,15 +956,23 @@ function measure_work()
     end
 end
 
+"The check of a chain of 10,000 calls in Julia, after a first check of the same program."
+function measure_long_chain()
+    text = join("function f$i()\n return f$(i + 1)()\nend\n" for i in 1:10_000) * "function f10001()\n return 1\nend\n"
+    program = Giulia.make_program(text)
+    Giulia.check_program(program)
+    return [make_median_result("the check of a chain of 10,000 calls, in Julia", [1000 * @elapsed(Giulia.check_program(program)) for _ in 1:5])]
+end
+
 const GROUPS = ["cycles" => measure_all_cycles, "memory" => measure_all_memory, "reports" => measure_all_reports, "renames" => measure_renames,
                 "late-edits" => measure_all_late_edits, "git" => measure_git, "queries" => measure_queries, "whole-texts" => measure_whole_texts,
                 "quiet-edits" => measure_quiet_edits, "server-memory" => measure_server_memory, "instances" => measure_instances,
                 "executables" => measure_executables,
                 "programs" => measure_programs, "disk" => measure_disk, "idle-server" => measure_idle_server, "clone" => measure_clone_starts,
-                "work" => measure_work]
+                "long-chain" => measure_long_chain, "work" => measure_work]
 
 "The groups that give only times. An exact run leaves them out."
-const TIME_GROUPS = ["idle-server", "clone", "work"]
+const TIME_GROUPS = ["idle-server", "clone", "long-chain", "work"]
 
 # The commands of this file.
 

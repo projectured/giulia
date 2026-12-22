@@ -1,8 +1,9 @@
 # A function keeps a set of restrictions
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. No step is
-> started. Step 1 waits for step 4 of [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md), because both change the same
-> files, and for the correction of the branch `facts-cost` (section 13).
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7 (section 2), after a discussion on the same day. Part 1
+> of step 1, the probe, is done ([section 14](#14-the-results-of-the-probe)). Parts 2 to 4 wait for step 4 of
+> [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md), because both change the same files, and for the correction of
+> the branch `facts-cost` (section 13).
 
 ## 1. The goal
 
@@ -31,6 +32,7 @@ can rely on it without the body?**
 | A function has a set, and a method can have a larger one | the owner, 2026-12-22 |
 | A function that comes in as an argument must keep the set too | the owner, 2026-12-22 |
 | `exact_types` is a restriction. It is the one fact of this plan that is not among the eleven facts of the owner | the owner, 2026-12-22 |
+| `ends` stays strict, and `Algorithm` leaves it out. An agent adds it where the end of a method matters ([section 14](#14-the-results-of-the-probe)) | the owner, 2026-12-22, after the probe |
 | **P1.** A restriction only forbids. The same text gives the same result with and without its set, and the same machine code (section 4) | proposal |
 | **P2.** One rule checks all restrictions, and it reads the facts of the summary. No other part of the compiler asks for a set (section 5) | proposal |
 | **P3.** A fact that rests on a promise does not count for a set. So the summary says whether a yes rests on a `declares` in its reach (section 5) | proposal |
@@ -42,11 +44,11 @@ can rely on it without the body?**
 ## 3. An example
 
 ```julia
-const Algorithm = restrictions(no_outside_effect, ends, exact_types)
+const Algorithm = restrictions(no_outside_effect, exact_types)
 const Query = restrictions(Algorithm, reads_only)      # a set can hold another one
 
 function find_largest(items::Vector{Int})::Int
-    keeps(Query)
+    keeps(Query, ends)                                 # the end of this method matters, so it adds a word to the set
     largest = items[1]
     for item in items
         if item > largest
@@ -141,7 +143,7 @@ question for a callee. Only a method asks for the set of its function.
 
 | Form | What it is |
 |---|---|
-| `const Algorithm = restrictions(no_outside_effect, ends)` | a set. Each value is a word of the language or the name of another set. A circle of sets is an error. |
+| `const Algorithm = restrictions(no_outside_effect, exact_types)` | a set. Each value is a word of the language or the name of another set. A circle of sets is an error. |
 | `keeps(Algorithm)`, `keeps(Algorithm, reads_only)` | a statement at the start of a body, after each `declares`. It is a side part of the method, as `requires` and `declares` are. |
 | `keeps(area, Algorithm)` outside of a function | the part `keeps` of the thing of the function `area`. The text of a group shows it before the first method of `area` in this group. |
 
@@ -214,7 +216,7 @@ They become the words `condition` and `test`: sets of the language, which stand 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and its commits.
 
 - [ ] **Step 1: a set on a method.** It needs step 4 of the facts. Four parts:
-  1. *The probe,* before any other code. The assistant writes a set for 50 methods of the compiler, at random with a fixed seed, from their names, arguments and
+  1. *The probe,* before any other code. **Done on 2026-12-22, [section 14](#14-the-results-of-the-probe).** The assistant writes a set for 50 methods of the compiler, at random with a fixed seed, from their names, arguments and
      comments, without their bodies. The probe then compares each set with the facts, for each word: right, broken by the method, or true but not shown by the
      compiler. This measures the assumption that an agent knows which set is enough.
   2. *The text and the store:* the three forms, the part `keeps`, its merge, and the new form of the store.
@@ -266,3 +268,62 @@ Measure 1 counts `ends` apart, because its answer is partly known. Of the 1,212 
 - **A function with methods that have little in common** gets a small set or none, because one method decides for all.
 - **The facts already made edits slower.** An edit in a program of 10,000 functions needs 1,666 million instructions on `main`, against 32 million before the
   facts, and the branch `facts-cost` corrects this. Step 1 starts after this correction is on `main`, so that measure 3 has a good reference.
+
+## 14. The results of the probe
+
+[sets-of-50-methods.jl](../../probe/sets-of-50-methods.jl) has the 50 sets, and compares them with the facts. The sample comes from the 1,241 methods of the compiler at
+6cd621e. The assistant wrote the sets from the comment, the name and the arguments of each method, and committed them (02147dd) before it looked at a body or a
+fact. It put `no_outside_effect`, `ends` and `exact_types` into each set, and `reads_only` into the set of each method whose name has no `!`. The fact `ends` comes
+from the compiler of the branch `facts` at 2ac7b5a, which checks the same source. The compiler of `main` gives the same values for the two other facts.
+
+| Word | In how many sets | The compiler shows it | Broken by the method | True, but not shown |
+|---|---|---|---|---|
+| `no_outside_effect` | 50 | 50 | 0 | 0 |
+| `exact_types` | 50 | 50 | 0 | 0 |
+| `reads_only` | 24 | 15 | 9 | 0 |
+| `ends` | 50 | 18 | 0 | 32 |
+
+**Measure 1 holds.** Without `ends`, 115 words are true for their methods, and the compiler shows each of them. The limit was one third that it does not show.
+
+**An agent knows most of the set, and not `reads_only`.** 41 of the 50 sets are right when `ends` is left out. The 9 others claim `reads_only`, and the method changes an
+argument in a way that its name does not say. Five give a text its number in the table of names, two keep a layout in the checker, one asks a question, which
+the program records, and one keeps the text of a thing. This is no accident of the sample: 248 of the 636 methods without `!` change an argument. Such a set gives an error at once,
+and the agent takes the word away. No set was too weak: no method with `!` in the sample only reads.
+
+**`ends` refuses 32 of 50 methods.** The assistant read the loop or the cycle that is the last cause of each one, and found none that can run without end. It did not
+read all that each method reaches. This table says how many methods the compiler would know to end if it accepted an obstacle:
+
+| Accepted | All 1,241 methods | The sample of 50 |
+|---|---|---|
+| nothing, as today | 359 | 18 |
+| each `while` | 609 | 29 |
+| each cycle of calls | 381 | 19 |
+| each `for` whose body can change its array, as far as the compiler knows | 369 | 18 |
+| each `while` and each cycle | 681 | 32 |
+| all three | 1,241 | 50 |
+
+So no single obstacle decides. A measure for a `while` and for a cycle, with a proof, still leaves 18 of the 50 refused, because the compiler does not know that two arrays
+are apart.
+
+**A wrong cause for `reads_only`.** All objects that a method makes are one object for the compiler. So a method that makes a value which holds an argument, and then writes
+only to its own part of this value, gets a no:
+
+```julia
+function count_bytes(names::Names)
+    printer = Printer(names, Int[])
+    push!(printer.bytes, 1)              # the compiler says that this changes `names`
+    return length(printer.bytes)
+end
+```
+
+No method of the sample is refused for this reason alone. But for 2 of the 9 methods the compiler names such a step as the cause, and the real cause is another step. An error of a
+set would then stand at the wrong line. Step 8 of the plan of the facts decides if each place that makes a value gets an object of its own.
+
+**What the probe does not say.** No method of the compiler has an effect outside or a value of an open type. So the first two rows show only that the compiler refuses
+nothing wrong there, and not that an agent knows when to leave these words out. The assistant also knew a part of `Summary.gl` before, with 1 of the 50 bodies.
+
+**The place of `ends`: decided by the owner on 2026-12-22.** The word stays strict, and `Algorithm` leaves it out, as do the other sets that the documents propose. An agent
+adds `ends` to a method where the end matters.
+
+- **Rejected:** a measure counts for this one word, although only level 2 checks it. More methods can then keep `ends`, but the set rests on a promise, against P3.
+- **Rejected:** the word comes only when stage 4 of the conditions can prove a measure. The methods whose end the compiler shows today then have no word for it.

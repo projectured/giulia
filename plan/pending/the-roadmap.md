@@ -65,7 +65,7 @@ nothing that it copies?**
 | "simply share the new ones", and a copy that changes nothing | A version of a program has a name that is equal in each store. A copy only adds versions. | 7 |
 | "merged differently for Bob and Alice", and "use each others' programs ... any time" | A store has the branches of another store, and it never moves them. Each person merges in a branch of their own. | 7 |
 | "a common understanding that's a separate program" | One more branch, which one store moves on the request of each member, by a rule. | 8 |
-| "just like each others' definitions", and the libraries | A take: an edit that gives the things that it names the versions of another program. | 9 |
+| "just like each others' definitions", and the libraries | A take: a small merge, which merges only the definitions that it names. | 9 |
 | no second compile and no second run of a test | The results go with a version, between stores that trust each other. | 10 |
 
 ## 2. What is decided
@@ -112,7 +112,7 @@ Decisions 18 to 26 are proposals of the assistant. The owner approved them on 20
 | 21 | The common program of a team is a branch in one store that each member reaches. This store compiles a version and runs its tests before the move. | A kind of its own for a common program. Also rejected: a move that trusts the results of the member. That is stage 10. |
 | 22 | A program has no long number. A branch names a line of versions, and a version names the versions that it was made from. | A long number, as a function has it. A call names a function and not a version, so a function needs one. Nothing names a program in this way. With a long number, each fork and each merge of two programs needs a rule that says which program the result is. |
 | 23 | A library is a program with a branch of its own, and a program that uses it merges it. Decisions [56](../../documentation/design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies) and [87](../../documentation/design/architecture-decisions.md#87-the-tools-are-a-program-of-their-own) use this for the branches `library` and `tools`. | A library as a kind of thing inside a program. That is a module system, which decision 87 rejected. |
-| 24 | A take is an edit. It gives the things that it names the versions that they have in another program, and it records no origin. | A merge of a part, with an origin. The next merge of the whole programs then reads the other program as known, and deletes each thing that the take left out. |
+| 24 | A take is a small merge: it merges only the definitions that it names. The new program notes the other one as an origin of these definitions. The owner decided this on 2026-12-22. Until then, the proposal was an edit that records no origin. | A merge of a part that notes an origin of the whole program. The next merge of the whole programs then reads the other program as known, and deletes each thing that the take left out. |
 | 25 | One store reaches another one through the command `giulia` of that store. For another computer, `ssh` starts this command. | A server of Giulia that listens on the network. It needs accounts, a secret channel and a protocol of its own, and `ssh` has them. |
 | 26 | A store has an identifier, and the small number of a thing has two parts: the identifier of the store that made the thing, and a count of that store. So no merge gives a thing a new number. A text shows the identifier only when two things with one name also have one count. | A number that is read relative to the store that shows it. `giulia save` writes the text into git, and two stores must write the same files for one version. Also rejected: only the rule of today, in which a merge gives one of two things a new number. With merges in both directions, each store then gives the thing of the other store a new number. |
 
@@ -245,14 +245,15 @@ an instance. The same copy gives an agent three tools for a live program:
 | Tool | What the agent does |
 |---|---|
 | a try | It applies an edit to a copy of the live program, with the data of now, and looks at the result. Then it applies the edit to the program itself. |
-| the way back | The copy from before an update stays until the person accepts the update. It brings back the data too, which a move of a branch can not. |
+| the way back | The copy from before an update stays until the person accepts the update. On a command, the two processes change places. This brings back the data too, which a move of a branch can not, and the newer process stays as a copy. |
 | a question | It asks a copy with the code of a request, so the question changes nothing in the program. |
 
 A copy with another program is also the answer to goal 4: two versions of a program run on the same data, and each one has only the pages that it
 writes. For the simulation IDE, N copies of one simulation at one time run N versions of a model.
 
-A copy does not own the window, and it keeps one thread. Section 10 of plan E says what each task does in a copy. The application gives the rest
-(section 5.3).
+A copy of an instance is an instance, so an agent uses it with the same commands. All its tasks stand still, and the agent controls all of it: it changes
+state, it starts and stops tasks, and it calls each function. A copy does not own the window. The application gives the rest (section 5.3).
+[The plan of the copy](an-agent-works-on-a-copy-of-a-live-program.md) has the design.
 
 ### 5.3 What a live application gives
 
@@ -343,19 +344,20 @@ copy changes this record.
 
 ### 5.9 The take
 
-A take is an edit of my program (proposal 24). The names of the commands are a question of the plan.
+A take is a small merge (proposal 24). [Its plan](a-merge-brings-single-definitions.md) has the design.
 
 ```
-Bob:    take wrap clamp from alice:main      # two definitions, without the rest of her program
-Alice:  take from bob:main into library      # only the things that the branch `library` already has
+Bob:    giulia merge alice:main main --only wrap clamp      # two definitions, without the rest of her program
+Alice:  giulia merge main library --known                   # only the definitions that the branch `library` already has
 ```
 
 - **It takes effect completely, or not at all,** and it runs the tests that it reaches, as each edit does.
-- **A use of a thing that my program does not have** is in the answer, with the name of the thing. A take brings these things too on request.
+- **A use of a thing that my program does not have** is in the answer, with the name of the thing. The take brings these things too on request.
 - **The way back of a fix.** Alice changed a function of a library in her program. The second line gives the branch of the library this version,
   and no other thing of her program.
-- **No conflict comes later.** Equal versions have one hash. So the next merge of the two programs finds the same version on both sides.
-- **A take writes over my version of a thing.** The plan decides what a take does when my program also changed the thing.
+- **The origin is noted for each definition.** So a later merge of this definition starts from the version that came, and it asks nothing when only one
+  side went on.
+- **When my program also changed the thing,** there is a conflict, as in each merge.
 
 ### 5.10 The results and the trust
 
@@ -436,7 +438,8 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
   *Done when* a small program with a window and a background task takes three updates without a stop: a new function, a closure with other
   variables, and a changed struct with a conversion. A conversion that fails changes nothing.
 - [ ] **Stage 5: the copy of a live program.** Section 5.2: the try, the way back and the question.
-  *Plans:* a new plan. It builds on the backup of plan E.
+  *Plans:* [an agent works on a copy of a live program](an-agent-works-on-a-copy-of-a-live-program.md), approved by the owner on 2026-12-22. It starts
+  with a probe of a copy that lives long, and of a window in a copy.
   *Done when* an agent tries an edit on a copy of the program of stage 4, goes back to the copy after an update that gave a wrong result, and N
   copies of one program run N versions with only the memory of the pages that they write.
 - [ ] **Stage 6: the editor is developed from within.** The three examples of section 1.1, in the live editor, with an agent that the
@@ -459,7 +462,8 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
   *Done when* two members ask the store of the common program for a move at the same time. One move passes, and the other one passes after a
   copy and a merge. A version with a test that fails does not become the common program, and a member sees no branch that is not shared.
 - [ ] **Stage 9: a part of a program.** Section 5.9.
-  *Plans:* a new plan.
+  *Plans:* [a merge brings single definitions](a-merge-brings-single-definitions.md), approved by the owner on 2026-12-22. It starts with a probe of
+  the origins, of their time, and of what a definition needs.
   *Done when* Bob takes two functions of Alice without the rest of her program, a take names each thing that is missing, a fix of a function of
   a library goes from a program into the branch of the library without another thing, and the next merge of the library into this program has
   no conflict.
@@ -476,11 +480,11 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
 | 2 | stage 1; steps 2 to 7 of [the tools of an agent](the-tools-of-an-agent-are-functions.md) |
 | 3 | stage 2. This is a choice and not a need: the first change of the run process then already goes through the server. |
 | 4 | plans B, C and E as far as stage 4 names them; the instances, which only the server in the language has |
-| 5 | stage 4 |
+| 5 | stage 4 and step 6 of plan E, for steps 4 to 6 of its plan. Steps 1 to 3 need no other plan: the copy of an instance of an agent, and the change of places. |
 | 6 | stages 4 and 5; the plans of the language |
 | 7 | step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), after which the server in the language is the server of the agents. This is a choice and not a need: the name is a new form of the store, and two servers would need it two times. |
 | 8 | stage 7 |
-| 9 | stage 7 |
+| 9 | stage 7, only for the last step of its plan, the store of another computer. The part for git waits for step 6 of the plan of the compiler. This is a choice and not a need. |
 | 10 | stage 7, and for a team stage 8 |
 
 The stages stand in three lines. Stages 1 to 3 make the system its own program. Stages 4 to 6 make a live program change. Stages 7 to 10 let two
