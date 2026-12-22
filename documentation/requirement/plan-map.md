@@ -102,7 +102,7 @@ These plans are outside of the roadmap.
 | Name | Plan |
 | --- | --- |
 | Facts | [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) |
-| Restrictions | [a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). It has no approval of the owner yet. |
+| Restrictions | [a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) |
 | Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
 | Short tests | [the tests stay short, and GitHub does the heavy work](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) |
 
