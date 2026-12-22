@@ -522,7 +522,7 @@ request; the next request gets an answer; and the server has the files and the p
 One thing stays: a copy whose holder ended before it told the number of the copy has no watch. It ends its work, but the server does not end it when its agent leaves, and the system
 keeps its number until the server ends.
 
-**The tests.** The kind `kills` of `test/run-comparisons.jl` has about 90 kills in each round, in all nine cases. HolderTest runs the cases `read` and `copy` with a kill before each call, and
+**The tests.** The kind `kills` of `test/run-comparisons.jl` has about 90 kills in each round, in all nine cases. HolderTest runs the case `read` with a kill before each third call, the case `copy` with one before each call, and
 a server that sends an answer in parts and closes the connection early. NewServerTest ends the request of a program that runs. Without the zero byte the case `read` fails, and without
 the message before the copy the case `copy` fails.
 

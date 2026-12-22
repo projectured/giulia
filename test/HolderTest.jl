@@ -172,8 +172,9 @@ end
     end
 
     @testset "a holder that gets SIGKILL before a system call gives the agent one answer, and the store one edit or none" begin
-        for case in ("read", "copy")
-            (; counts, differences) = check_kills(case)
+        # Four calls of a read lie between the last byte of its answer and the word that it is done.
+        for (case, step) in ("read" => 3, "copy" => 1)
+            (; counts, differences) = check_kills(case; step)
             @test differences == String[]
             @test counts["the fault"] > 0 && counts["a good answer"] > 0
         end
