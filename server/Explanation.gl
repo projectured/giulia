@@ -33,23 +33,7 @@ function answer_explanation(store::Store, holder::Holder, branch::String, refere
     use_safety_level!(bound, level)
     program = bound.program
     names = program.names
-    meant = reference
-    if find_byte(reference, 40) == 0
-        meant = combine_texts([reference, "()"])
-    end
-    tests = Int[]
-    for index in find_things(bound, meant)
-        slot = get_number!(names, get_thing_slot(bound, index))
-        if is_test_slot(program, slot)
-            push!(tests, slot)
-        end
-    end
-    if length(tests) == 0
-        refuse_request(store, combine_texts(["the branch ", branch, " has no test ", reference]))
-    elseif length(tests) > 1
-        refuse_request(store, combine_texts(["the branch ", branch, " has more than one test ", reference]))
-    end
-    test = tests[1]
+    test = find_meant_test(store, bound, branch, reference)
     error_slot = find_value(find_obstacles(bound, list_faults(bound)).error_slots, test)
     if error_slot != 0
         refuse_request(store, show_names(bound, combine_texts([get_text(names, test), " can not run, because ", get_text(names, error_slot), " has an error"])))
@@ -110,18 +94,18 @@ function find_test_result(program::Program, test::Int)
     if result.outcome >= 0
         return result
     end
-    return run_and_keep_tests!(program, [test], Int[])[1]
+    return run_and_keep_tests!(program, [test], Int[], false)[1]
 end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
     end_time = get_time() + SEARCH_TIME
-    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, Int[], Int[], make_no_fault()))
+    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault()))
     # No program before the first one that got the name of the test has it.
     statement = prepare_query!(store, QUERY_FIRST_CHANGE, "SELECT MIN(program) FROM changes WHERE thing = ?")
     bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
     first_number = take_number!(statement)
     statement = prepare_query!(store, QUERY_ANCESTORS, "WITH RECURSIVE ancestors(number) AS (
-        SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number)
+        SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number WHERE origins.definition = 0)
         SELECT number FROM ancestors WHERE number >= ? AND number < ? ORDER BY number DESC")
     bind_number!(statement, 1, number)
     bind_number!(statement, 2, first_number)
@@ -477,7 +461,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, 0)
         end
     end
-    type_names = TypeNames(Int[], String[])
+    type_names = SlotNames(Int[], String[])
     functions = Int[]
     types = Int[]
     is_listed = make_number_map()
@@ -566,7 +550,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             end
         end
     end
-    append_type_names!(bytes, type_names)
+    append_slot_names!(bytes, type_names)
 end
 
 # The number of the slot `type X` of a type. The 8 bytes before a value of an open type hold it.
@@ -740,12 +724,16 @@ function describe_call(bound::BoundProgram, call::TracedCall)
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first
-# call and before its first operation that can end the run.
+# call and before its first operation that can end the run, and when the compiler makes its code.
 function get_expression(bound::BoundProgram, call::TracedCall)
     if call.node <= 0
         return ""
     end
-    text = make_one_line(find_shown_expression(bound, find_slot_thing(bound, call.slot), call.node))
+    thing = find_code_thing(bound, call.slot)
+    if thing == 0
+        return ""
+    end
+    text = make_one_line(find_shown_expression(bound, thing, call.node))
     bytes = UInt8[]
     append_text!(bytes, text)
     if count_characters(bytes) <= 100
@@ -856,7 +844,11 @@ function describe_end_of_run(bound::BoundProgram, fault::RunFault, call::TracedC
     if is_condition_fault(fault.kind) || call.node <= 0
         return reason
     end
-    definition = show_definition(bound, find_slot_thing(bound, call.slot))
+    thing = find_code_thing(bound, call.slot)
+    if thing == 0
+        return reason
+    end
+    definition = show_definition(bound, thing)
     return describe_fault_at_node(read_shown_tree(bound, definition), definition, get_text(bound.program.names, call.slot), call.node, reason)
 end
 

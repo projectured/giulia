@@ -229,6 +229,79 @@ end
         end
     end
 
+    @testset "a test whose stack was full runs each time, also when it caught the exception" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = FULL_STACK_TESTS)
+                @test code == 0 && contains(answer, "\"passed\": 1, ") && endswith(answer, "\"ran_count\": 2}}\n")
+                code, answer = send("test", "main")
+                @test code == 1 && startswith(answer, """{"passed": 1, "problems": [{"test": "test_parser()", "outcome": "stack_full", "signal": 0, """)
+                @test endswith(answer, "\"ran\": [\"test_caught()\", \"test_parser()\"]}\n")
+            end
+        end
+    end
+
+    # The declaration of `access` is wrong: whether a file exists is no argument. So the test gives three outcomes with one code, and other functions run.
+    @testset "a test runs again with --again, and the answer names each kept outcome that is not the new one" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                first_file, second_file = joinpath(folder, "first"), joinpath(folder, "second")
+                touch(first_file)
+                send("set", "main"; input = """
+                    const LIBC = "libc.so.6"
+                    const LIBC_access_is_pure = true
+                    function has_file(path::String)
+                        return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
+                    end
+                    function check_file()
+                        return true
+                    end
+                    function test_file()::Bool
+                        if has_file("$first_file")
+                            return check_file()
+                        elseif has_file("$second_file")
+                            return false
+                        end
+                        error("there is no file")
+                    end
+                    function test_wrong()
+                        return 1 == 2
+                    end
+                    """)
+                test(words...) = send("test", "main", words...)
+                wrong = """{"test": "test_wrong()", "outcome": "failed", "signal": 0, "used": ["test_wrong()"]}"""
+                # Each test runs again, no code compiles again, and nothing changed.
+                @test test("--again") == (1, """{"passed": 1, "changed": [], "problems": [$wrong], "blocked": [], "compiled": [], "ran": ["test_file()", "test_wrong()"]}\n""")
+                # A test that the command names, also two times. The answer has only this test.
+                @test test("--again", "test_file", "test_file()") == (0, """{"passed": 1, "changed": [], "problems": [], "blocked": [], "compiled": [], "ran": ["test_file()"]}\n""")
+                # A wrong row in the store. The answer is not good, although each test of it passes now.
+                database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+                run_query!(database, "UPDATE results SET outcome = 1 - outcome")
+                Giulia.close_database!(database)
+                @test startswith(last(test()), """{"passed": 1, "problems": [{"test": "test_file()", "outcome": "failed", """)
+                @test test("--again", "test_file") ==
+                      (1, """{"passed": 1, "changed": [{"test": "test_file()", "before": "failed", "now": "passed"}], "problems": [], "blocked": [], "compiled": [], "ran": ["test_file()"]}\n""")
+                @test startswith(last(test()), """{"passed": 2, "problems": [], """)
+                @test contains(last(test("--again")), """"changed": [{"test": "test_wrong()", "before": "passed", "now": "failed"}], "problems": [$wrong]""")
+                # The new run uses other functions, and only its result stays.
+                mv(first_file, second_file)
+                @test startswith(last(test()), "{\"passed\": 1, ")
+                @test contains(last(test("--again")), """"changed": [{"test": "test_file()", "before": "passed", "now": "failed"}], """)
+                @test endswith(last(test()), """"used": ["ccall((:access, LIBC))", "has_file(String)", "test_file()"]}, $wrong], "blocked": [], "compiled": [], "ran": []}\n""")
+                @test read_row_counts(folder, ["results"]) == [2]
+                # A new outcome that the store does not keep also takes the old one away.
+                rm(second_file)
+                @test contains(last(test("--again")), """"changed": [{"test": "test_file()", "before": "failed", "now": "stopped"}], """)
+                @test read_row_counts(folder, ["results"]) == [1]
+                @test contains(last(test("--again")), "\"changed\": [], ")
+                @test endswith(last(test()), "\"ran\": [\"test_file()\"]}\n")
+                @test test("--again", "check_file") == (1, "{\"error\": \"the branch main has no test check_file\"}\n")
+                @test send("test", "--again", "main") == (1, Giulia.USAGE)
+            end
+        end
+        @test chomp(with_server(server -> ask_server(server, "test", "main", "--again").text)) == "{\"error\": \"only the server in the language takes --again\"}"
+    end
+
     # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
     @testset "a new method runs again only the tests whose selection it changes" begin
         program = """
@@ -343,19 +416,108 @@ end
         warnings = """"blocked_count": 0, "warnings": [{"slot": "combine_all(Shape, Shape)", "line": 2, "message": "the call combine(Shape, Shape) fits """ *
                 """combine(Box, Shape) and combine(Shape, Box) for values of the types (Box, Box), and none of them accepts fewer types, so the run stops """ *
                 """for them; write a method for combine(Box, Box), or make one of them narrower"}]"""
-        # The methods of a message have the order of the long numbers of the things in their slots, which a new store draws by chance.
-        sort_methods(answer) = replace(answer, "combine(Shape, Box) and combine(Box, Shape)" => "combine(Box, Shape) and combine(Shape, Box)")
         mktempdir() do folder
             with_new_server(folder) do send
                 code, answer = send("set", "main"; input = program)
-                @test code == 0 && contains(sort_methods(answer), warnings)
+                @test code == 0 && contains(sort_selection_names(answer), warnings)
             end
             # A new process reads the warnings from the list of the store.
             with_new_server(folder) do send
                 code, answer = send("set", "main"; input = "function other()\n    return 1\nend\n")
-                @test code == 0 && contains(sort_methods(answer), warnings)
+                @test code == 0 && contains(sort_selection_names(answer), warnings)
                 code, answer = send("set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
                 @test code == 0 && !contains(answer, "warnings")
+            end
+        end
+    end
+
+    @testset "an error in a function with keywords is an error of its method, as in the server in Julia" begin
+        # The call with keywords has a slot that the compiler makes, and the definition of the method has the lines of the error.
+        program = """
+            function f1(a3::Int; k1::Int = 1)::Int
+                x = g(1)
+                return 1
+            end
+            """
+        julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
+        @test contains(julia_answer, """"errors": [{"slot": "f1(Int)", "line": 2, "message": "there is no function or struct g"}]""")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && chomp(answer) == chomp(julia_answer)
+            end
+        end
+    end
+
+    @testset "a call with an open value that can reach a method with an error blocks its function, as in the server in Julia" begin
+        # The written result type keeps the result of `select f(Any)` known, so the block `methods f(Any)` holds the entries of `f(Int)`. They are
+        # slots that the compiler makes: no test and no function that the count names.
+        callers = """
+            function g(x)
+                return f(x)
+            end
+
+            function test_g()
+                return g(1) === 1
+            end
+            """
+        wrong_body = "function f(x::Int)::Union{Nothing,Int}\n return x + true\nend\n"
+        # No value of a type with an error can exist, so the entries of a method with such an argument have no code.
+        wrong_type = "struct Wrong\n self::Wrong\nend\nfunction f(x::Wrong)::Int\n return 1\nend\nfunction f(x::Int)::Int\n return x\nend\n"
+        for (program, count, slot) in ((wrong_body * callers, 2, "f(Int)"), (wrong_type * callers, 3, "Wrong"))
+            # Both servers name only the direct callers of a method in `callers`, and `g` selects `f` when it runs.
+            julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
+            @test contains(julia_answer, """"blocked_count": $count, "tests": {"passed": 0, "problems": [], "blocked": [{"test": "test_g()", "error_in": "$slot"}]""")
+            mktempdir() do folder
+                with_new_server(folder) do send
+                    code, answer = send("set", "main"; input = program)
+                    @test code == 0 && chomp(answer) == chomp(julia_answer)
+                end
+            end
+        end
+    end
+
+    @testset "a valid struct can name a type with an error, and the tests that need its type number run, as in the server in Julia" begin
+        # A field that is an address needs only the names of its types. No value of `Holder` can exist, and `x isa Holder` needs its description all the same.
+        wrong_types = ("struct Wrong\n self::Wrong\nend\nstruct Holder\n items::Vector{Wrong}\nend\n",
+                       "mutable struct Wrong\n lost::Lost\nend\nstruct Holder\n item::Wrong\nend\n",
+                       "abstract type Wrong <: Lost end\nstruct Holder\n item::Wrong\nend\n")
+        test = "function is_holder(x)\n return x isa Holder\nend\nfunction test_holder()\n return !is_holder(1)\nend\n"
+        for program in wrong_types .* test
+            julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
+            @test contains(julia_answer, """"blocked_count": 0, "tests": {"passed": 1,""")
+            mktempdir() do folder
+                with_new_server(folder) do send
+                    code, answer = send("set", "main"; input = program)
+                    @test code == 0 && chomp(answer) == chomp(julia_answer)
+                end
+            end
+        end
+    end
+
+    @testset "a struct keeps its methods when the server checks a program again with other settings" begin
+        # No check of the program asks for the methods of `Span`, because the body of its method calls no `Span`. The check with the other settings must
+        # bring them into its line all the same, or the next call of `Span(Int)` finds only the fields.
+        program = """
+            struct Span
+                low::Int
+                high::Int
+            end
+            function Span(value::Int)
+                return make_span(value)
+            end
+            """
+        error = """{"slot": "Span(Int)", "line": 2, "message": "there is no function or struct make_span"}"""
+        mktempdir() do folder
+            for (settings, input) in (("", program), ("copy limit=0", "function get_high()\n    return Span(2).high\nend\n"))
+                process = start_new_server(folder; settings)
+                try
+                    code, answer = send_command(folder, "set", "main"; input)
+                    @test code == 0 && contains(answer, """"errors": [$error]""")
+                finally
+                    kill(process, Base.SIGKILL)
+                    wait(process)
+                end
             end
         end
     end
@@ -495,7 +657,10 @@ end
                         ask("test", "main"), set_result(ask, "true", "--all"), set_result(ask, "count + 1", "--all")]
         remove_counts(answer) = replace(answer, r"\"(compiled|ran)_count\": \d+" => "", r"\"compiled\": \[[^\]]*\], \"ran\": \[[^\]]*\]" => "")
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        answers = mktempdir(folder -> with_new_server(send -> ask_all((arguments...; input = "") -> last(send(arguments...; input))), folder))
+        # Only the server in the language has `--again`.
+        ask_again(ask) = [set_result(ask, "count + 2"), ask("test", "main", "--again"), ask("test", "main", "--again", "--all"), ask("test", "main", "--again", "--all", "test_$(name(7))")]
+        ask_new_server(ask) = (ask_all(ask), ask_again(ask))
+        answers, new_runs = mktempdir(folder -> with_new_server(send -> ask_new_server((arguments...; input = "") -> last(send(arguments...; input))), folder))
         for (index, (answer, julia_answer)) in enumerate(zip(answers, julia_answers))
             @test (index, remove_counts(answer)) == (index, remove_counts(julia_answer))
         end
@@ -515,6 +680,10 @@ end
         @test length(all_blocked["blocked"]) + all_blocked["left_out"]["blocked"] == 40 && all_blocked["problems"] == []
         @test length(only(all_broken["changes"])["callers"]) == 40 && !haskey(all_broken, "left_out")
         @test repaired["errors"] == [] && repaired["tests"]["passed"] == 40
+        _, again, all_again, one_again = map(answer -> first(read_json_value(answer)), new_runs)
+        @test again["changed"] == [] && length(again["problems"]) == 40 && again["problems"][1]["used_count"] == 3 && again["ran_count"] == 40 && length(new_runs[2]) < limit + 300
+        @test length(all_again["problems"][1]["used"]) == 3 && length(all_again["ran"]) == 40 && !haskey(all_again, "left_out")
+        @test one_again["ran"] == ["test_$(name(7))()"] && length(one_again["problems"]) == 1
     end
 
     @testset "a broken `provides` in a run names the struct of its value" begin
@@ -526,6 +695,22 @@ end
                     @test startswith(readline(process), "{\"program\": ")
                     line = readline(process)
                     @test startswith(line, "{\"step\": 0, \"fault\": \"stopped\"") && endswith(line, "with the value State(0, 2)\"}")
+                finally
+                    kill(process, Base.SIGKILL)
+                    wait(process)
+                end
+            end
+        end
+    end
+
+    @testset "a selection that stops in a run names the call and its methods as the program shows them" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                send("set", "main"; input = STOPPED_SELECTION_EXAMPLE)
+                process = open(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) run main 10`); stderr = devnull))
+                try
+                    @test startswith(readline(process), "{\"program\": ")
+                    @test sort_selection_names(readline(process)) == """{"step": 0, "fault": "stopped", "reason": "$STOPPED_SELECTION"}"""
                 finally
                     kill(process, Base.SIGKILL)
                     wait(process)
@@ -699,6 +884,16 @@ end
                 declares(no_outside_effect)
                 return describe(shape)
             end
+            function label_shape(shape::Shape)
+                declares(same_result)
+                return describe(shape)
+            end
+            function use_label(box::Box)
+                return label_shape(box) + get_number(Int[])
+            end
+            function get_number(values::Vector{Int})
+                return Int(objectid(values) & UInt64(1))
+            end
             function print_shape(shape::Shape)
                 declares(outside_effect)
                 return describe(shape)
@@ -735,6 +930,86 @@ end
                 first.total = describe(shape)
                 return first.total
             end
+            function count_down(count::Int)
+                total = 0
+                while count > 0
+                    count = count - 1
+                    total = total + 1
+                end
+                return total
+            end
+            function grow(values::Vector{Int})
+                for value in values
+                    push!(values, value)
+                end
+                return length(values)
+            end
+            function sum_items(values::Vector{Int})
+                total = 0
+                for value in values
+                    total = total + value
+                end
+                return total
+            end
+            const LIBC_getpid_is_pure = true
+            function get_process()
+                return ccall((:getpid, LIBC), Int32, ())
+            end
+            function is_even(number::Int)::Bool
+                declares(ends, measure = number)
+                if number == 0
+                    return true
+                end
+                return is_odd(number - 1)
+            end
+            function is_odd(number::Int)::Bool
+                if number == 0
+                    return false
+                end
+                return is_even(number - 1)
+            end
+            function use_even(number::Int)
+                requires(is_even(number))
+                return number
+            end
+            function test_is_even()
+                return is_even(4) && use_even(2) == 2
+            end
+            struct NotFound <: Exception
+                place::Int
+            end
+            function find_part(values::Vector{Int}, index::Int)
+                requires(index > 0)
+                if index > length(values)
+                    throw(NotFound(index))
+                end
+                return values[index]
+            end
+            function use_part(values::Vector{Int})
+                return find_part(values, 1)
+            end
+            function get_half(values::Vector{Int})
+                requires(length(values) > 0)
+                declares(throws_nothing)
+                return div(find_part(values, 1), 2)
+            end
+            function use_half(values::Vector{Int})
+                return get_half(values)
+            end
+            function show_part(shape::Shape)
+                declares(throws, NotFound)
+                return describe(shape)
+            end
+            function use_show(box::Box)
+                return show_part(box)
+            end
+            function find_again(values::Vector{Int})
+                try
+                    return find_part(values, 1)
+                catch
+                    rethrow()
+                end
+            end
             """
         write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
                                                          for (method, line, step) in steps), ", "), "]")
@@ -749,13 +1024,25 @@ end
         declared_changes(names, fields, steps...) =
             string("\"value\": \"no\", \"from\": \"the declaration\", \"changes\": ", write_list(names),
                    isempty(fields) ? "" : string(", \"fields\": ", write_list(fields)), ", ", write_cause(steps))
-        write_facts(method, reads_only, no_outside_effect) =
-            string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}}}")
+        # The step that makes the fact "no effect outside of the program" a no makes the fact "the same result each time" a no too, and so does
+        # `outside_effect`. `no_outside_effect` says nothing about the second fact, which is then unknown with the same cause.
+        find_same_result(effect) =
+            startswith(effect, "\"value\": \"yes\", \"from\"") ? replace(effect, "\"value\": \"yes\", \"from\": \"the declaration\"" => "\"value\": \"unknown\"") :
+            replace(effect, "has an effect outside of the program" => "can give another result each time")
+        write_facts(method, reads_only, no_outside_effect, ends = yes, same_result = find_same_result(no_outside_effect)) =
+            string("{\"method\": \"", method, "\", \"facts\": {\"reads_only\": {", reads_only, "}, \"no_outside_effect\": {", no_outside_effect, "}, \"ends\": {", ends,
+                   "}, \"same_result\": {", same_result, "}}}")
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
             with_new_server(folder) do send
-                explain(method) = send("explain", "main", method, "--facts")
-                send("set", "main"; input = program)
+                # The exceptions that can leave a method have checks of their own below, so the text of the other facts comes without them.
+                throws_fact = r", \"throws_nothing\": (\{(?:[^{}]|(?1))*\})"
+                function explain(method)
+                    code, answer = send("explain", "main", method, "--facts")
+                    return code, replace(answer, throws_fact => "")
+                end
+                explain_throws(method) = [found[1] for found in eachmatch(throws_fact, last(send("explain", "main", method, "--facts")))]
+                set_answer = last(send("set", "main"; input = program))
                 push_step = ("add(Vector{Int}, Int)", 3, "`push!` changes a value")
                 call_of_add(method, line) = (method, line, "calls add(Vector{Int}, Int)")
                 @test explain("get_size") == write_answer(write_facts("get_size(Vector{Int})", yes, yes))
@@ -767,30 +1054,38 @@ end
                 gc_step = ("clean(Vector{Int})", 3, "`GC.gc` changes the memory of the run")
                 @test explain("clean") == write_answer(write_facts("clean(Vector{Int})", changes("the memory of the run", gc_step), yes))
                 c_step = ("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` has an effect outside of the program")
-                @test explain("report") == write_answer(write_facts("report(Vector{Int})", yes, has_effect(c_step)))
+                # A C function without the pure declaration can wait for the outside, so the method is not known to end.
+                wait_step = ("report(Vector{Int})", 3, "`ccall((:getppid, LIBC))` can wait for the outside")
+                @test explain("report") == write_answer(write_facts("report(Vector{Int})", yes, has_effect(c_step), unknown(wait_step)))
                 # Each fact has its own cause.
                 @test explain("set_first") ==
                       write_answer(write_facts("set_first(Vector{Int})", changes(("values", "the memory of the run"), ("set_first(Vector{Int})", 2, "an assignment changes a value")),
-                                               has_effect(("set_first(Vector{Int})", 3, "calls report(Vector{Int})"), c_step)))
+                                               has_effect(("set_first(Vector{Int})", 3, "calls report(Vector{Int})"), c_step),
+                                               unknown(("set_first(Vector{Int})", 3, "calls report(Vector{Int})"), wait_step)))
                 # Nothing is known about a method with an error, about a method that the compiler can not check, and about a method that calls one of them.
                 has_error = unknown(("broken(Vector{Int})", 0, "has an error"))
-                @test explain("broken") == write_answer(write_facts("broken(Vector{Int})", has_error, has_error))
+                @test explain("broken") == write_answer(write_facts("broken(Vector{Int})", has_error, has_error, has_error))
                 no_check = unknown(("uses_broken(Vector{Int})", 0, "the compiler can not check it, because broken(Vector{Int}) has an error"))
-                @test explain("uses_broken") == write_answer(write_facts("uses_broken(Vector{Int})", no_check, no_check))
+                @test explain("uses_broken") == write_answer(write_facts("uses_broken(Vector{Int})", no_check, no_check, no_check))
                 through_call = unknown(("uses_typed(Vector{Int})", 3, "calls broken_typed(Vector{Int})"), ("broken_typed(Vector{Int})", 0, "has an error"))
-                @test explain("uses_typed") == write_answer(write_facts("uses_typed(Vector{Int})", through_call, through_call))
+                @test explain("uses_typed") == write_answer(write_facts("uses_typed(Vector{Int})", through_call, through_call, through_call))
                 # A step that shows an effect is stronger than a call about which nothing is known.
                 @test explain("reports_broken") ==
                       write_answer(write_facts("reports_broken(Vector{Int})", unknown(("reports_broken(Vector{Int})", 2, "calls broken_typed(Vector{Int})"), ("broken_typed(Vector{Int})", 0, "has an error")),
-                                               has_effect(("reports_broken(Vector{Int})", 2, "calls report(Vector{Int})"), c_step)))
-                # The two methods of a cycle of calls: the cause of each one ends at the step of `step`. A name gives each of its methods.
+                                               has_effect(("reports_broken(Vector{Int})", 2, "calls report(Vector{Int})"), c_step),
+                                               unknown(("reports_broken(Vector{Int})", 2, "calls report(Vector{Int})"), wait_step)))
+                # The two methods of a cycle of calls: the cause of each one ends at the step of `step`. A name gives each of its methods. A
+                # method of a cycle is not known to end, and the cause is its call of a method of the cycle.
                 step_cause = ("step(Vector{Int}, Int)", 2, "`push!` changes a value")
                 walk_cause = ("walk(Vector{Int}, Int)", 5, "calls step(Vector{Int}, Int)")
-                walk_facts = write_facts("walk(Vector{Int}, Int)", changes("values", walk_cause, step_cause), yes)
-                @test explain("step") == write_answer(write_facts("step(Vector{Int}, Int)", changes("values", step_cause), yes))
+                walk_end = ("walk(Vector{Int}, Int)", 5, "calls step(Vector{Int}, Int), which is in the same cycle of calls")
+                step_end = ("step(Vector{Int}, Int)", 3, "calls walk(Vector{Int}, Int), which is in the same cycle of calls")
+                walk_facts = write_facts("walk(Vector{Int}, Int)", changes("values", walk_cause, step_cause), yes, unknown(walk_end))
+                @test explain("step") == write_answer(write_facts("step(Vector{Int}, Int)", changes("values", step_cause), yes, unknown(step_end)))
                 @test explain("walk(Vector{Int}, Int)") == write_answer(walk_facts)
                 @test explain("walk") == write_answer(walk_facts, write_facts("walk(Vector{Int})", changes("values", ("walk(Vector{Int})", 2, "calls walk(Vector{Int}, Int)"),
-                                                                                                           walk_cause, step_cause), yes))
+                                                                                                           walk_cause, step_cause), yes,
+                                                                    unknown(("walk(Vector{Int})", 2, "calls walk(Vector{Int}, Int)"), walk_end)))
                 # A struct gives the methods that make it. The code for a call without keywords has no line, and the body of the method has its lines.
                 @test explain("Bundle") == write_answer(write_facts("Bundle(Vector{Int})", changes("left", call_of_add("Bundle(Vector{Int})", 2), push_step), yes))
                 @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", changes("values", ("keep(Vector{Int})", 0, "calls keep(Vector{Int}; size::Int)"),
@@ -806,31 +1101,86 @@ end
                 # the method gives the value then, and the cause says why the compiler can not find it.
                 selects(method) = ((method, 3, "calls select describe(Shape)"), ("select describe(Shape)", 0, "selects its method when the program runs"))
                 @test explain("show_shape") ==
-                      write_answer(write_facts("show_shape(Shape)", unknown(selects("show_shape(Shape)")...), declared("yes", selects("show_shape(Shape)")...)))
+                      write_answer(write_facts("show_shape(Shape)", unknown(selects("show_shape(Shape)")...), declared("yes", selects("show_shape(Shape)")...),
+                                               unknown(selects("show_shape(Shape)")...)))
                 @test explain("print_shape") ==
-                      write_answer(write_facts("print_shape(Shape)", unknown(selects("print_shape(Shape)")...), declared("no", selects("print_shape(Shape)")...)))
+                      write_answer(write_facts("print_shape(Shape)", unknown(selects("print_shape(Shape)")...), declared("no", selects("print_shape(Shape)")...),
+                                               unknown(selects("print_shape(Shape)")...)))
                 # A declared yes is a yes for a caller. The cause of a no ends at the method that declares it.
+                through_show = unknown(("use_shapes(Box)", 2, "calls show_shape(Shape)"), selects("show_shape(Shape)")...)
                 @test explain("use_shapes") ==
-                      write_answer(write_facts("use_shapes(Box)", unknown(("use_shapes(Box)", 2, "calls show_shape(Shape)"), selects("show_shape(Shape)")...),
-                                               has_effect(("use_shapes(Box)", 2, "calls print_shape(Shape)"), ("print_shape(Shape)", 0, "declares `outside_effect`"))))
+                      write_answer(write_facts("use_shapes(Box)", through_show,
+                                               has_effect(("use_shapes(Box)", 2, "calls print_shape(Shape)"), ("print_shape(Shape)", 0, "declares `outside_effect`")),
+                                               through_show))
+                # `same_result` gives two facts their value. The number of an array is another result, and no effect outside of the program.
+                selects_label = selects("label_shape(Shape)")
+                @test explain("label_shape") ==
+                      write_answer(write_facts("label_shape(Shape)", unknown(selects_label...), declared("yes", selects_label...), unknown(selects_label...),
+                                               declared("yes", selects_label...)))
+                number_step(does) = ("get_number(Vector{Int})", 2, "`objectid`$does")
+                asks_number, gives_number = number_step(" changes the memory of the run"), number_step(" of a value that can change can give another result each time")
+                @test explain("get_number") == write_answer(write_facts("get_number(Vector{Int})", changes("the memory of the run", asks_number), yes, yes,
+                                                                        string("\"value\": \"no\", ", write_cause([gives_number]))))
+                @test explain("use_label") ==
+                      write_answer(write_facts("use_label(Box)", unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...), yes,
+                                               unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...),
+                                               has_effect(("use_label(Box)", 2, "calls get_number(Vector{Int})"), gives_number)))
                 # A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each
                 # object of an argument. `reads_only` declares that it changes nothing. The cause says why the compiler can not find it.
                 selects_shape = selects("count_shape!(Shape, Counter)")
                 @test explain("count_shape!") ==
-                      write_answer(write_facts("count_shape!(Shape, Counter)", declared_changes(("counter", "the parts of counter"), (), selects_shape...), unknown(selects_shape...)))
+                      write_answer(write_facts("count_shape!(Shape, Counter)", declared_changes(("counter", "the parts of counter"), (), selects_shape...), unknown(selects_shape...),
+                                               unknown(selects_shape...)))
                 @test explain("measure") ==
-                      write_answer(write_facts("measure(Shape, Counter)", declared("yes", selects("measure(Shape, Counter)")...), unknown(selects("measure(Shape, Counter)")...)))
+                      write_answer(write_facts("measure(Shape, Counter)", declared("yes", selects("measure(Shape, Counter)")...), unknown(selects("measure(Shape, Counter)")...),
+                                               unknown(selects("measure(Shape, Counter)")...)))
                 selects_set = selects("set_shape!(Shape, Counter, Counter)")
                 @test explain("set_shape!") ==
                       write_answer(write_facts("set_shape!(Shape, Counter, Counter)",
                                                declared_changes(("shape", "the parts of shape", "first", "the parts of first", "second", "the parts of second"), ("Counter.total",),
                                                                 selects_set...),
-                                               unknown(selects_set...)))
+                                               unknown(selects_set...), unknown(selects_set...)))
                 # A caller has the declared changes, and its cause ends at the method that declares them.
                 call_of_count = ("count_box!(Box, Counter)", 2, "calls count_shape!(Shape, Counter)")
                 @test explain("count_box!") ==
                       write_answer(write_facts("count_box!(Box, Counter)", changes(("counter", "the parts of counter"), call_of_count, ("count_shape!(Shape, Counter)", 0, "declares `writes`")),
-                                               unknown(call_of_count, selects_shape...)))
+                                               unknown(call_of_count, selects_shape...), unknown(call_of_count, selects_shape...)))
+                # A `while` has no known last pass. A `for` over an array has a last pass when its body can not change the array. A C function
+                # with the pure declaration does not wait.
+                @test explain("count_down") == write_answer(write_facts("count_down(Int)", yes, yes, unknown(("count_down(Int)", 3, "a `while` has no known last pass"))))
+                @test explain("grow") ==
+                      write_answer(write_facts("grow(Vector{Int})", changes("values", ("grow(Vector{Int})", 3, "`push!` changes a value")), yes,
+                                               unknown(("grow(Vector{Int})", 2, "the body of a `for` can change the array of the loop"))))
+                @test explain("sum_items") == write_answer(write_facts("sum_items(Vector{Int})", yes, yes, yes))
+                @test explain("get_process") == write_answer(write_facts("get_process()", yes, yes, yes))
+                # One measure cuts the cycle of calls of `is_even` and `is_odd`, so both end by it, and the cause is the call in the cycle. A
+                # condition can call them, and the program runs.
+                by_measure(steps...) = string("\"value\": \"yes\", \"from\": \"the measures of the cycle of calls\", ", write_cause(steps))
+                @test explain("is_even") == write_answer(write_facts("is_even(Int)", yes, yes,
+                                                                     by_measure(("is_even(Int)", 6, "calls is_odd(Int), which is in the same cycle of calls"))))
+                @test explain("is_odd") == write_answer(write_facts("is_odd(Int)", yes, yes,
+                                                                    by_measure(("is_odd(Int)", 5, "calls is_even(Int), which is in the same cycle of calls"))))
+                @test explain("use_even") == write_answer(write_facts("use_even(Int)", yes, yes, yes))
+                # The fact about the exceptions has the types that can leave the method, and its cause is the first step that throws.
+                throws(value, types, steps...) = ["{\"value\": \"$value\", \"types\": $(write_list(types)), $(write_cause(steps))}"]
+                declares_throws(value, types, steps...) =
+                    ["{\"value\": \"$value\", \"from\": \"the declaration\", $(isempty(types) ? "" : "\"types\": $(write_list(types)), ")$(write_cause(steps))}"]
+                throw_step, throw_in_part = ("find_part(Vector{Int}, Int)", 4, "can throw `NotFound`"), ("get_half(Vector{Int})", 4, "calls find_part(Vector{Int}, Int)")
+                @test explain_throws("add") == ["{$yes}"]
+                @test explain_throws("find_part") == throws("unknown", ("BoundsError", "NotFound"), throw_step)
+                # The caller also has the exception of the `requires`, which is its own fault.
+                @test explain_throws("use_part") ==
+                      throws("unknown", ("BoundsError", "ConditionError", "NotFound"), ("use_part(Vector{Int})", 2, "calls find_part(Vector{Int}, Int)"), throw_step)
+                @test explain_throws("get_half") == declares_throws("yes", (), throw_in_part, throw_step)
+                @test explain_throws("use_half") ==
+                      throws("unknown", ("ConditionError",), ("use_half(Vector{Int})", 2, "calls get_half(Vector{Int}), which can throw before its body, as for a broken `requires`"))
+                @test explain_throws("show_part") == declares_throws("no", ("NotFound",), selects("show_part(Shape)")...)
+                @test explain_throws("use_show") ==
+                      throws("unknown", ("NotFound",), ("use_show(Box)", 2, "calls show_part(Shape)"), ("show_part(Shape)", 0, "declares `throws`"))
+                @test explain_throws("find_again") ==
+                      throws("unknown", ("BoundsError", "ConditionError", "NotFound"), ("find_again(Vector{Int})", 5, "`rethrow()` throws an exception of its `try` again"))
+                @test explain_throws("broken") == throws("unknown", ("Any",), ("broken(Vector{Int})", 0, "has an error"))
+                @test contains(set_answer, "\"tests\": {\"passed\": 1, \"problems\": []")
                 @test explain("nothing_here") == (1, "{\"error\": \"the branch main has no method nothing_here\"}\n")
                 @test explain("Bundle.left") == (1, "{\"error\": \"the branch main has no method Bundle.left\"}\n")
                 @test send("explain", "main", "--facts") == send("explain", "main", "add", "--facts", "more") == (1, Giulia.USAGE)
@@ -844,7 +1194,11 @@ end
                 @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", yes, yes))
             end
         end
-        @test chomp(with_server(server -> ask_server(server, "explain", "main", "add", "--facts").text)) == "{\"error\": \"only the server in the language takes --facts\"}"
+        with_server() do server
+            for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")))
+                @test chomp(ask_server(server, command...).text) == "{\"error\": \"only the server in the language takes $option\"}"
+            end
+        end
     end
 
     @testset "a test that calls a slot with keywords or of default values is blocked by the definition of its method" begin
@@ -1096,6 +1450,10 @@ end
                 end
                 return sum
             end
+            function read_same(source::Source)
+                declares(same_result)
+                return read_source(source)
+            end
             function make_sources()
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -1140,6 +1498,8 @@ end
                 # A request declares nothing. A run that stopped leaves no declaration active for the next request.
                 send("start", "main", "first")
                 @test contains(last(send("evaluate", "first", "sum_sources(make_sources())")), "\"outcome\": \"stopped\", \"reason\": \"$of_method\"")
+                of_result = "`read_same(Source)` declares `same_result`, and its run called the function `getppid`"
+                @test contains(last(send("evaluate", "first", "read_same(Parent(4))")), "\"outcome\": \"stopped\", \"reason\": \"$of_result\"")
                 @test contains(last(send("evaluate", "first", "read_source(make_sources()[2])")), "\"outcome\": \"passed\", \"value\": \"4\"")
                 send("stop", "first")
                 # A new name compiles nothing, and the next reason has it.
@@ -1150,6 +1510,74 @@ end
                 # A test that declares `outside_effect` has no check.
                 send("set", "main"; input = declared)
                 @test list_reasons(last(send("test", "main"))) == Dict("test_sum()" => replace(of_method, "sum_sources" => "add_sources"))
+            end
+        end
+    end
+
+    @testset "a run at level 2 ends when an exception leaves a method whose declaration does not name it" begin
+        program = """
+            struct NotFound <: Exception
+                place::Int
+            end
+            struct Refused <: Exception
+                reason::String
+            end
+            function find_part(values::Vector{Int}, index::Int)
+                if index > length(values)
+                    throw(NotFound(index))
+                end
+                return values[index]
+            end
+            function get_half(values::Vector{Int}, index::Int)
+                declares(throws, NotFound)
+                return div(find_part(values, index), 2)
+            end
+            function test_half()
+                return get_half([8], 1) == 4
+            end
+            function test_missing()
+                try
+                    return get_half([8], 2) == 0
+                catch
+                    return true
+                end
+            end
+            """
+        with_others = "function find_part(values::Vector{Int}, index::Int)\n    if index > length(values)\n        throw(Refused(\"no\"))\n    end\n" *
+                      "    return values[index + 1]\nend"
+        threw(name) = "`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `$name`"
+        # The reason of each test that stopped.
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_others), ask("test", "main"),
+                               ask("explain", "main", "test_half()"), ask("explain", "main", "test_missing()")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
+        # The edit lets a method throw other exceptions. It has no error, and no `catch` takes the broken declaration.
+        @test contains(julia_answers[3], "\"errors\": []")
+        @test list_reasons(julia_answers[4]) == Dict("test_half()" => threw("BoundsError"), "test_missing()" => threw("Refused"))
+        # The run ends at the place of the throw, so the report has the call and the expression that threw.
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$(threw("BoundsError"))\", \"call\": \"find_part([8], 1)\", \"expression\": \"values[index + 1]\"")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:6] == julia_answers[2:6]
+                # The levels 1 and 0 have no check, so the exception ends the one test, and the `catch` of the other one takes it.
+                for level in ("1", "0")
+                    @test contains(last(send("test", "main", "--safety", level)), "\"passed\": 1, \"problems\": [{\"test\": \"test_half()\", \"outcome\": \"stopped\", \"exception\": \"BoundsError\"")
+                end
+                # A run that stopped leaves no record for the next request.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "get_half([8], 1)")), "\"outcome\": \"stopped\", \"reason\": \"$(threw("BoundsError"))\"")
+                @test contains(last(send("evaluate", "first", "find_part([8], 1)")), "\"outcome\": \"stopped\", \"exception\": \"BoundsError\"")
+                send("stop", "first")
+                # New names compile nothing, and the next reason has them.
+                for (old, new) in ("get_half" => "take_half", "NotFound" => "Missing", "Refused" => "Rejected")
+                    send("rename", "main", old, new)
+                end
+                answer = last(send("test", "main"))
+                show_new(reason) = replace(reason, "get_half" => "take_half", "NotFound" => "Missing")
+                @test list_reasons(answer) == Dict("test_half()" => show_new(threw("BoundsError")), "test_missing()" => show_new(threw("Rejected")))
+                @test contains(answer, "\"compiled\": []")
             end
         end
     end
@@ -1238,6 +1666,146 @@ end
         end
     end
 
+    @testset "a run at level 2 ends when the measure of a method or of a loop is not smaller, or below 0" begin
+        # `first` and `second` call each other, and both have a measure. One measure cuts the cycle of `is_even` and `is_odd`.
+        count_up(measure) = "function count_up(depth::Int, limit::Int)::Int\n    declares(ends, measure = $measure)\n    if depth >= limit\n        return 0\n" *
+                            "    end\n    return 1 + count_up(depth + 1, limit)\nend"
+        is_even(measure) = "function is_even(number::Int)::Bool\n    declares(ends, measure = $measure)\n    if number == 0\n        return true\n    end\n" *
+                           "    return is_odd(number - 1)\nend"
+        # A loop in a loop starts with a new limit at each pass of the outer one, and so does the loop of a call inside of a call. An exception
+        # that leaves a loop leaves nothing behind.
+        search(measure) = "function search(values::Vector{Int}, value::Int)\n    low = 1\n    high = length(values)\n    while low < high\n" *
+                          "        declares(ends, measure = $measure)\n        middle = div(low + high, 2)\n        if values[middle] < value\n" *
+                          "            low = middle + 1\n        else\n            high = middle\n        end\n    end\n    return low\nend"
+        count_pairs(measure) = "function count_pairs(size::Int)\n    count = 0\n    outer = size\n    while outer > 0\n        declares(ends, measure = outer)\n" *
+                               "        inner = outer\n        while true\n            declares(ends, measure = $measure)\n            if inner == 0\n                break\n" *
+                               "            end\n            inner = inner - 1\n            count = count + 1\n        end\n        outer = outer - 1\n    end\n    return count\nend"
+        program = """
+            $(count_up("limit - depth"))
+            $(is_even("number"))
+            function is_odd(number::Int)::Bool
+                if number == 0
+                    return false
+                end
+                return is_even(number - 1)
+            end
+            function first(number::Int)::Int
+                declares(ends, measure = number)
+                if number == 0
+                    return 0
+                end
+                return 1 + second(number)
+            end
+            function second(number::Int)::Int
+                declares(ends, measure = number)
+                return 1 + first(number - 1)
+            end
+            function test_count()
+                return count_up(0, 3) == 3 && is_even(4) && first(3) == 6 && count_up(1, 2) == 1
+            end
+            $(search("high - low"))
+            $(count_pairs("inner"))
+            function count_calls(depth::Int)::Int
+                declares(ends, measure = depth)
+                count = 1
+                rest = depth
+                while rest > 0
+                    declares(ends, measure = rest)
+                    rest = rest - 1
+                    count = count + count_calls(rest)
+                end
+                return count
+            end
+            function skip_faults(values::Vector{Int})
+                place = 0
+                count = 0
+                while place < length(values)
+                    declares(ends, measure = length(values) - place)
+                    place = place + 1
+                    try
+                        while true
+                            declares(ends, measure = 10 - values[place])
+                            values[place] = values[place] + div(6, values[place])
+                        end
+                    catch
+                        count = count + 1
+                        continue
+                    end
+                end
+                return count
+            end
+            function count_named(start::Int; step::Int = 1)
+                count = 0
+                while start > 0
+                    declares(ends, measure = start)
+                    start = start - step
+                    count = count + 1
+                end
+                return count
+            end
+            function test_loops()
+                return search([1, 3, 5, 7], 5) == 3 && count_pairs(3) == 6 && count_calls(4) == 16 && skip_faults([0, 0]) == 2 && count_named(3) == 3
+            end
+            """
+        declares(method) = "`$method` declares `ends`, and its measure is "
+        not_smaller(method) = declares(method) * "not smaller than the measure of the call of `$method` that it runs in"
+        describe_loop(method, measure, rest) = "`$method` declares `ends` for a `while`, and its measure `$measure` is $rest"
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        make_loop_test(value) = "function test_loops()\n    return $value == 3\nend"
+        # Each edit breaks a measure of a method and one of a loop, so each run of the tests has both reasons.
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = count_up("depth") * "\n" * search("high + low")),
+                               ask("test", "main"), ask("explain", "main", "test_count()"), ask("explain", "main", "test_loops()"),
+                               ask("set", "main"; input = join((count_up("limit - depth - 4"), search("high - low"), count_pairs("inner - 1")), "\n")), ask("test", "main"),
+                               ask("set", "main"; input = join((count_up("limit - depth"), is_even("2"), make_loop_test("count_named(3; step = 0)")), "\n")), ask("test", "main"),
+                               ask("explain", "main", "test_loops()"), ask("show", "main", "search")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
+        # A measure that grows has no error, because the compiler does not show that a measure gets smaller. The run ends at the second call, and at the
+        # pass in which the search goes to the right.
+        @test contains(julia_answers[3], "\"errors\": []")
+        larger = describe_loop("search(Vector{Int}, Int)", "high + low", "not smaller than at the pass before")
+        @test list_reasons(julia_answers[4]) == Dict("test_count()" => not_smaller("count_up(Int, Int)"), "test_loops()" => larger)
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$(not_smaller("count_up(Int, Int)"))\", \"call\": \"count_up(1, 3)\", " *
+                                         "\"expression\": \"declares(ends, measure = depth)\"")
+        @test contains(julia_answers[6], "\"ended\": {\"reason\": \"$larger\"") && contains(julia_answers[6], "\"expression\": \"declares(ends, measure = high + low)\"")
+        # A measure below 0 ends the run at the first call. The second loop of `count_pairs` with a measure is the inner one.
+        @test list_reasons(julia_answers[8]) == Dict("test_count()" => declares("count_up(Int, Int)") * "less than 0",
+                                                     "test_loops()" => describe_loop("count_pairs(Int)", "inner - 1", "less than 0"))
+        # The nearest call of `is_even` is two calls away, behind a call of `is_odd`. The loop is that of a method with a keyword.
+        named = describe_loop("count_named(Int)", "start", "not smaller than at the pass before")
+        @test list_reasons(julia_answers[10]) == Dict("test_count()" => not_smaller("is_even(Int)"), "test_loops()" => named)
+        @test contains(julia_answers[11], "\"expression\": \"declares(ends, measure = start)\"")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                # The server in Julia shows a call of the body of a method with keywords without its arguments.
+                @test contains(answers[11], "\"call\": \"count_named(3, 0)\"")
+                @test answers[2:12] == replace.(julia_answers[2:12], "\"count_named()\"" => "\"count_named(3, 0)\"")
+                @test contains(last(send("explain", "main", "search", "--facts")),
+                               "\"ends\": {\"value\": \"yes\", \"from\": \"the measure of a loop\", \"cause\": [{\"method\": \"search(Vector{Int}, Int)\", " *
+                               "\"line\": 4, \"step\": \"a `while` ends by its measure\"}]}")
+                # A run that stopped leaves no measure active for the next request. A request has no facts, so its run checks no measure of its own loops, and
+                # it checks those of the methods that it calls.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "is_even(4)")), "\"outcome\": \"stopped\", \"reason\": \"$(not_smaller("is_even(Int)"))\"")
+                @test contains(last(send("evaluate", "first", "is_even(0) && first(2) == 4")), "\"outcome\": \"passed\", \"value\": \"true\"")
+                @test contains(last(send("evaluate", "first", "count = 3\nwhile count > 0\n    declares(ends, measure = 5)\n    count = count - 1\nend\ncount")), "\"value\": \"0\"")
+                @test contains(last(send("evaluate", "first", "count_named(3; step = 0)")), "\"outcome\": \"stopped\", \"reason\": \"$named\"")
+                @test contains(last(send("evaluate", "first", "count_calls(3)")), "\"outcome\": \"passed\", \"value\": \"8\"")
+                send("stop", "first")
+                # A new name compiles nothing, and the next reason has it.
+                send("rename", "main", "is_even", "has_even_size")
+                answer = last(send("test", "main"))
+                @test list_reasons(answer) == Dict("test_count()" => not_smaller("has_even_size(Int)"), "test_loops()" => named)
+                @test contains(answer, "\"compiled\": []")
+                # The levels 1 and 0 have no check.
+                send("set", "main"; input = search("high + low") * "\n" * make_loop_test("search([1, 3, 5, 7], 5)"))
+                @test list_reasons(last(send("test", "main")))["test_loops()"] == larger
+                @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 2, \"problems\": []")
+                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 2, \"problems\": []")
+            end
+        end
+    end
     @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
         # Each case has a server of its own, because the cases differ in their programs.
         function explain_case(ask, test, programs)
@@ -1431,6 +1999,9 @@ end
                     @test read(path, String) == "# mine\n" * text
                     write(joinpath(files, Giulia.HASH_FILE), Giulia.UNFINISHED_HASH)
                     @test save() == "{\"program\": 6, \"written\": [\"hash\", \"main.gl\"], \"deleted\": [\"new.gl\"]}\n"
+                    # A save that ended after it opened the file `hash` and before it wrote the text leaves an empty file.
+                    write(joinpath(files, Giulia.HASH_FILE), ""), write(path, "")
+                    @test save() == "{\"program\": 6, \"written\": [\"hash\", \"main.gl\"], \"deleted\": []}\n"
                     rm(joinpath(files, Giulia.HASH_FILE))
                     @test save() == "{\"error\": \"no `giulia save` wrote the files in <folder>: main.gl, numbers; use a folder without such files\"}\n"
                     @test startswith(last(send("save", "main", joinpath(path, "sub"))), "{\"error\": \"the folder $path/sub can not have the files: ")
@@ -1705,8 +2276,11 @@ end
                 mark[] += 1
                 request = start_set(mark[])
                 @test endswith(read_message(run), """"changed": []}""") && first(fetch(request)) == 0
-                kill(run)
+                # The request of the run. Its program prints the fault in the place of the next message.
+                ccall(:kill, Cint, (Cint, Cint), runner, 9)
+                @test read_message(run) == "{\"error\": \"a fault in the server: the process of the request ended with the signal 9\"}"
                 wait(run)
+                @test run.exitcode == 1
                 # The keeper. Without it, the last request that closes the store writes the log of SQLite into it.
                 ccall(:kill, Cint, (Cint, Cint), keeper, 9)
                 @test first(send("set", "main"; input = make_fault_program(0))) == 0

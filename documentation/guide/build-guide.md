@@ -6,7 +6,7 @@ Giulia has five things that are built. This guide says how to build each one, an
 
 | What | Command | When |
 | --- | --- | --- |
-| the program `giulia` | `sh runtime/compile.sh <path>` | the server in Julia does it at its start, when the store has no `giulia` with the hash of the sources. The server in the language copies its own file into the store. |
+| the program `giulia` | `sh runtime/compile.sh <path>` | before the first start of a server, and after a change of `runtime/`. The server copies its own file into the store. The server in Julia makes the file itself. |
 | the compiler as machine code in Julia | Julia builds the package | after a change of `compiler/` or `src/`, at the next load of the package |
 | the server in the language, for the tests | `julia --project --threads auto server/build.jl` | the tests do it themselves; the build keeps the code of each function that did not change |
 | the seed in git | `giulia write-seed server seed` | when the server starts to use a new part of the language |
@@ -43,15 +43,16 @@ When a change gives a new store other slot numbers, such as a type that a functi
 slots in another order. Start a clone with the old seed, and run `giulia write-seed server <folder>`. Start a second clone with this seed, run
 `giulia write-seed server seed` with its command, and put this seed into the commit of the change.
 
-When a change gives the files of the seed a new form, the run process of the commit can not read the old seed. Then start a clone with the seed of
-the build, in `build/seed/`, and run `giulia write-seed server seed` with its command. Put the new seed into the commit of the change.
+When a change gives the files of the seed a new form, the run process of the commit can not read the old seed. When a change gives the store a new
+form, the new server refuses the store that the old seed makes. In both cases, start a clone with the seed of the build, in `build/seed/`, and run
+`giulia write-seed server seed` with its command. Put the new seed into the commit of the change.
 
 The test "the seed in git starts a clone of this commit" in [CloneTest.jl](../../test/CloneTest.jl) fails for a commit that needs a new seed and has
 none. [seed.md](../package/server/seed.md) describes the seed and the rounds of a first start.
 
 ## An executable
 
-1. Start the server in the language. The server in Julia refuses `build`.
+1. Start the server ([setup-guide.md](setup-guide.md#start-the-server)). The server in Julia refuses `build`.
 2. Run `store/giulia build main 'count_words(Vector{String})' count-words`.
 3. Read the answer. It names the program, the count of the functions, the size, and the C libraries that the file needs. When a check fails, the
    answer names the problem, and the build writes no file.

@@ -24,6 +24,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-FAULT-REPORT](#gr-fault-report) | An agent learns where a fault is | built |
 | [GR-AGENT-TOOLS](#gr-agent-tools) | An agent needs few commands, and has the same functions in code | in part |
 | [GR-OWN-CYCLE](#gr-own-cycle) | The system is developed in itself | in part |
+| [GR-BOUNDED-TESTS](#gr-bounded-tests) | The tests of the system have a budget, and an agent does not wait for more | in part |
 | [GR-MANY-AGENTS](#gr-many-agents) | Agents do not disturb each other | built |
 | [GR-SHARED-MEMORY](#gr-shared-memory) | Processes share what is equal | in part |
 | [GR-MEMORY-BACK](#gr-memory-back) | A program that runs for days keeps its memory near its live data | in part |
@@ -37,6 +38,7 @@ projectured editor and a simulation IDE that is built on it.
 | [GR-JULIA-PROGRAMS](#gr-julia-programs) | A Julia program runs in Giulia, and a program of Giulia can have more | in part |
 | [GR-CONDITIONS](#gr-conditions) | A method can say what it needs and what it gives | in part |
 | [GR-FAST-CODE](#gr-fast-code) | Machine code from LLVM, as fast as Julia | in part |
+| [GR-KEPT-GAIN](#gr-kept-gain) | A measured number does not get worse without a decision | in part |
 | [GR-C-LIBRARIES](#gr-c-libraries) | A program uses C and C++ libraries | in part |
 | [GR-EXECUTABLE](#gr-executable) | A program runs without Giulia | in part |
 
@@ -84,9 +86,17 @@ results of the tests in the answer of an edit are built as commands. The instanc
 ### GR-OWN-CYCLE
 
 The compiler and the server are programs of Giulia, so that each gain of the cycle also speeds up the work on
-the system itself. Today the compiler and a second server are programs of Giulia, and a clone starts this server from a seed, without Julia.
-The agents still use the server in Julia. An agent that changes the compiler with `giulia set` is step 7 of
+the system itself. Today the compiler and the server that agents use are programs of Giulia, and a clone starts this server from a seed, without Julia.
+An agent that changes the compiler with `giulia set` is step 7 of
 [the plan of the compiler](../../plan/pending/the-compiler-compiles-itself.md).
+
+### GR-BOUNDED-TESTS
+
+The tests of the system stay short while the system grows. An agent waits at most 60 s for all test files and at most 30 s for the random
+comparison of its part, with 8 free cores. The rest of the test work runs on GitHub: all test files after each push, and the heavy random work
+each night. This requirement comes from the owner, 2026-12-20: "guards to protect against the test framework becoming so big and slow that the
+development cycle becomes slow". The plan is
+[the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md).
 
 ## Many agents on one machine
 
@@ -192,6 +202,12 @@ a condition is data of the store, a field of a thing, and that a method has it.
   declaration against an effect that it finds, so a test with an effect does not run unless it declares `outside_effect`. At the safety level 2,
   the run ends when such a method or test reaches a C function without the pure declaration
   ([decision 122](../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
+- A method in a cycle of calls declares that it ends, with a measure that gets smaller at each call inside of a call. A condition calls only
+  methods that end, so it can not run without end. At the safety level 2, the run ends when a measure does not get smaller
+  ([decision 138](../design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
+- A method declares that it gives the same result each time. The compiler refuses this against a step that can give another one, and at the safety
+  level 2 the run ends at such a step
+  ([decision 140](../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
 - The compiler checks 79 conditions of its own source
   ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in
@@ -204,6 +220,18 @@ LLVM makes the machine code, and a program is as fast as the same program in Jul
 2026-12-16 as a condition for the compiler in Giulia. The compiler is such a program. When it compiles its own source,
 its code needs 0.6 to 0.7 times the time of Julia; see
 [architecture-decisions.md](../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers).
+The programs of the measure ([decision 127](../design/architecture-decisions.md#127-the-programs-of-the-measure-run-in-giulia-and-in-stock-julia-and-a-round-costs-the-difference-of-two-runs))
+compare Giulia with stock Julia for eleven kinds of work, and the run of the times of
+[the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) gives each ratio.
+In the quiet run of 2026-12-21, the compiler needs 0.57 times the processor time of Julia, four of the ten other programs
+need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
+
+### GR-KEPT-GAIN
+
+A measured number does not get worse without a decision. The owner approved this requirement with the plan of the measures on 2026-12-20. A
+number that a change makes worse needs the word of the owner and a reason in its row of the table
+([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
+The exact run before each land keeps the exact numbers. The run of the times of each day, which keeps the times, is open.
 
 ### GR-C-LIBRARIES
 

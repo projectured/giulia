@@ -4,6 +4,9 @@
 > the results of Julia for 220,000 random arguments, in at most 1.22 times its time. The probe found two limits, and the owner decided both on 2026-12-20: two `NaN`s are equal in the comparisons, and `sum`
 > of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
+> Since 2026-12-22, the plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) wait only for step 2 of plan B.
+> Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5). Part 4.1 needs nothing that is open.
+> Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
 
 ## 1. The goal
 
@@ -39,6 +42,8 @@ threads.
 | 8 | Print works as in Julia, but a name has no module. | the same |
 | 9 | Two `NaN`s are equal in a comparison with Julia, and a `NaN` with other bits shows in a count of its own. Each other float has the bits of Julia. | the owner, 2026-12-20, "yes" to the proposal of step 1 |
 | 10 | `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on each machine. On a processor with AVX2, the result differs from Julia in the last bits. | the owner, 2026-12-20, "I agree" to the proposal of step 1 |
+| 11 | A tuple whose types only the run knows carries the types of its parts, and makes no new type. So a program that runs for days does not collect types. | the owner, 2026-12-22, "yes" |
+| 12 | The library contains definitions as each other program. A use holds the number of its thing, so a function of the library and an own function can have the same name, and the library needs no rule for names. | the owner, 2026-12-22: "the base library contains [definitions] just like any program or library" |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -190,7 +195,7 @@ a tuple of floats in the registers.
 | arguments | a default value `f(a, b = 2)`, keywords `f(a; b = 2)`, a variable number `f(items...)`, also in the call |
 | texts | `"$name: $count"`, `"""..."""`, `string(...)`, a part of a text without a copy |
 | lists from a rule | `[width(item) for item in items if is_shown(item)]`, the same without brackets in a call, and `f.(items)` |
-| a loop over each value that can give its parts | `for item in items`, with the function `iterate` of Julia |
+| a loop over each value that can give its parts | `for item in items`, with the function `iterate` of Julia. Part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) brings it, and `enumerate`, `zip` and `pairs` come in part 4.3 of this plan. |
 | print | `print(io, x)`, `show(io, x)`, `repr`, `sprint`, and a method of `Base.show` for a struct |
 | regular expressions | `r"[a-z]+"`, `match`, `eachmatch`, `replace`, `occursin` |
 
@@ -210,7 +215,7 @@ gives no rule for the bits of a `NaN` that an operation makes (decision 9).
 A process that starts as a copy keeps the numbers. The numbers never go into the store or into a result, and `hash` and the order of symbols come from their texts.
 
 **Tuples.** A tuple whose types are known is a struct with the fields `1`, `2` and so on. A small one lies in registers and needs no memory. A tuple whose types only the run knows is one
-pointer to memory that starts with the number of its type, as each value of unknown type in plan B. A named tuple has its names in its type, so `size.width` is as fast as the field of
+pointer to memory that holds the count, the types of its parts, and the values (decision 11). [Part 6 of step 2](#part-6-tuples-and-named-tuples) has the form. A named tuple has its names in its type, so `size.width` is as fast as the field of
 a struct. Its names are no fields of the database, so a new name of a field does not change them.
 
 **Print.** A struct prints as `Label(2)`, with its name and its values. Julia writes the module before the name, and Giulia has no modules. The comparison with Julia removes the modules.
@@ -254,8 +259,9 @@ Each call then makes a list and looks for names.
 
 ## 7. The library
 
-**Where it is.** The library is a branch with the name `library` in the store. A new program starts from it. A fix goes into this branch, and a program gets it with `merge`. So the
-library needs no new command, and a program can change a function of it, as each other function.
+**Where it is.** The library is a branch with the name `library` in the store. A new program starts from it, or takes only the functions
+that it needs. A fix goes into this branch, and a program gets it with `merge`. So the library needs no new command, and a program can change a function of it, as each other function.
+[Section 15](#the-library-is-a-program) says how the names work.
 
 **How it grows.** The converter of the editor runs once a day. Its report lists each function that is missing, with the kinds of values and the number of places:
 
@@ -269,7 +275,7 @@ The numbers of this example are made up. The functions with the most places come
 **Our own code.** One function does the work, for the kinds of values that programs give it:
 
 ```julia
-function Base.sum(items::Vector{T}) where {T}
+function sum(items::Vector{T}) where {T}
     total = zero(T)
     for item in items
         total += item
@@ -290,8 +296,9 @@ each function has such a test.
 | `sin`, `cos`, `exp`, `log` and `^` | `base/special/`, `base/math.jl` | MIT. Parts of `trig.jl`, `cbrt.jl`, `hyperbolic.jl`, `rem_pio2.jl` and `math.jl` come from FDLIBM, which is free when its notice stays. |
 | dates | `stdlib/Dates/` | MIT |
 
-Each copy has its notice and its version of Julia in `THIRD-PARTY.md`. The read of a float uses the function `strtod` of C, as Julia does. The classes of characters, such as "is a letter", come from the C
-library utf8proc, and regular expressions from PCRE2.
+Each copy has its notice and its version of Julia in `THIRD-PARTY.md`. The read of a float uses the function `strtod` of C, as Julia does. Regular expressions come from
+PCRE2. The classes of characters, such as "is a letter", are
+tables of our own, because the C library utf8proc of a system can not give the results of Julia ([what part 5.1 found](#what-part-51-found)).
 
 **The test of a function** runs it with 10,000 random arguments in Giulia and in stock Julia. The random arguments include empty lists, the smallest and the largest numbers, `NaN`, texts with characters of more
 than one byte, and an index that is outside. The two results must be equal, also the type of an exception. The seed of the random numbers is in the report, so each fault can come again.
@@ -320,12 +327,14 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
 - [ ] **Step 3: the arguments.** Section 6. Started on 2026-12-20 on the branch `values-step-3`, without the rows that need tuples. [Section 14](#14-the-design-of-step-3) has its design and its parts.
-  Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, wait for part 6 of step 2.
+  Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, are parts 5 and 6. They wait for parts 6.2 and 6.3 of step 2.
   *Done when* each row of the table of section 6 comes from the real server, and each rule has a test that compares with stock Julia.
-- [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4, with regular expressions.
-  *Done when* each row has a test that compares with stock Julia. *Needs* the closures and the type parameters of plan B.
-- [ ] **Step 5: the library.** The branch `library` with each function that the thin chain of the port needs, so the 157 names that it uses.
-  *Done when* the converter finds no missing function in the methods of the thin chain, and each function has its test. *Needs* the exceptions and the dictionaries of plan C.
+- [ ] **Step 4: texts, lists from a rule, and print.** The other rows of section 4. [Section 15](#15-the-design-of-steps-4-and-5) has its design and its five parts. Part 4.1 needs nothing that is open.
+  [Another plan](a-program-prints-values-and-reads-numbers.md) brings a part of these rows earlier: `"$name"`, `string`, `print` and `println` for plain values, and `parse`.
+  *Done when* each row has a test that compares with stock Julia. The regular expressions, `f.(items)` and the matrices are part 4.5, after the JSON editor.
+- [ ] **Step 5: the library.** The branch `library` with each function that the thin chain of the port needs, so the 157 names that it uses. [Section 15](#15-the-design-of-steps-4-and-5) has its design and its three
+  parts. Part 5.1 is done on 2026-12-22 ([what it found](#what-part-51-found)).
+  *Done when* the converter finds no missing function in the methods of the cells and of the thin chain, and each function has its two comparisons.
 - [ ] **Step 6: the proof and the measures.** Section 10, with a report in this plan.
 
 The other functions of the library come with step 5 of the port, with the same rules.
@@ -379,8 +388,8 @@ These points are proposals of the assistant, written on 2026-12-20 before the co
 symbols in a place of an open type have the boxes of plan B.
 
 **The order of the parts.** The parts that need no later step of plan B come first. Tuples and named tuples come last, because their types have
-parameters, such as `Tuple{Int,String}`, and step 4 of plan B gives the parameters of a type. If step 4 of plan B is not on `main` when part 6 starts,
-the step stops for a decision of the owner.
+parameters, such as `Tuple{Int,String}`, and step 4 of plan B gives the parameters of a type. The design of 2026-12-22 changes this order: the plain tuples, part 6.1, need no type
+parameters, and only the parts after it do.
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
@@ -389,7 +398,7 @@ the step stops for a decision of the owner.
 - [x] **Part 3:** the print of a float, which is the copy from Julia. Done on 2026-12-20.
 - [x] **Part 4:** characters. Done on 2026-12-20.
 - [x] **Part 5:** symbols. Done on 2026-12-20.
-- [ ] **Part 6:** tuples and named tuples.
+- [ ] **Part 6:** tuples and named tuples, in three parts: 6.1 plain tuples, 6.2 tuples of each length, 6.3 named tuples.
 - [ ] **Part 7:** 3,000 random programs with all these values, and the decisions.
 
 ### Part 1: whole numbers of 8 and 16 bits, and `-x`
@@ -610,8 +619,85 @@ What the implementation found, and the choices of the assistant in it:
 
 ### Part 6: tuples and named tuples
 
-The design of this part comes after step 4 of plan B, which gives the parameters of a type. Section 5 has the rules that stay: a tuple of known
-types is a struct without a name, and a named tuple has its names in its type.
+Written on 2026-12-22, before the code. **The owner decided one point on this day** (decision 11): a tuple whose types only the run knows carries the types of its parts, and makes no new type. All
+other points are proposals of the assistant, which the owner approved with the design on the same day.
+
+**What the editor uses.** A count in the text of its 934 source files on 2026-12-22, without comments and docstrings. It searches for patterns in the text, so the numbers are not exact.
+
+| Form | Count |
+|---|---|
+| more than one variable in one assignment, `a, b = get_pair()` / of these, with the values written on the right side | 2,064 / 202 |
+| `for (a, b) in pairs` / of these, over `enumerate`, `zip` or `pairs` | 886 / 394 |
+| a value in the list of a call, `f(items...)` / in an array / in a tuple | 561 / 113 / 76 |
+| keywords from a value, `f(text; options...)` | 357 |
+| a method with a variable number of arguments or keywords | 292 |
+| `Tuple{…}` / `NTuple{…}` / `::Tuple` without braces | 575 / 229 / 83 |
+| `NamedTuple` | 137 |
+| names in names, `a, (b, c) = …` / `(; a, b) = …` / `a, rest... = …` | 1 / 1 / 0 |
+
+**The cells need only the simplest form.** The 10 files of `source/kernel/cell` have one tuple and one `Tuple{…}`. Their 5 test files have about 20 tuples, 18 assignments with more than one variable, and one loop over a
+tuple. None of them has `f(items...)`, a named tuple or a variable number of arguments. So part 6.1 is enough for the cells.
+
+**Part 6.1 does not need the type parameters.** `Tuple{Int,String}` is a type of the language with rules of its own, as `Vector{T}`, `Ptr{T}` and `Union{…}` are. The type parameters could not give these rules later: a
+tuple type has any number of parts, and `Tuple{Int}` is below `Tuple{Any}`, but `Box{Int}` is not below `Box{Any}`. So no work occurs two times.
+
+**The types.**
+
+| Type | What it accepts | In memory |
+|---|---|---|
+| `Tuple{Int,String}` | a tuple with these two types | its parts, as the fields of a struct that can not change |
+| `Tuple{Int,Any}` | each tuple with two parts, whose first one is an `Int` | its parts: the `Int`, and one pointer for the open part |
+| `NTuple{4,Int}` | the same as `Tuple{Int,Int,Int,Int}` | its parts |
+| `Tuple{}` | only `()` | nothing |
+| `Tuple`, `Tuple{Vararg{Item}}` | tuples of each length | one pointer |
+
+- **A tuple with a known number of parts needs no memory of its own,** also when a part has an open type. So `return (count, item)` with `item::Any` makes no value.
+- **In a place of an open type,** such as a field `Any`, a tuple is one pointer to this form. It is the same for each tuple, also for one with known types:
+
+  ```
+  "tuple" and the bytes of the search | count: 2 | Int, String | 3 | the pointer to "a"
+  ```
+
+  The first word is that of each value behind a pointer. Then come the count, the number of the type of each part in 4 bytes, and the values, each at the place that a struct gives it. A part that is
+  a tuple too is a pointer to its own form.
+- **The run process reads this form** in the search for free memory, in `===`, `objectid`, `isa` and the print. `x isa Tuple{Int,Any}` compares the count and then each part.
+- **`typeof(pair)` and `Box(pair)`** need the type itself. When the compiler knows it, it is a constant. When only the run knows it, the run process makes it as each other type that only the run
+  makes ([section 19 of plan B](a-call-selects-its-method-when-the-program-runs.md#the-general-code)), and it stays until the process ends.
+
+**Rejected, by the owner:** the number of the tuple type before the values, as this plan said first. Each new list of types then makes a description that stays until the process ends, and an editor
+that runs for days collects them without an end. **Rejected:** a box for each part. A tuple of four `Int` then has five values in memory.
+
+**The forms.**
+
+- **`pair[2]`** with a written number reads this part. A number outside of the tuple is an error of the edit, because Julia throws a `BoundsError` in each run. `pair[place]` has the type that all parts have, or `Any`.
+- **`a, b = value`** takes a tuple or an array. The left side can have variables, fields and elements, as `x[1], point.y = 1, 2`, and `_` for a value that nobody uses. With too few parts, it is
+  an error of the edit when the count is known, and a `BoundsError` in the run when it is not. The parts that are too many are lost, as in Julia.
+- **`a, b = b, a`** makes no tuple. The code computes both values and then writes them.
+- **`for (a, b) in pairs`** takes each element apart in the same way. `for part in (1, "a")` runs over the parts. The loop over `enumerate`, `zip` and `pairs` comes with `iterate` in step 4.
+- **`(a, b) == (c, d)`, `length(pair)`, `isless` and `hash`** have methods of the language, by
+  [the plan of the operations](an-operation-is-a-call-of-a-function.md#4-the-rule).
+- **The text.** The printer writes `return (a, b)` with parentheses, `a, b = f()` without them, and `(1,)` for one part.
+- **Refused, with a message:** `a, rest... = items`, and `(; width, height) = size`. The editor has one of them.
+
+**Named tuples.**
+
+- **`(width = 3, height = 4)`** is a tuple with a list of names in its type. `size.width` reads the part as a field of a struct, `size[1]` reads it by its number, and `(; width, height)` takes
+  the names of the variables.
+- **In a place of an open type** it has the form above with one more word, the list of the names. A process keeps each list of names one time. The text of the program names almost all of them, so they do not grow with the
+  data.
+- **The type in the text** is `@NamedTuple{width::Int, height::Int}`, or `NamedTuple` for each named tuple. The printer writes these forms.
+- **`merge(size, options)`, `keys`, `values`, `haskey` and `get`** are functions of the library in step 5. The language gives them the read by a name that is a value, as `getfield(size, name)`.
+- **The names are no fields of the store,** as section 5 says. A new name of a field changes no named tuple.
+
+**The parts.** Each one ends with its tests green, the documents up to date, and one commit or more.
+
+- [ ] **Part 6.1: plain tuples.** The text, `Tuple{…}` and `NTuple{4,Int}` with a known number of parts, the form in a place of an open type, the search, `===`, `==`, `length`, the print, the
+  index, the assignment, the loop, and the names in an argument of a closure. *Done when* each rule above for these forms has a test that compares with stock Julia, a tuple with a known number of parts makes no value in memory, and a process that made
+  10,000 tuples with different lists of types has the memory of one that made 100. *Needs* `open-types-proof` on `main`, and no other step.
+- [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
+  fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
+  selects a method by the form of a type.
+- [ ] **Part 6.3: named tuples.** *Done when* each rule above has a test that compares with stock Julia. *Needs* part 6.1.
 
 ### Part 7: the proof of the step
 
@@ -808,3 +894,265 @@ with keywords or default values is no test, also when it has no positional argum
     of 3,000 MB; alone it passes with this cap in the branch and in main. The comparisons `proof` 10, `language` 100, `questions` 20,
     `memory` 10, `printer` 4, `reader` 4 and `executables` 2 gave no difference. `servers` 20 differs in the seeds 1003, 1009, 1015 and
     1016, and `store` 10 in 1003 and 1009, with the same texts in main 2b3d62c: faults of main, not of this branch.
+
+### The two rows that need tuples
+
+Written on 2026-12-22, before the code. These points are proposals of the assistant, which the owner approved on the same day.
+
+**A method with a variable number of arguments,** as `function count_cells(title::String, cells::Cell...)`, gets the values after `title` as one tuple of the type `Tuple{Vararg{Cell}}`. So it has one code for all
+calls. With `cells::T...` and `where {T}`, it also has an exact code for each `T` that the text names.
+
+**A call with a list,** as `count_cells(title, row...)`:
+
+| The compiler knows | What the call is |
+|---|---|
+| the number of the parts, because `row` is a tuple with a known count | the call `count_cells(title, row[1], row[2])` |
+| not the number, as for an array or a `Tuple` | a call that selects its method when the program runs. The run process counts the values, and looks at the type of each one. |
+
+- **Such a call never fills the table of selections with lists of types.** When only one method can take this number of values, the run process compares each value with the types of this method, and writes no row. When there are more
+  methods, a row holds the types only for the places where these methods differ. This is decision 11 for the table: 10,000 lists with different types leave nothing behind.
+- **The record of a test** gets one row for the function, with the list of its methods. So a new method of `count_cells` runs each test again that made such a call. This is more than necessary, but
+  it is simple, and no test keeps a wrong result.
+- **A list in an array or in a tuple,** as `[header, rows...]` and `(steps..., step)`, uses the same loop over the values, and selects nothing.
+- **More than one list in a call** is one list of all values, as in Julia.
+
+**Keywords from a value,** as `draw(text; options...)`:
+
+- **With a named tuple whose names the compiler knows,** it is the call with these keywords. A keyword that stands behind it wins, as `size` in `draw(text; options..., size = 3)`.
+- **With other names,** the call gives the list of the names and the values to a small general code of the method. It finds each name in the list, computes the default value for each other one, and calls the body. A
+  name that the method does not have throws the `MethodError` of Julia.
+- **`function draw(text; options...)`** gets the keywords without an own name as one named tuple. In Julia, `typeof(options)` is `Base.Pairs`, and here it is a named tuple. This is a limit.
+
+- [ ] **Part 5:** a variable number of arguments, and a call with a list. *Done when* each rule has a test that compares with stock Julia, and 10,000 calls with lists of different types leave the memory of the process
+  as it was after 100 calls. *Needs* part 6.2 of step 2.
+- [ ] **Part 6:** keywords from a value. *Done when* each rule has a test that compares with stock Julia, and a new keyword compiles no caller. *Needs* part 6.3 of step 2, and step 3 of
+  [the operations](an-operation-is-a-call-of-a-function.md#7-a-call-with-keywords).
+
+## 15. The design of steps 4 and 5
+
+Written on 2026-12-22, before the code. It follows sections 4, 5 and 7. **The owner decided one point on this day** (decision 12): the library contains definitions as each other program, so it
+needs no rule of its own. All other points are proposals of the assistant, which the owner approved with the design on the same day.
+
+### What the editor needs
+
+From the [report of the converter](https://github.com/projectured/projectured-julia/blob/main/tool/converter/editor-report.md) of 2026-12-22, which read 15,812 methods. A method can need more than one row.
+
+| Row | Methods that need it |
+|---|---|
+| a function of the library / a type of the library | 6,109 / 3,968 |
+| of the types: `AbstractString` / `Integer` / `Real` / `AbstractArray` | 1,328 / 656 / 362 / 267 |
+| a list from a rule | 1,309 |
+| a list with a written type, `Item[a, b]` | 1,060 |
+| a range as a value / `end` in an index / a loop with a step | 537 / 374 / 68 |
+| a regular expression | 130 |
+| `f.(items)` / a matrix, or an index with more parts | 107 / 75 |
+
+**The functions with the most methods:** `isempty` (1,287), `string` (745), `in` (482), `get` (436), `max` (435), `collect` (433), `first` (411), `something` (343), `enumerate` (312), `join` (255), `findfirst` (233),
+`min` (232), `any` (231). 529 names are missing for the whole editor.
+
+**The cells need about 15 of them,** by a search in their text: `isempty`, `eachindex`, `any`, `foreach`, `findfirst`, `get`, `get!`, `empty!`, `popfirst!`, `resize!`, `sort!`, `print`, `show`, `repr` and `showerror`.
+
+**Two results change the order of the work:**
+
+- **Some rows wait for nothing.** `Item[a, b]`, `items[end]`, a loop with a step and the types above the types of the language need no closure and no type parameter.
+- **A function of the library is Julia code.** So it can be written and compared with stock Julia before Giulia accepts it, as the ten functions of step 1 were. The functions do not depend on each other much, so more
+  sessions can write them at the same time.
+
+### The library is a program
+
+- **A use holds the number of its thing and not the name.** So `split` finds the `count` of the library, also when the program has its own `count`. The text of the program then shows the numbers, as `count₄₁₂`, as for each
+  other two things with one name.
+- **A program takes all of the library or a part of it,** with the commands that exist or that [the small merge](a-merge-brings-single-definitions.md#35-a-library) brings:
+
+  ```
+  giulia branch hanoi library                  # a new program that starts with the whole library
+  giulia merge library hanoi                   # the newer versions, for a program that has all of it
+  giulia merge library main --only split       # one function, with what it calls
+  ```
+
+- **A program changes a function of the library** as each other function, and it adds a method to it, such as `first(table::Table)`. The rule P1 of the operations holds only for the functions of the language.
+- **`Base.first(table::Table)`** in a text means the thing with the name `first`, because Giulia has no modules. The printer writes `first`. For a function of the language, `Base.` stays, as
+  [the operations](an-operation-is-a-call-of-a-function.md#4-the-rule) say.
+- **Its groups** have names such as `library/text.gl`. So its definitions stay apart from the groups of a program that takes them.
+- **In git,** one folder of the repository of Giulia holds the program, as `giulia save` writes it. `giulia load` brings it into a store. Later, a copy from another store can bring it
+  ([stage 7](a-store-copies-the-versions-of-another-store.md)).
+- **An operator that the language does not have is a function with this name.** `a => b`, `first:last` as a value, `a ÷ b`, `a % b`, `f ∘ g` and `x |> f` are calls. The language has only the syntax, and the library has the
+  functions. A program without the function gets a message that names the library.
+
+### The small forms
+
+| Form | What it gives |
+|---|---|
+| `Item[a, b]` | an array with this type of elements. A number converts to it, as in Julia. |
+| `items[end]`, `items[end - 1]` | `end` is `lastindex(items)`. For a text, this is the first byte of the last character. |
+| `for i in first:step:last` | a loop with a step. A step of 0 throws an `ArgumentError`. |
+| `Vector{Int}(undef, count)` | an array with `count` elements. A number is 0 before the first write, where Julia gives any bits. Another element throws an `UndefRefError` until the program writes it, as in Julia. |
+| `"""…"""`, `"\u00e9"`, `"\x41"` | a text with more than one line, without the common spaces at the start of its lines, and characters by their numbers. The store notes the form, so `show` gives back what the agent wrote. |
+
+### The types above the types of the language
+
+- **`Number`, `Real`, `Integer`, `Signed`, `Unsigned`, `AbstractFloat`, `AbstractString` and `AbstractChar`** are abstract types that the compiler knows, as it knows `Exception`. `Int <: Signed <: Integer <: Real <: Number`, as in Julia.
+- **A program puts its own struct below them,** as `struct SubString{T} <: AbstractString`.
+- **They are open types,** so `f(text::AbstractString)` has one code, which selects each call when the program runs. A call with a `String` still compiles nothing new.
+- **`AbstractArray{T,N}`, `AbstractVector{T}` and `AbstractMatrix{T}`** come with the ranges, because they have parameters.
+
+### Ranges and parts of a text
+
+- **`first:last` as a value** is a `UnitRange{Int}`, and `first:step:last` a `StepRange{Int,Int}`. They are structs of the library, below `AbstractVector{Int}`. In a `for`, the form of today stays, and it makes no value.
+- **`items[2:end]` and `text[1:3]`** are methods of `getindex` for a range, and they make a copy. `@view items[2:end]` comes when a program needs it.
+- **`SubString{String}`** is a struct of the library with the text, the place and the size, as in Julia. `split`, `strip` and `chop` give it. A function for texts takes an `AbstractString` where the one of Julia does.
+- **An own list of a program,** such as `ImmutableList{T} <: AbstractVector{T}`, gets `first`, `in`, `==` and the others from the library when it has `size` and `getindex`.
+
+### Lists from a rule
+
+```julia
+sizes = [item.size for item in items if item.is_shown]
+total = sum(item.size for item in items)
+```
+
+- **With brackets,** the list is a loop in the method, and no closure. The rule can have more than one `for`, one after the other. `[a * b for a in x, b in y]` makes a matrix, and it comes with the matrices.
+- **The type of the elements** is the one that the compiler knows when it is exact. When it is open, the list gets the type of the first value, and a wider one when a value does not fit, as in Julia. Such a list has a type
+  that only the run knows. `Item[… for …]` has the written type.
+- **A limit:** when the type is open and the list is empty, Julia takes the type that its own type analysis finds. Giulia takes the one that its compiler knows. The two can differ.
+- **Without brackets,** as in `sum(… for …)`, the call gets a value of the type `Generator`: a closure and the items. It is a struct of the library with `iterate`. So `any`, `join`, `Dict` and an own function take it without
+  a rule of their own.
+
+### Print
+
+- **`show(io, x)`, `print(io, x)` and `showerror(io, x)`** are functions of the language. A program adds `Base.show(io::IO, label::Label)`, as in Julia. `string(x)`, `"$x"` and `repr(x)` use it.
+- **The default print of a struct** is `Label(2)`, from the machine, as today. When a part of the value has an own `show`, the machine calls it.
+- **`IO` and `IOBuffer` are types that the compiler knows,** as it knows `Exception`. `"$x"` needs a buffer for an own `show`, also in a program without the library. `sprint(f, x)` and `take!(io)` are functions of
+  the library. Files and the terminal come with [plan E](a-program-has-tasks-files-and-processes.md).
+- **What an agent sees is the plain print.** The value in the answer of `evaluate`, of `explain` and of a broken condition never goes through an own `show`. An own `show` can hide a field, and it can fail.
+  `giulia evaluate main 'repr(label)'` gives the own form.
+- **A name in a text is a read.** Now a new name repeats no test, because no result depends on a name. With `string(Label(2)) == "Label(2)"`, a result does. So the run notes each name that a print, `nameof`, `showerror` or
+  `fieldnames` gave to the program, and the record of the test holds these names. A new name for `Label` then repeats the tests that printed a `Label`, and no other test.
+  [Plan D](a-field-is-found-by-its-name.md#6-a-name-as-a-value) has the same rule for `fieldnames`. This answers the open point at the end of
+  [section 17 of plan C](the-program-gets-its-memory-back.md#17-the-design-of-step-3).
+
+**Rejected:** a print without names in the results of tests. It is not the result of Julia. **Rejected:** a new name repeats each test that reaches a print. The print of a number then costs as much as that of a struct.
+
+### The functions of the library
+
+| Group | Functions, those with the most uses first |
+|---|---|
+| `library/text.gl` | `isempty`, `strip`, `split`, `startswith`, `join`, `lowercase`, `occursin`, `replace`, `endswith`, `nextind`, `rstrip`, `lpad`, `rpad`, `uppercase`, `isdigit`, `isletter`, `repeat` |
+| `library/number.gl` | `max`, `min`, `clamp`, `abs`, `ceil`, `floor`, `mod`, `mod1`, `divrem`, `fld`, `cld`, `isodd`, `iseven`, `sign` |
+| `library/array.gl` | `first`, `last`, `collect`, `in`, `vcat`, `append!`, `eachindex`, `deleteat!`, `insert!`, `reverse`, `fill`, `zeros`, `popfirst!`, `pushfirst!`, `only`, `resize!`, `empty!` |
+| `library/function.gl` | `any`, `all`, `foreach`, `sum`, `filter`, `map`, `findfirst`, `count`, `maximum`, `minimum`, `findlast`, `reduce`, `foldr`, `something` |
+| `library/order.gl` | `sort!`, `sort`, `sortperm`, `unique`, `unique!`, `searchsortedlast`, `argmin`, `issorted` |
+| `library/dictionary.gl` | `get`, `get!`, `haskey` and the others of [part 4 of step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) |
+
+**Two comparisons show that a function is right:**
+
+1. **Stock Julia runs our code beside its own function,** with 10,000 random arguments for each kind of value, as the probe of step 1 did. This is quick, and it needs no Giulia.
+2. **Giulia runs our code beside stock Julia with the same code.** This is the comparison of the language of today, with the functions of the library in the random programs.
+
+So a session can write a function before Giulia accepts it. The function comes into the branch `library` when Giulia accepts it. **Until the type parameters come,** a function for numbers has one method for `Int`
+and one for `Float64`. Then one method with `where {T}` takes their place.
+
+**Which functions come first:** those of the cells, then those of the thin chain, by the report of the converter for these parts. The others come with step 5 of the port, as decision 1 says.
+
+### The parts of steps 4 and 5
+
+The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
+
+**Step 4: the language**
+
+- [ ] **Part 4.1: the small forms, and the types above the types of the language.** *Done when* each form and each type has a test that compares with stock Julia, and both readers read each form in the same way. *Needs* nothing
+  that is open.
+- [ ] **Part 4.2: ranges, parts of a text, and `AbstractVector{T}`.** *Done when* each rule has a test that compares with stock Julia. *Needs* part 3 of
+  [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), and step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
+- [ ] **Part 4.3: lists from a rule, `enumerate`, `zip` and `pairs`.** *Done when* 1,000 random lists give the elements and the type of stock Julia, but for the limit above. *Needs* part 3 of the type parameters, part 2 of
+  [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts), and part 3 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4).
+- [ ] **Part 4.4: print.** *Done when* the print of 10,000 random values with own `show` methods equals that of stock Julia, and a new name repeats exactly the tests that printed it. *Needs* step 3 of
+  [the print of plain values](a-program-prints-values-and-reads-numbers.md), step 2 of the operations, and part 2 of the closures.
+- [ ] **Part 4.5: the rest,** after the JSON editor: regular expressions with PCRE2, `f.(items)`, and matrices. If the report of the converter for the thin chain names one of them, it comes before.
+
+**Step 5: the library**
+
+- [x] **Part 5.1: the folder, the branch and the two comparisons, with the texts and the numbers.** *Done when* `giulia load` brings the library into a new store, and each function of `text.gl` and `number.gl` that Giulia accepts now is
+  in it, with both comparisons. *Needs* nothing that is open. Done on 2026-12-22 ([what it found](#what-part-51-found)).
+- [ ] **Part 5.2: arrays, functions that take a function, and the order.** *Done when* the functions of these groups that the cells and the thin chain call have both comparisons. *Needs* parts 4.2 and 4.3 for the second comparison, and
+  nothing for the first one.
+- [ ] **Part 5.3: the list is complete.** *Done when* the converter finds no missing function in the methods of the cells and of the thin chain. *Needs* part 2 of the converter, and the parts above.
+
+**What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
+need part 4.4 too.
+
+### What part 5.1 found
+
+The library is in the folder [library/](../../library/), with 29 functions of Julia in 54 methods. [library.md](../../documentation/package/library/library.md) describes it. `giulia load` brings it from a clone
+with 784 commits into a new store in 0.95 s. The comparison `library` made
+50,000 random calls of each method, 2,700,000 in total, and no result differs from Julia. 23,046 results were a `NaN` with other bits than in Julia, which decision 9 allows. The arguments reach each line of the library but one:
+the error for a character whose bytes are not the UTF-8 of its code point, which has a test of its own.
+
+**Three functions more than the table:** `prevind`, which the editor calls in 34 places, `thisind`, which `nextind` and `prevind` need, and `textwidth`, which `lpad` and `rpad` need.
+
+**The functions of the table that are not in it:**
+
+| Function | Places in the editor | It waits for |
+|---|---|---|
+| `strip`, `rstrip`, `split` | 202, 47, 144 | a part of a text, `SubString`: part 4.2 |
+| `replace` | 78 | `a => b`, a pair, which needs the type parameters |
+| `divrem` | 10 | the plain tuples: part 6.1 of step 2 |
+
+**Kinds of values that are missing:** `floor(Int, number)` and `ceil(Int, number)` (27 and 33 places, they need a type as an argument), `max` and `min` of four values (3 places), an `Int` together with a `Float64`,
+`join` of a list that has other values than texts, and `lpad` and `rpad` of a number, such as `lpad(minutes, 2, '0')`. The last one waits for `string` of a number. The compiler names the methods that exist, so none of them gives a wrong result.
+
+**The classes, the cases and the widths of characters are tables of our own. The owner decided this on 2026-12-22.** Julia has them from its own copy of the C library utf8proc, with the version 18 of Unicode. The plan said
+before that Giulia calls this library too. That does not work: this machine does not have it, and the package of its system has the version 2.10 of utf8proc with an older Unicode. So the result of a program would depend on the
+machine, and each executable would need the library.
+
+- **The tables** are five texts of 18 KB together, in the group `library/character.gl` of their own, so an agent that reads the functions for texts does not get them. `test/make-character-tables.jl` writes them from the
+  functions of Julia.
+- **The proof:** the test compares each number up to 2,097,151 with Julia, also those above the last code point. All of them were equal at the first run.
+- **A new version of Julia** that knows more characters makes the test fail, and the script writes the tables again.
+
+**What the comparison found in the first text of the library:** `nextind` with a very large count must stop at the largest `Int`, and `ceil(-0.5)` is `-0.0`.
+
+**The random programs found a fault of the compiler,** in 1 of 960 calls. A default value calls a function `large`, and the body calls a small function that also calls `large`. The check of the method notes the slot of
+`large`, but the code of the body has no caller for it. The copy of the small function then calls a function that the module does not have, and LLVM refuses the text. No function of the library is needed for this:
+
+```julia
+function small(x::Int)
+    return large(x) + 1          # `large` has more than 20 nodes, so it is not copied
+end
+
+function draw(size::Int = large(1))
+    return small(size)
+end
+```
+
+The branch `open-types-proof` brought the correction to `main` on 2026-12-22, in `finish_module!` and `add_function!`. With it, the same rounds have no difference. This part changes nothing in the compiler.
+
+**The random programs that call the library have open types too.** A call in them can stop because two methods fit and neither wins, where Julia finds a winner. The comparison `library` counts such a call as a
+`no_winner`, as the comparison `language` does, and not as a difference.
+
+**The checks before the land, 2026-12-22, on the merge with `main` 81749ef.** Three runs of all 45 test files passed each check. They needed 110.1 %, 100.2 % and 99.8 % of the budget. The first run also built
+machine code again, and other test jobs ran beside the second and the third one. `LibraryFunctionTest` needs 1.9 %. The short comparisons `library` (1,080,000 calls), `language`, `memory`, `printer`, `executables`
+and `instances` gave no difference, and each rule of the exact measures holds.
+
+**A small merge brings a function without what it calls today.** `giulia merge library main --only startswith` brings `startswith` alone, and the errors name what is missing. This section showed the command as if it brought all.
+[Step 3 of the small merge](a-merge-brings-single-definitions.md#4-the-steps) gives the option for it.
+
+**The time** of a call beside Julia ([library-times.jl](../../probe/library-times.jl)), on a machine with other work, with the best of about 60 ms for each number:
+
+| Call | Time of Julia | Giulia against Julia |
+|---|---|---|
+| the numbers, `isempty`, `isdigit`, `thisind`, `nextind`, `prevind` | 1 to 29 ns | 0.3 to 1.3; `ceil` 1.6 |
+| `startswith` with a text of 10 / 10,000 bytes | 4.9 / 107 to 115 ns | 1.9 / 1.0 to 1.1 |
+| `endswith` with a text of 10 / 10,000 bytes | 4.0 / 112 to 123 ns | 2.6 / 40 to 43 |
+| `occursin` with a text of 10 / 10,000 bytes | 9.5 / 6,818 ns | 2.2 / 0.4 |
+| `join` of 10 / 10,000 texts | 0.12 to 0.19 / 75 to 130 us | 1.0 to 1.5 / 1.7 to 2.3 |
+| `repeat` of a text, 10 / 10,000 times | 17 ns / 10 us | 2.5 to 2.8 / 1.9 to 2.2 |
+| `repeat` of a character, 10 / 10,000 times | 9 ns / 0.13 us | 6.4 / 112 to 123 |
+| `isletter`, `lowercase`, `uppercase` of a character, ASCII / other | 1.7 to 4.5 / 7.8 to 9.7 ns | 0.4 to 1.0 / 3.0 to 4.0 |
+| `textwidth` of a character, ASCII / other | 1.9 / 6.4 ns | 0.9 / 8.6 |
+| `lowercase` and `uppercase` of a text with 10 / 10,000 characters | 75 to 115 ns / 33 to 59 us | 1.0 to 1.5 / 2.1 to 3.2 |
+| `textwidth` of a text with 10 / 10,000 characters | 15 ns / 15 us | 8.7 / 9.7 |
+| `lpad` and `rpad` to 10 / 10,000 columns | 16 to 29 ns / 0.3 to 12 us | 4.8 to 12 / 1.8 to 86 |
+
+- **A character that is not of ASCII** needs a search in a table with up to 11 steps, and `textwidth` needs two. Julia reads its place in a table directly.
+- **`join`, `repeat`, `lpad`, `rpad` and the case of a text** write one byte after the other into a list that grows, and `String` needs a copy of it. `Vector{UInt8}(undef, n)` of part 4.1 removes both.
+- **`endswith`** compares one byte after the other, because the language can not give C an address inside of a text. `startswith` uses `memcmp`. The limit of 1.5 belongs to measure 4 of step 6.

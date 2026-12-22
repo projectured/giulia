@@ -8,8 +8,8 @@
 // The server sends 64-bit numbers and texts:
 //   at the start: the header, the place of each value in a state, the text of a state, and the name of the code file
 //   then for each program: the message header, the name of a new code file or none, a slot and an offset for each entry
-//   that changes, the names of the types that the run reaches (their count, and the slot and the text of each one), and the
-//   line to print
+//   that changes, the names of the types and of the blocks of methods that the run reaches (their count, and the slot and the
+//   text of each one), and the line to print
 //
 // A message with a new code file has an entry for each slot that the run can call, because each block has another
 // offset in the new file.
@@ -149,10 +149,18 @@ static void print_fault(int64_t step, enum Outcome outcome) {
     end_line();
 }
 
+// Prints the fault of the process of the server, whose first bytes are in the place of the header of a message, and ends the program.
+static _Noreturn void end_with_fault(const MessageHeader *message) {
+    fwrite((const char *)message + 2, 1, sizeof *message - 2, stdout);
+    for (char byte; read_bytes(server, &byte, 1);) putchar(byte);
+    exit(1);
+}
+
 // Takes a new program of the branch. Gives whether it changes code of the program that runs.
 static bool take_message(void) {
     MessageHeader message;
     read_from_server(&message, sizeof message);
+    if (!memcmp(&message, FAULT_START, sizeof FAULT_START - 1)) end_with_fault(&message);
     if (message.name_size > 0) {
         char *path = read_code_path(message.name_size);
         replace_code(&program, path, message.slot_count);

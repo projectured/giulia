@@ -44,7 +44,8 @@ The client finds the socket of the server beside its own file. It sends the argu
 Each form calls a function of a program in the same way ([Call.c](../../../runtime/Call.c)). What the function does must not depend on the
 machine ([decision 14](../../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)):
 
-- The stack always has 8 MB, and it ends with one page without access.
+- The stack always has 8 MB for the program. A reserve of 128 KB follows, for a function of the machine that starts near the end, and then one
+  page without access ([A full stack](#a-full-stack)).
 - The time limit counts the processor time of the call, and the request gives it.
 - The memory is one region with the size of the limit ([memory.md](memory.md)).
 - A function that breaks a limit stops, and the process continues after the call.
@@ -53,6 +54,34 @@ The process maps the code file one time, with a range of addresses that is much 
 of the file while the process lives ([Program.c](../../../runtime/Program.c)). The request gives a slot and a place in the code file for each
 function. The process writes them into the program table ([machine-code.md](../compiler/machine-code.md#the-program-table)).
 
+## A full stack
+
+A call that needs more than the stack throws a `StackOverflowError`, and the run goes on at the last `try` that waits. Without a `try`, the run
+ends as `stack_full`, with the reason `the stack is full`.
+
+```text
+| page without access | reserve 128 KB | 8 MB for the program                <- the calls start here, and go to the left
+                                       ^ stack_limit
+```
+
+- **The code of the program** can use the 8 MB and the reserve. It touches each page of its frames, so it always reaches the page without access.
+  The signal handler `handle_full_stack` of [Call.c](../../../runtime/Call.c) then writes the frame pointer, the place and the stack pointer of the
+  last handler into the registers of the signal, and returns. So the run continues at the `catch`, as after a `throw`.
+- **A function of the machine** must not stop in the middle of its work, because a list or a table can then be wrong. So the code calls it through an
+  entry that uses no stack: it compares the stack pointer with `stack_limit`, and below it, it reads the page without access. The same signal
+  handler then throws the exception before the function starts ([machine-code.md](../compiler/machine-code.md#the-entries-of-the-machine)).
+- **`===` and `objectid`** of a value go through the values in it, one call for each, so they make the same comparison at each call.
+- **A function of a C library** starts with the reserve or more. When it needs more than that, the run ends as `stack_full`, also when a `try` waits.
+  Such a function can hold a lock that a jump would never give back.
+- **The exception** is one value for the process, outside of the region of memory, so a throw needs no memory and no stack. It has no
+  fields. A `catch` and a `finally` get it also when the stack has no room for one more call.
+- **A `catch` of a call near the end** can have too little stack for its own work. It then throws the next `StackOverflowError`, and a call before it gets
+  that. So the last one or two `finally` of a recursion without end can miss a part of their work, as in stock Julia.
+
+How deep a program can call depends on the size of the frames in its machine code. So a run keeps the mark that its stack was full, also when a `catch` took
+the exception and the test passed, and both servers keep no result of such a test
+([decision 14](../../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)).
+
 ## The table of selections
 
 A call with values of open types asks the run process for the method that wins for the types of the values: `select_method` in
@@ -60,7 +89,9 @@ A call with values of open types asks the run process for the method that wins f
 address of the block of `methods` of the call and the type at each place, and its value is the slot of the entry of the method. On a miss, the
 process reads the block that the compiler wrote: a method fits when it accepts the type at each place, and the method wins that accepts fewer
 types than each other one that fits ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When no method fits, or two fit without a winner, the run stops with a reason that
-names the call and the methods. A new code file empties the table, because it can put another block at the address of an old one.
+names the call and the methods. Without a winner, these are the first two methods that fit and that no other method that fits beats, as
+the compiler names them for exact types. A run process that prints for the person itself keeps these names beside its table, as the program shows them
+([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
 
 `===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type.
 
@@ -86,7 +117,7 @@ outcomes:
 | Outcome | What happened |
 | --- | --- |
 | `passed`, `failed` | The test gave `true` or `false`. |
-| `stack_full` | The program calls too deep. Each test has a stack of 8 MB. |
+| `stack_full` | The program calls too deep, and no `catch` takes the `StackOverflowError`. Each test has a stack of 8 MB. |
 | `time_over` | The test used more processor time than the request gives. Both servers give each test 1 s. |
 | `stopped` | The program ended its run, such as with a throw that no `catch` takes, with an index outside of an array, with a call for which no method fits, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The reason of a throw is the text of an `ErrorException`, as for `error(text)`, the reason of the fault for an exception of a fault, and the print of another value. The answer of a server has the type of the exception in the field `exception`, such as `BoundsError`; a limit of the language and a broken condition have none. The server writes the reason from the fault, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
 | `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function. |
@@ -102,7 +133,8 @@ The store keeps the outcomes `passed` and `failed`. A kept result holds in each 
 have the same keys, and the calls with values of open types select the same methods ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)). The other outcomes can come from the machine, so these tests run each time. A test that called a C
 function also runs each time. But the program can declare that the function depends only on its arguments, with a constant
 such as `const LIBC_strlen_is_pure = true`.
-
+`giulia test <branch> --again` runs each test, also one with a kept result, and names each outcome that is not the kept one
+([decision 136](../../design/architecture-decisions.md#136-an-agent-can-run-a-test-again-although-a-result-is-there)).
 
 The run process of the tests is in [TestRun.c](../../../runtime/TestRun.c). The server that starts it decides how many copies run at the same time, and
 it gives the time limit: `TEST_TIME_LIMIT` in [TestRun.gl](../../../server/TestRun.gl), and the same number in the server in Julia.
@@ -146,6 +178,7 @@ The process maps a range of 64 GB of addresses for the code file, so it sees cod
 | Variable | Form | What it does |
 | --- | --- | --- |
 | `GIULIA_SEARCH_EACH`, `GIULIA_SEARCH_EACH_CHECKS`, `GIULIA_MOVE_ALL`, `GIULIA_CHECK_MEMORY` | each run of a function | the settings of the search for free memory for the tests ([memory.md](memory.md#the-settings-of-the-tests)) |
+| `GIULIA_SEARCH_REPORT` | an executable | the file to which the process adds a line about its searches at its end ([memory.md](memory.md#the-report-about-the-searches)) |
 | `GIULIA_TEST_POINTS` | `run-instance`, only in a build with `-DTEST_POINTS` | stops the instance at the points that it names, as a kill from outside does |
 
 The variables of the server in the language are in [server.md](../server/server.md#the-variables-of-the-environment).
@@ -166,7 +199,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Runtime.h](../../../runtime/Runtime.h) | what the C files share: the program table, the layout of a value, the description of a type, the outcomes, and the functions of each file |
 | [Process.c](../../../runtime/Process.c) | the helpers of each run process: reads, writes, the memory of C, and `fail`, which prints a line and ends the process with the exit code 100 |
 | [Client.c](../../../runtime/Client.c) | sends a command and prints the answer |
-| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types beside it |
+| [Program.c](../../../runtime/Program.c) | maps the code file, and holds the program table and the names of the types and of the blocks of methods beside it |
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers and a text, and the rows that each test added to the table of selections |

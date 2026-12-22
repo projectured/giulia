@@ -36,6 +36,7 @@ database. A server refuses a store with another form, because there is no way ye
 - **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots. The set also has a name `selected f(M)` for
   each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key
   ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)).
+  A test that gives two outcomes with one code can have two such sets. In the server in the language, `giulia test --again` leaves only the result of its own run.
 - **The store keeps no history** of who edited what ([decision 33](../../design/architecture-decisions.md#33-the-store-keeps-no-history)). Git
   has the history ([git.md](git.md)).
 
@@ -60,7 +61,7 @@ memory, and not in the store.
 
 ## The store of the server in the language
 
-The form has the number 105, and 22 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The form has the number 106, and 22 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
@@ -72,7 +73,7 @@ its text. A thing is the number of its long number. The number of a question is 
 | `texts` | each text, with its number |
 | `slots` | the number in the program table for a slot |
 | `programs` | a program; `parent` is the program that its changes count from |
-| `origins` | each program that a program was made from: its parent, and for a merge also the other one |
+| `origins` | each program that a program was made from: its parent, and for a merge also the other one. `definition` is the one thing for which the entry counts, or 0 for all of them ([The graph of each definition](#the-graph-of-each-definition)). |
 | `branches` | the program of each branch |
 | `saves` | the hash of the files of each program that `save` wrote or that `load` read |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
@@ -103,11 +104,31 @@ one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)).
 **The proof of the store.** The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
 finds in the store, and a new store gives each answer of the kept one ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
+## The graph of each definition
+
+A merge starts from the last programs that both sides were made from. A small merge brings single definitions, so for `wrap` this program can be another
+one than for the rest ([decision 134](../../design/architecture-decisions.md#134-a-small-merge-notes-an-origin-for-each-definition)). Here the library took
+only `wrap` from Alice:
+
+```
+origins:   program | origin | definition
+           12      | 9      | 0                 the program 12 of the library was made from its program 9, for all definitions
+           12      | 11     | wrap              and from the program 11 of Alice, only for `wrap`
+```
+
+- **The programs make a graph for each definition:** it has each entry for all definitions, and the entries for this one.
+- **Each question about all edits of a program reads only the entries for all definitions:** whether a merge has nothing to bring, whether an edit
+  names a program of its branch, and where `explain` looks for a test that passed.
+- **One loop finds the start of a merge in each graph.** It goes over the programs behind both sides, from the newest one to the oldest one, and has one bit
+  for each of 64 graphs ([OriginGraph.gl](../../../server/OriginGraph.gl)). A definition that no entry names has the graph with the entries for all.
+- **`collect` changes no start of a merge.** It keeps each program from which the merge of a definition can start. When the program of an entry goes away, the
+  entry names the nearest programs behind it that stay, in the graph of its definition.
+
 ## What `collect` deletes
 
 | What | What stays |
 | --- | --- |
-| programs | the program of each branch, the program of each instance, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
+| programs | the program of each branch, the program of each instance, each program that git has, and each program from which a merge of two of these can start, in the graph of each definition. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
 | machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
 | results | each result that holds for a test of a branch |
@@ -127,6 +148,13 @@ different ways:
 | who can call a block | The server keeps a list of the uses. A test run gives its code free at its end. A program that runs answers each message with one byte after it took the new entries of its table, and then the server gives the code of the old table free. | A request holds a shared lock of the file of its blocks until its end. `collect` deletes an older file only when nobody holds its lock. A program that runs takes a new file with the next program of its branch. |
 | a stop of the server | Its programs stop too, but each one ends its step first. Each process holds a shared lock of the code file (`flock`), and a new server waits up to 5 s until nobody has one. | The lock file `lock` of the folder lets one server at a time open the store. |
 
+## The disk space
+
+[run-measures.jl](../../../test/run-measures.jl) measures a store of the server in the language before each land: the pages of its database and
+its code files, after an edit of 10,000 functions and 20 edits of `wrap`. On 2026-12-20, this store has 47,570,837 bytes. The table `texts`
+holds 28.2 MB of them, and the answers of the compiler in `states`, `records`, `readers` and the index of `records` hold 9.2 MB. Right after
+these edits, the log of SQLite beside the database has 49.9 MB more. The numbers change with each change of the store.
+
 ## The files
 
 | File | What it does |
@@ -136,11 +164,12 @@ different ways:
 | [Store.gl](../../../server/Store.gl), [Database.gl](../../../server/Database.gl) | the tables of the store of the server in the language, and the texts in it; a thin layer over the SQLite library |
 | [ProgramStore.gl](../../../server/ProgramStore.gl), [StoredThing.gl](../../../server/StoredThing.gl), [StoredQuestion.gl](../../../server/StoredQuestion.gl) | a program in the store as the compiler uses it; its things; its questions |
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
+| [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
 | [Collect.gl](../../../server/Collect.gl) | `collect` in the server in the language |
 
 ## Limits of today
 
 - A store has no way from one form to the next one. A new form needs a new folder, and `giulia load` brings the programs from git.
+  [A plan](../../../plan/pending/a-store-takes-a-new-version-of-giulia.md) gives it one.
 - Nobody calls `collect` but an agent. In the server in Julia, the code file does not become smaller.
 - `collect` deletes programs, so a report of a fault can find only an older program where the test passed, or none.
-- The disk space of the store of the server in the language is not measured.

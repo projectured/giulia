@@ -2,16 +2,16 @@
 
 > **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [system-anatomy.md](../../design/system-anatomy.md), [compiler.md](../compiler/compiler.md)
 
-The folder [src/](../../../src/) holds a Julia package with the name `Giulia`. It was the first way to run the compiler, and it holds the server
-that agents use today. This document says what the package does and what each file is for. The package goes away when the server in the language
-holds each limit and the tests run without Julia ([delivery-roadmap.md](../../requirement/delivery-roadmap.md)).
+The folder [src/](../../../src/) holds a Julia package with the name `Giulia`. It is the first way to run the compiler, and it holds a server
+that only the tests and the random comparisons use. Agents use [the server in the language](../server/server.md). This document says what the package
+does and what each file is for. The package goes away when the tests run without Julia ([the plan](../../../plan/pending/the-system-needs-no-julia.md)).
 
 ## What the package does
 
 | Work | How |
 | --- | --- |
 | It compiles the compiler one time. | When Julia builds the package, it runs the source of the compiler as Julia functions. This run compiles the compiler to machine code. |
-| It is a server. | `julia --threads=auto --project=<giulia> -m Giulia <folder of the store>` |
+| It is a server for the tests and the comparisons. | `julia --threads=auto --project=<giulia> -m Giulia <folder of the store>` |
 | It builds the server in the language for the tests. | `julia --project --threads auto server/build.jl` writes `build/giulia` and `build/seed/` ([seed.md](../server/seed.md#the-seed-of-the-tests)) |
 | It gives the tests the same program in stock Julia. | the helpers of the tests ([testing-guide.md](../../guide/testing-guide.md)) |
 
@@ -86,7 +86,7 @@ answer says that only the server in the language has them
 | File | What it does |
 | --- | --- |
 | [Giulia.jl](../../../src/Giulia.jl) | the module, and the order of its files |
-| [ConditionChecks.jl](../../../src/ConditionChecks.jl) | the checks of the conditions of a method and of its declaration `no_outside_effect`, for a text of the language that Julia runs: the source of the compiler, and a program in stock Julia |
+| [ConditionChecks.jl](../../../src/ConditionChecks.jl) | the checks of the conditions of a method and of its declarations `no_outside_effect`, `same_result`, `reads_only`, `writes`, `ends`, `throws_nothing` and `throws`, for a text of the language that Julia runs: the source of the compiler, and a program in stock Julia |
 | [CompilerInJulia.jl](../../../src/CompilerInJulia.jl) | the source of the compiler as Julia functions, with the checks of their conditions, which run only to compile the compiler |
 | [CompilerCode.jl](../../../src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code. The result runs on each x86-64 processor. |
 | [Compiler.jl](../../../src/Compiler.jl) | a Julia function for each function of the compiler, which calls the machine code |

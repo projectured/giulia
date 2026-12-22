@@ -47,10 +47,7 @@ function add_program!(store::Store, line::ProgramLine, origins::Vector{Int})
     number = add_to_line!(store, line, statement, prepare_query!(store, QUERY_SET_PROGRAM_LINE, "UPDATE programs SET line = ? WHERE number = ?"),
                           prepare_query!(store, QUERY_LAST_PROGRAM, "SELECT MAX(number) FROM programs WHERE line = ? AND number < ?"))
     for origin in origins
-        statement = prepare_query!(store, QUERY_ADD_ORIGIN, "INSERT INTO origins VALUES (?, ?)")
-        bind_number!(statement, 1, number)
-        bind_number!(statement, 2, origin)
-        run_statement!(statement)
+        add_origin!(store, number, origin, 0)
     end
     return number
 end
@@ -275,7 +272,7 @@ function store_answer!(program::Program, answer::Int)
         return answer
     end
     link = program.store
-    return store_text!(link.store, program.answers.texts[answer - NEW_ANSWER])
+    return store_text!(link.store, get_new_answer_text(program, answer))
 end
 
 # Write the state of each question that got another record or another input. A check without a parent gets the state of each question.
@@ -492,12 +489,6 @@ function keep_written_parts!(bound::BoundProgram, number::Int)
     end
     link.written_states = Int[]
     take_new_text_numbers!(program)
-    # A name that the store did not have can be there now.
-    for index in 1:length(link.name_numbers)
-        if link.name_numbers[index] < 0
-            link.name_numbers[index] = 0
-        end
-    end
 end
 
 # Write an edited program, which was made from the programs `origins`, with its check. Return its number.

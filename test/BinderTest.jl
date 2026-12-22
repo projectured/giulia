@@ -109,6 +109,21 @@ const MOTION = """
         @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(A, B, C)"), "a.y + b.x + c.a.x")
     end
 
+    @testset "a use in code that never runs" begin
+        text = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Round\n size::Int\nend\n" *
+               "function read(x::Round)\n if x isa Box\n  return x.size\n end\n return 0\nend"
+        # The checker gives no object to the use, so a field keeps the thing that it has, and its text has the number.
+        checked = set(start_program(text), "struct Box <: Shape\n size::Int\nend")
+        @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(Round)"), "return x.$(get_exact_name(checked, "Box.size"))\n")
+        _, edited = change(checked, "set"; input = show_thing(checked, "read(Round)"))
+        @test count_parts(edited) == 0
+        # A new use stays a name until the code can run.
+        checked = start_program(replace(text, "Box <: Round" => "Box <: Shape"))
+        @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(Round)"), "return x.size\n")
+        checked, _ = change(set(checked, "struct Box <: Round\n size::Int\nend"), "rename", "Box.size", "width")
+        @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(Round)"), "return x.width\n")
+    end
+
     @testset "the names in a closure and in a local function" begin
         # An argument of a closure is a variable only in the closure, and a name that no closure around it has means its thing.
         text = "function use(count::Int)\n    add(slow) = slow + LIMIT\n    run(count) do step\n        total = add(slow(step))\n        return total::Int\n    end\n    return each -> LIMIT + slow(each)\nend"
@@ -684,7 +699,7 @@ end
 end
 
 @testset "random edits keep the thing of each name" begin
-    counts = check_random_edits(MersenneTwister(53), 1800)
-    @test counts[:made] > 700 && counts[:refused] > 500 && counts[:opened] > 40 && counts[:shown] > 100 && counts[:valid] > 4counts[:made]
-    @test counts[:other_name] > 10
+    counts = check_random_edits(MersenneTwister(409), 400)
+    @test counts[:made] > 230 && counts[:refused] > 160 && counts[:opened] > 13 && counts[:shown] > 30 && counts[:valid] > 4counts[:made]
+    @test counts[:other_name] > 3
 end

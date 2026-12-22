@@ -2,7 +2,7 @@
 
 > **Kind:** reference · **For:** user, developer · **Status:** current · **Stands on:** [system-anatomy.md](../design/system-anatomy.md)
 
-Giulia has four parts, and each part has a folder of documents here. A document of a part says how the part works, how it fits with the others,
+Giulia has four parts and a library, and each of them has a folder of documents here. A document of a part says how the part works, how it fits with the others,
 and why it is built so. Read the document of a part before you change the part.
 
 | Part | Source | What it is |
@@ -10,7 +10,8 @@ and why it is built so. Read the document of a part before you change the part.
 | [compiler/](compiler/compiler.md) | [compiler/](../../compiler/) | the compiler, written in its own language |
 | [runtime/](runtime/runtime.md) | [runtime/](../../runtime/) | the program `giulia` in C: the client, and the process of each run |
 | [server/](server/server.md) | [server/](../../server/) | the server in the language, with its store |
-| [julia/](julia/julia-package.md) | [src/](../../src/) | the Julia package: the first runner of the compiler, and the server that agents use today |
+| [library/](library/library.md) | [library/](../../library/) | a program of the language with functions of Julia, which each program can take |
+| [julia/](julia/julia-package.md) | [src/](../../src/) | the Julia package: the first runner of the compiler, and a second server for the tests and the comparisons |
 
 ## The documents
 
@@ -30,6 +31,7 @@ and why it is built so. Read the document of a part before you change the part.
 | [server/store.md](server/store.md) | the folder of a store, the tables of both forms, and what `collect` deletes |
 | [server/git.md](server/git.md) | the files of a program in git, and the way back |
 | [server/seed.md](server/seed.md) | the code that starts a clone, and how a new seed is made |
+| [library/library.md](library/library.md) | the functions of the library, how a program takes them, and how to add one |
 | [julia/julia-package.md](julia/julia-package.md) | the compiler as machine code in Julia, the tasks and the locks of the server in Julia |
 
 ## What depends on what
@@ -45,6 +47,7 @@ and why it is built so. Read the document of a part before you change the part.
 - `compiler/` uses no other part. It is a set of functions of the language.
 - `server/` uses `compiler/`, and the libraries of the system through `ccall`.
 - `src/` uses `compiler/` and builds `runtime/` and `server/`.
+- `library/` uses only the language and C functions. No part uses it.
 - `runtime/` uses no other part. It loads machine code, and it knows the layout of a value and the machine that
   [machine-code.md](compiler/machine-code.md) describes.
 

@@ -39,15 +39,17 @@ end
 
 """
 Why a run stopped, with the long numbers of things that `show_names` turns into names. A broken condition has the text of the condition, and a
-broken declaration names the method that declares.
+broken declaration names the method that declares. The body of a method with keywords has a slot of its own, and the reason names the method.
 """
 function describe_run_fault(checked::CheckedProgram, fault::RunFault)
     Compiler.has_fault_method(fault.kind) || return fault.text
     return @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound) = questions
-        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, fault.slot)))
-        Compiler.describe_method_fault(questions.program, definition, fault.slot, fault.kind, fault.place, fault.text)
+        (; names) = questions.program
+        slot = Compiler.get_positional_slot(names, Compiler.get_number!(names, fault.slot))
+        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, slot))
+        Compiler.describe_method_fault(questions.program, definition, names.texts[slot], fault.kind, fault.place, fault.text)
     end
 end
 
@@ -66,12 +68,14 @@ end
 """
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
-selected, as `selected f(M)`. `fault` says why a test stopped.
+selected, as `selected f(M)`. `fault` says why a test stopped. `was_stack_full` says that the test called too deep, also when a `catch`
+took the exception and the test passed.
 """
 struct TestResult
     test::String
     outcome::TestOutcome
     signal::Int
+    was_stack_full::Bool
     used_slots::Set{String}
     selections::Set{String}
     fault::RunFault
@@ -95,20 +99,20 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
     entries = [number for (slot, offset) in offsets for number in (slot_numbers[slot], offset)]
     request = IOBuffer()
     write(request, header, entries)
-    write_type_names(request, Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(offsets))])
+    write_slot_names(request, Pair{Int,String}[slot_numbers[slot] => name for (slot, name) in find_type_names(keys(offsets))])
     write(request, [slot_numbers[test] for test in tests])
     answer = run_process(`$runtime_path run-tests $(store.code_path)`, take!(request))
     numbers = collect(reinterpret(Int, answer))
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, kind, first_number, _, size, count, selection_size = numbers[position:position+8]
-        used_slots = Set(slots[number] for number in numbers[position+9:position+8+count])
-        position += 9 + count
+        test, outcome, signal, was_stack_full, kind, first_number, _, size, count, selection_size = numbers[position:position+9]
+        used_slots = Set(slots[number] for number in numbers[position+10:position+9+count])
+        position += 10 + count
         selections = read_selections(slots, numbers[position:position+selection_size-1])
         position += selection_size
         fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, used_slots, selections, fault)
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, was_stack_full == 1, used_slots, selections, fault)
         position += cld(size, 8)
     end
     return [results[test] for test in tests]

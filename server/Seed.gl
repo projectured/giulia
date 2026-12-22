@@ -198,7 +198,7 @@ function make_seed(bound::BoundProgram)
         append_word!(table, image.offsets[index])
     end
     # The server prints for the person itself, so it gets the names that the program shows. They have no long number of a thing either.
-    append_type_names!(table, show_type_names(bound, make_type_names(program, reached, image.slot_numbers)))
+    append_slot_names!(table, make_shown_names(bound, reached, image.slot_numbers))
     source = SeedSource(compute_text_sha256(show_program(bound, false)), compute_maker_hash(), compute_blocks_hash(bound), part_lines)
     return Seed(make_text(image.code), make_text(table), source, "")
 end
@@ -323,7 +323,15 @@ function prepare_server(compiler::Int)
     answer = make_memory_file()
     process = copy_process()
     if process == 0
-        end_process(make_server_of_clone(compiler, answer))
+        try
+            end_process(make_server_of_clone(compiler, answer))
+        catch exception
+            if exception isa RequestRefusal
+                send_answer(answer, exception.answer)
+                end_process(0)
+            end
+            rethrow()
+        end
     end
     code = wait_for_process(process)
     message = read_memory_file(answer)

@@ -220,9 +220,11 @@ function find_thing_answers!(bound::BoundProgram, index::Int)
             end
         end
     end
-    if thing.kind == NODE_FUNCTION_NAME
+    # A function and a struct have methods.
+    if thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
         get_question!(program, ASK_METHODS, thing.number)
-    elseif thing.kind == NODE_CONSTANT
+    end
+    if thing.kind == NODE_CONSTANT
         get_question!(program, ASK_CONSTANTS, thing.name)
     elseif thing.kind == NODE_FUNCTION
         find_answer!(program, get_question!(program, ASK_FUNCTION, thing.slot))
@@ -259,10 +261,12 @@ mutable struct Holder
     check::Int                               # the check of the program of the holder; a copy can change its own program
     collect_count::Int                       # the number of collects of the store when the holder read the program
     edit::RequestEdit                        # what the code of a request of an instance reads and changes
+    searched_memory::Int                     # the bytes of the pages that the process had after its last search for free memory
+    sharers::Vector{Int}                     # the processes that the holder made as copies, or that it is a copy of, and that can still run
 end
 
 function make_holder()
-    return Holder(make_store(), "", BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, make_request_edit())
+    return Holder(make_store(), "", BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, make_request_edit(), 0, Int[])
 end
 
 # The program with a number: the one of the holder, which the first request of a copy takes, or one from the store.

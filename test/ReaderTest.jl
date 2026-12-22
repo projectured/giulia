@@ -228,8 +228,20 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                      "f(a -> a)\nreturn a", "f() do\n a = 1\n return a\nend\nreturn a", "f() do\n x = 1\n return x\nend\nx = 2\nreturn x",
                      # A call of a value, and the type of a value.
                      "g = 3\nreturn g(g)", "return a(1)", "return b.compute(1)(2)", "b.compute(1)\nreturn 1", "return b[1](a)", "return (x -> x)(a)", "return f(a)::Int + 1", "return a::Int", "return !f(a)::Bool",
-                     "return (a + 1)::Int", "b && b.show(a)\nreturn 1", "return Base.f(a)")
+                     "return (a + 1)::Int", "b && b.show(a)\nreturn 1", "return Base.f(a)",
+                     "return ! (x) -> x", "return ! x -> x", "return !(() -> a)")
             @test isempty(find_read_errors(in_function(body)))
+        end
+        # Julia reads a list after an operator as the arguments of a call of the operator, without a space before the list.
+        for closure in ("() -> 1", "(x, y) -> 1", "(x,) -> 1"), sign in ('!', '-', '+', '~')
+            @test is_rejected(in_function("return $sign $closure"), 2, "write a closure after an operator in parentheses")
+        end
+        # Julia reads a text right after a name as the call of a macro, and `abstract type` as the start of a definition.
+        for value in ("a", "a.b")
+            @test is_rejected(in_function("if $value\"c\" == 1\n return 1\nend\nreturn 2"), 2, "this is not in the language")
+        end
+        for word in ("abstract", "primitive")
+            @test is_rejected(in_function("if b || $word type == 1\n return 1\nend\nreturn 2"), 2, "a value is missing")
         end
         # The block of a closure has the rules of the body of a method.
         @test is_rejected(in_function("return function (x)\n x + 1\nend"), 3, "nothing uses this value")
@@ -347,7 +359,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors(in_function("declares(terminates)\nreturn a")))
         @test isempty(find_read_errors(in_function("requires(a > 0)\nprovides(r -> r > a)\n# why it ends\ndeclares(terminates, decreases = a)\ndeclares(pure)\nreturn a")))
         @test isempty(find_read_errors(in_function("declares(terminates, decreases = a, bound = a + 1)\nreturn a")))
-        place = "a `declares` stands only at the start of the body of a method, after each condition and before each other statement"
+        place = "a `declares` stands only at the start of the body of a method, after each condition and before each other statement, and as the first statement of a `while`"
         @test is_rejected(in_function("x = 1\ndeclares(terminates)\nreturn x"), 3, place)
         @test is_rejected(in_function("if b\ndeclares(terminates)\nend\nreturn a"), 3, place)
         @test is_rejected(in_function("declares(terminates)\nrequires(a > 0)\nreturn a"), 3, "each condition stands before each `declares`")
@@ -363,6 +375,12 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("declares (terminates)\nreturn a"), 2, "a new line or `;` is missing between two statements")
         # A value reads the values of the call, as a `requires` does.
         @test is_rejected(in_function("declares(terminates, decreases = x)\nx = a\nreturn x"), 2, "a path reads x before it has a value")
+        # The first statement of a `while` can be a `declares`, which reads the variables that have a value there.
+        @test isempty(find_read_errors(in_function("x = a\nwhile x > 0\n# why it ends\ndeclares(ends, measure = x)\nx = x - 1\nend\nreturn x")))
+        @test is_rejected(in_function("while a > 0\ndeclares(ends, measure = x)\nx = 1\na = a - x\nend\nreturn a"), 3, "a path reads x before it has a value")
+        @test is_rejected(in_function("while a > 0\na = a - 1\ndeclares(ends, measure = a)\nend\nreturn a"), 4, place)
+        @test is_rejected(in_function("while a > 0\ndeclares(ends, measure = a)\ndeclares(ends, measure = a)\na = a - 1\nend\nreturn a"), 4, place)
+        @test is_rejected(in_function("for x in 1:a\ndeclares(ends, measure = x)\na = x\nend\nreturn a"), 3, place)
         # `declares` is no name of a variable or of a function, but a field can have it.
         @test is_rejected(in_function("x = declares(a)\nreturn a"), 2, "`declares` can not be a name here")
         @test is_rejected("function declares(a::Int)\n    return a\nend", 1, "`declares` can not be a name here")

@@ -3,8 +3,8 @@
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
 > version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
-> ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2 is the next one. Steps 2 and 3 need no other plan. Step 4 waits for step 6 of
-> [the plan of the compiler](the-compiler-compiles-itself.md), and step 6 for step 4 of
+> ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2, the small merge, is done too ([section 10](#10-what-step-2-built)). Step 3
+> is the next one. It needs no other plan, and steps 4 and 5 only need the step before them. Step 6 also waits for step 4 of
 > [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
@@ -280,8 +280,8 @@ stops the plan and asks the owner.
 
   *Done when* this plan has the numbers of the measures 1 to 4 of section 5, and the owner saw what the probe found. The probe stops the plan when the
   rule of section 3.2 has a history that breaks it, or when the median definition of part 3 misses more than 20 others.
-- [ ] **Step 2: the small merge.** The column `definition`, the sweep that finds the common programs of each definition, `--only`, and `collect` with the graph
-  of each definition.
+- [x] **Step 2: the small merge.** Done on 2026-12-22 ([section 10](#10-what-step-2-built)). The column `definition`, the sweep that finds the common programs
+  of each definition, `--only`, and `collect` with the graph of each definition.
   *Done when* the three rows of the test of section 1 give one function, no conflict, and `x + 3`. Each row of the table of section 3.3 has a test,
   also for a struct, a field, a constant, a group, a condition, a new name and a deletion. A `collect` between any two commands changes no answer. The
   smallest example of section 9.1 is a test, with and without a `collect`.
@@ -294,8 +294,8 @@ stops the plan and asks the owner.
   *Done when* two servers that exchange through git give the same answer to each merge as one server with the same commands, where git has each
   version. A program without an entry has the same files as before. A `collect` changes no file of a program, and the file `origins` names no program that
   git does not have.
-  *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md). This is a choice and not a need: then only one server writes these
-  files.
+  *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), which is done. This was a choice and not a need: only one server
+  writes these files.
 - [ ] **Step 5: the proof and the measures.** Section 5, and the documents.
   *Done when* the comparison `merges` with small merges has no difference in 100,000 random steps, and the measures hold. Measure 2 runs again, on a
   machine with a load below 2.
@@ -307,7 +307,8 @@ stops the plan and asks the owner.
 
 ## 5. The proof and the measures
 
-**The proof.** The random comparison `merges` ([testing-guide.md](../../documentation/guide/testing-guide.md#the-random-comparisons)) has a second
+**The proof.** The random comparison `small-merges` tests steps 2 and 3 ([section 10](#10-what-step-2-built)). The random comparison `merges`
+([testing-guide.md](../../documentation/guide/testing-guide.md#the-random-comparisons)) has a second
 description of the rules, which says for each part which version must hold. It gets the graph of section 3.2 and random small merges. It also tests
 the rule of section 3.2: a second branch gets one full merge in the place of the small ones, and both programs must be equal. The random steps bring back
 old texts, and they have a `collect` between two merges, because only these show a wrong start. The comparisons `store` and `exchange` get small merges
@@ -352,7 +353,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The words `merge` and `--only` hide that the source is not merged.** An agent can delete the branch of Alice after a small merge. `delete-branch`
   already says that the edits of this branch are lost.
 - **Other plans change the same files.** [The restrictions](a-function-keeps-a-set-of-restrictions.md) and the facts add parts of a thing, and stage 7
-  changes the store. The form of the store has one number, so each plan that changes it takes the next one.
+  changes the store. After step 1 of [the plan of a new version](a-store-takes-a-new-version-of-giulia.md), the table `origins` can not change any more.
 
 ## 8. Not in this plan
 
@@ -515,3 +516,64 @@ Sections 2 to 7 have them.
 | 4, git | It has corrections 4 and 5. |
 | 5, the proof | The random comparison needs texts that come back and a `collect` between two merges, because only these show the faults. Measure 2 runs again on a quiet machine. |
 | 6, another store | A copy also computes the versions from which a merge can start. So it needs the graph of each definition too. The model of stage 7 has no entry with a list, so it must get them before step 6. This comes from the design, and the probe did not test it. |
+
+## 10. What step 2 built
+
+`giulia merge alice main --only wrap` works in the server in the language, and the design of section 3 needed no change.
+[Decision 134](../../documentation/design/architecture-decisions.md#134-a-small-merge-notes-an-origin-for-each-definition) has the reasons, and
+[program.md](../../documentation/package/compiler/program.md#a-merge-of-single-definitions) the rules.
+
+| Part | Where |
+|---|---|
+| the column `definition`, and the graph of each definition | [OriginGraph.gl](../../server/OriginGraph.gl), and the form 106 of the store |
+| the sweep that finds the common programs | `find_merge_bases` |
+| the programs that `collect` keeps, and the entries after it | `find_needed_programs` and `find_kept_origins` |
+| the small merge | [MergeAnswer.gl](../../server/MergeAnswer.gl) |
+
+**What the work showed.** The plan did not say these things. The rules are choices of the assistant:
+
+| | What | Why |
+|---|---|---|
+| 1 | **The function, the struct with its fields, and the group of a definition come too,** when the target does not have them. | A method without its function has no place. |
+| 2 | **`--only shape.gl` brings only the methods of a function that stand in this group.** | A function can have methods in more than one group. |
+| 3 | **A used thing that does not come gives the target its name and its small number, and nothing more.** The error of the merged definition then says `clamp_low`, and not a long number. | Section 3.4 needs the name, and `errors` shows it already in this step. |
+| 4 | **A name without a thing is no edit.** When the source gives this thing another name later, the next merge does not ask about it. The rule is in the server, and [Merge.gl](../../compiler/Merge.gl) stays as it was, because both servers use it. | Without the rule, the name of row 3 is a conflict with each later name. |
+| 5 | **A small merge that changes nothing still writes a program with its entries,** as long as the source is not the start of each named definition. The same command again changes nothing. | The agent looked at these definitions, so a later merge must not ask about them. |
+| 6 | **An empty group can come,** when both sides moved the definition into another group. | A full merge does the same. |
+| 7 | **The table `origins` got no index.** Each question starts from a program, and the key of the table starts with it. | |
+
+**Errors.** A name that means more than one thing gives the names with their numbers: `more than one thing has the name wrap: wrap₁, wrap₂; write its number
+too`. A name that the source does not have gives `the branch alice has no foo`. A field gives `State.speed is a field; it comes only with its struct`. The server in
+Julia answers `only the server in the language takes --only`.
+
+**The comparison `small-merges`** is new ([SmallMergeComparison.jl](../../test/SmallMergeComparison.jl)). It has a model in Julia with a slow search through the
+whole history, and a second server that collects before 30 % of the commands. Step 5 extends the comparison `merges` as section 5 says.
+
+**A new seed.** The new form of the store needs one, because the server of the old seed makes a store of the form 105, and the new server refuses it.
+
+**The proof of this step,** on 2026-12-22, on a machine with much other work:
+
+| Check | Result |
+|---|---|
+| `SmallMergeTest` | 195 checks pass. It uses 1.1 % of the budget of all test files. |
+| `small-merges`, 58 rounds with 60 steps, and 48 rounds on the merged code | no difference: 2,193 small merges, 757 full ones, and 4,105 times a `collect` in the second server |
+| `merges` 4 rounds, `proof` 2, and `servers`, `store`, `collect`, `exchange` and `loads` 3 each | no difference |
+| 12 faults, one after the other in the server | `SmallMergeTest` finds each one. At first it missed three. |
+
+The three missed faults showed that the tests lacked two cases, and that no check looked at the answer of `collect`. One case is a merge with more than 64
+definitions that have an entry. The other one is a definition that came through a branch that went away. The tests have all three now. The comparison alone
+finds only 8 of the 12 faults in 4 rounds, so step 5 must run many more of them.
+
+**The budget of all test files.** With the first form of `SmallMergeTest`, which needed 2.8 %, all files were over the budget. So the test of each kind of
+definition runs only with a `collect` before each command that writes, and no longer a second time without one. The comparison `small-merges` runs with both,
+but only for functions. The branch `short-comparisons` then made room. On
+the merged code, all 44 files pass and need 96.3 % of the budget.
+
+**The two counts of `small-merges`:** 40 rounds before a land, and 1,100 in a night. 48 rounds needed 32 s on 8 cores beside much other work, and the limit is
+30 s. The count of the night is a guess from `exchange`, whose rounds need about the same time.
+
+**The measures before the land:** the exact run has one row that is worse. The seed in git has 2,047,738 bytes, 2.5 % more than its record. The new functions
+of the server are the larger part of this, and the reads in the holder the rest. **The owner** accepted it on 2026-12-22: "yes, I accept the larger seed, land
+and push it".
+
+**Not measured in this step:** the time of a small merge and of the sweep. These are the measures 2 and 5 of section 5, and they need a quiet machine.

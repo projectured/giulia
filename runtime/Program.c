@@ -40,6 +40,7 @@ Program open_program(const char *code_path, int64_t slot_count) {
     // A new server waits for this lock before it writes into the place of old code, and `collect` deletes no
     // code file that a process holds this lock of.
     if (flock(program.code_file, LOCK_SH) < 0) fail("cannot lock the code file");
+    program.code_space = CODE_SPACE;
     program.code = mmap(NULL, CODE_SPACE, PROT_READ | PROT_EXEC, MAP_SHARED, program.code_file, 0);
     if (program.code == MAP_FAILED) fail("cannot map the code file");
     make_table(&program, slot_count);
@@ -49,7 +50,7 @@ Program open_program(const char *code_path, int64_t slot_count) {
 // Maps the code in a part of a file, which starts at a full page, with an empty table. This code never grows.
 Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count) {
     if (slot_count < 0 || size <= 0) fail("the program of this file is not complete");
-    Program program = {.code_file = file, .code_size = size};
+    Program program = {.code_file = file, .code_size = size, .code_space = size};
     program.code = mmap(NULL, size, PROT_READ | PROT_EXEC, MAP_PRIVATE, file, place);
     if (program.code == MAP_FAILED) fail("cannot map the code");
     make_table(&program, slot_count);
@@ -104,13 +105,13 @@ void read_entries(Program *program, int file, int64_t entry_count) {
     free(entries);
 }
 
-// Gives a slot the name of its type, in place of the one that it had.
+// Gives a slot its name, in place of the one that it had.
 void set_name(Program *program, int64_t slot, Text *name) {
     free(program->names[slot]);
     program->names[slot] = name;
 }
 
-// Reads the names of the types after the entries: their count, and the slot and the text of each one.
+// Reads the names of the slots after the entries: their count, and the slot and the text of each one. The text of a name ends with a zero byte.
 void read_names(Program *program, int file) {
     int64_t count;
     if (!read_bytes(file, &count, sizeof count) || count < 0) fail("the request is not complete");
@@ -124,6 +125,9 @@ void read_names(Program *program, int file) {
         set_name(program, words[0], name);
     }
 }
+
+// Whether an address lies in the code of the program, and not in a C function.
+bool is_program_code(const Program *program, const char *address) { return address >= program->code && address < program->code + program->code_space; }
 
 // Whether an offset lies in the code file.
 bool has_code(Program *program, int64_t offset) {

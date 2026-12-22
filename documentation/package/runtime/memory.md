@@ -94,7 +94,23 @@ behind them, so a run uses only what it writes ([decision 91](../../design/archi
 `GIULIA_SEARCH_EACH_CHECKS=n` starts a search at each n-th check of the code, or after as many checks as values were alive after the last search
 when this is more ([machine-code.md](../compiler/machine-code.md#the-checks)). So a search also runs in a loop without calls and without new values.
 The test of the checks and the random comparison `memory` set it to 1. The tests do not set it for each run: a search costs as much time as many
-thousand checks, and it reads the whole stack, so with 100 a deep recursion reaches its time limit before its stack is full.
+thousand checks, and it reads the whole stack, so with 100 a deep recursion reaches its time limit before its stack is full. The tests of a full
+stack set `GIULIA_SEARCH_EACH=1000000` for the same reason.
+
+## The report about the searches
+
+A search stops the program while it runs, and nothing outside of the process can see it. With `GIULIA_SEARCH_REPORT=<path>`, an executable adds one
+line to this file at its end:
+
+```
+searches 14 longest_ns 1873201
+```
+
+The line has the count of the searches of the process, and the time of the longest one. The time goes from the start of `search_memory` to its end. The
+output, the error output and the exit code stay as they are, and a run that breaks writes the line too. When the process can not write the file, it
+says so on the error output. A program that starts another executable gives it the variable, so the file then has a line for each of them. Without the
+variable, the process reads no clock and writes nothing. The group `programs` of [run-measures.jl](../../../test/run-measures.jl) reads the report for
+the rows "longest search for free memory".
 
 ## What a program sees of the memory
 
@@ -112,5 +128,7 @@ A run that takes more memory than its region has ends with the outcome `stopped`
 - A program has no weak references yet. A value stays fixed only until the end of its run, because the memory of the run ends then.
 - A large value never moves, so many large values of different sizes can leave free pages that no new large value fits into.
 - The search runs in the thread of the program. A run has one thread.
-- Step 3 of the plan has its part 1: `try`, `catch`, `finally`, `throw` and `rethrow()`. The rest of step 3 and steps 4 to 6 are open: the
-  exceptions of the faults, scoped values and dictionaries, the check before an update, and the proof with its measures.
+- A search with many waiting calls is slow: about 10 µs for each call that holds an address in a new page, so 0.4 s with 40,000 calls (2026-12-22). For each
+  address in such a page, the search goes through the values of the page from its start.
+- Step 3 of the plan has its parts 1 to 3: `try` and `throw`, the exceptions of the faults, and a full stack as an exception. The rest of step 3 and steps 4 to 6
+  are open: the list of the calls, the report of a fault with exceptions, scoped values and dictionaries, the check before an update, and the proof with its measures.

@@ -743,6 +743,21 @@ function run_open_values(text::String)
     return join_texts(texts, "; ")
 end
 
+# The argument of a run comes from the run process, and a value of an open type with it knows its type as with a text of the program.
+function run_open_argument(text::String)
+    holder = Holder(text, Box(1, 2))
+    texts = [describe_open(text), describe_open(holder.first)]
+    kind = get_kind(holder.first)
+    if kind isa String
+        push!(texts, kind)
+    end
+    first = holder.first
+    if first isa String
+        push!(texts, combine_texts(["the text ", first]))
+    end
+    return join_texts(texts, "; ")
+end
+
 function run_nothing(text::String)
     labels = [Label("a"), Label("b")]
     texts = String[]
@@ -773,6 +788,68 @@ function run_nothing(text::String)
     push!(texts, best.text)
     push!(texts, describe(absent === nothing))
     return join_texts(texts, ", ")
+end
+
+# Tests that the types decide. Each one still computes its value, with the effects of its calls.
+function count_label(label::Label)
+    label.text = combine_texts([label.text, "."])
+    return label
+end
+
+function get_first_size(shape::Union{Int,Shape})
+    shape isa Union{Int,Box} || return 0 - 1
+    shape isa Int && return shape
+    return shape.width
+end
+
+function run_decided_tests(text::String)
+    texts = String[]
+    label = Label(text)
+    if count_label(label) isa Box
+        push!(texts, "no box")
+    else
+        push!(texts, label.text)
+    end
+    if !(count_label(label) isa Label)
+        push!(texts, "no label")
+    end
+    push!(texts, label.text)
+    count_label(label) isa Shape || return "no shape"
+    while count_label(label) === nothing
+        push!(texts, "no nothing")
+        break
+    end
+    push!(texts, describe(count_label(label) isa Box && label.text == "" || count_label(label) isa Label))
+    push!(texts, label.text)
+    # Two values of different types are never the same, also when a field has an open type.
+    holder = Holder(text, label)
+    push!(texts, describe(holder === nothing || holder === label || holder !== label && holder.first === text))
+    push!(texts, describe(get_first_size(ncodeunits(text))))
+    push!(texts, describe(get_first_size(Box(3, 4))))
+    push!(texts, describe(get_first_size(label)))
+    first = nothing
+    second = nothing
+    third = nothing
+    fourth = nothing
+    fifth = nothing
+    sixth = nothing
+    for index in 1:ncodeunits(text)
+        first = second
+        second = third
+        third = fourth
+        fourth = fifth
+        fifth = sixth
+        sixth = label
+    end
+    if first === nothing
+        push!(texts, "short")
+    else
+        push!(texts, first.text)
+    end
+    if label isa Label
+        return join_texts(texts, ", ")
+    end
+    return 1
 end
 
 function run_identity(text::String)
@@ -1380,6 +1457,25 @@ function run_default_values(text::String)
     return join_texts([describe(numbers), join_texts(texts, ","), describe_flags(flags)], " / ")
 end
 
+# The method with all values names the function of its default value and does not call it. A copy of a small function that calls the same
+# function comes later into the code of a caller, which then calls the function through the table: after a copy of such a method, and in such a
+# method itself.
+function first_part(parts::Vector{Int} = [parts_default(), 1])
+    return parts[1]
+end
+
+function add_parts_default(count::Int)
+    return parts_default() + count
+end
+
+function count_with_default(count::Int = parts_default())
+    return add_parts_default(count)
+end
+
+function run_default_and_copy(text::String)
+    return describe([first_part([ncodeunits(text)]), add_parts_default(1), count_with_default(2), count_with_default(), first_part()])
+end
+
 # A keyword does not select the method. A call that gives some keywords calls a small code, which computes the default values of the others in
 # the order of the definition and calls the body, so a default value can use each argument before it. The order of the keywords in a call
 # changes nothing, and a value goes into a box where its keyword has an open type.
@@ -1696,6 +1792,105 @@ function run_deep_catch(text::String)
     return describe(catch_deep(10, text))
 end
 
+# A method that always ends with an error adds nothing to the result type of a call, so the call has the type of the other methods. A call
+# whose result nobody uses can select a method without a value.
+struct Frame
+    width::Int
+    height::Int
+    depth::Int
+    name::String
+end
+
+function make_frame(shape::Box)
+    return Frame(shape.width, shape.height, 3, "a box")
+end
+
+function make_frame(shape::Label)
+    return Frame(1, 2, ncodeunits(shape.text), shape.text)
+end
+
+function make_frame(shape)
+    error("there is no frame for this value")
+end
+
+function note_shape!(notes::Vector{String}, shape::Box)
+    push!(notes, "a box")
+end
+
+function note_shape!(notes::Vector{String}, shape::Circle)
+    push!(notes, "a circle")
+    return Frame(shape.radius, 0, 0, "")
+end
+
+function note_shape!(notes::Vector{String}, shape::Shape)
+    push!(notes, "a shape")
+    return length(notes)
+end
+
+function run_methods_without_value(text::String)
+    shapes = Shape[]
+    push!(shapes, Box(4, 5))
+    push!(shapes, Label("five5"))
+    push!(shapes, Circle(3))
+    notes = String[]
+    for shape in shapes
+        note_shape!(notes, shape)
+        try
+            frame = make_frame(shape)
+            push!(notes, describe(frame.width * 100 + frame.height * 10 + frame.depth))
+            push!(notes, frame.name)
+        catch exception
+            exception isa ErrorException && push!(notes, exception.msg)
+        end
+    end
+    return join_texts(notes, ", ")
+end
+
+# The types decide some of the tests around and in the blocks of a `try`, so the code of these branches is not written.
+function catch_without_dead_code(box::Box, text::String)
+    lines = String[]
+    result = "start"
+    if box isa Circle
+        try
+            result = box.missing_field
+        catch exception
+            throw(exception)
+        finally
+            result = 1
+        end
+    end
+    try
+        if box isa Shape
+            result = join_texts([result, throw_for_text(text)], ", ")
+        else
+            throw(box.missing_field)
+        end
+        box isa Circle && throw(NotFound("never"))
+    catch exception
+        if box isa Circle
+            rethrow()
+        end
+        exception isa ErrorException || exception isa NotFound || rethrow()
+        result = join_texts([result, "caught"], ", ")
+    finally
+        box isa Circle || push!(lines, result)
+        while box isa Circle
+            result = 2
+        end
+        push!(lines, "finally")
+    end
+    return join_texts(lines, "; ")
+end
+
+function run_without_dead_code(text::String)
+    try
+        return catch_without_dead_code(Box(1, 2), text)
+    catch exception
+        exception isa Int && return describe(exception)
+    end
+    return "other"
+end
+
 # ---------------------------------------------------------------------------------------------------------- the exceptions of the faults
 
 # A fault of the language throws the exception of Julia. `cause_fault` has each fault, with values that the compiler does not know, and
@@ -1877,6 +2072,8 @@ function describe_exception(exception::Any)
         push!(texts, describe(exception.index))
     elseif exception isa DivideError
         push!(texts, "DivideError")
+    elseif exception isa StackOverflowError
+        push!(texts, "StackOverflowError")
     elseif exception isa InexactError
         push!(texts, "InexactError")
         exception.func === :trunc && push!(texts, "trunc")
@@ -1973,6 +2170,8 @@ function make_exception(text::String)::Any
         return StringIndexError(text, 3)
     elseif text == "divide"
         return DivideError()
+    elseif text == "stack"
+        return StackOverflowError()
     elseif text == "domain"
         return DomainError(ncodeunits(text), "the domain")
     elseif text == "argument"

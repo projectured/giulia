@@ -27,6 +27,19 @@ function with_time_limit(action, process, seconds = 30)
 end
 
 """
+A text in which the members of each union, and then the two methods of each call without a winner, have the order of their texts. The program of a store
+orders both by the long numbers of the things, which a new store draws by chance.
+"""
+function sort_selection_names(text)
+    text = replace(text, r"Union\{([^{}]*)\}" => found -> "Union{$(join(sort(strip.(split(chop(found; head = 6, tail = 1), ','))), ','))}")
+    return replace(text, r"fits (.+?) and (.+?) (with|for) " => function (found)
+        parts = match(r"fits (.+?) and (.+?) (with|for) ", found)
+        first_method, second_method = sort([parts[1], parts[2]])
+        return "fits $first_method and $second_method $(parts[3]) "
+    end)
+end
+
+"""
 Send a command to the server of the store in a folder. Return the exit code and the answer. An edit without the number of a program is
 from the last one of its branch, and it is sent again when another agent was faster. `limit` is the most seconds of a request.
 """
@@ -94,3 +107,11 @@ is_state(line) = startswith(line, "{\"step\"") && !contains(line, "fault")
 
 "Wait until a condition holds, and return whether it holds in time."
 wait_until(condition) = timedwait(condition, 10.0; pollint = 0.005) == :ok
+
+"The text of a field in the first difference, as it stands in the answer, or `nothing`."
+function read_difference(answer, name)
+    found = match(Regex("\"first_difference\": \\{(?:(?!\"callers\").)*\"$name\": \"((?:[^\"\\\\]|\\\\.)*)\""), answer)
+    return found === nothing ? nothing : found[1]
+end
+
+read_difference(answer) = Tuple(read_difference(answer, name) for name in ("call", "place", "before", "now"))

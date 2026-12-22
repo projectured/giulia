@@ -313,7 +313,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
         write(io, get_number!(slot), get_type_number!(get_result_type(slot)))
         write_fields(get_arguments(slot))
     end
-    write_type_names(io, Pair{Int,String}[get_number!(slot) => printed_names[slot] for slot in type_slots])
+    write_slot_names(io, Pair{Int,String}[get_number!(slot) => printed_names[slot] for slot in type_slots])
 end
 
 get_element_type(type::String) = type[ncodeunits("Vector{")+1:end-1]
@@ -345,14 +345,16 @@ end
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
-function ended before its first call and before its first operation that can end the run.
+function ended before its first call and before its first operation that can end the run, and when the compiler makes its code.
 """
 function get_expression(program::TracedProgram, call::TracedCall)
     call.node <= 0 && return nothing
     text = @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
-        Compiler.find_shown_expression(questions.bound, Compiler.find_slot_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot)), call.node)
+        thing = Compiler.find_code_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot))
+        thing == 0 ? nothing : Compiler.find_shown_expression(questions.bound, thing, call.node)
     end
+    text === nothing && return nothing
     line = replace(text, r"\s+" => " ")
     return length(line) > 100 ? first(line, 99) * "…" : line
 end
@@ -396,7 +398,9 @@ function describe_end_of_run(program::TracedProgram, fault::RunFault, call::Trac
     return @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         (; bound) = questions
-        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, call.slot)))
+        thing = Compiler.find_code_thing(bound, Compiler.get_number!(questions.program.names, call.slot))
+        thing == 0 && return reason
+        definition = Compiler.show_definition(bound, thing)
         Compiler.describe_fault_at_node(Compiler.read_shown_tree(bound, definition), definition, call.slot, call.node, reason)
     end
 end

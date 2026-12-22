@@ -117,6 +117,9 @@ static char **start_call(char **table, Call *call, int64_t slot, const char *arg
     // The inner machine has words of its own for the declarations that are active.
     side->inner_machine.machine.active_declaration = ((const SideMachine *)table[0])->machine.active_declaration;
     side->inner_machine.machine.active_writes_declaration = ((const SideMachine *)table[0])->machine.active_writes_declaration;
+    memcpy(side->inner_machine.machine.active_measures, ((const SideMachine *)table[0])->machine.active_measures,
+           sizeof side->inner_machine.machine.active_measures);
+    side->inner_machine.machine.active_throws = ((const SideMachine *)table[0])->machine.active_throws;
     return side->inner.table;
 }
 
@@ -186,6 +189,7 @@ static void stop_side(int number, siginfo_t *information, void *context) {
     const char *address = information->si_addr;
     bool is_stack = number == SIGSEGV && address >= side->stack && address < side->stack + STACK_LIMIT_SIZE;
     const char *text = number == SIGPROF ? "the run did not end in its time" : is_stack ? "the stack is full" : strsignal(number);
+    if (is_stack) side->fault_numbers[0] = FAULT_STACK;
     set_fault_text(side, text, strlen(text));
     leave_side(side, EVENT_FAULT);
 }

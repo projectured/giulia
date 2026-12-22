@@ -11,6 +11,16 @@ field.
 find_content_names(text::AbstractString) = [String(match.match) for match in eachmatch(r"\.?(?:var\"[~#]\w+\"|(?<![\w\"])[A-Za-z_]\w*)", text)]
 find_content_names(definition) = find_content_names(definition.text)
 
+"""
+A text in which the members of each union have the order of their names, which `names` gives for each thing. A union keeps its members in the order of their
+texts, so a name that gets its thing, whose text is a long number, can move in it.
+"""
+function sort_union_members(names, text)
+    get_name(member) = (number = match(r"^var\"(~\w+)\"$", member); number === nothing ? member : get(names, number[1], member))
+    sort_members(found) = "Union{$(join(sort(split(chop(found; head = 6, tail = 1), ','); by = member -> get_name(strip(member))), ','))}"
+    return replace(text, r"Union\{([^{}]*)\}" => sort_members)
+end
+
 "The text of the definition of a thing: its content, with its conditions after the signature."
 get_definition_text(program, thing) =
     Giulia.join_definition(program.contents[thing].text, Giulia.get_side_parts(program, thing)...)
@@ -20,7 +30,8 @@ has_same_definition(program, other, thing) = Giulia.get_hash(get(program.content
     Giulia.get_side_parts(program, thing) == Giulia.get_side_parts(other, thing)
 
 # The names of random things. Each kind has some of its own, so that most texts are not refused, and it can have one of another kind.
-const RANDOM_NAMES = Dict("struct" => ["A", "B", "C"], "function" => ["f", "g", "h", "i"], "constant" => ["k", "l", "m"], "field" => ["a", "b", "c"])
+const RANDOM_NAMES = Dict("struct" => ["A", "B", "C"], "abstract" => ["T", "U"], "function" => ["f", "g", "h", "i"], "constant" => ["k", "l", "m"],
+                          "field" => ["a", "b", "c"])
 choose_name(random, kind) = rand(random, RANDOM_NAMES[rand(random) < 0.03 ? rand(random, sort!(collect(keys(RANDOM_NAMES)))) : kind])
 
 """
@@ -35,8 +46,19 @@ function make_random_text(random, checked)
         (length(things) > 1 || rand(random) < 0.1) && !isempty(things) && return name * write_low(checked.program.short_numbers[rand(random, sort!(things))])
         return name
     end
-    type() = rand(random) < 0.5 ? "Int" : make_name("struct")
+    # A type of a field or of an argument. The open types are an abstract type, `Any` and a union. A name of the type `Any` has no `::`, as the server
+    # prints it.
+    typed(name) = (written = type(); written == "Any" ? name : "$name::$written")
+    function type()
+        choice = rand(random)
+        choice < 0.4 && return "Int"
+        choice < 0.7 && return make_name("struct")
+        choice < 0.8 && return make_name("abstract")
+        choice < 0.87 && return "Any"
+        return "Union{$(rand(random, ("Nothing", "Int"))), $(make_name("struct"))}"
+    end
     function make_value(depth)
+        rand(random) < 0.05 && return "nothing"
         choice = rand(random, 1:(depth == 0 ? 3 : 6))
         choice == 1 && return string(rand(random, 0:9))
         choice == 2 && return make_name("constant")
@@ -46,9 +68,14 @@ function make_random_text(random, checked)
     end
     # A comment belongs to the definition below it. A function without a method can have one too.
     rand(random) < 0.1 && return "# Note $(rand(random, 1:3)).\n" * (rand(random) < 0.3 ? "function $(make_name("function", 0.1)) end" : make_random_text(random, checked))
-    choice = rand(random, 1:7)
+    choice = rand(random, 1:8)
     choice == 1 && return "const $(make_name("constant", 0.1)) = $(rand(random, 0:9))"
-    choice <= 3 && return "struct $(make_name("struct", 0.1))\n" * join(" $field::$(type())\n" for field in shuffle(random, RANDOM_NAMES["field"])[1:rand(random, 0:3)]) * "end"
+    choice == 8 && return "abstract type $(make_name("abstract", 0.1)) end"
+    if choice <= 3
+        supertype = rand(random) < 0.4 ? " <: $(make_name("abstract"))" : ""
+        fields = shuffle(random, RANDOM_NAMES["field"])[1:rand(random, 0:3)]
+        return "struct $(make_name("struct", 0.1))$supertype\n" * join(" $(typed(field))\n" for field in fields) * "end"
+    end
     # A condition reads the values of the call. A `provides` gives the result a name, which can be the name of a thing. A comment belongs to the condition
     # below it. A condition can have a level, also the default one, which the text that `show` gives does not have.
     function make_condition(kind)
@@ -59,6 +86,7 @@ function make_random_text(random, checked)
         kind == "provides" && return "$note provides($result -> $result == $(make_value(1))$level)\n"
         return "$note requires($(make_value(1)) == $(make_value(1))$level)\n"
     end
+    make_word(word) = rand(random) < 0.8 ? word : choose_name(random, "constant")
     # A declaration names a fact and can give values, which read the values of the call. The name of a fact or of a value can be the name of a
     # thing. A comment belongs to the declaration below it. The words of the fact "no effect outside of the program" and `reads_only` take no
     # value, and `writes` takes values without a name: the argument, a field of a struct, or a name that is none of the two. Each other
@@ -66,17 +94,19 @@ function make_random_text(random, checked)
     function make_declaration()
         rand(random) < 0.75 && return ""
         note = rand(random) < 0.2 ? " # Reason $(rand(random, 1:3)).\n" : ""
-        make_word(word) = rand(random) < 0.8 ? word : choose_name(random, "constant")
         fact = rand(random, ["ends", "no_outside_effect", "outside_effect", "reads_only", "writes"])
         make_place() = (choice = rand(random); choice < 0.4 ? "x" : choice < 0.9 ? "$(make_name("struct")).$(choose_name(random, "field"))" : make_name("constant"))
         places = join(", $(make_place())" for _ in 1:rand(random, fact == "writes" ? (1, 1, 2, 0) : (0, 0, 0, 0, 1)))
         values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["bound", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
         return "$note declares($(make_word(fact))$places$values)\n"
     end
-    # An argument or a variable can have the name of a thing.
+    # A `while` can start with a `declares`, which is a part of the body. Its names of values are no names of things.
+    make_loop() = rand(random) < 0.8 ? "" : " while $(make_value(1)) > 0\n  declares(ends, $(make_word("measure")) = $(make_value(1)))\n  break\n end\n"
+    # An argument or a variable can have the name of a thing. A test of the type of the argument narrows it.
     argument, variable = rand(random) < 0.7 ? "x" : choose_name(random, "function"), choose_name(random, "constant")
-    return "function $(make_name("function", 0.1))($argument::$(type()))\n" * make_condition("requires") * make_condition("provides") * make_declaration() *
-           " $variable = $(make_value(1))\n return $(make_value(2))\nend"
+    test = rand(random) < 0.2 ? " if $argument isa $(make_name("struct"))\n  return $(make_value(1))\n end\n" : ""
+    return "function $(make_name("function", 0.1))($(typed(argument)))\n" * make_condition("requires") * make_condition("provides") * make_declaration() *
+           " $variable = $(make_value(1))\n$(make_loop())$test return $(make_value(2))\nend"
 end
 
 """
@@ -110,7 +140,7 @@ function choose_random_edit(random, checked)
     references = sort!(show_names(checked, [replace(slot, "~" => "~~") for slot in slots]))
     choice = rand(random)
     (choice < 0.5 || isempty(references)) && return ["set"], join((make_random_text(random, checked) for _ in 1:rand(random, 1:3)), "\n")
-    choice < 0.65 && return ["rename", rand(random, references), choose_name(random, rand(random, ["struct", "function", "constant", "field"]))], ""
+    choice < 0.65 && return ["rename", rand(random, references), choose_name(random, rand(random, ["struct", "abstract", "function", "constant", "field"]))], ""
     choice < 0.75 && return ["delete", rand(random, references)], ""
     choice < 0.85 && return ["move", rand(random, references), rand(random, ["main.gl", "other.gl"])], ""
     return ["bind", rand(random, references), rand(random, references)], ""
@@ -119,6 +149,12 @@ end
 "The things of a program with a name."
 get_live_things(program, name) = [thing for (thing, other) in program.names if other == name && haskey(program.contents, thing)]
 
+"The names of the arguments of a function in its text. An argument of the type `Any` has no `::` in the text."
+function find_argument_names(text)
+    found = match(r"^function [^(\n]*\(([^\n]*)\)"m, text)
+    return found === nothing ? String[] : [String(first(split(argument, "::"))) for argument in split(found[1], ", ")]
+end
+
 "Stop when a name waits for its thing and there is one, or when the checks are not those of a new compiler."
 function check_edited_program(checked)
     for thing in keys(checked.program.contents)
@@ -126,7 +162,7 @@ function check_edited_program(checked)
         for name in find_content_names(text)
             any(name in names for names in values(RANDOM_NAMES)) && length(get_live_things(checked.program, name)) == 1 || continue
             # An argument, a variable, the name of a result, and the name of a fact or of a value in a `declares` are no things.
-            contains(text, Regex("\\b$name(::| = | -> )|\\bdeclares\\($name\\b")) || error("$name has no thing in $text")
+            contains(text, Regex("\\b$name(::| = | -> )|\\bdeclares\\($name\\b")) || name in find_argument_names(text) || error("$name has no thing in $text")
         end
     end
     (; names, short_numbers) = checked.program
@@ -158,10 +194,14 @@ function check_random_edits(random, edit_count)
         counts[:made] += 1
         after = make_checked_program(edited.program, checked)
         exchange === nothing || (exchange = ["var\"$(only(Giulia.find_things(checked, reference)))\"" for reference in exchange])
+        # Both texts order the members of a union by the names after the edit, where `bind` gives its old thing the name of the new one.
+        old_names = Dict(thing => get(after.program.names, thing, name) for (thing, name) in program.names)
+        exchange === nothing || (old_names[chop(exchange[1]; head = 4, tail = 1)] = after.program.names[chop(exchange[2]; head = 4, tail = 1)])
         for (thing, content) in program.contents
             new_content = get(after.program.contents, thing, nothing)
             (new_content === nothing || thing in edited.given || has_same_definition(program, after.program, thing)) && continue
-            for (old_name, new_name) in zip(find_content_names(get_definition_text(program, thing)), find_content_names(get_definition_text(after.program, thing)))
+            old_text, new_text = sort_union_members(old_names, get_definition_text(program, thing)), sort_union_members(after.program.names, get_definition_text(after.program, thing))
+            for (old_name, new_name) in zip(find_content_names(old_text), find_content_names(new_text))
                 old_name == new_name && continue
                 if contains(old_name, '~')
                     exchange !== nothing && lstrip(old_name, '.') == exchange[1] && lstrip(new_name, '.') == exchange[2] || error("$old_name is $new_name now, after $arguments $input")

@@ -7,12 +7,12 @@
 using Random: randperm
 using REPL: softscope
 
-load_helpers("InstanceUse", "LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgram")
+load_helpers("InstanceUse", "LanguageComparison", "LanguageRun", "LanguageText", "NewServerUse", "RandomLanguageProgram")
 
 "What stock Julia does in the place of a crash of the run process."
 struct CrashException <: Exception end
 
-const INSTANCE_EXTRAS = """
+const SPIN_FUNCTION = """
     function spin(count::Int)::Int
         total = 0
         for index in 1:count
@@ -45,7 +45,8 @@ const MODEL_TOOLS = """
     end
     """
 
-const INSTANCE_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
+# Julia compiles these functions, and interprets the program of a model. The count of a `spin` is for machine code, so an interpreted one takes seconds.
+const INSTANCE_TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS * SPIN_FUNCTION)
 
 """
 The program of an instance in stock Julia. A request runs in a new module that has the names of the program and the variables of the instance, so the
@@ -124,6 +125,9 @@ struct LongPrint
     start::String
 end
 
+"The value `nothing` of a request. The answer shows it when its type is open, such as `Union{Nothing,S1}`, and gives no value when its type is `Nothing`."
+struct OpenNothing end
+
 "The print of the model, which stops after `PRINT_BOUND` bytes."
 struct BoundedIO <: IO
     buffer::IOBuffer
@@ -162,7 +166,15 @@ Whether a text of the instance is the text of the model. For a `LongPrint`, the 
 print did not end in the time of the request.
 """
 is_shown_value(given, expected) = given == expected
+is_shown_value(given, expected::OpenNothing) = given in (nothing, "nothing")
 is_shown_value(given, expected::LongPrint) = given === :time_over || given isa String && startswith(given, expected.start * " ⋯ ")
+
+"""
+Whether the name of the type of an exception is the one of the model. A program can throw a value that is no exception, and the name of its type
+is the one of the program, such as `Int` and `Union{Nothing,S1}`. So the model has the type itself.
+"""
+is_same_exception(model, given, expected) = given == expected
+is_same_exception(model, given, expected::Type) = Base.invokelatest(Core.eval, model.program, Meta.parse(given)) === expected
 
 "Whether the variables of the instance, each with its text, are those of the model."
 is_same_state(given, expected) = keys(given) == keys(expected) && all(name -> is_shown_value(given[name], expected[name]), keys(expected))
@@ -243,8 +255,10 @@ function run_in_model(model, text, edit_answer)
         exception isa ErrorException && return (outcome = "stopped", text = replace_invalid_bytes(exception.msg), exception = type, state = before, edits = String[], is_no_value = false)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
-                            OverflowError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
-        rethrow()
+                            OverflowError,MethodError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
+        # Another exception is a fault of the model. A value that is no exception is one that the program throws.
+        exception isa Exception && rethrow()
+        return (outcome = "stopped", text = "", exception = typeof(exception), state = before, edits = String[], is_no_value = false)
     end
     after = Dict{Symbol,Any}(name => Base.invokelatest(getglobal, request, name) for name in Base.invokelatest(list_global_names, request, model.names))
     # A loop and an `if` give the request no value in the language. `push!` and a function without `return` give none either, and in Julia they give the
@@ -255,8 +269,9 @@ function run_in_model(model, text, edit_answer)
     positional_count = is_call ? count(argument -> !(argument isa Expr && argument.head in (:parameters, :kw)), last_statement.args[2:end]) : 0
     kinds = is_call ? get(model.value_kinds, (last_statement.args[1], positional_count), Set([true])) : Set([true])
     is_no_value = kinds == Set([false])
-    has_value = value !== nothing && !is_no_value && !(last_statement isa Expr && last_statement.head in (:if, :for, :while))
-    return (outcome = "passed", text = length(kinds) == 2 ? :unchecked : has_value ? show_value(model, value) : nothing, exception = "", state = after,
+    has_value = !is_no_value && !(last_statement isa Expr && last_statement.head in (:if, :for, :while))
+    text = length(kinds) == 2 ? :unchecked : !has_value ? nothing : value === nothing ? OpenNothing() : show_value(model, value)
+    return (outcome = "passed", text, exception = "", state = after,
             edits = copy(texts), is_no_value = is_no_value && value !== nothing)
 end
 
@@ -380,15 +395,15 @@ hold.
 function compare_instances(random, count)
     program_text, _, generator = make_language_program(random)
     tests = join("function test_$index()::Bool\n    return rem(ncodeunits(run_$index(\"héllo\")), 2) == 0\nend\n" for index in 1:3)
-    julia_text = program_text * INSTANCE_EXTRAS * tests
+    julia_text = program_text * tests
     counts = Dict(name => 0 for name in ("requests", "passed", "stopped", "crashed", "edits", "agent_edits", "updates", "kills", "killed_instances",
                                           "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences",
-                                          "long_prints", "different"))
+                                          "long_prints", "no_winner", "different"))
     mktempdir() do folder
         server = start_new_server(folder; seed = rand(random, 1:2^30))
         try
             send(arguments...; input = "") = send_command(folder, arguments...; input)
-            answer = ask_json(send, "set", "main"; input = "# group main.gl\n" * TEXT_FUNCTIONS * julia_text * CRASH_FUNCTION)
+            answer = ask_json(send, "set", "main"; input = "# group main.gl\n" * TEXT_FUNCTIONS * SPIN_FUNCTION * julia_text * CRASH_FUNCTION)
             answer["code"] == 0 || error("the program is refused: $answer\n$julia_text")
             instance_count = 1
             name = "work1"
@@ -496,6 +511,10 @@ function compare_instances(random, count)
                     expected.outcome == "passed" && expected.text isa LongPrint && (counts["long_prints"] += 1)
                     if outcome == "time_over" && expected.outcome == "passed" && expected.text isa LongPrint
                         # The print of the value did not end in the time of the request, and the request took no effect.
+                    elseif outcome == "stopped" && is_no_winner(model.program, get(answer, "reason", ""))
+                        # Only Julia finds a winner for the call, so its request can go on.
+                        counts["no_winner"] += 1
+                        is_before || push!(problems, "the request stopped, and the variables or the program are not those from before it")
                     elseif outcome != expected.outcome
                         push!(problems, "the outcome is $outcome, and Julia gives $(expected.outcome)")
                     elseif outcome == "passed" && expected.text === :unchecked
@@ -504,7 +523,7 @@ function compare_instances(random, count)
                         push!(problems, "the value is $(repr(get(answer, "value", nothing))), and Julia gives $(repr(expected.text))")
                     elseif outcome == "stopped" && expected.text != "" && get(answer, "reason", "") != expected.text
                         push!(problems, "the reason is $(repr(get(answer, "reason", ""))), and Julia gives $(repr(expected.text))")
-                    elseif outcome == "stopped" && get(answer, "exception", "") != expected.exception
+                    elseif outcome == "stopped" && !is_same_exception(model, get(answer, "exception", ""), expected.exception)
                         push!(problems, "the exception is $(repr(get(answer, "exception", ""))), and Julia gives $(expected.exception)")
                     end
                 end

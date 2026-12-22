@@ -5,7 +5,6 @@ const MAXIMUM_PAUSE = 3600000                # milliseconds between two calls of
 const NEWS_FILE = "news"
 const RUN_LOCKS = "runs"                     # a file for each branch with a program that runs, which the request of the run holds a shared lock of
 const STATE_REFUSAL = "a state holds only numbers, Bool values, addresses of C and structs of them that can not change, so it can not hold "
-const WAIT_FOR_READ = 1                      # `POLLIN`
 
 # A program that runs, as its request knows it. `numbers` and `keys` are the code that its process can call: the number of each slot, and the key of its
 # block in the code file `code_file`. `state_key` has the numbers and the types of the fields of each struct in the state, so an equal key means an equal
@@ -67,7 +66,7 @@ function answer_run(store::Store, branch::String, pause_text::String, level::Int
     end
     append_bytes!(bytes, text)
     append_text!(bytes, name)
-    names = show_type_names(bound, make_type_names(program, reached, use.numbers))
+    names = make_shown_names(bound, reached, use.numbers)
     append_bytes!(bytes, make_run_message(use.numbers, use.places, names, make_changed_line(bound, number, reached), "", 0))
     run = ProgramRun(branch, number, state_type, compute_state_key(program, state_type), use.numbers, use.keys, use.file, level)
     serve_run!(store, run, bytes)
@@ -308,10 +307,10 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- messages
 
-# A message of a new program: the number of each slot whose code changed, and the place of its code, the names of the types that the run reaches, and the line
-# that the process prints. With the name of a new code file, the message has each slot of the run, and the place of the code that calls `advance` in the new
+# A message of a new program: the number of each slot whose code changed, and the place of its code, the names of the types and of the blocks of methods that
+# the run reaches, and the line that the process prints. With the name of a new code file, the message has each slot of the run, and the place of the code that calls `advance` in the new
 # file.
-function make_run_message(numbers::Vector{Int}, places::Vector{Int}, names::TypeNames, line::JsonWriter, name::String, advance_caller::Int)
+function make_run_message(numbers::Vector{Int}, places::Vector{Int}, names::SlotNames, line::JsonWriter, name::String, advance_caller::Int)
     bytes = UInt8[]
     largest = 0
     for number in numbers
@@ -329,7 +328,7 @@ function make_run_message(numbers::Vector{Int}, places::Vector{Int}, names::Type
         append_word!(bytes, numbers[index])
         append_word!(bytes, places[index])
     end
-    append_type_names!(bytes, names)
+    append_slot_names!(bytes, names)
     append_bytes!(bytes, line.bytes)
     return bytes
 end
@@ -442,7 +441,7 @@ function try_to_find_run_update(store::Store, run::ProgramRun, number::Int)
         if reason == ""
             reason = combine_texts(["the process of the update ended with ", describe_process_end(code)])
         end
-        return make_run_message(Int[], Int[], TypeNames(Int[], String[]), make_refused_line(number, combine_texts(["a fault in the server: ", reason])), "", 0)
+        return make_run_message(Int[], Int[], SlotNames(Int[], String[]), make_refused_line(number, combine_texts(["a fault in the server: ", reason])), "", 0)
     end
     close_file(fault)
     # The words of a copy: the count of the slots of the code after the update, or -1 for a refusal; the code file; the number and the key of each slot; and
@@ -488,7 +487,7 @@ function make_run_update(bound::BoundProgram, run::ProgramRun)
     end
     if reason != ""
         append_word!(words, -1)
-        append_bytes!(words, make_run_message(Int[], Int[], TypeNames(Int[], String[]), make_refused_line(link.program, show_names(bound, reason)), "", 0))
+        append_bytes!(words, make_run_message(Int[], Int[], SlotNames(Int[], String[]), make_refused_line(link.program, show_names(bound, reason)), "", 0))
         return words
     end
     reached = find_reached_slots(program, [entries.advance_slot])
@@ -521,8 +520,8 @@ function make_run_update(bound::BoundProgram, run::ProgramRun)
         name = make_code_path(use.file)
         advance_caller = use.callers[1]
     end
-    # A rename changes the name of a type and keeps its code, so each update gives the names of all the types that the run reaches.
-    names = show_type_names(bound, make_type_names(program, reached, use.numbers))
+    # A rename changes the name of a type and keeps its code, so each update gives the names of all the types and blocks that the run reaches.
+    names = make_shown_names(bound, reached, use.numbers)
     append_bytes!(words, make_run_message(numbers, places, names, make_changed_line(bound, link.program, slots), name, advance_caller))
     return words
 end

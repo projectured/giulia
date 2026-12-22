@@ -96,6 +96,8 @@ results into its answer ([decision 76](architecture-decisions.md#76-an-edit-runs
   30 ms in the server in Julia.
 - **The answer counts and names.** It counts the tests that passed, and names each other one, with the functions that it used or with the error that
   stops it. It counts what compiled and what ran, and `giulia test` gives their names.
+- **An agent that does not believe a result** runs the test again with `giulia test <branch> --again <test>`. The answer names under `changed` each outcome that is
+  not the kept one ([decision 136](architecture-decisions.md#136-an-agent-can-run-a-test-again-although-a-result-is-there)).
 - **`rename` and `move` run no test,** because they change no result. A new name can make a function a test, such as `test_wrap` for `check_wrap`. Then
   `giulia test` runs it.
 - **A test that fails** gets its cause from `explain`: the first call that gives another value than in the last program where the test passed
@@ -146,7 +148,7 @@ giulia stop work
 | Process | What it keeps | What a request does | State |
 | --- | --- | --- | --- |
 | a program that runs, `giulia run` | the state of a program, which its own steps change | no request goes to it. It takes each new program of its branch between two steps ([decision 23](architecture-decisions.md#23-the-command-giulia-run-is-the-process-that-runs-the-program)). | built |
-| a holder | the things of the newest program of a branch | each request of the branch is a copy of the holder. The request that writes a new program becomes the holder ([server.md](../package/server/server.md#a-holder)). | built in the server in the language; the reads in the holder itself are step 4 of [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
+| a holder | the things of the newest program of a branch | the holder answers a read itself, and each edit is a copy of the holder. The request that writes a new program becomes the holder ([server.md](../package/server/server.md#a-holder)). | built in the server in the language |
 | an instance | the variables of an agent | the code runs in the instance, and a copy of it waits as the backup | built in the server in the language |
 
 ## Code that changes the program

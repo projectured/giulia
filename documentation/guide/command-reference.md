@@ -3,7 +3,8 @@
 > **Kind:** reference · **For:** user, developer · **Status:** current · **Stands on:** [concepts.md](../design/concepts.md), [agent-tools.md](../design/agent-tools.md)
 
 An agent works with a program through the command `giulia` of its store. This document lists each command, the form of its answer, and the rules
-of the edits by text. Both servers answer the same commands in the same way, but for the commands that the table marks.
+of the edits by text. The server in Julia, which serves only the tests and the comparisons, answers in the same way, and it refuses
+`explain --facts`, `write-seed`, `build`, the commands of the instances and the option `--safety`.
 
 ## The list
 
@@ -23,10 +24,11 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia bind <branch> --from <program> <thing> <thing> [--all]` | lets each use of the first thing mean the second one |
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
 | `giulia test <branch> [--safety <level>] [--all]` | gives the result of each test, and says what compiled and what ran |
+| `giulia test <branch> --again [<test>...] [--safety <level>] [--all]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
-| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, and whether it has no effect outside of the program, each with its cause; only the server in the language |
+| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, whether it has no effect outside of the program, whether a run of it ends, whether it gives the same result each time, and which exceptions can leave it, each with its cause; only the server in the language |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
-| `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
+| `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
 | `giulia copy-instance <name> <new name>` | makes a copy of an instance with all its variables; the copy is an instance, and lives until `giulia stop` |
 | `giulia update <name> [--branch <branch>]` | gives an instance the newest program of its branch, or of another branch, to which it belongs then |
@@ -34,11 +36,12 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia stop <name>` | ends an instance |
 | `giulia instances` | gives the state of each instance: its branch, program, memory and variables, and for a copy its origin and its own memory |
 | `giulia merge <from> <into> [<thing>...] [-] [--all]` | brings the edits of one branch into another one |
+| `giulia merge <from> <into> [<thing>...] --only <definition>... [-] [--all]` | brings only the edits of the named definitions; only the server in the language |
 | `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
-| `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder; only the server in the language |
-| `giulia build <branch> <function> <file> [--safety <level>]` | writes a file that runs a function with the arguments of its command line; only the server in the language |
+| `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder |
+| `giulia build <branch> <function> <file> [--safety <level>]` | writes a file that runs a function with the arguments of its command line |
 
 ## The safety level
 
@@ -47,9 +50,9 @@ of the edits by text. Both servers answer the same commands in the same way, but
 The option can stand at each place after the command. Without it, the level is 2. Only the server in the language takes it; the server in Julia
 runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
 
-| Level | The conditions that run | The declaration `no_outside_effect` | Use |
+| Level | The conditions that run | The declarations | Use |
 |---|---|---|---|
-| 2 | each condition | the run ends when a method that declares it, or a test, reaches a C function without the pure declaration | the default of each run |
+| 2 | each condition | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when a method that declares `same_result` reaches such a function or `objectid` of a value that can change, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, and when an exception leaves a method whose `throws_nothing` or `throws` does not have its type | the default of each run |
 | 1 | each condition with the level 1 | no check | a program for a user |
 | 0 | none | no check | a measure of speed |
 
@@ -65,6 +68,22 @@ $ ./share x
 share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
 share: made from program 2 of main
 ```
+
+## A test runs again
+
+`giulia test` runs only the tests without a kept result. An agent that does not believe a result asks for a new run:
+
+```
+$ giulia test main --again test_round_price
+{"passed": 0, "changed": [{"test": "test_round_price()", "before": "passed", "now": "failed"}], "problems": [...], "blocked": [], "compiled": [], "ran": ["test_round_price()"]}
+```
+
+- **`changed`** names each test whose new outcome is not the kept one. The code that ran is the same, so this is a fault: a C function has a wrong pure declaration,
+  the test gives two outcomes, or the store has a wrong row. The field is always there with `--again`, and it is empty in a good answer.
+- **The new result takes the place of the old one.** When the store does not keep the new outcome, such as `stopped`, the old result goes away too.
+- **The answer has only the tests that ran again:** all tests of the branch, or the named ones. A name is that of `giulia explain`.
+- **The exit code is 0** when each of these tests passed and `changed` is empty.
+- **It compiles only the code that is missing.**
 
 ## An edit names the program that it was made from
 
@@ -100,7 +119,7 @@ The entries of an answer have at most 10,000 characters together, so that an age
 entries are not in the answer:
 
 - **A query** has entries of one kind, so `left_out` is a number: `"left_out": 418`.
-- **An edit and `test`** have more than one list, so `left_out` has a number for each list that is not complete: `"left_out": {"problems": 57}`.
+- **An edit, a merge and `test`,** also with `--only` and `--again`, have more than one list, so `left_out` has a number for each list that is not complete: `"left_out": {"problems": 57}`.
 
 In the answer of an edit that runs tests, the changes, the errors, the warnings and the equal names have one half of the room, and the results of the tests
 have the other half. A list that needs less than an equal part of its half is complete, and the others share the rest. A list that is not complete has
@@ -133,7 +152,8 @@ giulia compare main agent-a
 ```
 
 - **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
-  call with an error counts for each method, because the checker does not know which one it means. A method of a struct, such as `Row(String)`, counts only the calls that
+  call with an error counts for each method, because the checker does not know which one it means. A call in code that never runs calls no method, so the name of the function finds
+  it. When the function has only one method, both names mean the same. A method of a struct, such as `Row(String)`, counts only the calls that
   select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
@@ -221,6 +241,7 @@ of an agent.
 | `run` | [runtime.md](../package/runtime/runtime.md#a-program-that-runs) |
 | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
 | `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |
+| `merge --only` | [program.md](../package/compiler/program.md#a-merge-of-single-definitions) |
 | `save`, `load` | [git.md](../package/server/git.md) |
 | `collect` | [store.md](../package/server/store.md#what-collect-deletes) |
 | `write-seed` | [seed.md](../package/server/seed.md) |
@@ -233,6 +254,8 @@ of an agent.
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
   branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A decision about a conflict puts no constant in the place of a struct with the same name, because a name keeps its kind in an edit. An agent
+  deletes the struct in the target first, and merges again.
 - A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it.
   [Decision 9](../design/architecture-decisions.md#9-a-library-is-a-definition) plans the declaration as data of the program, which holds by
   the number of the library.

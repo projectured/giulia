@@ -261,21 +261,32 @@ function get_memory_of_groups()
     time() - MEMORY_OF_GROUPS[].time < 0.5 && return MEMORY_OF_GROUPS[].sizes
     sizes = Dict{Int,Int}()
     for name in filter(name -> all(isdigit, name), readdir("/proc"))
-        group = @something read_process_group(name) continue
-        group in GROUPS_OF_JOBS || continue
+        (; parent, group) = @something read_process_relations(name) continue
+        group in GROUPS_OF_JOBS && !is_same_memory(parent, parse(Int, name)) || continue
         sizes[group] = get(sizes, group, 0) + something(read_memory(name), 0)
     end
     MEMORY_OF_GROUPS[] = (; time = time(), sizes)
     return sizes
 end
 
-"The group of a process, or `nothing` when the process has ended."
-function read_process_group(process)
+# `kcmp` and `KCMP_VM` of Linux.
+const SYSCALL_COMPARE_PROCESSES, COMPARE_MEMORY = 312, 1
+
+"The parent and the group of a process, or `nothing` when the process has ended."
+function read_process_relations(process)
     status = read_process_file(process, "stat")
     isempty(status) && return nothing
     # The name of the program is in parentheses, and it can hold spaces.
-    return parse(Int, split(status[findlast(')', status)+1:end])[3])
+    _, parent, group = split(status[findlast(')', status)+1:end])
+    return (; parent = parse(Int, parent), group = parse(Int, group))
 end
+
+"""
+Whether two processes use one memory. Julia starts a program with `vfork`, so the new process uses the memory of its parent until it has its own program, and
+`/proc` shows the whole memory for both. The system call `kcmp` compares them. When the system can not compare, the answer is `false`.
+"""
+is_same_memory(process, other_process) =
+    @ccall(syscall(SYSCALL_COMPARE_PROCESSES::Clong; process::Cint, other_process::Cint, COMPARE_MEMORY::Cint, 0::Culong, 0::Culong)::Clong) == 0
 
 """
 The memory of a process that holds no file, in bytes, or `nothing` when the process has ended. A page that processes share, as a fork shares the pages
@@ -342,7 +353,8 @@ end
 
 """
 The options and the other arguments of a command. `defaults` has the name and the value of each option, for example
-`(; limit = 60)` for `--limit 60`. The value of an option is a number above 0, or a text when its default is a text. A `--` is only there for the reader.
+`(; limit = 60)` for `--limit 60`. The value of an option is a number above 0, or a text when its default is a text. An option with the default `false`
+has no value, and it is `true` when it is there. A `--` is only there for the reader.
 """
 function read_options(arguments, defaults)
     options, others, position = Dict{Symbol,Any}(pairs(defaults)), String[], 1
@@ -352,9 +364,10 @@ function read_options(arguments, defaults)
         position += 1
         argument == "--" && continue
         startswith(argument, "--") || (push!(others, argument); continue)
+        get(defaults, name, nothing) isa Bool && (options[name] = true; continue)
         value = !haskey(defaults, name) ? nothing : defaults[name] isa String ? text : tryparse(Int, text)
         if value === nothing || value == "" || value isa Int && value < 1
-            println(stderr, "the options are ", join(("--$name $(value isa String ? "<text>" : "<number>")" for (name, value) in pairs(defaults)), ", "))
+            println(stderr, "the options are ", join(("--$name$(value isa Bool ? "" : value isa String ? " <text>" : " <number>")" for (name, value) in pairs(defaults)), ", "))
             exit(2)
         end
         options[name] = value
