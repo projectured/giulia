@@ -17,8 +17,8 @@ are those of `Outcome` in `runtime/Runtime.h`.
 """
 Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
 the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
-of the method that declares with the number of the fact, and its text is the name of the C function that the run called. A run that did not stop
-has the kind 0 and no text.
+of the method that declares with the number of the fact, and its text is the name of the C function that the run called. An exception that no other
+kind describes has the slot of its type. A run that did not stop has the kind 0 and no text.
 """
 struct RunFault
     kind::Int
@@ -33,7 +33,7 @@ is_no_fault(fault::RunFault) = fault.kind == 0 && isempty(fault.text)
 
 "The fault from the numbers of an answer of a run process. `slots` gives the slot of each number of the program table."
 function read_run_fault(slots, kind::Integer, first_number::Integer, text::String)
-    Compiler.has_fault_method(kind) || return RunFault(kind, "", 0, text)
+    Compiler.has_fault_slot(kind) || return RunFault(kind, "", 0, text)
     return RunFault(kind, slots[mod(first_number, Compiler.CONDITION_PLACE_UNIT)], div(first_number, Compiler.CONDITION_PLACE_UNIT), text)
 end
 
@@ -49,6 +49,18 @@ function describe_run_fault(checked::CheckedProgram, fault::RunFault)
         definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, fault.slot)))
         Compiler.describe_method_fault(questions.program, definition, fault.slot, fault.kind, fault.place, fault.text)
     end
+end
+
+"""
+What an answer says about a run that stopped: the type of the exception, when the fault is one in Julia, and the reason. The names have the long
+numbers of things.
+"""
+function describe_stop(checked::CheckedProgram, fault::RunFault, reason::String = describe_run_fault(checked, fault))
+    exception = @lock COMPILER_LOCK begin
+        (; names) = use_questions!(checked).program
+        Compiler.get_exception_name(names, fault.kind, Compiler.get_number!(names, fault.slot))
+    end
+    return isempty(exception) ? (; reason) : (; exception, reason)
 end
 
 """

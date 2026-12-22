@@ -88,7 +88,7 @@ digraph plan_map_progress {
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   B2 [label="2 · abstract types\n5 of 6 parts done\n(in work)", group=B];
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
-  C3 [label="3 · exceptions\n1 of 6 parts done\n(in work)", group=C];
+  C3 [label="3 · exceptions\n1 of 6 parts done\n(part 2 is built)", group=C];
   W2 [label="2 · addresses,\nnames of C\n(in work)", group=W];
   V2 [label="2 · instance\nof an agent\n(in work)", group=V];
   F4 [label="4 · it ends\n3 of 4 parts done\n(in work)", group=F];

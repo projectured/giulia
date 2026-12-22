@@ -17,7 +17,7 @@ The file is the small run process with a program behind its end:
 | Part | What it holds |
 | --- | --- |
 | the run process | the bytes of the small run process that `giulia` carries: only the code of a run |
-| the list | nine 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, and the size of the conditions. Then a slot and a place for each block. |
+| the list | eleven 64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function, the form, the place and the size of the code, the size of the source, the size of the conditions, and the numbers of the types `String` and `Vector{String}` for the arguments, or 0. Then a slot and a place for each block. |
 | the names | the count of the names of the types, and for each its slot, its size and its bytes, as the program shows the name |
 | the source | the lines `branch main`, `program 12` and `function count_words(Vector{String})`, the line `llvm` with the version of LLVM, and the line `safety` with the safety level |
 | the conditions | each condition and each declaration that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result, and the two texts. The reason has the names of the program of the build, as the server writes it. The reason of a declaration that a call of a function breaks ends before the name of this function, which the run adds. A method that declares `reads_only` or `writes` has one reason more for each argument, for a run that changed this argument. |
@@ -46,7 +46,7 @@ path, so one program gives the same bytes. The answer gives the program, the cou
 the C libraries, and the safety level:
 
 ```
-{"program": 2, "file": "/home/…/count-words", "functions": 10, "compiled": 10, "size": 51105, "libraries": ["libc.so.6"], "safety": 2}
+{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 12, "size": 51105, "libraries": ["libc.so.6"], "safety": 2}
 ```
 
 ## The small run process
@@ -68,7 +68,7 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 
 The start is in [Executable.c](../../../runtime/Executable.c). The function `main` of the small run process, in `runtime/ExecutableMain.c`, looks at the end of its own file.
 Without the mark, it writes `this file has no program` and ends with exit code 1. With the mark, it maps the code, fills the program table, and calls the start function with the arguments of the command line, without the name
-of the file. The texts of the arguments lie outside of the region of memory. The region has the size of the memory of the machine, the stack has 8 MB,
+of the file. The array and the texts of the arguments lie outside of the region of memory. They have the numbers of their types before them, as each value of the program, so `isa`, the print and a call with values of open types know them. The region has the size of the memory of the machine, the stack has 8 MB,
 and there is no time limit. When the system gives fewer addresses, because of `ulimit -v` or of `vm.overcommit_memory = 2`, the region gets the half of
 the largest size that the system gives. The other half is for the stack, the C libraries and the memory of C.
 

@@ -17,7 +17,7 @@ digraph plan_map_language {
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   B3 [label="B3 · closures\npart 1 of 5 is done\n(in work)", group=B];
   B2 [label="B2 · abstract types\npart 6 of 6\n(in work)", group=B];
-  C3 [label="C3 · exceptions\npart 1 of 6 is done\n(in work)", group=C];
+  C3 [label="C3 · exceptions\npart 1 of 6 is done,\npart 2 is built (in work)", group=C];
   W2 [label="Window 2 · addresses,\nnames of C\n(in work)", group=W];
 
   // can start now, and nobody works on it
