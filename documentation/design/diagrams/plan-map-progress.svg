@@ -410,11 +410,11 @@
 <title>Y</title>
 <polygon fill="#ffffff" stroke="#ffffff" points="151.2,-43.2 0,-43.2 0,0 151.2,0 151.2,-43.2"/>
 <text xml:space="preserve" text-anchor="middle" x="75.6" y="-24.65" font-family="Helvetica,sans-Serif" font-size="11.00">Short tests</text>
-<text xml:space="preserve" text-anchor="middle" x="75.6" y="-11.15" font-family="Helvetica,sans-Serif" font-size="11.00">3 of 6 done</text>
+<text xml:space="preserve" text-anchor="middle" x="75.6" y="-11.15" font-family="Helvetica,sans-Serif" font-size="11.00">4 of 6 done</text>
 </g>
 <!-- G&#45;&gt;Y -->
 <!-- G1 -->
-<g id="node74" class="node">
+<g id="node75" class="node">
 <title>G1</title>
 <path fill="#cfe8cf" stroke="#4f7f4f" d="M255.6,-95.2C255.6,-95.2 175.2,-95.2 175.2,-95.2 169.2,-95.2 163.2,-89.2 163.2,-83.2 163.2,-83.2 163.2,-64 163.2,-64 163.2,-58 169.2,-52 175.2,-52 175.2,-52 255.6,-52 255.6,-52 261.6,-52 267.6,-58 267.6,-64 267.6,-64 267.6,-83.2 267.6,-83.2 267.6,-89.2 261.6,-95.2 255.6,-95.2"/>
 <text xml:space="preserve" text-anchor="middle" x="215.4" y="-70.47" font-family="Helvetica,sans-Serif" font-size="10.00">1 · probe</text>
@@ -1021,12 +1021,11 @@
 <polygon fill="#999999" stroke="#999999" points="505.62,-23.35 510.62,-21.6 505.62,-19.85 505.62,-23.35"/>
 </g>
 <!-- Y5 -->
-<g id="node78" class="node">
+<g id="node74" class="node">
 <title>Y5</title>
-<path fill="#e9f5e2" stroke="#4f7f4f" stroke-dasharray="5,2" d="M721.2,-43.2C721.2,-43.2 640.8,-43.2 640.8,-43.2 634.8,-43.2 628.8,-37.2 628.8,-31.2 628.8,-31.2 628.8,-12 628.8,-12 628.8,-6 634.8,0 640.8,0 640.8,0 721.2,0 721.2,0 727.2,0 733.2,-6 733.2,-12 733.2,-12 733.2,-31.2 733.2,-31.2 733.2,-37.2 727.2,-43.2 721.2,-43.2"/>
-<text xml:space="preserve" text-anchor="middle" x="681" y="-31.22" font-family="Helvetica,sans-Serif" font-size="10.00">5 · two counts of</text>
-<text xml:space="preserve" text-anchor="middle" x="681" y="-18.47" font-family="Helvetica,sans-Serif" font-size="10.00">the comparisons</text>
-<text xml:space="preserve" text-anchor="middle" x="681" y="-5.72" font-family="Helvetica,sans-Serif" font-size="10.00">(done on a branch)</text>
+<path fill="#cfe8cf" stroke="#4f7f4f" d="M721.2,-43.2C721.2,-43.2 640.8,-43.2 640.8,-43.2 634.8,-43.2 628.8,-37.2 628.8,-31.2 628.8,-31.2 628.8,-12 628.8,-12 628.8,-6 634.8,0 640.8,0 640.8,0 721.2,0 721.2,0 727.2,0 733.2,-6 733.2,-12 733.2,-12 733.2,-31.2 733.2,-31.2 733.2,-37.2 727.2,-43.2 721.2,-43.2"/>
+<text xml:space="preserve" text-anchor="middle" x="681" y="-24.85" font-family="Helvetica,sans-Serif" font-size="10.00">5 · two counts of</text>
+<text xml:space="preserve" text-anchor="middle" x="681" y="-12.1" font-family="Helvetica,sans-Serif" font-size="10.00">the comparisons</text>
 </g>
 <!-- Y4&#45;&gt;Y5 -->
 <g id="edge181" class="edge">
@@ -1034,8 +1033,21 @@
 <path fill="none" stroke="#999999" d="M617.11,-21.6C618.77,-21.6 620.44,-21.6 622.11,-21.6"/>
 <polygon fill="#999999" stroke="#999999" points="622.02,-23.35 627.02,-21.6 622.02,-19.85 622.02,-23.35"/>
 </g>
+<!-- Y6 -->
+<g id="node82" class="node">
+<title>Y6</title>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M837.6,-43.2C837.6,-43.2 757.2,-43.2 757.2,-43.2 751.2,-43.2 745.2,-37.2 745.2,-31.2 745.2,-31.2 745.2,-12 745.2,-12 745.2,-6 751.2,0 757.2,0 757.2,0 837.6,0 837.6,0 843.6,0 849.6,-6 849.6,-12 849.6,-12 849.6,-31.2 849.6,-31.2 849.6,-37.2 843.6,-43.2 837.6,-43.2"/>
+<text xml:space="preserve" text-anchor="middle" x="797.4" y="-24.85" font-family="Helvetica,sans-Serif" font-size="10.00">6 · night run</text>
+<text xml:space="preserve" text-anchor="middle" x="797.4" y="-12.1" font-family="Helvetica,sans-Serif" font-size="10.00">(in work)</text>
+</g>
+<!-- Y5&#45;&gt;Y6 -->
+<g id="edge182" class="edge">
+<title>Y5&#45;&gt;Y6</title>
+<path fill="none" stroke="#999999" d="M733.51,-21.6C735.12,-21.6 736.73,-21.6 738.35,-21.6"/>
+<polygon fill="#999999" stroke="#999999" points="738.06,-23.35 743.06,-21.6 738.06,-19.85 738.06,-23.35"/>
+</g>
 <!-- G2 -->
-<g id="node75" class="node">
+<g id="node76" class="node">
 <title>G2</title>
 <path fill="#cfe8cf" stroke="#4f7f4f" d="M372,-95.2C372,-95.2 291.6,-95.2 291.6,-95.2 285.6,-95.2 279.6,-89.2 279.6,-83.2 279.6,-83.2 279.6,-64 279.6,-64 279.6,-58 285.6,-52 291.6,-52 291.6,-52 372,-52 372,-52 378,-52 384,-58 384,-64 384,-64 384,-83.2 384,-83.2 384,-89.2 378,-95.2 372,-95.2"/>
 <text xml:space="preserve" text-anchor="middle" x="331.8" y="-76.85" font-family="Helvetica,sans-Serif" font-size="10.00">2 · table and</text>
@@ -1048,7 +1060,7 @@
 <polygon fill="#999999" stroke="#999999" points="272.82,-75.35 277.82,-73.6 272.82,-71.85 272.82,-75.35"/>
 </g>
 <!-- G3 -->
-<g id="node76" class="node">
+<g id="node77" class="node">
 <title>G3</title>
 <path fill="#cfe8cf" stroke="#4f7f4f" d="M488.4,-95.2C488.4,-95.2 408,-95.2 408,-95.2 402,-95.2 396,-89.2 396,-83.2 396,-83.2 396,-64 396,-64 396,-58 402,-52 408,-52 408,-52 488.4,-52 488.4,-52 494.4,-52 500.4,-58 500.4,-64 500.4,-64 500.4,-83.2 500.4,-83.2 500.4,-89.2 494.4,-95.2 488.4,-95.2"/>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-70.47" font-family="Helvetica,sans-Serif" font-size="10.00">3 · programs</text>
@@ -1060,7 +1072,7 @@
 <polygon fill="#999999" stroke="#999999" points="389.22,-75.35 394.22,-73.6 389.22,-71.85 389.22,-75.35"/>
 </g>
 <!-- G4 -->
-<g id="node77" class="node">
+<g id="node78" class="node">
 <title>G4</title>
 <path fill="#cfe8cf" stroke="#4f7f4f" d="M604.8,-95.2C604.8,-95.2 524.4,-95.2 524.4,-95.2 518.4,-95.2 512.4,-89.2 512.4,-83.2 512.4,-83.2 512.4,-64 512.4,-64 512.4,-58 518.4,-52 524.4,-52 524.4,-52 604.8,-52 604.8,-52 610.8,-52 616.8,-58 616.8,-64 616.8,-64 616.8,-83.2 616.8,-83.2 616.8,-89.2 610.8,-95.2 604.8,-95.2"/>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-76.85" font-family="Helvetica,sans-Serif" font-size="10.00">4 · other</text>
@@ -1085,19 +1097,6 @@
 <title>G4&#45;&gt;G5</title>
 <path fill="none" stroke="#999999" d="M617.11,-73.6C618.72,-73.6 620.33,-73.6 621.95,-73.6"/>
 <polygon fill="#999999" stroke="#999999" points="621.66,-75.35 626.66,-73.6 621.66,-71.85 621.66,-75.35"/>
-</g>
-<!-- Y6 -->
-<g id="node82" class="node">
-<title>Y6</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M837.6,-43.2C837.6,-43.2 757.2,-43.2 757.2,-43.2 751.2,-43.2 745.2,-37.2 745.2,-31.2 745.2,-31.2 745.2,-12 745.2,-12 745.2,-6 751.2,0 757.2,0 757.2,0 837.6,0 837.6,0 843.6,0 849.6,-6 849.6,-12 849.6,-12 849.6,-31.2 849.6,-31.2 849.6,-37.2 843.6,-43.2 837.6,-43.2"/>
-<text xml:space="preserve" text-anchor="middle" x="797.4" y="-24.85" font-family="Helvetica,sans-Serif" font-size="10.00">6 · night run</text>
-<text xml:space="preserve" text-anchor="middle" x="797.4" y="-12.1" font-family="Helvetica,sans-Serif" font-size="10.00">(in work)</text>
-</g>
-<!-- Y5&#45;&gt;Y6 -->
-<g id="edge182" class="edge">
-<title>Y5&#45;&gt;Y6</title>
-<path fill="none" stroke="#999999" d="M733.51,-21.6C735.12,-21.6 736.73,-21.6 738.35,-21.6"/>
-<polygon fill="#999999" stroke="#999999" points="738.06,-23.35 743.06,-21.6 738.06,-19.85 738.06,-23.35"/>
 </g>
 <!-- Z3 -->
 <g id="node165" class="node">

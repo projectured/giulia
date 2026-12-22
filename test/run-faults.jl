@@ -3,6 +3,7 @@
 #   julia --project test/run-faults.jl random 200 --in Binder,Edit -- BinderTest StoreTest    200 random faults in two files of `compiler/`
 #   julia --project test/run-faults.jl random --only 17,93 --in Binder,Edit -- BinderTest     two of them again
 #   julia --project test/run-faults.jl listed faults.txt -- TestRunTest                       the faults of a file
+#   julia --project test/run-faults.jl report 30                                              30 random faults in each part of the compiler
 #
 # A random fault is another word, another number or a line less in a function of the compiler. Its number is its seed, and the first one is
 # `--seed <number>`. Without `--in`, the faults are in all files of `compiler/`. A process of the tests gets the machine code of the fault, so
@@ -18,9 +19,12 @@
 #
 # Each of them gets a copy of the project, which is built, so a fault can be in each source and also in the C program.
 #
+# A report takes the parts of the compiler and their test files from `COMPILER_PARTS`. It has the form of Markdown, and a fault that no test found does
+# not change its exit code, because some faults change nothing that a program can see.
+#
 # `--processes <number>` says how many processes run at the same time at most, `--limit <number>` how many seconds a test file can take at most, and
 # `--memory <number>` how many MB of memory. With a fault, a file can take five times as long as without one and 10 s more, and two times the memory and
-# 200 MB more. The exit code is 1 when a fault was missed.
+# 200 MB more. The exit code is 1 when a fault was missed, but not for a report.
 
 include("Workers.jl")
 include("TestFiles.jl")
@@ -91,6 +95,18 @@ function find_place(text, line)
         place === nothing || return "compiler/$file.gl:$(count('\n', source[1:first(place)]) + line)"
     end
 end
+
+# The parts of the compiler for a report: the files of each part, and the test files that must find a fault in them. The fastest test file comes first.
+const COMPILER_PARTS = [
+    "the reader" => (["Text", "TextTable", "FixedNames", "Token", "Node", "FloatBits", "Note", "Parser", "JuliaNames", "Reader"],
+                     ["ReaderTest", "NamesTest", "PrinterTest", "ReaderComparisonTest"]),
+    "the printer" => (["Printer", "ShownText", "SavedText"], ["SaveTest", "PrinterTest", "QueryTest"]),
+    "the things and the edits" => (["Thing", "Binder", "Edit", "Use", "Place", "WholeText", "Field"], ["StoreTest", "WholeTextTest", "BinderTest"]),
+    "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
+    "the queries and the requests" => (["Query", "Request"], ["RequestTest", "QueryTest", "InstanceTest"]),
+    "the checker" => (["Type", "Subtype", "Selection", "Keyword", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest"]),
+    "the questions and the facts" => (["Question", "Summary", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "QuestionTest", "MergeTest"]),
+    "the machine code" => (["Layout", "SelectionCode", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
 function find_names(files)
@@ -214,37 +230,41 @@ const ONLY = something.(tryparse.(Int, split(OPTIONS.only, ','; keepempty = fals
 # The count is not necessary when the command has the numbers of the faults.
 const HAS_COUNT = KIND == "listed" || isempty(ONLY)
 const FILES = ARGUMENTS[(HAS_COUNT ? 3 : 2):end]
-const COUNT = KIND == "random" && HAS_COUNT ? something(tryparse(Int, get(ARGUMENTS, 2, "")), 0) : 1
-KIND in ("random", "listed") && COUNT > 0 && !isempty(FILES) || stop_command("say `random <count>` or `listed <path>`, and the test files that must find the faults")
+const COUNT = KIND in ("random", "report") && HAS_COUNT ? something(tryparse(Int, get(ARGUMENTS, 2, "")), 0) : 1
+KIND in ("random", "listed", "report") && COUNT > 0 && isempty(FILES) == (KIND == "report") ||
+    stop_command("say `random <count>` or `listed <path>`, and the test files that must find the faults, or `report <count>`")
 check_names(FILES)
+# A new file of the compiler needs its part.
+issetequal(CompilerInJulia.FILES, reduce(vcat, first(files) for (_, files) in COMPILER_PARTS)) || error("the parts of the compiler are not its files")
 
-function make_faults()
-    KIND == "listed" && return filter(fault -> isempty(ONLY) || fault.number in ONLY, read_listed_faults(ARGUMENTS[2]))
-    names = find_names(split(OPTIONS.in, ','))
+"The random faults of the command in some files of the compiler. The same fault can come from two seeds, and counts once."
+function make_random_faults(source_files)
+    names = find_names(source_files)
     faults = [make_random_fault(seed, names) for seed in (isempty(ONLY) ? range(OPTIONS.seed; length = COUNT) : ONLY)]
     return unique(fault -> (fault.place, fault.new_lines), faults)
 end
 
-build_package()
-const TIME = @elapsed begin
-    const FAULTS = make_faults()
-    const LIMITS, PROCESS_COUNT = find_limits(FILES)
-    const RESULTS = asyncmap(FAULTS; ntasks = PROCESS_COUNT) do fault
-        result = find_fault(fault, FILES, LIMITS)
-        result === nothing && show_fault(fault)
-        return result
+"Run test files with each fault, and print each fault that none of them found and the counts. Return how many faults no test found."
+function test_faults(faults, files)
+    process_count, results = 0, []
+    time = @elapsed begin
+        limits, process_count = find_limits(files)
+        results = asyncmap(faults; ntasks = process_count) do fault
+            result = find_fault(fault, files, limits)
+            result === nothing && show_fault(fault)
+            return result
+        end
     end
-end
-const MISSED_COUNT = count(isnothing, RESULTS)
-println(length(FAULTS), " different faults: ", length(FAULTS) - MISSED_COUNT, " found, ", MISSED_COUNT, " missed, ", round(TIME; digits = 1), " s with $PROCESS_COUNT processes")
-for file in FILES
-    ends = [result[2] for result in RESULTS if result !== nothing && first(result) == file]
-    println("  ", basename(file), " found ", length(ends), isempty(ends) ? "" : ": " * join(("$(count(==(text), ends)) $text" for text in sort!(unique(ends))), ", "))
-end
-# A random fault is in one function of the compiler, so its broken condition has a place in the calls.
-if KIND == "random"
+    missed_count = count(isnothing, results)
+    println(length(faults), " different faults: ", length(faults) - missed_count, " found, ", missed_count, " missed, ", round(time; digits = 1), " s with $process_count processes")
+    for file in files
+        ends = [result[2] for result in results if result !== nothing && first(result) == file]
+        println("  ", basename(file), " found ", length(ends), isempty(ends) ? "" : ": " * join(("$(count(==(text), ends)) $text" for text in sort!(unique(ends))), ", "))
+    end
+    # A random fault is in one function of the compiler, so its broken condition has a place in the calls.
+    KIND == "listed" && return missed_count
     roles = String[]
-    for (fault, result) in zip(FAULTS, RESULTS)
+    for (fault, result) in zip(faults, results)
         result === nothing && continue
         condition_function = find_condition_function(result[3])
         condition_function === nothing && continue
@@ -252,5 +272,18 @@ if KIND == "random"
     end
     println(length(roles), " of the found faults end at a condition",
             isempty(roles) ? "" : ": " * join(("$(count(==(role), roles)) $role" for role in sort!(unique(roles))), ", "))
+    return missed_count
 end
-exit(MISSED_COUNT == 0 ? 0 : 1)
+
+build_package()
+if KIND == "report"
+    for (part, (source_files, test_files)) in COMPILER_PARTS
+        println("## The faults in ", part, "\n\n```")
+        test_faults(make_random_faults(source_files), test_files)
+        println("```\n")
+    end
+else
+    faults = KIND == "random" ? make_random_faults(split(OPTIONS.in, ',')) :
+             filter(fault -> isempty(ONLY) || fault.number in ONLY, read_listed_faults(ARGUMENTS[2]))
+    exit(test_faults(faults, FILES) == 0 ? 0 : 1)
+end
