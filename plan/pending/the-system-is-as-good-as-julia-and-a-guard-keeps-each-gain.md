@@ -749,6 +749,7 @@ record by more than the step, and one that is better: `save` needs 9.7 % fewer i
 | a store after an edit of 10,000 functions and 20 edits, in bytes | 47,570,837 | 55,477,525 | 1.2 |
 
 - **The session of the facts measured the same** on its own (1,658 million for the first row), and corrects it on the branch `facts`.
-- **The records keep the numbers of the code before the facts,** so the exact run shows how much of the loss the correction takes away. The new
+- **The records keep the numbers of the code before the facts,** so the exact run shows how much of the loss the correction takes away. Only `save`
+  has the better number of the first merge. The new
   records of this merge are the 15 gains: the sizes of round 1, and `show` of the whole program, which needs 19 % fewer instructions.
 - **The land of the branch waits:** a worse number stops a land without the word of the owner (decision 3).
