@@ -3,10 +3,10 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 18:50. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 19:12. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 48 are done and on `main`, and 101 are open. The port of the editor is a
-plan of another repository, with 6 more steps. The 9 plans in [plan/done/](../../plan/done/) are not in the pictures.
+The 24 open plans in [plan/pending/](../../plan/pending/) have 143 steps: 44 are done and on `main`, and 99 are open. The port of the editor is a
+plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
 
@@ -26,6 +26,7 @@ Nobody works on these steps, and they wait for no other step:
 | the open uses of a field: `x.a` where only the run knows the type of `x` | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md), step 2 |
 | two kinds of numbers in one operation, such as `1.5 + 1`, and a number that converts at a place with a type | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 4 |
 | the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. The type parameters are not needed for it | [the values](../../plan/pending/the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5), part 4.1 |
+| the converter of the editor runs once a day, runs the tests that can run in both languages, and compares its report with that of the day before. Its parts 1 and 2 are done: it puts each definition that Giulia accepts into a store, 7,650 of 36,381 today | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), part 3 of step 1 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -114,7 +115,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 ## Facts, measures and tests
 
-![The facts of a method, the restrictions, the same answers in each store, the measures, and the short tests](../design/diagrams/plan-map-quality.svg)
+![The facts of a method, the restrictions, the same answers in each store, and the measures](../design/diagrams/plan-map-quality.svg)
 
 These plans are outside of the roadmap.
 
@@ -124,7 +125,6 @@ These plans are outside of the roadmap.
 | Restrictions | [a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) |
 | Same answers | [the compiler names all, and never picks one](../../plan/pending/the-compiler-names-all-and-never-picks-one.md) |
 | Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
-| Short tests | [the tests stay short, and GitHub does the heavy work](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md) |
 
 ## The work on branches
 
@@ -133,7 +133,7 @@ those of `main`.
 
 | Branch | Step | State |
 | --- | --- | --- |
-| `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, is done on the branch. Part 3 is next: variables that closures share, and local functions. |
+| `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, is done on the branch, and all its tests pass. One measure that became worse waits for the word of the owner. Part 3 is next: variables that closures share, and local functions. |
 | `type-parameters` | B4, part 1 of 6 | Started: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. |
 | `plain-tuples` | A2, part 6.1 | Started: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. |
 | `weak-references` | C4 | Part 1 of 5 is started: `WeakRef(x)` and `@noinline`. |
@@ -142,8 +142,7 @@ those of `main`.
 | `facts` | Facts 5 | In work: a method has the same result each time. Parts 1 to 3 of 4 are done. |
 | `own-operations` | Operations 2 | In work: a program writes methods of the functions and operators of the language for its own structs, such as `c[]` and an own `==`. |
 | `keyword-calls` | Operations 3 | Started: calls with keywords that select their method when the program runs, and `invoke`. |
-| `editor-converter`, in the repository of the editor | Port 1, part 2 | In work: the converter puts each definition of the editor that Giulia accepts into a store. Part 1, the report, is done: Giulia accepts 16.1 % of the methods today. |
-| `library-text-and-number` | A5, part 1 of 3 | Started: the library as a program of its own, with the functions for texts and numbers. Each function runs beside that of stock Julia with 10,000 random arguments. |
+| `library-text-and-number` | A5, part 1 of 3 | Part 1 is done on the branch: the library as a program of its own, with the functions for texts and numbers. Each function runs beside that of stock Julia with 10,000 random arguments. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
 | `agent-tasks` | Tools 7, part 4 | 60 runs of agents in a small program are done. All runs solved their task, and the tools cost a little more than text files there. The owner approved the 100 runs in a program of about 45 times the size. They start on 2026-12-22 at 20:00. |
 | `live-copy` | Live copy 3 | Done: an instance and its copy change places, with the command `exchange-instances`. The owner approved the proposals 22 to 25. The land is open. |
@@ -154,7 +153,6 @@ those of `main`.
 | `two-kinds-of-tables` | New version 1 | In work: the tables that never change, and the tables that the system computes again. The plan says how the step is built, in three parts. |
 | `small-merge-answer` | Small merge 3 | Started: the answer names what is missing, and the options `--with-used`, `--replace` and `--known`. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
-| `night-proof` | Short tests 6 | On `main`: GitHub runs the random comparisons and the faults each night, from 02:17. Its proof, a planted fault that the run must find, is in work on this branch, which never goes to `main`. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `stopped-request`, `answer-before-store` | no step | Built: two faults that stop a request, after which the store refuses each later edit. The converter of the editor found them. |
 
 ## How to change the map
