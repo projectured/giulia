@@ -396,7 +396,19 @@ function test_reader_takes_closures_and_local_functions()
         "f(a -> a)\nreturn a", "f() do\n a = 1\n return a\nend\nreturn a", "f() do\n x = 1\n return x\nend\nx = 2\nreturn x",
         "g = 3\nreturn g(g)", "return a(1)", "return b.compute(1)(2)", "b.compute(1)\nreturn 1", "return b[1](a)", "return (x -> x)(a)",
         "return f(a)::Int + 1", "return a::Int", "return !f(a)::Bool",
-        "return (a + 1)::Int", "b && b.show(a)\nreturn 1", "return Base.f(a)"]))
+        "return (a + 1)::Int", "b && b.show(a)\nreturn 1", "return Base.f(a)",
+        "return ! (x) -> x", "return ! x -> x", "return !(() -> a)"]))
+end
+
+# Julia reads a list after an operator as the arguments of a call of the operator, without a space before the list.
+function test_reader_refuses_a_closure_with_a_list_after_an_operator()
+    cases = RefusedText[]
+    for closure in ["() -> 1", "(x, y) -> 1", "(x,) -> 1"]
+        for sign in ["!", "-", "+", "~"]
+            push!(cases, make_refused_body(combine_texts(["return ", sign, " ", closure]), 2, "write a closure after an operator in parentheses"))
+        end
+    end
+    return are_refused(cases)
 end
 
 # The block of a closure has the rules of the body of a method.

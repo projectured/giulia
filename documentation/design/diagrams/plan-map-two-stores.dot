@@ -9,20 +9,19 @@ digraph plan_map_two_stores {
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
   V1 [label="Copy 1 · the probe", group=V];
   M1 [label="Small merge 1 · the probe", group=M];
+  M2 [label="Small merge 2 · the origin\nof each definition", group=M];
   R1 [label="Results 1 · the probe", group=R];
+  R2 [label="Results 2 · a test\nruns again", group=R];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  R2 [label="Results 2 · a test\nruns again\n(done on a branch)", group=R];
-  M2 [label="Small merge 2 · the origin\nof each definition\n(done on a branch)", group=M];
+  R3 [label="Results 3 · the key\nof a result\n(done on a branch)", group=R];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  M3 [label="Small merge 3 · what is\nmissing, and a library\n(in work)", group=M];
+  I1 [label="New version 1 · the two\nkinds of tables\n(in work)", group=I];
   T1 [label="Team 1 · the probe\n(in work)", group=T];
-
-  // can start now, and nobody works on it
-  node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  I1 [label="New version 1 · the two\nkinds of tables\n(can start now)", group=I];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -33,7 +32,6 @@ digraph plan_map_two_stores {
   V4 [label="Copy 4 · the copy"];
   V5 [label="Copy 5 · what stays,\nand ssh"];
   V6 [label="Copy 6 · proof\n(end of stage 7)"];
-  M3 [label="Small merge 3 · what is\nmissing, and a library", group=M];
   M4 [label="Small merge 4 · git", group=M];
   M5 [label="Small merge 5 · proof", group=M];
   M6 [label="Small merge 6 · another store\n(end of stage 9)", group=M];
@@ -42,7 +40,6 @@ digraph plan_map_two_stores {
   T4 [label="Team 4 · the shared\nbranches", group=T];
   T5 [label="Team 5 · the request\nfor a move", group=T];
   T6 [label="Team 6 · proof\n(end of stage 8)", group=T];
-  R3 [label="Results 3 · the key\nof a result", group=R];
   R4 [label="Results 4 · the results\nin a copy", group=R];
   R5 [label="Results 5 · proof\n(end of stage 10)", group=R];
 

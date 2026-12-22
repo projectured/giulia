@@ -144,6 +144,7 @@ function test_names_have_their_texts()
         NamedText(NAME_UNDEF_KEYWORD_ERROR, "UndefKeywordError"),
         NamedText(NAME_CODE_POINT_ERROR, "Base.CodePointError{UInt32}"),
         NamedText(NAME_INVALID_CHAR_ERROR, "Base.InvalidCharError{Char}"),
+        NamedText(NAME_STACK_OVERFLOW_ERROR, "StackOverflowError"),
         NamedText(NAME_CONDITION_ERROR, "ConditionError"),
         NamedText(NAME_INF, "Inf"),
         NamedText(NAME_NAN, "NaN"),

@@ -2,8 +2,10 @@
 # `compiler/Edit.gl` says, and an answer has names and no long numbers of things.
 
 const SAFETY_OPTION = "--safety"
+const ONLY_OPTION = "--only"                 # the names of the definitions of a small merge come after it
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
+const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
 
 # Answer one request. A request that fails changes nothing.
 function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)::Answer
@@ -40,6 +42,8 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         return answer_show(store, holder, parameters[1], remove_text(words, "--numbers"), has_text(words, "--numbers"))
     elseif command == "test" && count == 1
         return answer_tests(store, holder, parameters[1], level)
+    elseif command == "test" && has_text(parameters, AGAIN_OPTION) && parameters[1] != AGAIN_OPTION
+        return answer_tests_again(store, holder, parameters[1], remove_text(get_texts_behind(parameters, 1), AGAIN_OPTION), level)
     elseif (command == "uses" || command == "list" || command == "compare") && count >= 1
         query = read_query_parameters(get_texts_behind(parameters, 1))
         references = length(query.references)
@@ -98,8 +102,14 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         text = ""
         if has_text(words, "-")
             text = input
+            words = remove_text(words, "-")
         end
-        return answer_merge(store, holder, parameters[1], parameters[2], text, remove_text(words, "-"))
+        place = find_text_place(words, ONLY_OPTION)
+        if place == 0
+            return answer_merge(store, holder, parameters[1], parameters[2], text, words)
+        elseif place < length(words)
+            return answer_small_merge(store, holder, parameters[1], parameters[2], text, get_texts_before(words, place), get_texts_behind(words, place))
+        end
     elseif count >= 3 && parameters[2] == "--from"
         words = get_texts_behind(parameters, 3)
         if command == "set" && has_text(words, "--whole")
@@ -155,6 +165,15 @@ function remove_text(texts::Vector{String}, removed::String)
         if text != removed
             push!(others, text)
         end
+    end
+    return others
+end
+
+# The texts of a list before a place.
+function get_texts_before(texts::Vector{String}, place::Int)
+    others = String[]
+    for index in 1:(place - 1)
+        push!(others, texts[index])
     end
     return others
 end

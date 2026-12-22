@@ -593,3 +593,7 @@ Part 4 ran on 2026-12-22. The design of section 13 holds. Each choice below is a
 - **The checks for step 5 stay in Julia after part 7.** `QuestionTest.jl`, `BinderTest.jl` and `CodeTest.jl` then keep only the test sets of the
   table above that go to step 5. Part 6 moves the four comparisons of `CodeTest.jl` into `comparison/`.
 - **The time:** `TestProgramTest.jl` needs 29.2 s for the 313 tests.
+- **The merge of `main` before part 5:** `main` changed `ReaderTest.jl` and `NamesTest.jl` after parts 1 and 2. `ReaderTest.gl` got the three new
+  closures that the reader takes and a test for the 12 closures with a list after an operator, which it refuses, so it has 93 tests.
+  `NamesTest.gl` names the new constant `NAME_STACK_OVERFLOW_ERROR`, so its list has 147 constants. Part 5 starts from the `LanguageTest.jl` of
+  this merge, with its 287 new lines.

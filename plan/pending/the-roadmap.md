@@ -427,8 +427,8 @@ plans that carry it.
 - [ ] **Stage 1: one server, and no Julia.** The server in the language is the server of the agents since 2026-12-22. Its limits of time
   stay goals, and the switch did not wait for them (the owner, 2026-12-22). The tests of the
   compiler and of the server are programs of Giulia, and the Julia package goes away.
-  *Plans:* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), steps 4 and 5 of
-  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md), and steps 4 to 6 of [the system needs no Julia](the-system-needs-no-julia.md).
+  *Plans:* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md) and
+  [the plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md), which are both done, and steps 4 to 6 of [the system needs no Julia](the-system-needs-no-julia.md).
   *Done when* the proof of the last plan holds: a container without Julia clones, starts, and passes all tests.
 - [ ] **Stage 2: the compiler in its own cycle.** The store is the source of the compiler, of the server and of the tools, and `giulia save` writes
   them for git. An agent changes the compiler with `giulia set`. The server takes a new compiler between two requests, and it can start with an older
@@ -481,7 +481,8 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
   each move, and a member sees no branch that is not shared.
 - [ ] **Stage 9: a part of a program.** Section 5.9.
   *Plans:* [a merge brings single definitions](a-merge-brings-single-definitions.md), approved by the owner on 2026-12-22. Its probe is done: the
-  median definition misses 0 or 1 others, and the plan has six corrections, which the owner approved on 2026-12-22.
+  median definition misses 0 or 1 others, and the plan has six corrections, which the owner approved on 2026-12-22. Its step 2 is done too: a merge
+  brings single definitions with `--only`.
   *Done when* Bob takes two functions of Alice without the rest of her program, a take names each thing that is missing, a fix of a function of
   a library goes from a program into the branch of the library without another thing, and the next merge of the library into this program has
   no conflict.

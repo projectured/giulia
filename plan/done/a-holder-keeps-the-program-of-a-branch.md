@@ -2,14 +2,14 @@
 
 > **Status (2026-12-18):** approved by the owner on 2026-12-18 after three answers (section 2). Step 1, the probe, stopped it
 > ([section 7](#7-what-step-1-gave)). The owner then made decisions 4 and 5, and this is the new form of the plan for them, with new steps 2 to 5. The owner approved
-> the new form on 2026-12-18. Step 2 stopped the plan again ([section 8](#8-what-step-2-gave)), and the owner took proposal 1 (decision 6). Step 3 is done ([section 9](#9-what-step-3-gave)). The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
-> which landed on 2026-12-18. Step 4 is done on 2026-12-22 ([section 10](#10-what-step-4-gave)). Step 5 is open.
+> the new form on 2026-12-18. Step 2 stopped the plan again ([section 8](#8-what-step-2-gave)), and the owner took proposal 1 (decision 6). Step 3 is done ([section 9](#9-what-step-3-gave)). The code builds on the start of the server of step 3 of [the system that needs no Julia](../pending/the-system-needs-no-julia.md),
+> which landed on 2026-12-18. Step 4 ([section 10](#10-what-step-4-gave)) and step 5 ([section 11](#11-what-step-5-gave)) are done on 2026-12-22, and with them the plan.
 
 ## 1. The goal
 
 The server in the language gives each request a process of its own, which is a copy of the server ([decision 77](../../documentation/design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)).
 The copy starts with an empty program, and reads from the store what it needs. When a request needs the whole program, this read takes most of its time.
-Part 7 of step 6 of [the compiler plan](the-compiler-compiles-itself.md) measured it with 10,000 functions, with a load of the machine near 1.5:
+Part 7 of step 6 of [the compiler plan](../pending/the-compiler-compiles-itself.md) measured it with 10,000 functions, with a load of the machine near 1.5:
 
 | Request | Limit | Server in the language | Server in Julia |
 |---|---|---|---|
@@ -36,11 +36,11 @@ The owner answered three questions on 2026-12-18, made two more decisions after 
 |---|---|
 | 1 | Each request of a branch starts from the newest program of the branch in a **holder**: a process that keeps this program in memory. Each request is a copy of the holder. This holds for edits and test reports too, and not only for the requests that read the whole program. Decision 5 changes it for the reads. |
 | 2 | A holder ends after 10 minutes without a request, and at most N holders are there at one time. N is a setting of the server, such as 8. A new holder ends the holder that waited longest. |
-| 3 | The owner: "We should go on the direction where garbage collection will be implemented soon." The question had three options for the change of a holder after an edit. This plan takes option 1, without the bound that the assistant proposed with it: the request that wrote the new program of a branch becomes its holder, and the old holder ends. The search for free memory of [plan C](the-program-gets-its-memory-back.md) gives the memory of a holder back. |
+| 3 | The owner: "We should go on the direction where garbage collection will be implemented soon." The question had three options for the change of a holder after an edit. This plan takes option 1, without the bound that the assistant proposed with it: the request that wrote the new program of a branch becomes its holder, and the old holder ends. The search for free memory of [plan C](../pending/the-program-gets-its-memory-back.md) gives the memory of a holder back. |
 | 4 | After step 1, on 2026-12-18: a holder for each branch, and not the server. The owner asked whether the server can keep the programs, because another agent makes the garbage collector of plan C. A copy of the server would then copy the programs of all branches for each request: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms (section 7). |
 | 5 | (Decision 8 changes it for `test` and `explain`.) After step 1, on 2026-12-18, the owner agreed with the proposal of the assistant: a holder answers each read itself, and an edit runs in a copy of the holder, which becomes the holder when it wrote the new program (decision 3). So a refused edit needs no undo: its copy ends. The other way was an edit in the holder itself, which must undo what it changed in memory when it is refused. |
 | 6 | After step 2, on 2026-12-18: step 2 is done at 29 ms, and step 3 starts (proposal 1 of section 8). The copies of a large process for the compile and the tests get a plan of their own. |
-| 7 | On 2026-12-22: the two limits of [the plan of the tools](the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures) that do not hold stay as they are, and step 4 measures them again: `list` in 10 ms, and 100 edits by code in at most 20 ms more than `set`. They are goals: the server in the language becomes the one that agents use without them (the owner, on the same day). |
+| 7 | On 2026-12-22: the two limits of [the plan of the tools](../pending/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures) that do not hold stay as they are, and step 4 measures them again: `list` in 10 ms, and 100 edits by code in at most 20 ms more than `set`. They are goals: the server in the language becomes the one that agents use without them (the owner, on the same day). |
 | 8 | After step 4, on 2026-12-22, the owner agreed to three proposals of the assistant: `test` and `explain` run in a copy of the holder; an agent that leaves during a read ends the holder; and a holder searches for free memory after a pause of 100 ms, or after an edit when it grew by 128 MB. |
 
 All other choices in this plan are proposals of the assistant. Section 3 names each new mechanism.
@@ -170,10 +170,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   read and a fault in a read, each followed by another read of the same holder, and 1,000 reads with the memory of the holder.
   *Done when* `julia --project test/run-measures.jl --tools` ran again, and this plan has its results for the measures 1 and 7 of section 5 (decision 7).
   If one of these limits does not hold, the report names the cause, and the owner decides.
-- [ ] **Step 5: the faults, the proof and the measures.** `SIGKILL` for a holder during a read, for the copy of an edit, and for a copy that becomes a holder. Section 5
+- [x] **Step 5: the faults, the proof and the measures** (2026-12-22, [section 11](#11-what-step-5-gave)). `SIGKILL` for a holder during a read, for the copy of an edit, and for a copy that becomes a holder. Section 5
   with a report in this plan, a new decision in `architecture-decisions.md`, and `system-anatomy.md`.
-
-Step 5 can start.
 
 ## 5. The proof and the measures
 
@@ -192,7 +190,7 @@ often, and with a pause of 1 s in place of 10 minutes. The tests set both with v
 | 6 | memory of a holder after 100 edits, and after 1,000 reads | two times the memory of a new holder |
 | 7 | an edit of 100 definitions by code, against `set` with the same texts | 20 ms more |
 
-**What the measures 1 and 7 give before step 4,** from [the measures of the tools](the-tools-of-an-agent-are-functions.md#108-what-step-7-gave)
+**What the measures 1 and 7 give before step 4,** from [the measures of the tools](../pending/the-tools-of-an-agent-are-functions.md#108-what-step-7-gave)
 of 2026-12-19, each the median of 100:
 
 | Measure | Now | What step 4 can change |
@@ -444,7 +442,7 @@ processor for one edit by code against one `set`:
   proposal of the assistant, not in this plan:* the check after a change leaves out the texts for LLVM until the end of the request.
 
 **What it means for the open item of the compiler plan.** Item 4 of part 7 of step 6 makes the server in the language the one that agents use. The owner decided
-on 2026-12-22 that it does not wait for these limits ([the plan of the compiler](the-compiler-compiles-itself.md)). So these results do not stop it.
+on 2026-12-22 that it does not wait for these limits ([the plan of the compiler](../pending/the-compiler-compiles-itself.md)). So these results do not stop it.
 
 **The memory of a holder (measures 5 and 6),** from [holder-memory.jl](../../probe/holder-memory.jl) with 10,000 functions:
 
@@ -487,17 +485,93 @@ pause: 18 rounds of `servers` and `store`, no difference.
 **The results,** with `main` merged (761d704): the whole suite passes, 41 files, 29,069 checks, 74.5 s, 98.8 % of the budget. HolderTest needs 2.3 % of it, and 1.2 % before the tests of
 the memory. The kinds `servers`, `store` and `instances` of `test/run-comparisons.jl` find no difference: 26 rounds before the last change of the search, and 8 after the merge.
 
-## 11. Risks
+## 11. What step 5 gave
+
+Step 5 ran on 2026-12-22. All its mechanisms are proposals of the assistant, and
+[decision 137](../../documentation/design/architecture-decisions.md#137-a-process-of-a-holder-can-end-at-each-place) has their reasons.
+
+**The faults.** What a process gives to others goes through a call of the system. So a process of a holder got `SIGKILL` before each of its system calls, one in each
+request. [KillAtCall.c](../../test/KillAtCall.c) follows the processes of a server with `ptrace` and sends the signal, and
+[HolderKills.jl](../../test/HolderKills.jl) checks the agent, the store and the server after it. It has nine cases:
+
+| Case | The process that ends | Kills, about |
+|---|---|---|
+| `read`, `list`, `save` | the holder, while it answers `show`, `list` and `save` | 49, 51 and 77 |
+| `slow` | the holder, while it answers a large `show` for an agent that takes no bytes | 67 |
+| `rest` | the copy that then gives this agent the rest of the answer | 5 |
+| `copy` | the holder, while it makes the copy for an edit | 9 |
+| `edit` | the copy of the holder for an edit | 234 |
+| `next` | the holder that the copy of an edit makes | 9 |
+| `start` | the holder that the server makes, for a `show` | 166 |
+
+After each kill these rules must hold: the agent gets one answer; the store has the whole edit or nothing of it; it has the edit after a good answer; one process at most did the
+request; the next request gets an answer; and the server has the files and the processes from before. The first run broke them in four ways:
+
+1. **Two answers.** A process ended after the last byte of its answer and before its own end. Then the agent got the good answer, and the fault behind it in the same text. Now the
+   server sends a zero byte before the fault, and the command `giulia` takes the fault alone. A program that runs with `giulia run` took the fault for a message, and ended with
+   `cannot get memory`. It prints the fault now.
+2. **An edit that ran two times.** A holder ended after it made the copy for an edit and before it told the server. Then the copy did the edit, and the server gave the same request
+   to a copy of its own. Now the holder first writes a mark into the file that it shares with the server for the reason of a fault.
+3. **A lost answer.** When the server closes a connection whose request it did not read to the end, the system gives the client an error after the last byte. The command then ended with
+   `cannot read`, and printed nothing of the fault. This was so before the holders. Now it prints the answer.
+4. **An answer without an end.** An agent that takes no bytes gets a part of the answer, and no fault, because the server waits for no agent. The command took this part for a good
+   answer. Now each answer ends with a line end, and without it the command ends with `the server gave only a part of the answer` and the exit code 100.
+
+One thing stays: a copy whose holder ended before it told the number of the copy has no watch. It ends its work, but the server does not end it when its agent leaves, and the system
+keeps its number until the server ends.
+
+**The tests.** The kind `kills` of `test/run-comparisons.jl` has about 90 kills in each round, in all nine cases. HolderTest runs the cases `read` and `copy` with a kill before each call, and
+a server that sends an answer in parts and closes the connection early. NewServerTest ends the request of a program that runs. Without the zero byte the case `read` fails, and without
+the mark before the copy the case `copy` fails.
+
+**A correction on the same day.** The run on GitHub was red after the land: no kill of a case gave the agent a fault there. The tracer counted the calls of a holder from the
+order. The holder can still have calls left from the read before, so the place of a kill moved from run to run. Now it counts from the `recvmsg` that gives the holder the
+request to the next one. The new count reached a call of `save` that no kill had reached: a process that ended after it opened the file `hash` and before it wrote into it left
+an empty file, and then each later `save` refused the folder. An empty `hash` now means a save that did not end.
+
+**The proof.** The kinds `servers` and `store` found no difference in 10 rounds each with the normal settings, and in 10 rounds each with `GIULIA_HOLDERS=2` and `GIULIA_HOLDER_PAUSE=1`.
+8 rounds of `kills`, with 682 kills, and 8 rounds of `instances` found none.
+
+**The measures** with 10,000 functions. The requests of the measures 1, 2 and 7 come from `test/run-measures.jl times`, with a load of 7 to 12 on 32 hardware threads, and each number is the median of 20 or 100. The table
+[record.tsv](../../measure/record.tsv) has a row for each of them, so [the plan of the measures](../pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) carries the limits that do not hold.
+
+| | Measure | Step 5 | Limit |
+|---|---|---|---|
+| 1 | `list main`, `list main --in main.gl`, `list main position` | 4.4, 4.5 and 9.2 ms | 10 ms, holds |
+| 1 | `save` after an edit | 69.3 ms | 50 ms, does not hold |
+| 1 | `set --whole` after a change of one function | 146.1 ms | 250 ms, holds |
+| 1 | an edit of `wrap`, all others reach it | 43.6 ms | 100 ms, holds |
+| 1 | `load` of 10 commits, for each commit | 449.6 ms | |
+| 2 | the report of a failed test, `advance` reaches all | 551.4 ms | for information |
+| 3 | a small read, `show main wrap` | 1.4 ms less than without a holder | 0.5 ms more, holds |
+| 3 | a request in a copy of a holder of about 60 MB | 1.1 to 1.2 ms more | 2 ms more, holds |
+| 3 | a request in a copy of a holder of about 160 MB | 3.5 to 3.9 ms more | 2 ms more, does not hold |
+| 4 | the memory that the copy has alone at the first look | 24 kB | 512 kB, holds |
+| 5 | the first `show main` of a new holder | 307 ms; without a holder 319 ms | the time without a holder, holds |
+| 6 | the memory of a holder: new, after 100 edits, after 1,000 reads | 57, 59 and 60 MB | two times a new one, holds |
+| 7 | an edit of 100 definitions by code | 139.2 ms, and `set` 78.4 ms: 60.6 ms more | 20 ms more, does not hold |
+
+- **`list main position` holds only on a machine with little other work.** It took 13.1 to 19.0 ms with a load of 70 to 138 (section 10).
+- **`save`** has the causes that section 10 names.
+- **The report** took 175 ms on 2026-12-18. On 2026-12-22 it takes 482 to 764 ms on five other branches too, so its new time does not come from this step. Nobody looked for the cause.
+- **Measure 3** comes from [holder-costs.jl](../../probe/holder-costs.jl). A server with holders and one without get the same small requests one after the other. The request in a copy is a
+  `delete` that the server refuses at once. Its extra time is the copy of the table of the pages: `clone3` took 2.1 ms of it for 160 MB. A holder that read its program from the store has 57 MB. A holder has 158 MB only after one
+  edit that wrote all 10,000 functions, because each part of them is still in use.
+- **A holder that gets no request while another branch gets 200 edits** needs 0.6 to 1.9 ms for its next read, so the texts of other branches cost nearly nothing.
+
+## 12. Risks
 
 - `save` can stay above 50 ms because of the SHA-256 of the language, which needs about 40 ms for the text of 10,000 functions.
 - The lists of readers in memory make a holder larger. Step 2 measures how much.
 - The reads of a branch wait for each other, because its holder answers them one after the other. The longest one with 10,000 functions is `save`.
 - A fault that is no exception, such as a signal in a C function, ends the holder during a read. The next request of its branch waits for a new holder.
+- A holder and a next holder end their read of the store with `COMMIT`, without the write of the new versions of the libraries. This is correct only while a holder makes no
+  code, as now: it answers the reads, and a copy runs `test` and `explain`.
 - The pass of a connection is a new way into a process. The server keeps its own copy of the connection until the read or the copy ends, so it can still
   send the answer about a fault.
 - A copy must not use a connection to SQLite that another process opened. Each copy of an edit connects again, as the copies for the tests do.
 - The server reads the arguments before a process gets them. An agent that sends its arguments slowly holds a file of the server, but no process.
 - Each copy reads the texts that the store got since its holder read the program. A holder that gets only reads for a long time, while other branches write,
-  reads more texts for each request. The pause of 10 minutes bounds it. Step 5 measures it.
+  reads more texts for its next request. The pause of 10 minutes bounds it. After 200 edits of another branch, the next read of a program of 10,000 functions took 0.9 to 1.9 ms.
 - A request that read its program before a `collect`, and writes after it, writes with the lines from before. This holds without holders too, and no test
   shows it. The count of collects can refuse such a write. This plan does not change it.

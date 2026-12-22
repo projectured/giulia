@@ -1,11 +1,13 @@
 # Runs one of the random comparisons with much work, in many processes. A round has random work of its own, which comes from its seed, so it
 # can run again alone:
 #
+#   julia --project test/run-comparisons.jl questions                  the short comparison before a land, at most 30 s with 8 free cores
 #   julia --project test/run-comparisons.jl questions 40               40 rounds, with the seeds 1000 to 1039
 #   julia --project test/run-comparisons.jl questions 1 --seed 1007    one of these rounds
+#   julia --project test/run-comparisons.jl questions --night          the rounds of a night on GitHub, about 30 minutes there
 #
 #   kind       one round
-#   proof      100 edits: the server, an empty store and stock Julia give the same outcome of each test
+#   proof      60 edits: the server, an empty store and stock Julia give the same outcome of each test
 #   programs   50 edits: a program that runs has the states of Julia, while another agent deletes old code
 #   agents     16 agents at the same time, with 10 edits each: each one gets the answers that it gets alone
 #   collect    300 commands: a server that deletes gives the answers of a server that keeps all
@@ -14,7 +16,7 @@
 #   language   20 programs that use the whole language give the results of stock Julia
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
-#   questions  500 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
+#   questions  150 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
 #              some give a method a declaration: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
@@ -23,52 +25,64 @@
 #   texts      60 edits: the whole text of a program changes nothing, and a changed text gives the program of this text
 #   servers    300 commands: the server in the language gives the answers of the server in Julia
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
-#   instances  50 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
+#   instances  15 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
+#   small-merges 60 steps in the server in the language: edits, merges of single functions and full merges give what a plain model says, with a slow
+#              search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects
+#              gives the same answers
+#   kills      about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or
+#              nothing of it, one process at most did the request, and the server goes on
 #   exchange   60 steps: two servers edit one program in two copies of a git repository, and have the same program after each exchange
-#   reports    5 faults in the compiler: the report names the changed function, or one that calls it
+#   reports    3 faults in the compiler: the report names the changed function, or one that calls it
+#   harmless   a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
 #   builds     50 edits: a build with the kept code gives the answer and the bytes of a build after all code went away
-#   conditions 100 edits of a program with conditions and declarations in the server in the language: at each safety level, each test gives the
+#   conditions 7 edits of a program with conditions and declarations in the server in the language: at each safety level, each test gives the
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
 #              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both
+#   again      50 edits as `conditions`: a new run of each test with `test --again` gives the kept outcome, and finds each wrong one in the store
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
 # `--memory <number>` how many MB of memory a process can use. The exit code is 1 when a round found a difference, or did not end.
 
 include("Workers.jl")
 
-# Each kind with the helper file that has it, and one round of it.
+# Each kind with the helper file that has it, the number of rounds of the short comparison before a land and of the comparison of a night, and one
+# round of it. With 8 free cores, a short comparison takes at most 30 s. The one of a night takes about 30 minutes on 4 cores of GitHub.
 const COMPARISONS = Dict(
-    "proof" => ("SystemComparison", random -> compare_three_systems(random, 100)),
-    "programs" => ("SystemComparison", random -> compare_runs(random, 1, 50)),
-    "agents" => ("SystemComparison", random -> compare_agents(random, 16, 10)),
-    "collect" => ("SystemComparison", random -> compare_with_twin(random, 300)),
-    "reader" => ("LanguageComparison", random -> compare_random_texts(random, 1000)),
-    "printer" => ("LanguageComparison", random -> compare_random_prints(random, 60)),
-    "language" => ("LanguageComparison", random -> compare_language_programs(random, 20)),
-    "memory" => ("LanguageComparison", random -> compare_memory_settings(random, 20)),
-    "questions" => ("QuestionComparison", random -> compare_questions(random, 500)),
-    "binder" => ("BinderComparison", random -> check_random_edits(random, 1500)),
-    "merges" => ("MergeComparison", random -> compare_merges(random, 1000)),
-    "loads" => ("LoadComparison", random -> compare_loads(random, 200)),
-    "queries" => ("QueryComparison", random -> compare_queries(random, 100)),
-    "texts" => ("WholeTextComparison", random -> compare_whole_texts(random, 60)),
-    "servers" => ("ServerComparison", random -> compare_servers(random, 300)),
-    "instances" => ("InstanceComparison", random -> compare_instances(random, 50)),
-    "store" => ("ServerComparison", random -> compare_servers(random, 300; check_store = true)),
-    "exchange" => ("ExchangeComparison", random -> compare_exchanges(random, 60)),
-    "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)),
-    "executables" => ("ExecutableComparison", random -> compare_executables(random, 20)),
-    "builds" => ("ExecutableComparison", random -> compare_kept_builds(random, 50)),
-    "conditions" => ("ConditionComparison", random -> compare_conditions(random, 100)))
+    "proof" => (; helper = "SystemComparison", short = 8, night = 300, compare = random -> compare_three_systems(random, 60)),
+    "programs" => (; helper = "SystemComparison", short = 24, night = 1100, compare = random -> compare_runs(random, 1, 50)),
+    "agents" => (; helper = "SystemComparison", short = 16, night = 700, compare = random -> compare_agents(random, 16, 10)),
+    "collect" => (; helper = "SystemComparison", short = 24, night = 900, compare = random -> compare_with_twin(random, 300)),
+    "reader" => (; helper = "LanguageComparison", short = 32, night = 1000, compare = random -> compare_random_texts(random, 1000)),
+    "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
+    "language" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_language_programs(random, 20)),
+    "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
+    "questions" => (; helper = "QuestionComparison", short = 8, night = 500, compare = random -> compare_questions(random, 150)),
+    "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
+    "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),
+    "loads" => (; helper = "LoadComparison", short = 200, night = 8100, compare = random -> compare_loads(random, 200)),
+    "queries" => (; helper = "QueryComparison", short = 120, night = 5200, compare = random -> compare_queries(random, 100)),
+    "texts" => (; helper = "WholeTextComparison", short = 200, night = 6000, compare = random -> compare_whole_texts(random, 60)),
+    "servers" => (; helper = "ServerComparison", short = 8, night = 400, compare = random -> compare_servers(random, 300)),
+    "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
+    "store" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true)),
+    "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
+    "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
+    "exchange" => (; helper = "ExchangeComparison", short = 32, night = 1100, compare = random -> compare_exchanges(random, 60)),
+    "reports" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_random_reports(random, 3)),
+    "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_harmless_change(random)),
+    "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
+    "builds" => (; helper = "ExecutableComparison", short = 24, night = 1000, compare = random -> compare_kept_builds(random, 50)),
+    "conditions" => (; helper = "ConditionComparison", short = 8, night = 440, compare = random -> compare_conditions(random, 7)),
+    "again" => (; helper = "AgainComparison", short = 8, night = 250, compare = random -> compare_again(random, 50)))
 
 # A process starts with this argument, the kind and the seeds of its rounds.
 const START_OF_PROCESS = "--rounds"
 const IS_PROCESS = first(ARGS, 1) == [START_OF_PROCESS]
 # Julia never frees the modules that a round makes, so a process ends after at most this many rounds.
 const ROUNDS_OF_A_PROCESS = 5
-# A round of this kind has a server with the whole compiler, and it tests compilers with a fault.
-find_process_count(kind::String) = find_process_count(kind == "reports" ? 2 * MEMORY_OF_A_PROCESS : MEMORY_OF_A_PROCESS)
+# A round of these kinds has a server with the whole compiler, and it tests changed compilers.
+find_process_count(kind::String) = find_process_count(kind in ("reports", "harmless") ? 2 * MEMORY_OF_A_PROCESS : MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws found a difference."
 function run_round(compare, seed)
@@ -112,17 +126,20 @@ end
 if IS_PROCESS
     watch_input()
     include("Setup.jl")
-    load_helpers(first(COMPARISONS[ARGS[2]]))
+    load_helpers(COMPARISONS[ARGS[2]].helper)
 end
 
 if IS_PROCESS
-    foreach(seed -> run_round(last(COMPARISONS[ARGS[2]]), parse(Int, seed)), ARGS[3:end])
+    foreach(seed -> run_round(COMPARISONS[ARGS[2]].compare, parse(Int, seed)), ARGS[3:end])
 else
     # A test that fills the memory has 4 GB before the run process stops it.
-    options, arguments = read_options(ARGS, (; seed = 1000, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 6000))
-    round_count = tryparse(Int, get(arguments, 2, ""))
-    if length(arguments) != 2 || !haskey(COMPARISONS, arguments[1]) || round_count === nothing
-        println(stderr, "say a kind and the number of its rounds. The kinds are $(join(sort!(collect(keys(COMPARISONS))), ", "))")
+    options, arguments = read_options(ARGS, (; seed = 1000, night = false, processes = find_process_count(get(ARGS, 1, "")), limit = 120, memory = 6000))
+    comparison = get(COMPARISONS, get(arguments, 1, ""), nothing)
+    round_count = comparison === nothing || length(arguments) > 2 || length(arguments) == 2 && options.night ? nothing :
+                  length(arguments) == 2 ? tryparse(Int, arguments[2]) : options.night ? comparison.night : comparison.short
+    if round_count === nothing
+        println(stderr, "say a kind, and the number of its rounds or `--night`. Without both, it is the short comparison. The kinds are ",
+                join(sort!(collect(keys(COMPARISONS))), ", "))
         exit(2)
     end
     build_package()

@@ -229,6 +229,79 @@ end
         end
     end
 
+    @testset "a test whose stack was full runs each time, also when it caught the exception" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = FULL_STACK_TESTS)
+                @test code == 0 && contains(answer, "\"passed\": 1, ") && endswith(answer, "\"ran_count\": 2}}\n")
+                code, answer = send("test", "main")
+                @test code == 1 && startswith(answer, """{"passed": 1, "problems": [{"test": "test_parser()", "outcome": "stack_full", "signal": 0, """)
+                @test endswith(answer, "\"ran\": [\"test_caught()\", \"test_parser()\"]}\n")
+            end
+        end
+    end
+
+    # The declaration of `access` is wrong: whether a file exists is no argument. So the test gives three outcomes with one code, and other functions run.
+    @testset "a test runs again with --again, and the answer names each kept outcome that is not the new one" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                first_file, second_file = joinpath(folder, "first"), joinpath(folder, "second")
+                touch(first_file)
+                send("set", "main"; input = """
+                    const LIBC = "libc.so.6"
+                    const LIBC_access_is_pure = true
+                    function has_file(path::String)
+                        return ccall((:access, LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0)) == Int32(0)
+                    end
+                    function check_file()
+                        return true
+                    end
+                    function test_file()::Bool
+                        if has_file("$first_file")
+                            return check_file()
+                        elseif has_file("$second_file")
+                            return false
+                        end
+                        error("there is no file")
+                    end
+                    function test_wrong()
+                        return 1 == 2
+                    end
+                    """)
+                test(words...) = send("test", "main", words...)
+                wrong = """{"test": "test_wrong()", "outcome": "failed", "signal": 0, "used": ["test_wrong()"]}"""
+                # Each test runs again, no code compiles again, and nothing changed.
+                @test test("--again") == (1, """{"passed": 1, "changed": [], "problems": [$wrong], "blocked": [], "compiled": [], "ran": ["test_file()", "test_wrong()"]}\n""")
+                # A test that the command names, also two times. The answer has only this test.
+                @test test("--again", "test_file", "test_file()") == (0, """{"passed": 1, "changed": [], "problems": [], "blocked": [], "compiled": [], "ran": ["test_file()"]}\n""")
+                # A wrong row in the store. The answer is not good, although each test of it passes now.
+                database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+                run_query!(database, "UPDATE results SET outcome = 1 - outcome")
+                Giulia.close_database!(database)
+                @test startswith(last(test()), """{"passed": 1, "problems": [{"test": "test_file()", "outcome": "failed", """)
+                @test test("--again", "test_file") ==
+                      (1, """{"passed": 1, "changed": [{"test": "test_file()", "before": "failed", "now": "passed"}], "problems": [], "blocked": [], "compiled": [], "ran": ["test_file()"]}\n""")
+                @test startswith(last(test()), """{"passed": 2, "problems": [], """)
+                @test contains(last(test("--again")), """"changed": [{"test": "test_wrong()", "before": "passed", "now": "failed"}], "problems": [$wrong]""")
+                # The new run uses other functions, and only its result stays.
+                mv(first_file, second_file)
+                @test startswith(last(test()), "{\"passed\": 1, ")
+                @test contains(last(test("--again")), """"changed": [{"test": "test_file()", "before": "passed", "now": "failed"}], """)
+                @test endswith(last(test()), """"used": ["ccall((:access, LIBC))", "has_file(String)", "test_file()"]}, $wrong], "blocked": [], "compiled": [], "ran": []}\n""")
+                @test read_row_counts(folder, ["results"]) == [2]
+                # A new outcome that the store does not keep also takes the old one away.
+                rm(second_file)
+                @test contains(last(test("--again")), """"changed": [{"test": "test_file()", "before": "failed", "now": "stopped"}], """)
+                @test read_row_counts(folder, ["results"]) == [1]
+                @test contains(last(test("--again")), "\"changed\": [], ")
+                @test endswith(last(test()), "\"ran\": [\"test_file()\"]}\n")
+                @test test("--again", "check_file") == (1, "{\"error\": \"the branch main has no test check_file\"}\n")
+                @test send("test", "--again", "main") == (1, Giulia.USAGE)
+            end
+        end
+        @test chomp(with_server(server -> ask_server(server, "test", "main", "--again").text)) == "{\"error\": \"only the server in the language takes --again\"}"
+    end
+
     # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
     @testset "a new method runs again only the tests whose selection it changes" begin
         program = """
@@ -812,7 +885,11 @@ end
                 @test explain("keep") == write_answer(write_facts("keep(Vector{Int})", yes, yes))
             end
         end
-        @test chomp(with_server(server -> ask_server(server, "explain", "main", "add", "--facts").text)) == "{\"error\": \"only the server in the language takes --facts\"}"
+        with_server() do server
+            for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")))
+                @test chomp(ask_server(server, command...).text) == "{\"error\": \"only the server in the language takes $option\"}"
+            end
+        end
     end
 
     @testset "a test that calls a slot with keywords or of default values is blocked by the definition of its method" begin
@@ -1399,6 +1476,9 @@ end
                     @test read(path, String) == "# mine\n" * text
                     write(joinpath(files, Giulia.HASH_FILE), Giulia.UNFINISHED_HASH)
                     @test save() == "{\"program\": 6, \"written\": [\"hash\", \"main.gl\"], \"deleted\": [\"new.gl\"]}\n"
+                    # A save that ended after it opened the file `hash` and before it wrote the text leaves an empty file.
+                    write(joinpath(files, Giulia.HASH_FILE), ""), write(path, "")
+                    @test save() == "{\"program\": 6, \"written\": [\"hash\", \"main.gl\"], \"deleted\": []}\n"
                     rm(joinpath(files, Giulia.HASH_FILE))
                     @test save() == "{\"error\": \"no `giulia save` wrote the files in <folder>: main.gl, numbers; use a folder without such files\"}\n"
                     @test startswith(last(send("save", "main", joinpath(path, "sub"))), "{\"error\": \"the folder $path/sub can not have the files: ")
@@ -1673,8 +1753,11 @@ end
                 mark[] += 1
                 request = start_set(mark[])
                 @test endswith(read_message(run), """"changed": []}""") && first(fetch(request)) == 0
-                kill(run)
+                # The request of the run. Its program prints the fault in the place of the next message.
+                ccall(:kill, Cint, (Cint, Cint), runner, 9)
+                @test read_message(run) == "{\"error\": \"a fault in the server: the process of the request ended with the signal 9\"}"
                 wait(run)
+                @test run.exitcode == 1
                 # The keeper. Without it, the last request that closes the store writes the log of SQLite into it.
                 ccall(:kill, Cint, (Cint, Cint), keeper, 9)
                 @test first(send("set", "main"; input = make_fault_program(0))) == 0
