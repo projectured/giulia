@@ -728,11 +728,17 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages(["writes, Counter.total, values"], [unknown, count_all]; methods = declared) == NO_MESSAGES
         # The compiler does not know what the changed objects of a method that declares hold after the call. So the changes that it finds for
         # the caller are more than those of the declaration of the caller, which counts, and the caller gets no warning.
-        @test find_messages(["writes, Counter.total, values"], [count_all]; methods = declared) == NO_MESSAGES
-        twice = "function count_twice!(shapes::Vector{Shape}, counter::Counter)\n declares(writes, counter)\n count_shape!(shapes[1], counter)\nend\n"
-        @test find_messages(["writes, counter"], ["count_twice!(shapes, counter)", "count_twice!(shapes, counter)", "counter.total = 2"]; methods = twice) == NO_MESSAGES
+        holder = replace(declared, "Counter.total, values" => "Counter.total, shapes")
+        @test find_messages(["writes, Counter.total, shapes"], [count_all]; methods = holder) == NO_MESSAGES
+        twice = "function count_twice!(shapes::Vector{Shape}, counter::Counter)\n declares(writes, shapes)\n count_shape!(shapes[1], counter)\nend\n"
+        @test find_messages(["writes, shapes"], ["count_twice!(shapes, counter)", "count_twice!(shapes, counter)"]; methods = twice) == NO_MESSAGES
         # A declaration that the compiler does not need gets a warning, which blocks nothing.
         needed = "the compiler finds what the method changes, so this `declares` is not needed"
+        # An array of numbers and a struct of numbers hold no other object, so the compiler finds no more than their change.
+        @test find_messages(["writes, Counter.total, values"], [count_all]; methods = declared) == (; errors = [], warnings = [(2, needed)])
+        numbers = replace(twice, "writes, shapes" => "writes, counter")
+        @test find_messages(["writes, counter"], ["count_twice!(shapes, counter)", "count_twice!(shapes, counter)", "counter.total = 2"]; methods = numbers) ==
+              (; errors = [], warnings = [(2, needed)])
         @test find_messages(["reads_only"], ["x = counter.total"]) == (; errors = [], warnings = [(2, needed)])
         @test find_messages(["writes, counter"], ["counter.total = 1"]) == (; errors = [], warnings = [(2, needed)])
         @test find_messages(["writes, Counter.total"], ["set_total!(counter)"]; methods) == (; errors = [], warnings = [(2, needed)])

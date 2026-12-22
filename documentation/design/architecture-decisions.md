@@ -1773,11 +1773,17 @@ end
 
 - **Why an argument and its parts are two objects:** a method that adds an element to a new array that holds an argument changes the array, not the
   argument. With one object for an argument and its parts, such a call changed each object that the argument reaches.
+- **The new values of each step are one object.** Each array, struct and `copy` that the body makes has an object of its own, and so have the new values
+  that a call gives or leaves in its arguments. So a write of one new array is no write of another one. The array of each pass of a loop is
+  made by the same step, so these arrays are one object.
+- **Two arguments can be one object,** because a caller can give one value two times, or a value and a part of it. So what a method puts into one
+  argument, a read of each other argument can give. An argument that can hold no other object, such as an array of numbers, gets nothing.
 - **The reach of an edit:** a new body gives its method new local facts. Each summary that read them solves again, and each condition whose summary
   changed gets its check again. A summary with the same answer stops the way, so a new body that writes nothing more reaches no condition.
 - **Rejected:** rule 1 of the plan, which refuses each write, also of a value that the function made.
-- **Cost:** only the check of a method with a condition asks a summary. A summary knows 31 arguments, and the object of the 31st argument is also
-  the object of each argument after it, which is less exact, and never wrong.
+- **Cost:** only the check of a method with a condition asks a summary. An object is one bit of a number. A summary knows 31 arguments, and the object of
+  the 31st argument is also the object of each argument after it. The last bit is the object of each step that has no other one. This is less
+  exact, and never wrong. Of the 1,419 methods of the compiler, one needs more bits than the 63.
 - **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with each form of a write and of an effect, and "an edit
   that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl).
 
@@ -2899,8 +2905,8 @@ end
   depends on the load of the machine.
 - **A limit:** the measure of a method says nothing about a `while` in it. A `while` takes a measure of its own
   ([decision 139](#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). **A second limit:** the fact of a call that selects its method when the program
-  runs is unknown, so a condition calls no method with such a call. **A third limit:** all objects that a method made are one object for the
-  compiler. So a `for` over an array that the method made is unknown when its body changes another array that the method made.
+  runs is unknown, so a condition calls no method with such a call. **A third limit:** the compiler knows an array by the
+  step that made it. So a `for` is unknown when its body changes another array of the same step, and when both arrays come from outside of the method.
 - **Cost:** of the 1,334 methods of the compiler, 389 are known to end. The rule refuses none of the conditions of the compiler and of the
   server. The facts of all methods of the compiler take 0.52 times the time of one check of the program. A call of a small method with a measure
   takes about 1 ns more at the level 2: 1.4 to 2.6 times the time of the level 0 in three programs, by

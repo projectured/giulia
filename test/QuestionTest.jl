@@ -345,6 +345,11 @@ end
             set_total!(second, first.total)
             return nothing
         end
+        function share_items!(first::Counter, second::Counter, items::Vector{Int})
+            first.items = items
+            push!(second.items, 1)
+            return nothing
+        end
         function make_counter(total::Int)
             counter = Counter(0, Int[])
             counter.total = total
@@ -380,6 +385,9 @@ end
     # changes can hold each object that the call reaches, so the caller has the object of the argument with its parts.
     @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.total"])
     @test read_writes("replace_items!(Counter, Counter)") == (no, second, 0, ["Counter.items", "Counter.total"])
+    # A caller can give one counter for both arguments, and the array of the second one is then the third argument.
+    second_parts, third = 1 << 32, 4
+    @test read_writes("share_items!(Counter, Counter, Vector{Int})") == (no, first | second_parts | third, second_parts | third, ["Counter.items"])
     # A change of an object that the method made is no change of the summary, also through a call.
     @test read_writes("make_counter(Int)") == read_writes("count_items(Counter)") == (yes, 0, 0, [])
     # A new field of a called method reaches the summary of its caller.
@@ -801,13 +809,14 @@ end
     # The result of a method whose objects the compiler does not find can be each argument, and can hold each one.
     @test read_result("sum_shapes") == (all, all)
     # A caller of a method that declares is known. The objects that the call changes can hold each object that the call reaches, so the changes
-    # that the compiler finds for the caller are more than the declared ones.
-    @test read_writes("sum_twice") == read_writes("sum_all") == (no, all, all, [])
+    # that the compiler finds for the caller are more than the declared ones. An array of numbers has no parts.
+    reached = all - parts(values)
+    @test read_writes("sum_twice") == read_writes("sum_all") == (no, reached, reached, [])
     # The declaration of the caller says less, so it counts. The result stays the one that the compiler finds.
     declare!("sum_twice", "writes, counter")
     @test read_writes("sum_twice") == (declared_no, whole(counter), whole(counter), [])
     @test read_result("sum_twice") == (0, 0)
-    @test read_writes("sum_all") == (no, all, all, [])
+    @test read_writes("sum_all") == (no, reached, reached, [])
     # A declared field can be in each object that the method reaches, so each argument can change, and only by this field.
     declare!("sum_shapes", "writes, Counter.total")
     @test read_writes("sum_shapes") == (declared_no, all, 0, ["Counter.total"])
@@ -907,6 +916,36 @@ end
             end
             return result
         end
+        function make_lists()
+            return [[1]]
+        end
+        function fill_inner()
+            lists = make_lists()
+            inner = lists[1]
+            for item in inner
+                push!(inner, item)
+            end
+            return nothing
+        end
+        function fill_shared(first::Holder, second::Holder)
+            items = [1]
+            first.items = items
+            for item in second.items
+                push!(items, item)
+            end
+            return nothing
+        end
+        function fill_each_pass(count::Int)
+            last = [count]
+            for number in 1:count
+                items = [number]
+                for item in last
+                    push!(items, item)
+                end
+                last = items
+            end
+            return last
+        end
         function count_down(count::Int)
             while count > 0
                 count = count - 1
@@ -975,10 +1014,13 @@ end
     # Two arguments can be one array, and an argument can be a part of another one: `add_all!(items, items)` gets a new element at each pass.
     @test (read_end("add_all!(Vector{Int}, Vector{Int})"), read_cause("add_all!(Vector{Int}, Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
     @test (read_end("add_to_holder!(Holder, Vector{Int})"), read_cause("add_to_holder!(Holder, Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
-    # A loop over an array that the method made ends when its body writes no array. All objects that the method made are one object, so the
-    # compiler can not say it when the body writes another array that the method made.
-    @test read_end("read_made(Int)") == yes
-    @test (read_end("copy_made(Int)"), read_cause("copy_made(Int)")) == (unknown, (Compiler.STEP_FOR, ""))
+    # A loop over an array that the method made ends when its body writes no array, or only one that another step of the method made.
+    @test read_end("read_made(Int)") == read_end("copy_made(Int)") == yes
+    # All values that one step makes are one object: the arrays of two passes of a loop, and the new values that a call leaves behind.
+    @test (read_end("fill_each_pass(Int)"), read_cause("fill_each_pass(Int)")) == (unknown, (Compiler.STEP_FOR, ""))
+    @test (read_end("fill_inner()"), read_cause("fill_inner()")) == (unknown, (Compiler.STEP_FOR, ""))
+    # A caller can give one holder for both arguments, and the loop then reads the array that its body writes.
+    @test (read_end("fill_shared(Holder, Holder)"), read_cause("fill_shared(Holder, Holder)")) == (unknown, (Compiler.STEP_FOR, ""))
     # A `while` has no known last pass.
     @test (read_end("count_down(Int)"), read_cause("count_down(Int)")) == (unknown, (Compiler.STEP_WHILE, ""))
     # A method in a cycle of calls is not known to end, and the cause is its call of a method of the cycle.

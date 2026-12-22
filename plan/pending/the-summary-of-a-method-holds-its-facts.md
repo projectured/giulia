@@ -1671,6 +1671,18 @@ end
   same place can still be one array, and a place inside of a loop is not exact.
 - **A text is an object too,** because a text needs memory and something can keep it. No write changes it, so the facts 1 and 2 do not read it.
 - **Section 8 leaves this decision to step 8.** The probe gave the measure that step 8 waited for. With the old object, step 7 builds "keeps a reference" one time, and step 8 builds it again.
+- [x] **The objects of the values that a write can change: done 2026-12-22.** `list_made_objects` gives each step that makes values its object, and the summary needs no
+  change, because the arguments keep their bits. **The result:** of the 301 loops of the compiler whose array the body can change, 232 are left, and 81 of them
+  are over one made object, in place of 148. But only 6 more methods are known to end, 416 of 1,419 in place of 410. The other methods have a second cause: a call whose
+  method the program selects when it runs (540), a cycle of calls (301), or a `while` without a measure (103). The program needs 63 objects or fewer in each method except one,
+  `write_measure_start!` with 71.
+- **Two faults of the facts, found with this work, and corrected in it.** Each of them gave "the method ends: yes" for a method that does not end, and
+  they are on `main` since step 4:
+  - A value inside of the new result of a call was no object. So for `lists = make_lists()` and `inner = lists[1]`, a loop over `inner` that adds to `inner` had
+    no array that its body changes. The new values of a call are now one object, which can hold itself.
+  - Two arguments can be one object. After `first.items = items`, a read of `second.items` can give `items`, and the solution did not know it. So the changes of a method also
+    missed an argument. A write into one argument now counts for each argument that can hold another object.
+- [ ] **Texts are objects too.**
 
 **Part 2: the data of fact 6.** Two facts, because one can be a yes and the other a no, and they have different uses:
 

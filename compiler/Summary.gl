@@ -7,8 +7,8 @@ const STEP_COPY = 1                          # the target can be each object tha
 const STEP_LOAD = 2                          # the target can be each object that the objects of the source hold
 const STEP_STORE = 3                         # the objects of the target change, and they can hold the objects of the source, which can be 0;
                                              # the step of an assignment to a field has the field, and each other one is a write of an array
-const STEP_NEW = 4                           # the target is an object that the method made
-const STEP_HOLD = 5                          # the objects that the method made can hold the objects of the source
+const STEP_NEW = 4                           # the target is a new object
+const STEP_HOLD = 5                          # the new object of the target can hold the objects of the source
 const STEP_CALL = 6                          # the target, which can be 0, is the result of a call of a method with some values
 const STEP_RETURN = 7                        # the result can be the objects of the source
 const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function
@@ -21,13 +21,12 @@ const STEP_THROW = 13                        # an operation that can throw an ex
 const STEP_TRY = 14                          # a `try` with a `catch`; the target is the last step of its block
 const STEP_RETHROW = 15                      # `rethrow()`; the source is the step of the `try` of its `catch`
 
-# An object of the solution is an argument, the parts of an argument, or the objects that the method made. The object `n` is the bit `n - 1` of a
-# number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the objects that the method made are the last
-# object. The object of the last argument is also the object of each argument after it, which is less exact, and never wrong.
+# An object of the solution is an argument, the parts of an argument, or all values that one step of the method makes. The object `n` is the bit
+# `n - 1` of a number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the steps that make values have the
+# other objects, in their order. The object of the last argument is also the object of each argument after it, and the last object is also that of
+# each step after it. This is less exact, and never wrong.
 const ARGUMENT_LIMIT = 31
 const OBJECT_COUNT = 63
-const MADE_OBJECT = 63
-const MADE_BIT = 4611686018427387904         # `1 << 62`
 
 # What the body of a method does with the values that can hold an object, without the methods that it calls. A value is an argument, a
 # variable or a part of an expression, and the arguments come first.
@@ -35,6 +34,7 @@ mutable struct LocalFacts
     is_known::Bool                           # false when the method has an error, or when it is no method
     argument_count::Int
     value_count::Int
+    holders::Int                             # the objects of the arguments that can hold another object, each with its parts; an array of numbers holds none
     kinds::Vector{Int}
     targets::Vector{Int}
     sources::Vector{Int}
@@ -120,12 +120,14 @@ mutable struct FactSolution
     thrown::Vector{String}                   # as in the summary
     start_thrown::Vector{String}
     arguments::Int                           # the objects of the arguments and of their parts
+    holders::Int                             # those of them that can hold another object
+    made::Vector{Int}                        # for each step that makes values, the bit of their object, and 0 for each other step
     causes::Vector{Int}                      # for each fact, the first step that made it no, or 0
     unknown_causes::Vector{Int}              # for each fact, the first call that made it unknown, or 0
 end
 
 function make_local_facts(argument_count::Int, value_count::Int)
-    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], String[], fill_facts(0), 0, String[], String[], Int[], 0)
+    return LocalFacts(true, argument_count, value_count, compute_argument_bits(argument_count), Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], String[], fill_facts(0), 0, String[], String[], Int[], 0)
 end
 
 # One number for each fact.
@@ -266,6 +268,12 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
     for type in list_declared_exceptions(program.names, tree.children[3])
         add_sorted_text!(facts.declared_types, get_text(program.names, type))
     end
+    facts.holders = 0
+    for argument in 1:facts.argument_count
+        if can_hold_another(program, checker.argument_types[argument])
+            facts.holders = facts.holders | get_bits_of_argument(argument)
+        end
+    end
     if program.needed != 0
         facts.is_known = false
         return facts
@@ -361,6 +369,7 @@ function write_local_facts(program::Program, facts::LocalFacts)
     append_flag!(bytes, facts.is_known)
     append_number_field!(bytes, facts.argument_count)
     append_number_field!(bytes, facts.value_count)
+    append_number_field!(bytes, facts.holders)
     for fact in 1:FACT_COUNT
         append_number_field!(bytes, facts.declared[fact])
     end
@@ -388,6 +397,7 @@ function read_local_facts(program::Program, text::String)
     is_known = read_number_field!(reader) == 1
     facts = make_local_facts(read_number_field!(reader), read_number_field!(reader))
     facts.is_known = is_known
+    facts.holders = read_number_field!(reader)
     for fact in 1:FACT_COUNT
         facts.declared[fact] = read_number_field!(reader)
     end
@@ -460,6 +470,23 @@ function can_hold_object(program::Program, type::Int)::Bool
         return true
     end
     for field_type in layout.field_types
+        if can_hold_object(program, field_type)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether an object of a type can hold another object that a write can change. An array of numbers, and a struct with only numbers and texts, hold none.
+function can_hold_another(program::Program, type::Int)
+    if !can_hold_object(program, type)
+        return false
+    elseif is_vector_type(program.names, type)
+        return can_hold_object(program, get_element_type(program.names, type))
+    elseif is_open_type(program, type)
+        return true
+    end
+    for field_type in ask_layout(program, type).field_types
         if can_hold_object(program, field_type)
             return true
         end
@@ -682,7 +709,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         add_step!(facts, STEP_NEW, value, 0, node)
         if kind == NODE_ARRAY
             for child in node.children
-                add_held_value!(facts, checker, child, node)
+                add_held_value!(facts, checker, child, value, node)
             end
         end
         return value
@@ -715,10 +742,10 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
 end
 
 # A new value holds the objects of a value.
-function add_held_value!(facts::LocalFacts, checker::FunctionChecker, node::Node, owner::Node)
+function add_held_value!(facts::LocalFacts, checker::FunctionChecker, node::Node, holder::Int, owner::Node)
     value = add_value_steps!(facts, checker, node)
     if value != 0
-        add_step!(facts, STEP_HOLD, 0, value, owner)
+        add_step!(facts, STEP_HOLD, holder, value, owner)
     end
 end
 
@@ -751,7 +778,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         value = make_value!(facts)
         add_step!(facts, STEP_NEW, value, 0, node)
         for child in node.children
-            add_held_value!(facts, checker, get_argument(child), node)
+            add_held_value!(facts, checker, get_argument(child), value, node)
         end
         return value
     end
@@ -800,7 +827,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         if can_hold_object(program, get_element_type(program.names, node.type))
             element = make_value!(facts)
             add_step!(facts, STEP_LOAD, element, array, node)
-            add_step!(facts, STEP_HOLD, 0, element, node)
+            add_step!(facts, STEP_HOLD, value, element, node)
         end
         return value
     end
@@ -961,10 +988,8 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
     summary = make_unknown_summary()
     if solution.is_known
         arguments = solution.arguments
-        held = 0
-        if has_object(solution.result, MADE_OBJECT)
-            held = compute_reach(solution, solution.contents[MADE_OBJECT]) & arguments
-        end
+        # What the new values in the result hold.
+        held = compute_reach(solution, compute_contents(solution, (solution.result | arguments) - arguments)) & arguments
         summary = Summary(true, solution.changed & arguments, solution.array_changed & arguments, copy(solution.fields), solution.result & arguments,
                           held, solution.changes_run, String[], String[], fill_facts(FACT_YES), fill_facts(0))
         if summary.changed != 0 || summary.changes_run
@@ -1267,10 +1292,11 @@ end
 
 # ----------------------------------------------------------------------------------------------------------------------------- the solution
 
-# The start of a solution: each argument is its own object, which holds the object of its parts, and the parts hold their own object.
+# The start of a solution: each argument is its own object. An argument that can hold another object holds the object of its parts, and the parts
+# hold their own object.
 function make_fact_solution(facts::LocalFacts)
     solution = FactSolution(Int[], Int[], 0, 0, String[], 0, false, facts.is_known, facts.is_known, String[], String[],
-                            compute_argument_bits(facts.argument_count), fill_facts(0), fill_facts(0))
+                            compute_argument_bits(facts.argument_count), facts.holders, list_made_objects(facts), fill_facts(0), fill_facts(0))
     for value in 1:facts.value_count
         bits = 0
         if value <= facts.argument_count
@@ -1283,10 +1309,46 @@ function make_fact_solution(facts::LocalFacts)
     end
     for argument in 1:facts.argument_count
         object = get_argument_object(argument)
-        solution.contents[object] = get_object_bit(object + ARGUMENT_LIMIT)
-        solution.contents[object + ARGUMENT_LIMIT] = get_object_bit(object + ARGUMENT_LIMIT)
+        if has_object(facts.holders, object)
+            solution.contents[object] = get_object_bit(object + ARGUMENT_LIMIT)
+            solution.contents[object + ARGUMENT_LIMIT] = get_object_bit(object + ARGUMENT_LIMIT)
+        end
     end
     return solution
+end
+
+# For each step that makes values, the bit of the object that stands for them, and 0 for each other step. A `catch` makes one, because the exception can
+# come from the machine or from a called method. A call makes one when it has a result that can hold an object, or gets an object: the called
+# method can put new values into it.
+function list_made_objects(facts::LocalFacts)
+    count = get_argument_object(facts.argument_count)
+    made = Int[]
+    object = count + 1
+    for step in 1:length(facts.kinds)
+        bit = 0
+        kind = facts.kinds[step]
+        if kind == STEP_NEW || kind == STEP_CATCH || kind == STEP_CALL && (facts.targets[step] != 0 || has_object_argument(facts, step))
+            if object == ARGUMENT_LIMIT + 1
+                object = ARGUMENT_LIMIT + count + 1
+            end
+            bit = get_object_bit(object)
+            if object < OBJECT_COUNT
+                object = object + 1
+            end
+        end
+        push!(made, bit)
+    end
+    return made
+end
+
+# Whether a value that a call gets can hold an object.
+function has_object_argument(facts::LocalFacts, step::Int)
+    for place in facts.call_starts[step]:get_call_end(facts, step)
+        if facts.call_values[place] != 0
+            return true
+        end
+    end
+    return false
 end
 
 # The objects of each value, with the summaries of the called methods, until no step adds more. A solution of smaller summaries is a start that
@@ -1386,20 +1448,15 @@ function is_end_unknown(solution::FactSolution, facts::LocalFacts, summaries::Ve
         return value != FACT_YES && value != FACT_DECLARED_YES
     elseif kind == STEP_FOR
         writes = compute_array_writes(solution, facts, summaries, step + 1, facts.targets[step])
-        return !solution.is_known || can_change_array(writes, solution.values[facts.sources[step]])
+        return !solution.is_known || can_change_array(solution, writes, solution.values[facts.sources[step]])
     end
     return false
 end
 
-# Whether a write of an array that can be some objects can change an array that can be other objects. All objects that the method made are one
-# object, so two of them can be one array. Two objects from outside of the method can be one array too: a caller can give one array for two
-# arguments, and an argument can be a part of another one. An array that the method made is never an object from outside.
-function can_change_array(writes::Int, array::Int)
-    outside = MADE_BIT - 1
-    if (writes & outside) != 0 && (array & outside) != 0
-        return true
-    end
-    return (writes & array & MADE_BIT) != 0
+# Whether a write of an array that can be some objects can change an array that can be other objects. Two objects from outside of the method can be
+# one array: a caller can give one array for two arguments, and an argument can be a part of another one. Each other object is no other one.
+function can_change_array(solution::FactSolution, writes::Int, array::Int)
+    return (writes & array) != 0 || (writes & solution.arguments) != 0 && (array & solution.arguments) != 0
 end
 
 # The objects that the steps from `first` to `last` can change with a write of an array.
@@ -1440,18 +1497,21 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         end
         keep_change_cause!(solution, step)
         if source != 0
-            is_changed = add_contents!(solution, objects, solution.values[source]) || is_changed
+            is_changed = add_changed_contents!(solution, objects, solution.values[source]) || is_changed
         end
         return is_changed
     elseif kind == STEP_NEW
-        return add_value_bits!(solution, target, MADE_BIT)
+        return add_value_bits!(solution, target, solution.made[step])
     elseif kind == STEP_HOLD
-        return add_contents!(solution, MADE_BIT, solution.values[source])
+        return add_contents!(solution, solution.values[target], solution.values[source])
     elseif kind == STEP_CATCH
-        # The steps do not follow a thrown value. A method can throw only what it reaches, so the exception is a new object or an object of an
-        # argument, and it can hold each one of them.
-        reached = solution.arguments | MADE_BIT
-        is_changed = add_contents!(solution, MADE_BIT, reached)
+        # The steps do not follow a thrown value. A method can throw only what it reaches, so the exception is each object of the method or a new
+        # one, which can hold each of them.
+        reached = solution.arguments
+        for made in solution.made
+            reached = reached | made
+        end
+        is_changed = add_contents!(solution, solution.made[step], reached)
         return add_value_bits!(solution, target, reached) || is_changed
     end
     result = solution.result | solution.values[source]
@@ -1507,8 +1567,8 @@ end
 
 # A call changes the objects of the caller that the summary names, and these can then hold each object that the arguments reach, and new objects.
 # The fields of the summary are fields of the caller when the call changes an object of an argument of the caller.
-# Its result is a new object, or one of the objects that the summary names. An effect outside of the program of the called method is one of the
-# caller, also when nothing more is known about the called method.
+# Its result is a new object, or one of the objects that the summary names. All new values of a call are one object, so it can hold itself. An effect
+# outside of the program of the called method is one of the caller, also when nothing more is known about the called method.
 function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summary::Summary)::Bool
     is_changed = apply_called_value!(solution, FACT_NO_OUTSIDE_EFFECT, step, summary.values[FACT_NO_OUTSIDE_EFFECT])
     is_changed = apply_called_value!(solution, FACT_SAME_RESULT, step, summary.values[FACT_SAME_RESULT]) || is_changed
@@ -1520,7 +1580,6 @@ function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         return is_changed
     end
     changed = compute_called_objects(solution, facts, step, summary.changed)
-    reached = compute_called_objects(solution, facts, step, 0 - 1) | MADE_BIT
     is_changed = add_changed!(solution, changed) || is_changed
     is_changed = add_array_changed!(solution, compute_called_objects(solution, facts, step, summary.array_changed)) || is_changed
     if (changed & solution.arguments) != 0
@@ -1533,10 +1592,15 @@ function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         is_changed = true
     end
     keep_change_cause!(solution, step)
-    is_changed = add_contents!(solution, changed, reached) || is_changed
-    is_changed = add_contents!(solution, MADE_BIT, compute_called_objects(solution, facts, step, summary.held)) || is_changed
-    result = MADE_BIT | compute_called_objects(solution, facts, step, summary.given)
+    made = solution.made[step]
+    held = compute_called_objects(solution, facts, step, summary.held)
+    if changed != 0
+        held = compute_called_objects(solution, facts, step, 0 - 1)
+        is_changed = add_changed_contents!(solution, changed, held | made) || is_changed
+    end
+    is_changed = add_contents!(solution, made, held | made) || is_changed
     if facts.targets[step] != 0
+        result = made | compute_called_objects(solution, facts, step, summary.given)
         is_changed = add_value_bits!(solution, facts.targets[step], result) || is_changed
     end
     return is_changed
@@ -1646,6 +1710,16 @@ function compute_reach(solution::FactSolution, objects::Int)
         reach = reach | compute_contents(solution, reach)
     end
     return reach
+end
+
+# A write puts some objects into other ones. Two objects from outside of the method can be one object, so a read of each of them can then give what
+# the write put into one of them. An argument that can hold no other object gets none.
+function add_changed_contents!(solution::FactSolution, objects::Int, bits::Int)
+    others = (objects | solution.arguments) - solution.arguments
+    if (objects & solution.holders) != 0
+        return add_contents!(solution, others | solution.holders, bits)
+    end
+    return add_contents!(solution, others, bits)
 end
 
 # Some objects can hold other objects now.
