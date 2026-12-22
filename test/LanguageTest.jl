@@ -1068,11 +1068,39 @@ end
             end
             return make_number_text(sum)
         end
+        struct Load
+            numbers::Vector{Int}
+            place::Int
+        end
+        # A queue gets 512 arrays of 1.5 KB. After 256 drops, one more array moves the others to the start of the block. After 256 more drops,
+        # only this array lives. The arrays that come then need 11 of the 16 pages, and the values of 256 drops 6 pages. The number of the dropped
+        # elements does not stand at the place of the address of a dropped array.
+        function drop_values(text::String)
+            large = Int[]
+            for index in 1:192
+                push!(large, index)
+            end
+            queue = Load[]
+            for index in 1:512
+                push!(queue, Load(copy(large), index))
+            end
+            for index in 1:512
+                if index == 257
+                    push!(queue, Load(copy(large), index))
+                end
+                popfirst!(queue)
+            end
+            others = Vector{Int}[]
+            for index in 1:450
+                push!(others, copy(large))
+            end
+            return make_number_text(length(others) + length(queue))
+        end
         """)
     # Only the call without an end has a short time, because a slow machine needs more than this time for the good calls.
     (endless,) = run_calls(program, ["run_without_end" => ""]; time_limit = 0.1, memory_limit = 2^20)
-    calls = ["use_memory" => "", "use_memory_once" => "", "use_short_values" => "", "keep_some_values" => ""]
-    (large, small, short, kept) = run_calls(program, calls; memory_limit = 2^20)
+    calls = ["use_memory" => "", "use_memory_once" => "", "use_short_values" => "", "keep_some_values" => "", "drop_values" => ""]
+    (large, small, short, kept, dropped) = run_calls(program, calls; memory_limit = 2^20)
     @test endless.outcome == Giulia.time_over && endless.used_slots == Set(["run_without_end(String)"])
     @test (large.outcome, large.text) == (Giulia.stopped, "the run used 1048576 bytes of memory")
     @test (small.outcome, small.text) == (Giulia.passed, "1000")
@@ -1080,6 +1108,8 @@ end
     @test (short.outcome, short.text) == (Giulia.passed, string(sum(1:200000)))
     # It ends only when the search moves the live boxes out of the pages that are nearly empty.
     @test (kept.outcome, kept.text) == (Giulia.passed, string(sum(100:100:200000)))
+    # The place of a dropped element, and a place that its element left, keep no value alive.
+    @test (dropped.outcome, dropped.text) == (Giulia.passed, "451")
     # The copy of an empty array is an array and a block of 16 bytes without an element, so the address of its elements is the end of
     # the block. Here the block ends the last of three pages, so this address is the end of the used pages. The next value finds no free
     # page, and the search moves the array out of the third page. It must move the block too.

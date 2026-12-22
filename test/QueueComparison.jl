@@ -114,13 +114,17 @@ function make_queue_series(random)
     return join(parts)
 end
 
+# With a setting for a search, an array never grows in its place. So one more setting has only the check of the memory at the end of each call.
+const QUEUE_SETTINGS = (MEMORY_SETTINGS..., ("only the check", ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing,
+                                                                "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => "1")))
+
 """
 Run `count` series for each type of an element in each of the settings. Each one must give the result of stock Julia.
 """
-function compare_queues(random, count; settings = MEMORY_SETTINGS)
+function compare_queues(random, count)
     calls = ["run_queue$place" => make_queue_series(random) for _ in 1:count for place in eachindex(QUEUE_ELEMENTS)]
     different = 0
-    for (name, values) in settings, difference in withenv(() -> find_differences(QUEUE_PROGRAM, calls; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE), values...)
+    for (name, values) in QUEUE_SETTINGS, difference in withenv(() -> find_differences(QUEUE_PROGRAM, calls; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE), values...)
         different += 1
         call, expected, result = difference
         println("With the setting `$name`, $call for $(QUEUE_ELEMENTS[parse(Int, call[1][10:end])][1]) gives $(result.outcome) $(repr(result.text)), and stock Julia $expected")

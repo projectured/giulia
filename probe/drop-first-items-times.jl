@@ -7,7 +7,7 @@ include(joinpath(@__DIR__, "..", "test", "Setup.jl"))
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText")
 foreach(name -> delete!(ENV, name), ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY"))
 
-const PAIRS = 100_000_000
+const PAIRS = 50_000_000
 # Each type of an item, its definition, a value of it that a number gives, and a number that a value of it gives.
 const ITEMS = [("Int", "", "number", "item"),
                ("Pair2", "struct Pair2\nname::String\nvalue::Int\nend", "Pair2(\"name\", number)", "item.value"),
@@ -45,7 +45,7 @@ find_time(call, count, pairs) = (find_least(text) = minimum(_ -> @elapsed(call(t
 const COMPILED, IN_JULIA = compile_program(TEXT_FUNCTIONS * PROGRAM), define_in_julia(PROGRAM; known = TEXT_MODULE)
 function call_giulia(name, text)
     (result,) = run_calls(COMPILED, [name => text]; time_limit = 100.0, memory_limit = 2^32)
-    result.outcome == Giulia.complete || error(result.text)
+    result.outcome == Giulia.passed || error(result.text)
     return result.text
 end
 call_julia(name, text) = Base.invokelatest(Base.invokelatest(getglobal, IN_JULIA, Symbol(name)), text)
