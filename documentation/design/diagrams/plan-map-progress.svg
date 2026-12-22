@@ -490,8 +490,8 @@
 <title>C3</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M488.4,-1395.2C488.4,-1395.2 408,-1395.2 408,-1395.2 402,-1395.2 396,-1389.2 396,-1383.2 396,-1383.2 396,-1364 396,-1364 396,-1358 402,-1352 408,-1352 408,-1352 488.4,-1352 488.4,-1352 494.4,-1352 500.4,-1358 500.4,-1364 500.4,-1364 500.4,-1383.2 500.4,-1383.2 500.4,-1389.2 494.4,-1395.2 488.4,-1395.2"/>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-1383.22" font-family="Helvetica,sans-Serif" font-size="10.00">3 · exceptions</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1370.47" font-family="Helvetica,sans-Serif" font-size="10.00">2 of 6 parts done</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1357.72" font-family="Helvetica,sans-Serif" font-size="10.00">(part 3 is built)</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1370.47" font-family="Helvetica,sans-Serif" font-size="10.00">3 of 6 parts done</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1357.72" font-family="Helvetica,sans-Serif" font-size="10.00">(part 4 is next)</text>
 </g>
 <!-- C2&#45;&gt;C3 -->
 <g id="edge36" class="edge">

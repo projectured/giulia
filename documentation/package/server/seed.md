@@ -44,13 +44,12 @@ and writes a seed, and a second clone starts with this seed and writes the new o
 
 When a change gives the files of the seed a new form, such as the names of the types after the entries of the table, the run process of the commit can
 not read the old seed. Then a clone starts from the seed of the build of Julia, in `build/seed/`, and its `write-seed` gives the new seed. One commit
-has the change and the new seed. A new form of the store needs a new seed in the same way: the old seed makes a store of the old form, and the new server
-refuses it.
+has the change and the new seed.
 
 ## The seed in git
 
-The seed in git has the code of 2,373 functions in 2,039,446 bytes: `code` has 1,865,339 bytes, `table` 42,725 with the names of the types, and `source`
-131,382. The numbers are those of the seed of 2026-12-22, and they change with each new seed.
+The seed in git has the code of 2,385 functions in 2,047,738 bytes: `code` has 1,873,275 bytes, `table` 43,069 with the names of the types, and `source`
+131,394. The numbers are those of the seed of 2026-12-22, and they change with each new seed.
 
 ## The seed of the tests
 
