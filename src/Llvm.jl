@@ -116,14 +116,17 @@ end
 const WHOLE_FUNCTION = typemax(Cuint)
 const LANGUAGE_C, ONLY_LINES, NEEDED_FLAG, DEBUG_VERSION, FRAMES_AT_EACH_PLACE = 1, 3, 1, 3, 2
 const EXPRESSION_WORD = "expressions"        # the attribute of a function whose calls have expressions, as `compiler/CodeText.gl` writes it
+const TRACED_WORD = "traced"                 # the attribute of a function whose code needs no table of its calls
 
 """
 Give each call its place among the calls of its function, before the optimizer copies the small functions and moves the calls. LLVM keeps the place as
 the line of the call. The scope of the line is the function, and the line of the scope is the number of its slot, or 0 for a function whose calls have no
 expressions. No two calls become one, because each call must keep its line. Return the function of the module that the others belong to, or `C_NULL`
-when the module has only data.
+when the module has only data or needs no table of its calls.
 """
 function number_calls!(context::Ptr{Cvoid}, llvm_module::Ptr{Cvoid})
+    main_function = current = @ccall libllvm.LLVMGetFirstFunction(llvm_module::Ptr{Cvoid})::Ptr{Cvoid}
+    (main_function == C_NULL || has_word(main_function, TRACED_WORD)) && return C_NULL
     builder = @ccall libllvm.LLVMCreateDIBuilder(llvm_module::Ptr{Cvoid})::Ptr{Cvoid}
     file = @ccall libllvm.LLVMDIBuilderCreateFile(builder::Ptr{Cvoid}, "f"::Cstring, 1::Csize_t, ""::Cstring, 0::Csize_t)::Ptr{Cvoid}
     @ccall libllvm.LLVMDIBuilderCreateCompileUnit(builder::Ptr{Cvoid}, LANGUAGE_C::Cint, file::Ptr{Cvoid}, ""::Cstring, 0::Csize_t, 1::Cint, ""::Cstring, 0::Csize_t, 0::Cuint,
@@ -134,7 +137,6 @@ function number_calls!(context::Ptr{Cvoid}, llvm_module::Ptr{Cvoid})
     @ccall libllvm.LLVMAddModuleFlag(llvm_module::Ptr{Cvoid}, NEEDED_FLAG::Cint, "Debug Info Version"::Cstring, 18::Csize_t,
                                      @ccall(libllvm.LLVMValueAsMetadata(version::Ptr{Cvoid})::Ptr{Cvoid})::Ptr{Cvoid})::Cvoid
     apart, frames = make_llvm_attribute(context, "nomerge", 0), make_llvm_attribute(context, "uwtable", FRAMES_AT_EACH_PLACE)
-    main_function = current = @ccall libllvm.LLVMGetFirstFunction(llvm_module::Ptr{Cvoid})::Ptr{Cvoid}
     while current != C_NULL
         if @ccall(libllvm.LLVMGetFirstBasicBlock(current::Ptr{Cvoid})::Ptr{Cvoid}) != C_NULL
             @ccall libllvm.LLVMAddAttributeAtIndex(current::Ptr{Cvoid}, WHOLE_FUNCTION::Cuint, frames::Ptr{Cvoid})::Cvoid
@@ -164,10 +166,13 @@ function make_llvm_attribute(context::Ptr{Cvoid}, name::String, value::Int)
     return @ccall libllvm.LLVMCreateEnumAttribute(context::Ptr{Cvoid}, kind::Cuint, value::Culonglong)::Ptr{Cvoid}
 end
 
+"Whether a function has a word among its attributes."
+has_word(llvm_function::Ptr{Cvoid}, word) =
+    @ccall(libllvm.LLVMGetStringAttributeAtIndex(llvm_function::Ptr{Cvoid}, WHOLE_FUNCTION::Cuint, word::Cstring, sizeof(word)::Cuint)::Ptr{Cvoid}) != C_NULL
+
 "The number of the slot of a function whose calls have expressions, or 0. Its name is `f` and the number."
 function find_expression_slot(llvm_function::Ptr{Cvoid})
-    attribute = @ccall libllvm.LLVMGetStringAttributeAtIndex(llvm_function::Ptr{Cvoid}, WHOLE_FUNCTION::Cuint, EXPRESSION_WORD::Cstring, sizeof(EXPRESSION_WORD)::Cuint)::Ptr{Cvoid}
-    attribute == C_NULL && return 0
+    has_word(llvm_function, EXPRESSION_WORD) || return 0
     size = Ref{Csize_t}(0)
     name = @ccall libllvm.LLVMGetValueName2(llvm_function::Ptr{Cvoid}, size::Ptr{Csize_t})::Ptr{UInt8}
     return parse(Int, chopprefix(unsafe_string(name, size[]), "f"))

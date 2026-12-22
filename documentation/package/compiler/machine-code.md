@@ -340,6 +340,7 @@ A call has the number of its place among the calls in the text for LLVM of its f
 the lines of a debugger, before LLVM copies a function into another, and LLVM keeps the chain of each instruction that it copies
 ([Llvm.gl](../../../server/Llvm.gl)). Two things keep the numbers right: the attribute `nomerge` of each call keeps LLVM from making one call from two, and the
 attribute `expressions` in the text says which functions have numbers. The callers, the helpers and the code of a made slot have the number 0.
+The code for a traced run has the attribute `traced` and an empty table, because the list in the report of a test comes from the normal run.
 
 A block can have code behind its function. LLVM keeps a helper such as `@throw` as a function of its own there, and also a copy of a small function that calls itself. The table has a row at the start of
 each of them. A call in such a copy has its own chain, and a call in a helper has an empty one.

@@ -15,6 +15,7 @@ const OBJECT_FILE = 1
 
 const WHOLE_FUNCTION = 4294967295            # the place of the attributes of a function or of a call itself, as a number of 32 bits
 const EXPRESSION_WORD = "expressions"        # the attribute of a function whose calls have expressions, as `CodeText.gl` of the compiler writes it
+const TRACED_WORD = "traced"                 # the attribute of a function whose code needs no table of its calls
 const LANGUAGE_C = 1                         # numbers of LLVM for the description of a function for a debugger: a language that LLVM knows
 const ONLY_LINES = 3                         # the object file gets the lines of the calls, and no names or types
 const NEEDED_FLAG = 1
@@ -157,8 +158,12 @@ end
 # Give each call its place among the calls of its function, before the optimizer copies the small functions and moves the calls. LLVM keeps the place as the
 # line of the call. The scope of the line is the function, and the line of the scope is the number of its slot, or 0 for a function whose calls have no
 # expressions. No two calls become one, because each call must keep its line. Return the function of the module that the others belong to, or 0
-# when the module has only data.
+# when the module has only data or needs no table of its calls.
 function number_calls!(context::Int, llvm_module::Int)
+    main_function = ccall((:LLVMGetFirstFunction, LLVM), Int, (Int,), llvm_module)
+    if main_function == 0 || has_word(main_function, TRACED_WORD)
+        return 0
+    end
     builder = ccall((:LLVMCreateDIBuilder, LLVM), Int, (Int,), llvm_module)
     file = ccall((:LLVMDIBuilderCreateFile, LLVM), Int, (Int, Ptr{UInt8}, Int, Ptr{UInt8}, Int), builder, "f", 1, "", 0)
     ccall((:LLVMDIBuilderCreateCompileUnit, LLVM), Int,
@@ -169,7 +174,6 @@ function number_calls!(context::Int, llvm_module::Int)
           ccall((:LLVMValueAsMetadata, LLVM), Int, (Int,), version))
     apart = make_llvm_attribute(context, "nomerge", 0)
     frames = make_llvm_attribute(context, "uwtable", FRAMES_AT_EACH_PLACE)
-    main_function = ccall((:LLVMGetFirstFunction, LLVM), Int, (Int,), llvm_module)
     current = main_function
     while current != 0
         if ccall((:LLVMGetFirstBasicBlock, LLVM), Int, (Int,), current) != 0
@@ -198,10 +202,14 @@ function make_llvm_attribute(context::Int, name::String, value::Int)
     return ccall((:LLVMCreateEnumAttribute, LLVM), Int, (Int, UInt32, Int), context, kind, value)
 end
 
+# Whether a function has a word among its attributes.
+function has_word(llvm_function::Int, word::String)
+    return ccall((:LLVMGetStringAttributeAtIndex, LLVM), Int, (Int, UInt32, Ptr{UInt8}, UInt32), llvm_function, UInt32(WHOLE_FUNCTION), word, UInt32(ncodeunits(word))) != 0
+end
+
 # The number of the slot of a function whose calls have expressions, or 0. Its name is `f` and the number.
 function find_expression_slot(llvm_function::Int)
-    if ccall((:LLVMGetStringAttributeAtIndex, LLVM), Int, (Int, UInt32, Ptr{UInt8}, UInt32), llvm_function, UInt32(WHOLE_FUNCTION), EXPRESSION_WORD,
-             UInt32(ncodeunits(EXPRESSION_WORD))) == 0
+    if !has_word(llvm_function, EXPRESSION_WORD)
         return 0
     end
     size = [0]

@@ -14,6 +14,9 @@ const COPY_LIMIT = 20
 const FUNCTION_ATTRIBUTES = " #0 \"expressions\" "
 const COPY_ATTRIBUTES = " alwaysinline #0 \"expressions\" "
 
+# The attributes of the traced code of a function. The word `traced` says that the code needs no table of its calls, because only a normal run makes a list.
+const TRACED_ATTRIBUTES = " #0 \"traced\" "
+
 # The answer about a small function, or "". A method of default values, a slot with keywords and the definition of a method with keywords are
 # never copied, so that a new default value or a new keyword reaches no caller.
 function compute_copy(program::Program, slot::Int)
@@ -154,7 +157,7 @@ function compute_traced_code(program::Program, slot::Int)
     answer.code = write_function_code(checker, true)
     answer.called_slots = checker.called_slots
     writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
-    add_function!(writer, answer, 1, "define ", FUNCTION_ATTRIBUTES)
+    add_function!(writer, answer, 1, "define ", TRACED_ATTRIBUTES)
     return write_code(program, writer.slots, finish_traced_module!(writer))
 end
 

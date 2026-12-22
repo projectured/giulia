@@ -23,8 +23,8 @@ function read_call_table(block)
 end
 
 "The table of the code of a function, with the slots of its numbers."
-function read_function_table(program, slot)
-    code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+function read_function_table(program, slot; kind = Compiler.ASK_CODE)
+    code = Compiler.read_code(program, get_answer(program, kind, slot))
     block = make_stored_block(Compiler.fill_slot_numbers(code.text, collect(1:length(code.slots))))
     return (; read_call_table(block)..., slots = program.names.texts[code.slots])
 end
@@ -93,6 +93,9 @@ const CHAIN_PROGRAM = """
     @test show_chains("default outer(Int)") ⊇ ["check: throw(Oops(x)) < default outer: ", "default outer: "]
     @test "wide: " in show_chains("wide(Int)")
     @test "check: throw(Oops(x)) < wide: check(x)" in show_chains("wide(Int; y::Int)")
+    # Only a normal run makes a list, so the code for a traced run has an empty table.
+    traced = read_function_table(program, "check_twice(Int)"; kind = Compiler.ASK_TRACED_CODE)
+    @test traced.size > 0 && isempty(traced.frames) && isempty(traced.calls)
 end
 
 @testset "each call of the example of the language has an expression and a frame" begin
