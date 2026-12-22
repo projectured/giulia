@@ -2762,3 +2762,23 @@ gives to others goes through the system, so an end before each system call shows
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
 | How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
 | How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |
+
+## 149. A small merge says what it leaves out
+
+**Built** in step 3 of [the plan of the small merge](../../plan/pending/a-merge-brings-single-definitions.md) ([MergeReport.gl](../../server/MergeReport.gl),
+[program.md](../package/compiler/program.md#a-merge-of-single-definitions)). **The owner** approved the fields and the options with the plan on 2026-12-22. The answer
+of `giulia merge … --only` names what a merged definition uses and the target does not have, and brings it only with `--with-used`.
+
+- **Why the answer names it and does not bring it:** in the probe, one function used 393 others through its calls. An agent that wants one function must see this
+  number before the program gets them.
+- **How:** the source knows which method each call selects, so the answer names methods and not only functions. This holds for the version of the source. For another
+  version of the definition, only the names in its text are known, and the answer names the function.
+- **The tests** are found from the merged definitions to their callers. The other direction reads all tests of the source and all that they call, also when nobody
+  calls the merged definition.
+- **`--known` looks at the versions and not at the history:** it brings a definition when the source has a version that the start of the merge does not have. A `collect`
+  makes the history shorter, so a choice by the history is another one after it.
+- **The field `source_tests`** is not `tests`, because `tests` has the results in the answer of each merge.
+- **Rejected:** `--replace` with `--known`. It would delete each change of the target in a definition that both have, without a name in the command.
+- **Cost:** the time grows with the number of open edits of the source, and with the number of callers of the merged definitions.
+  [The plan](../../plan/pending/a-merge-brings-single-definitions.md#11-what-step-3-built) has the times.
+- **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, whose model gives the same fields.

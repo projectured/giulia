@@ -25,7 +25,7 @@ digraph plan_map_progress {
   V [label="Copy of a live program\n2 of 6 done", group=V];
   I [label="New version of\na store\n0 of 3 done", group=I];
   O [label="Copy between two stores\n1 of 6 done", group=O];
-  Q [label="Small merge\n2 of 6 done", group=Q];
+  Q [label="Small merge\n3 of 6 done", group=Q];
   U [label="Common program\nof a team\n0 of 6 done", group=U];
   Z [label="Test results between\ntwo stores\n2 of 5 done", group=Z];
   F [label="Facts of a method\n3 of 12 done", group=F];
@@ -50,6 +50,7 @@ digraph plan_map_progress {
   O1 [label="1 · probe", group=O];
   Q1 [label="1 · probe", group=Q];
   Q2 [label="2 · origin of each\ndefinition", group=Q];
+  Q3 [label="3 · what is\nmissing, a library", group=Q];
   Z1 [label="1 · probe", group=Z];
   Z2 [label="2 · a test\nruns again", group=Z];
   V1 [label="1 · probe", group=V];
@@ -96,7 +97,6 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  Q3 [label="3 · what is\nmissing, a library\n(in work)", group=Q];
   C4 [label="4 · scoped values,\ndictionaries\n(part 1 in work)", group=C];
   T7 [label="7 · comparison\nwith agents\n(100 runs at 20:00)", group=T];
   F5 [label="5 · same result\neach time\n(in work)", group=F];
@@ -113,6 +113,7 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  Q4 [label="4 · git\n(can start now)", group=Q];
   S1 [label="1 · probe\n(can start now)", group=S];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
   J3 [label="3 · keywords,\ninvoke\n(can start now)", group=J];
@@ -182,7 +183,6 @@ digraph plan_map_progress {
   O4 [label="4 · copy", group=O];
   O5 [label="5 · what stays,\nand ssh", group=O];
   O6 [label="6 · proof", group=O];
-  Q4 [label="4 · git", group=Q];
   Q5 [label="5 · proof", group=Q];
   Q6 [label="6 · another store", group=Q];
   U2 [label="2 · git branch\nthat follows", group=U];

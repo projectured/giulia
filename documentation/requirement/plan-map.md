@@ -5,7 +5,7 @@
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
 state of 2026-12-22, 16:35. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 48 are done and on `main`, and 101 are open. The port of the editor is a
+The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 49 are done and on `main`, and 100 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 9 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -25,6 +25,7 @@ Nobody works on these steps, and they wait for no other step:
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
 | calls with keywords that select their method when the program runs, and `invoke` | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 3 |
 | two kinds of numbers in one operation, such as `1.5 + 1`, and a number that converts at a place with a type | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 4 |
+| the file `origins` in git, so that a clone knows from where each definition came | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -148,7 +149,6 @@ those of `main`.
 | `output-of-a-test` | Print 1 | Done: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |
 | `result-key` | Results 3 | Done: the key of a test result holds no processor, and a rule covers the C functions that take or give a float. |
 | `two-kinds-of-tables` | New version 1 | In work: the tables that never change, and the tables that the system computes again. The plan says how the step is built, in three parts. |
-| `small-merge-answer` | Small merge 3 | Started: the answer names what is missing, and the options `--with-used`, `--replace` and `--known`. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
 | `night-run` | Short tests 6 | Built: GitHub runs the random comparisons and the faults each night. Its proof, a planted fault that the run must find, is open. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `stopped-request`, `answer-before-store` | no step | Built: two faults that stop a request, after which the store refuses each later edit. The converter of the editor found them. |
