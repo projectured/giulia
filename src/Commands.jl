@@ -41,6 +41,8 @@ const USAGE = """
       giulia bind <branch> --from <program> <thing> <thing>
                                                 let each use of the first thing mean the second one
       giulia test <branch>                      give the result of each test
+      giulia test <branch> --again [<test>...]  run the tests of the branch, or only the named ones, also when there is a
+                                                result; "changed" names each test with another outcome than before
       giulia explain <branch> <test>            say why a test does not pass: the first call that gives another
                                                 result than in the last program where the test passed
       giulia explain <branch> <method> --facts  give the facts of a method: whether it only reads its arguments, and
@@ -116,6 +118,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language takes --safety"))
     command == "explain" && "--facts" in parameters &&
         throw(RequestException("only the server in the language takes --facts"))
+    command == "test" && "--again" in parameters &&
+        throw(RequestException("only the server in the language takes --again"))
     if command == "branch" && length(parameters) == 2
         return answer_branch!(server, parameters...)
     elseif command == "delete-branch" && length(parameters) == 1

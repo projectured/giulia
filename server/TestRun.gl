@@ -79,11 +79,34 @@ struct TestResult
     fault::RunFault
 end
 
-# The result of each test of a program that can run, the tests that can not run with the definition that has the error, and what the run needed.
+# What a request asks of the tests. `has_lists` gives the names of the compiled functions and of the tests that ran, and not only their number. `level` is the
+# safety level, or `PROCESS_LEVEL` for that of the process. With `is_again`, a test runs also when it has a kept result. `tests` has the slots of the tests
+# that the request names, or no slot for all tests of the program.
+struct TestRequest
+    has_lists::Bool
+    level::Int
+    is_again::Bool
+    tests::Vector{Int}
+end
+
+function make_test_request(has_lists::Bool, level::Int)
+    return TestRequest(has_lists, level, false, Int[])
+end
+
+# A test whose new run gave another outcome than its kept result, although the code that ran is the same.
+struct TestChange
+    test::Int
+    before::Int
+    now::Int
+end
+
+# The result of each test of a request that can run, the tests that can not run with the definition that has the error, the tests with another outcome than
+# before, and what the run needed.
 struct TestReport
     results::Vector{TestResult}
     blocked::Vector{Int}
     error_slots::Vector{Int}
+    changes::Vector{TestChange}
     compiled::Vector{Int}
     ran::Vector{Int}
 end
@@ -103,35 +126,46 @@ function list_tests(program::Program)
     return tests
 end
 
-# Give the result of each test of a program. Compile and run only what no kept result answers.
-function run_program_tests(bound::BoundProgram)
+# Give the result of each test of a request. Compile and run only what no kept result answers, or each test when the request runs them again.
+function run_program_tests(bound::BoundProgram, request::TestRequest)
     program = bound.program
     obstacles = find_obstacles(bound, list_faults(bound))
-    report = TestReport(TestResult[], Int[], Int[], Int[], Int[])
-    for test in list_tests(program)
+    report = TestReport(TestResult[], Int[], Int[], TestChange[], Int[], Int[])
+    tests = request.tests
+    if length(tests) == 0
+        tests = list_tests(program)
+    end
+    kept_outcomes = make_number_map()            # the outcome of each kept result, plus 1
+    for test in tests
         error_slot = find_value(obstacles.error_slots, test)
         if error_slot != 0
             push!(report.blocked, test)
             push!(report.error_slots, error_slot)
         else
             result = find_kept_result(program, test)
-            if result.outcome < 0
+            if result.outcome < 0 || request.is_again
                 push!(report.ran, test)
+                set_value!(kept_outcomes, test, result.outcome + 1)
             else
                 push!(report.results, result)
             end
         end
     end
     if length(report.ran) > 0
-        for result in run_and_keep_tests!(program, report.ran, report.compiled)
+        for result in run_and_keep_tests!(program, report.ran, report.compiled, request.is_again)
             push!(report.results, result)
+            before = find_value(kept_outcomes, result.test) - 1
+            if before >= 0 && before != result.outcome
+                push!(report.changes, TestChange(result.test, before, result.outcome))
+            end
         end
     end
     return report
 end
 
-# Run some tests and keep their results. `compiled` gets the slots whose code the run made.
-function run_and_keep_tests!(program::Program, tests::Vector{Int}, compiled::Vector{Int})
+# Run some tests and keep their results. `compiled` gets the slots whose code the run made. With `is_again`, a test can have a kept result, and the new result
+# takes its place.
+function run_and_keep_tests!(program::Program, tests::Vector{Int}, compiled::Vector{Int}, is_again::Bool)
     reached = find_reached_slots(program, tests)
     use = use_code!(program, reached, [TEST_SIGNATURE])
     if use.fault != ""
@@ -141,7 +175,7 @@ function run_and_keep_tests!(program::Program, tests::Vector{Int}, compiled::Vec
         push!(compiled, slot)
     end
     results = run_tests(program, use, reached, tests)
-    keep_results!(program, results)
+    keep_results!(program, results, is_again)
     return results
 end
 
@@ -289,43 +323,77 @@ function find_kept_result(program::Program, test::Int)
     if key == 0
         return none
     end
-    statement = prepare_query!(store, QUERY_RUNS, "SELECT number, slots FROM runs WHERE test = ?")
-    bind_number!(statement, 1, key)
-    runs = Int[]
-    lists = Vector{Int}[]
-    while next_row!(statement)
-        push!(runs, read_number_column(statement, 1))
-        push!(lists, read_numbers_column(statement, 2))
-    end
-    for index in 1:length(runs)
-        used = Int[]
-        selections = Int[]
-        codes = [store.machine]
-        for number in lists[index]
-            name = load_name!(program, number)
-            if is_selected_name(program.names, name)
-                push!(selections, name)
-            else
-                push!(used, name)
-            end
-            push!(codes, find_name_key!(program, name))
-        end
+    for run in find_runs(store, key)
         statement = prepare_query!(store, QUERY_RESULT, "SELECT outcome FROM results WHERE run = ? AND codes = ?")
-        bind_number!(statement, 1, runs[index])
-        bind_numbers!(statement, 2, codes)
+        bind_number!(statement, 1, run.number)
+        bind_numbers!(statement, 2, find_run_codes!(program, run))
         if next_row!(statement)
             outcome = read_number_column(statement, 1)
             end_rows!(statement)
+            used = Int[]
+            selections = Int[]
+            for number in run.names
+                name = load_name!(program, number)
+                if is_selected_name(program.names, name)
+                    push!(selections, name)
+                else
+                    push!(used, name)
+                end
+            end
             return TestResult(test, outcome, 0, false, used, selections, make_no_fault())
         end
     end
     return none
 end
 
-function keep_results!(program::Program, results::Vector{TestResult})
+# A set of names that ran for a test, with the number of its row. The names are numbers of the store.
+struct TestedRun
+    number::Int
+    names::Vector{Int}
+end
+
+# The runs of the tests with the code `key`.
+function find_runs(store::Store, key::Int)
+    statement = prepare_query!(store, QUERY_RUNS, "SELECT number, slots FROM runs WHERE test = ?")
+    bind_number!(statement, 1, key)
+    runs = TestedRun[]
+    while next_row!(statement)
+        push!(runs, TestedRun(read_number_column(statement, 1), read_numbers_column(statement, 2)))
+    end
+    return runs
+end
+
+# The codes under which a result of a run holds in a program: the machine, and the key of each name.
+function find_run_codes!(program::Program, run::TestedRun)
+    codes = [program.store.store.machine]
+    for number in run.names
+        push!(codes, find_name_key!(program, load_name!(program, number)))
+    end
+    return codes
+end
+
+# Delete each kept result of a test that holds in a program. A test that gives two outcomes can have more than one, each with other names that ran.
+function delete_kept_results!(program::Program, test::Int)
+    store = program.store.store
+    key = find_question_answer!(program, ASK_CODE, test)
+    if key != 0
+        for run in find_runs(store, key)
+            statement = prepare_query!(store, QUERY_DELETE_RESULT, "DELETE FROM results WHERE run = ? AND codes = ?")
+            bind_number!(statement, 1, run.number)
+            bind_numbers!(statement, 2, find_run_codes!(program, run))
+            run_statement!(statement)
+        end
+    end
+end
+
+# Keep the results that only the code decides. With `is_again`, the old result of each test goes away, also when the new one is not kept.
+function keep_results!(program::Program, results::Vector{TestResult}, is_again::Bool)
     store = program.store.store
     start_writing!(store)
     for result in results
+        if is_again
+            delete_kept_results!(program, result.test)
+        end
         if is_kept(program, result)
             numbers = Int[]
             for slot in result.used
@@ -375,20 +443,56 @@ end
 
 # The result of each test of a branch, at a safety level. The answer is good when each test passed.
 function answer_tests(store::Store, holder::Holder, branch::String, level::Int)
-    answer = find_test_answer(open_held_program(holder, store, get_branch_program(store, branch)), true, level)
+    answer = find_test_answer(open_held_program(holder, store, get_branch_program(store, branch)), make_test_request(true, level))
     return make_answer(answer.is_good, answer.value)
 end
 
-# The results of the tests as an object, and whether each test passed.
+# Run the tests of a branch that some references name, or all its tests without a reference, also those with a kept result. The answer is good when each of
+# them passed, and none has another outcome than before.
+function answer_tests_again(store::Store, holder::Holder, branch::String, references::Vector{String}, level::Int)
+    bound = open_held_program(holder, store, get_branch_program(store, branch))
+    tests = Int[]
+    for reference in references
+        test = find_meant_test(store, bound, branch, reference)
+        if !has_number(tests, test)
+            push!(tests, test)
+        end
+    end
+    answer = find_test_answer(bound, TestRequest(true, level, true, tests))
+    return make_answer(answer.is_good, answer.value)
+end
+
+# The test that a reference of a request means, such as `test_wrap` or `test_wrap()`. A request that names no test, or more than one, ends here.
+function find_meant_test(store::Store, bound::BoundProgram, branch::String, reference::String)
+    names = bound.program.names
+    meant = reference
+    if find_byte(reference, 40) == 0
+        meant = combine_texts([reference, "()"])
+    end
+    tests = Int[]
+    for index in find_things(bound, meant)
+        slot = get_number!(names, get_thing_slot(bound, index))
+        if is_test_slot(bound.program, slot)
+            push!(tests, slot)
+        end
+    end
+    if length(tests) == 0
+        refuse_request(store, combine_texts(["the branch ", branch, " has no test ", reference]))
+    elseif length(tests) > 1
+        refuse_request(store, combine_texts(["the branch ", branch, " has more than one test ", reference]))
+    end
+    return tests[1]
+end
+
+# The results of the tests as an object, and whether the answer is good: each test passed, and none has another outcome than its kept result.
 struct TestAnswer
     is_good::Bool
     value::JsonWriter
 end
 
-# The results of the tests of a program at a safety level, which is `PROCESS_LEVEL` for that of the process. A copy of this request runs them, so a fault in
-# the run ends only the copy, and the answer says why. The program is in the store already. `has_lists` gives the names of the compiled functions and of the
-# tests that ran, and not only their number.
-function find_test_answer(bound::BoundProgram, has_lists::Bool, level::Int)
+# The results of the tests that a request asks for. A copy of this process runs them, so a fault in the run ends only the copy, and the answer says why. The
+# program is in the store already.
+function find_test_answer(bound::BoundProgram, request::TestRequest)
     output = make_memory_file()
     fault = make_memory_file()
     process = copy_process()
@@ -397,16 +501,16 @@ function find_test_answer(bound::BoundProgram, has_lists::Bool, level::Int)
         store = bound.program.store.store
         connect_again!(store)
         start_reading!(store)
-        use_safety_level!(bound, level)
-        report = run_program_tests(bound)
+        use_safety_level!(bound, request.level)
+        report = run_program_tests(bound, request)
         bytes = UInt8[]
-        if length(report.blocked) == 0 && count_passed(report) == length(report.results)
+        if length(report.blocked) == 0 && count_passed(report) == length(report.results) && length(report.changes) == 0
             append_byte!(bytes, 1)
         else
             append_byte!(bytes, 0)
         end
         writer = make_json_writer()
-        write_test_report!(writer, bound, report, has_lists)
+        write_test_report!(writer, bound, request, report)
         append_bytes!(bytes, writer.bytes)
         write_bytes(output, bytes)
         end_process(0)
@@ -444,7 +548,7 @@ function count_passed(report::TestReport)
     return count
 end
 
-function write_test_report!(writer::JsonWriter, bound::BoundProgram, report::TestReport, has_lists::Bool)
+function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::TestRequest, report::TestReport)
     open_object!(writer)
     problems = TestResult[]
     names = String[]
@@ -455,6 +559,9 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, report::Tes
         end
     end
     write_number_field!(writer, "passed", count_passed(report))
+    if request.is_again
+        write_test_changes!(writer, bound, report.changes)
+    end
     write_key!(writer, "problems")
     open_list!(writer)
     for index in compute_text_order(names)
@@ -486,7 +593,7 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, report::Tes
         close_object!(writer)
     end
     close_list!(writer)
-    if has_lists
+    if request.has_lists
         write_texts_field!(writer, "compiled", show_sorted_names(bound, report.compiled))
         write_texts_field!(writer, "ran", show_sorted_names(bound, report.ran))
     else
@@ -494,4 +601,23 @@ function write_test_report!(writer::JsonWriter, bound::BoundProgram, report::Tes
         write_number_field!(writer, "ran_count", length(report.ran))
     end
     close_object!(writer)
+end
+
+# The tests whose new run gave another outcome than their kept result. The code that ran is the same, so each one is a fault, and not a change of the program.
+function write_test_changes!(writer::JsonWriter, bound::BoundProgram, changes::Vector{TestChange})
+    names = String[]
+    for change in changes
+        push!(names, show_name(bound, change.test))
+    end
+    write_key!(writer, "changed")
+    open_list!(writer)
+    for index in compute_text_order(names)
+        start_value!(writer)
+        open_object!(writer)
+        write_text_field!(writer, "test", names[index])
+        write_text_field!(writer, "before", get_outcome_name(changes[index].before))
+        write_text_field!(writer, "now", get_outcome_name(changes[index].now))
+        close_object!(writer)
+    end
+    close_list!(writer)
 end
