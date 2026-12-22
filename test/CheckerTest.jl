@@ -628,6 +628,13 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               [(3, keeps(word) * "this call keeps it only by a promise: promise(Shape) declares `$word`") for word in ("reads_only", "no_outside_effect")]
         @test find_check_errors(shapes * replace(kept("describe(shape)", "reads_only"), " keeps" => " declares(reads_only)\n keeps"))["f(Box, Shape)"] ==
               [(2, keeps("reads_only") * "this `declares` is only a promise")]
+        opposite = replace(kept("describe(shape)", "same_result, no_outside_effect"), " keeps" => " declares(outside_effect)\n keeps")
+        @test find_check_errors(shapes * opposite)["f(Box, Shape)"] ==
+              [(2, keeps(word) * "this `declares` says the opposite") for word in ("no_outside_effect", "same_result")]
+        # A broken condition is the fault of the caller, so the method with the condition keeps the word, and its caller does not.
+        condition = "function part(count::Int)\n requires(count > 0)\n keeps(throws_nothing)\n return count\nend\nfunction f(count::Int)\n keeps(throws_nothing)\n return part(count)\nend"
+        @test find_check_errors(condition) ==
+              Dict("f(Int)" => [(3, "`f(Int)` keeps `throws_nothing`, and this call can throw an exception: part(Int) can throw before its body, as for a broken `requires`")])
         # The way out: a test of the type shows the method.
         @test find_check_errors(shapes * kept("shape isa Box && describe(shape) == 1", "no_outside_effect, reads_only, ends, exact_types")) == Dict()
         # A measure is a promise too, of a loop and of a cycle of calls.

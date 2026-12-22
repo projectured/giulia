@@ -51,7 +51,7 @@ const PROJECT = dirname(@__DIR__)
 
 """
 The machine code of each function that another text of the function `name` changes. Or `nothing` when the compiler does not accept the text, when
-the function gives another type, or when the code stays the same.
+the function gives another type, when the code stays the same, or when LLVM makes a table of addresses for the code, which no block can hold.
 """
 function compile_fault(name, text)
     reading = Compiler.read_definitions(text, COMPILER_PROGRAM.names)
@@ -62,7 +62,12 @@ function compile_fault(name, text)
     set_function_text!(COMPILER_PROGRAM, name, text)
     answer, blocks = read_answer(), Pair{Int,Vector{UInt8}}[]
     if isempty(answer.error_nodes) && answer.obstacle == 0 && answer.result_type == result_type
-        update_parts!((index, llvm_text) -> push!(blocks, index => make_block(llvm_text)))
+        try
+            update_parts!((index, llvm_text) -> push!(blocks, index => make_block(llvm_text)))
+        catch exception
+            exception isa Giulia.CodeBlockException || rethrow()
+            empty!(blocks)
+        end
     end
     set_function_text!(COMPILER_PROGRAM, name, get_part_text(name))
     update_parts!((_, _) -> nothing)
