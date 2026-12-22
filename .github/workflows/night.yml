@@ -54,6 +54,8 @@ jobs:
       issues: write
     strategy:
       fail-fast: false
+      # The account has 20 runners, and a land at night needs up to 5 of them.
+      max-parallel: 12
       matrix:
         kind: ${{ fromJSON(needs.plan.outputs.kinds) }}
     env:
