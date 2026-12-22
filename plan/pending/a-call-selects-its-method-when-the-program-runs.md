@@ -1102,10 +1102,16 @@ same, so the cost of an edit decides,** and the description wins: a new closure 
 
 - **The numbers of the new kinds of nodes** are 41 for a closure, 42 for the call of a value and 43 for the type of a value.
 - **The variables of a closure** follow Julia: a name that the function around it assigns or has as an argument is that variable. Each other name that the closure assigns is its own.
-- **A block needs a `return` to give a value,** as a method does. The value after `->` needs none. When a call of a value uses the result of a function without one, the run stops with a
-  message that says so. In Julia, this result is the value of the last statement, so a silent `nothing` would be a wrong result.
-  A call that selects its method has this fault on `main`, found on 2026-12-22: with `visit(sizes, shape::Box)`, whose only statement is `push!(sizes, shape.size)`, and
-  `visit(sizes, shape::Label)`, which returns 3, the test `visit(sizes, shape) === nothing` is `true` for a `Box`. In stock Julia it is `false`.
+- **A block needs a `return` to give a value,** as a method does. The value after `->` needs none. **The owner, 2026-12-22:** "ok, I agree, keep the Giulia way". So the last
+  statement of a method or of a block does not become its value, as it does in Julia. Two results follow, which the assistant recommended and the owner agreed to:
+  - **A call by name:** the checker refuses the use of the result when a method that can fit gives no value. This is found before the run. The branch `open-types-proof` corrects it:
+    on `main`, with `visit(sizes, shape::Box)`, whose only statement is `push!(sizes, shape.size)`, and `visit(sizes, shape::Label)`, which returns 3, the test
+    `visit(sizes, shape) === nothing` is `true` for a `Box`. In stock Julia it is `false`.
+  - **A call of a value:** the compiler does not know the methods behind it, so the run stops with a message when the caller uses the result of a function without one. So `select width(Any)`
+    must tell `called width(Any)` that the method gave no value.
+- **Why the owner's rule is good for the compiler:** a method that runs only for its effect has no result. With the rule of Julia, `if n > 0 push!(a, n) else pop!(a) end` at the end of a
+  method gives an array or a number, and the checker refuses such a result. The cost is the `return` in a Julia program. The converter of the editor writes it: 379 of the 8,135 methods of
+  the editor that are written as `function ... end` end each path with a `return` or an error.
 - **Refused, with a message:** keywords, default values, `...` and a tuple of names as arguments of a closure; two methods of one local function; a use of a local function before its
   definition; a second assignment to its name; `requires`, `provides` and `declares` in a closure.
 - **In the store,** nothing changes. A closure is a part of the content of its method.
