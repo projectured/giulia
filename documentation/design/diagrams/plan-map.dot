@@ -16,9 +16,8 @@ digraph plan_map {
   S5 [label="Stage 5 · the copy\nof a live program\n2 of 6 steps\n(step 3 is done on a branch)"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];
-  F [label="Facts of a method\n5 of 12 steps\n(in work)"];
+  F [label="Facts of a method\n3 of 12 steps\n(in work)"];
   G [label="Measures\n4 of 7 steps\n(in work)"];
-  Y [label="Short tests\n4 of 6 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(in work)"];
   S8 [label="Stage 8 · the common\nprogram of a team\n0 of 6 steps\n(in work)"];
 
@@ -75,5 +74,4 @@ digraph plan_map {
   B -> R [label="step 3"];
   B -> N [label="step 2"];
   F -> G [style=invis];
-  G -> Y [style=invis];
 }

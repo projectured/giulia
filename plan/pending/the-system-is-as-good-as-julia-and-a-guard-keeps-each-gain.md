@@ -622,7 +622,7 @@ The table has 226 rows, and each cell of section 5 has its rows.
   median, and each start must end in two or three rounds.
 - **The work on Giulia** runs `test/runtests.jl --processes 8` and `server/build.jl` into an empty folder as processes of their own. A command
   that fails is a fault that the run names. The limit of 60 s of all test files is decision 2 of the plan of the short tests
-  ([the-tests-stay-short-and-github-does-the-heavy-work.md](the-tests-stay-short-and-github-does-the-heavy-work.md)), with the word of the
+  ([the-tests-stay-short-and-github-does-the-heavy-work.md](../done/the-tests-stay-short-and-github-does-the-heavy-work.md)), with the word of the
   owner of 2026-12-20, and its P3 makes it the limit of this row.
 - **`exact` leaves out the groups of times only,** `idle-server`, `clone` and `work`, so the exact run keeps its time. The group `work` runs the
   test files, so its job needs 24 GB.
