@@ -222,6 +222,13 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         for closure in ("() -> 1", "(x, y) -> 1", "(x,) -> 1"), sign in ('!', '-', '+', '~')
             @test is_rejected(in_function("return $sign $closure"), 2, "write a closure after an operator in parentheses")
         end
+        # Julia reads a text right after a name as the call of a macro, and `abstract type` as the start of a definition.
+        for value in ("a", "a.b")
+            @test is_rejected(in_function("if $value\"c\" == 1\n return 1\nend\nreturn 2"), 2, "this is not in the language")
+        end
+        for word in ("abstract", "primitive")
+            @test is_rejected(in_function("if b || $word type == 1\n return 1\nend\nreturn 2"), 2, "a value is missing before `$word type`")
+        end
         # The block of a closure has the rules of the body of a method.
         @test is_rejected(in_function("return function (x)\n x + 1\nend"), 3, "nothing uses this value")
         @test is_rejected(in_function("f(a) do x\n x > 0 && return 1\nend\nreturn 1"), 2, "a path through the closure ends without `return`")
