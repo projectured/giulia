@@ -33,6 +33,7 @@ digraph plan_map_progress {
   R [label="Restrictions\n0 of 4 done", group=R];
   S [label="Same answers in\neach store\n0 of 3 done", group=S];
   G [label="Measures\n4 of 7 done", group=G];
+  Y [label="Tests of a land\nrun on GitHub\n0 of 5 done", group=Y];
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
@@ -111,6 +112,7 @@ digraph plan_map_progress {
   B3 [label="3 · closures\n1 of 5 parts done\n(2 to 4 on a branch)", group=B];
   C3 [label="3 · exceptions\n3 of 6 parts done\n(part 4 on a branch)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
+  Y1 [label="1 · workflow\n(in work)", group=Y];
 
   B4 [label="4 · type\nparameters\n(part 1 on a branch)", group=B];
   A2 [label="2 · values\n5 of 7 parts done\n(6.1 on a branch)", group=A];
@@ -201,10 +203,14 @@ digraph plan_map_progress {
   S3 [label="3 · guard", group=S];
   G6 [label="6 · guard of\neach day", group=G];
   G7 [label="7 · rounds to\nthe target", group=G];
+  Y2 [label="2 · command", group=Y];
+  Y3 [label="3 · proof\non GitHub", group=Y];
+  Y4 [label="4 · rules", group=Y];
+  Y5 [label="5 · three days\nof use", group=Y];
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> J -> E -> W -> PR -> P -> M -> X -> K -> N -> T -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> S -> G; }
+    B -> C -> A -> D -> J -> E -> W -> PR -> P -> M -> X -> K -> N -> T -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> S -> G -> Y; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -233,4 +239,5 @@ digraph plan_map_progress {
   R -> R1 [style=invis]; R1 -> R2 -> R3 -> R4;
   S -> S1 [style=invis]; S1 -> S2 -> S3;
   G -> G1 [style=invis]; G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7;
+  Y -> Y1 [style=invis]; Y1 -> Y2 -> Y3 -> Y4 -> Y5;
 }
