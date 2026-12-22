@@ -792,6 +792,8 @@ What the last step showed:
   instructions, which is 11 % of the budget of all test files. The test now stops each fault after 8 s and uses the faults 7 to 12, which have no such loop. `WorkersTest.jl` tests the stop of an endless loop.
 - **The tests made room for the new ones.** All test files together used 101.2 % of their budget. `run-faults.jl` now checks its command before it loads the compiler, so a wrong command costs 2 G instructions in place of 19 G. And the random
   rounds of `PrinterTest.jl` and `ReaderComparisonTest.jl` are smaller, because the comparisons `printer` and `reader` do the same with more rounds.
+- **The exact measures of the land.** 29 rows are worse than on `main`, and the owner accepted each group. The compiler itself: up to 9.9 %, because it has 96 functions more. The small run process, `giulia` and each executable: 5 to 7 %, because the
+  run process has the code for a tuple in a place of an open type. The seed: 5.1 %. All other rows: up to 3.0 %. The same source, that of `2bb1785`, costs the compiler 0.3 % more.
 
 ### Part 7: the proof of the step
 
