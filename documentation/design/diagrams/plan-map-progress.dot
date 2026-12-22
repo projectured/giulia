@@ -24,6 +24,7 @@ digraph plan_map_progress {
   V [label="Copy of a live program\n0 of 6 done", group=V];
   O [label="Copy between two stores\n1 of 6 done", group=O];
   Q [label="Small merge\n0 of 6 done", group=Q];
+  U [label="Common program\nof a team\n0 of 6 done", group=U];
   F [label="Facts of a method\n3 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
   R [label="Restrictions\n0 of 4 done", group=R];
@@ -92,6 +93,7 @@ digraph plan_map_progress {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P1 [label="1 · converter\n(can start now)", group=P];
   Q1 [label="1 · probe\n(can start now)", group=Q];
+  U1 [label="1 · probe\n(can start now)", group=U];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
@@ -163,6 +165,11 @@ digraph plan_map_progress {
   Q4 [label="4 · git", group=Q];
   Q5 [label="5 · proof", group=Q];
   Q6 [label="6 · another store", group=Q];
+  U2 [label="2 · git branch\nthat follows", group=U];
+  U3 [label="3 · what the tests\nmust show", group=U];
+  U4 [label="4 · shared\nbranches", group=U];
+  U5 [label="5 · request\nfor a move", group=U];
+  U6 [label="6 · proof", group=U];
   F5 [label="5 · same result\neach time", group=F];
   F6 [label="6 · faults", group=F];
   F7 [label="7 · allocation", group=F];
@@ -183,12 +190,11 @@ digraph plan_map_progress {
   // a stage of the roadmap without a plan
   node [style="rounded,filled,dashed", fillcolor="#ffffff", color="#777777"];
   S3 [label="Stage 3 · plain parts\nof the run process", group=S];
-  S8 [label="Stage 8 · common\nprogram of a team", group=S];
   S10 [label="Stage 10 · results go\nwith a version", group=S];
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> E -> W -> P -> M -> X -> K -> H -> N -> T -> L -> V -> O -> Q -> F -> FF -> R -> G -> Y -> S; }
+    B -> C -> A -> D -> E -> W -> P -> M -> X -> K -> H -> N -> T -> L -> V -> O -> Q -> U -> F -> FF -> R -> G -> Y -> S; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -208,10 +214,11 @@ digraph plan_map_progress {
   V -> V1 [style=invis]; V1 -> V2 -> V3 -> V4 -> V5 -> V6;
   O -> O1 [style=invis]; O1 -> O2 -> O3 -> O4 -> O5 -> O6;
   Q -> Q1 [style=invis]; Q1 -> Q2 -> Q3 -> Q4 -> Q5 -> Q6;
+  U -> U1 [style=invis]; U1 -> U2 -> U3 -> U4 -> U5 -> U6;
   F -> F1 [style=invis]; F1 -> F2 -> F3 -> F4 -> F5 -> F6 -> F7 -> F8;
   FF -> F9 [style=invis]; F9 -> F10 -> F11 -> F12;
   R -> R1 [style=invis]; R1 -> R2 -> R3 -> R4;
   G -> G1 [style=invis]; G1 -> G2 -> G3 -> G4 -> G5 -> G6 -> G7;
   Y -> Y1 [style=invis]; Y1 -> Y2 -> Y3 -> Y4 -> Y5 -> Y6;
-  S -> S3 -> S8 -> S10 [style=invis];
+  S -> S3 -> S10 [style=invis];
 }

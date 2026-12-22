@@ -5,7 +5,7 @@
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
 state of 2026-12-22, 11:45. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 20 open plans in [plan/pending/](../../plan/pending/) have 126 steps: 35 are done and on `main`, and 91 are open. The port of the editor is a
+The 21 open plans in [plan/pending/](../../plan/pending/) have 132 steps: 35 are done and on `main`, and 97 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -17,11 +17,12 @@ picture does not show which other plan.
 
 ## What can start now
 
-Nobody works on these two steps, and they wait for no other step:
+Nobody works on these three steps, and they wait for no other step:
 
 | Step | Plan |
 | --- | --- |
 | the probe of the small merge: the origin of each definition, and what a definition needs from its program | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 1 |
+| the probe of the common program: git after a crash, tests with two outcomes, and the time that ten members wait | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md), step 1 |
 | the converter, which puts the Julia program of the editor into a store | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
@@ -96,12 +97,13 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 ## Two stores
 
-![The copy between two stores, the small merge, and stages 8 and 10 of the roadmap](../design/diagrams/plan-map-two-stores.svg)
+![The copy between two stores, the small merge, the common program of a team, and stage 10 of the roadmap](../design/diagrams/plan-map-two-stores.svg)
 
 | Name | Plan |
 | --- | --- |
 | Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md) |
+| Team | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md) |
 
 ## Facts, measures and tests
 
