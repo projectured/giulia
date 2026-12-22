@@ -22,7 +22,6 @@ digraph plan_map {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  S10 [label="Stage 10 · the test results\ngo with a version\n2 of 5 steps\n(step 3 can start now)"];
   P [label="The port of the editor\n0 of 6 steps\n(part 2 of step 1 can start now)"];
   I [label="New version of a store\n0 of 3 steps\n(step 1 can start now)"];
   N [label="Same answers in each store\n0 of 3 steps\n(step 1 can start now)"];
@@ -39,6 +38,7 @@ digraph plan_map {
   R [label="Restrictions of a function\n0 of 4 steps"];
   S6 [label="Stage 6 · the editor\nfrom within"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n1 of 6 steps"];
+  S10 [label="Stage 10 · the test results\ngo with a version\n3 of 5 steps"];
 
   // a step -> a step that needs it
   B -> C;
