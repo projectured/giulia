@@ -175,8 +175,8 @@ the exceptions of [the program gets its memory back](the-program-gets-its-memory
 
 **Fact 4: the same result each time.** The result and the changes depend only on the values of the arguments. A C function without the pure
 declaration of [decision 9](../../documentation/design/architecture-decisions.md#9-a-library-is-a-definition), and `objectid` of a value that can change,
-make it `no`. *Declaration:* yes, for a call that selects its method when the program runs. *Level 2:* in a test, a second call with copies of the
-arguments gives an equal result and equal changes. *Proof:* no path reaches a source of another result. *Use:* a call that the
+make it `no`. *Declaration:* yes, for a call that selects its method when the program runs. *Level 2:* the run ends at the first step of the call that can give another
+result (the owner, 2026-12-22, [section 19](#19-step-5-the-design-in-the-work)). *Proof:* no path reaches a source of another result. *Use:* a call that the
 compiler evaluates, which gets a plan of its own. The store does not use this fact for a kept result: the record of the run decides that, as today. The fact is `unknown`
 behind each call that selects its method, and it is a `no` for a test that reads a file, but the results of both can be kept
 ([decision 62](../../documentation/design/architecture-decisions.md#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
@@ -246,7 +246,7 @@ plan comes last.
   *Done when* a condition that calls a method with a `while` or a cycle without a measure gets an error, and level 2 ends a run whose measure does not
   get smaller.
 - [ ] **Step 5: fact 4, the same result each time.** Value: a call that the compiler evaluates. Cost: small, after facts 2 and 5.
-  *Done when* `explain` shows the fact, the rule for a kept result did not change, and the second call of level 2 finds a declared method that differs.
+  *Done when* `explain` shows the fact, the rule for a kept result did not change, and level 2 ends the call of a declared method that reaches another result.
 - [ ] **Step 6: fact 3, faults.** Value: grows with stage 4. Cost: each fault site.
   *Done when* each kind of fault has a test, and level 2 names the declaration of a method that gave a fault that it declared away.
 - [ ] **Step 7: fact 6, allocation and references.** Value: fact 11 needs it. Cost: small, from the summary of step 4.
@@ -1426,7 +1426,7 @@ Without a measure, a `while` is unknown. A `for` over a range with a `break` end
 ## 19. Step 5: the design in the work
 
 Fact 4 says that the result of a method, and what it changes in its arguments, depend only on the values of the arguments. The design below is **a proposal** of
-the assistant, inside section 8. One point changes the text of section 8 and waits for the owner: the check at level 2 in part 3. Step 5 has four parts.
+the assistant, inside section 8. The check at level 2 in part 3 is a decision of the owner. Step 5 has four parts.
 
 ```julia
 function get_label(shape::Shape)                     # fact 4: unknown by the compiler, because the call selects its method when the program runs
@@ -1457,21 +1457,21 @@ end
   that the compiler does not need the word.
 - **A test declares nothing about fact 4 without a statement.** Each run of a test starts with the same memory, so `objectid` gives a test the same numbers.
 
-**Part 3: the check at level 2, which waits for the owner.**
+**Part 3: the check at level 2.**
 
-- **The problem:** section 8 checks the declaration with a second call: in a test, level 2 calls the method again with copies of the arguments, and compares
-  both results and both changes. This check has three faults:
+- **Rejected: a second call.** In a test, level 2 calls the method again with copies of the arguments, and compares both results and both changes. This check
+  has three faults:
   - It misses a source that gives the same value two times in one run, such as the C function `getppid`, or a clock with seconds.
   - Declared methods that call each other double the time at each level: 10 of them in one chain make 1,024 calls of the last one.
   - It needs a copy and a comparison of each value with all that it holds, which the language does not have.
-- **The proposal: the word `active_declaration` of the machine, as for fact 5.** While a method that declares `same_result` runs, each step that makes the fact
+- **The owner, 2026-12-22: a stop at the first use.** The word `active_declaration` of the machine holds the declaration, as for fact 5. While a method that declares `same_result` runs, each step that makes the fact
   a no ends the run: a C function without the pure declaration, and `objectid` of a value that can change. The reason names the declaration and the step. So the
   check finds each source at its first use, and not only a value that differed.
 - **One word is enough for both facts.** A method that declares `no_outside_effect` keeps the word of an active `same_result`, because this one is stronger. A
   method that declares `same_result` always writes its own. `objectid` reads the number of the fact in the word.
 - **The cost** is that of fact 5, 1.02 times for a call of a declared method, and one load for an `objectid` of a value that can change. The levels 1 and 0 have
   no code for it.
-- **What the proposal gives up:** the run also ends when a method uses a source and its result does not depend on it. The compiler gives such a method a no in the
+- **What this check gives up:** the run also ends when a method uses a source and its result does not depend on it. The compiler gives such a method a no in the
   same way, so the check and the compiler have one rule.
 
 **Part 4: the proof of step 5.** The comparison `questions` compares the fact and its declaration; `conditions` has a method that declares `same_result` and
