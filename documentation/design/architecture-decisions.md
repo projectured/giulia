@@ -299,6 +299,11 @@ The type of a closure is the slot of its method and its number in the text there
 
 - **The check of the method checks each closure in place,** with the types that the variables have there. `ASK_CLOSURE` gives the slot of the code of one closure
   and its variables, so the code of a closure reads only its own part of the tree and this answer.
+- **A variable that can get another value after the closure was made** lies in a box, a value of the type `Shared{Int}` that can change. The function
+  and its closures hold the box. The compiler finds these variables in the text alone, so the check of a body starts with them, and a function without
+  such a variable has no box. The function makes the box of a variable at the start of the block that the variable belongs to: the function, a pass of
+  a loop, or a block of a `try`.
+- **The facts of a method** count the change of a box only for the closure that changes it. The method that made the box changed no object of its caller.
 - **Why:** a new body of a closure compiles one function, the code of this closure. The code of a function that takes closures is the same
   for all closures.
 - **Rejected:** a type that holds the text of the closure. The function that takes it was then compiled again

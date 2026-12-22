@@ -76,7 +76,7 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   this block is then a changed call.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
 - **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(closure 1 of make_adder(Int), 4)`. Its first argument is the closure, and a
-  place in it names a variable, such as `closure value.limit`. Its part of the report has no expression yet: `null`. A value whose type is that of a closure
+  place in it names a variable, such as `closure value.limit`. The place `closure value.count.value` is the value of a variable that the closure and its method share. Its part of the report has no expression yet: `null`. A value whose type is that of a closure
   or of a function prints only this type.
 - **The types that the server sends** are those that the code that ran reaches, with each type that they hold. A value can only have a type
   whose number this code writes.

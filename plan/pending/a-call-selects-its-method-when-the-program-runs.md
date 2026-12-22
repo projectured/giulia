@@ -1589,7 +1589,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   printer with the same tree, and the comparison of the readers has closures.
 - [x] **Part 2: closures and functions as values.** Done on 2026-12-22, see [what part 2 decided](#what-part-2-decided). `Function`, the check in place, `ASK_CLOSURES`, the slots, the descriptions, a direct call, a call of a value of an open type, and
   `value::Type`. *Done when* each rule above without shared variables has a test that compares with stock Julia, also for the faults.
-- [ ] **Part 3: shared variables and local functions.** *Done when* closures that change one variable, closures from a loop, and a local function that calls itself give the result of stock Julia.
+- [x] **Part 3: shared variables and local functions.** Done on 2026-12-22, see [what part 3 decided](#what-part-3-decided). *Done when* closures that change one variable, closures from a loop, and a local function that calls itself give the result of stock Julia.
 - [ ] **Part 4: the servers.** The record of a test, the facts, the report of a fault, an instance with its update, a request, and an executable. *Done when* both servers give the same answers, and an
   update with a moved closure is refused.
 - [ ] **Part 5: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
@@ -1685,6 +1685,29 @@ a report, and an executable work.
 
 **Left for part 4:** the comparison of the closures of two programs in an update, a closure in the text of a request, and the text of an expression in a closure in a report. A report also
 writes a call with a `do` block of many lines in one line, which is hard to read.
+
+### What part 3 decided
+
+These points are decisions of the assistant. They complete the design above.
+
+- **The box.** The type `Shared{Int}` is a struct that can change, with one field, `value`. The run process, the search for free memory and the report of a fault read it as each
+  other struct, so none of them has a rule for it.
+- **The text of a method alone says which variables are shared,** as the design asks. The check of a body starts without them. When its pass finds the first shared variables, it starts
+  again with them. So a method without such a variable has no second pass.
+- **The place of the box.** The method makes it at the start of the function, of the pass of a loop, or of the block of a `try` that the variable belongs to. The box starts with
+  zeros, because a search for free memory can read it before the variable has its first value.
+- **In a method with a `try`, each shared variable has its box in memory that LLVM does not keep in a register,** because a call can throw after it changed the variable.
+- **The closure that is a local function** gets its own value as its first argument. So a call of itself needs no box, as the design says.
+- **The facts.** An assignment to a shared variable changes the box, and no object of an argument. The summary of a closure names it as the changed field `Shared{Int}.value`, and the
+  summary of a method leaves it out: only a closure can change a box that existed before the call. In the first form, `count = count + length(values)` in a closure made "changes
+  `values`" out of a method that only reads, because the closure holds both.
+- **A loop variable** can have a wider type than the elements when the loop also assigns it. The code converts the element now.
+- **A limit that the rule for a value has:** `() -> (count = count + 1)` gives no value, because a value comes only with `return`. Julia gives the number.
+
+**The checks.** [ClosureTest.jl](../../test/ClosureTest.jl) compares 15 functions with shared variables and local functions with stock Julia, with and without copies of small functions:
+each kind of value, closures of a loop, of a `try` and of a closure, calls after the end of the method, and searches for free memory between them.
+[QuestionTest.jl](../../test/QuestionTest.jl) has the facts, [CheckerTest.jl](../../test/CheckerTest.jl) the messages, and [NewServerTest.jl](../../test/NewServerTest.jl) the
+answers of both servers. This comparison found that the server in Julia told the run process that a box is an array.
 
 ### The type of a value
 

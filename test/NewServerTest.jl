@@ -1452,6 +1452,32 @@ end
             function apply(cell::Cell, value::Int)
                 return cell.compute(value)::Int
             end
+            function count_large(numbers::Vector{Int})
+                count = 0
+                each(numbers) do number::Int
+                    if number > 4
+                        count = count + 1
+                    end
+                end
+                return count
+            end
+            function find_depth(value::Int)
+                calls = 0
+                function walk(rest::Int)::Int
+                    calls = calls + 1
+                    if rest < 1
+                        return calls
+                    end
+                    return walk(rest - 2)
+                end
+                return walk(value)
+            end
+            function test_large()
+                return count_large([1, 5, 9]) == 2
+            end
+            function test_depth()
+                return find_depth(5) == 4
+            end
             function test_sum()
                 return sum_all([1, 2, 3], 1) == 10
             end
@@ -1475,12 +1501,14 @@ end
             answers = String[]
             ask(arguments...; input = "") = push!(answers, send(arguments...; input))
             ask("set", "main"; input = program)
-            foreach(slot -> ask("show", "main", slot), ("double", "sum_all"))
+            foreach(slot -> ask("show", "main", slot), ("double", "sum_all", "find_depth"))
             ask("uses", "main", "double")
             # The number of the values is wrong, the result has another type, and there is no result.
             foreach(test -> ask("explain", "main", test), ("test_count", "test_type", "test_nothing"))
             for (edit, tests) in (("number > limit" => "number > 2") => ("test_sum",), ("value + limit" => "value - limit") => ("test_adder", "test_cell"),
                                   ("2 * value" => "3 * value") => ("test_sum", "test_cell"),
+                                  # A closure changes a variable that its method reads, and a local function calls itself.
+                                  ("count + 1" => "count + 2") => ("test_large",), ("rest - 2" => "rest - 1") => ("test_depth",),
                                   # A method can not run when it can reach `double`: by the call in its closure, or because it has `double` as a value, also in a closure.
                                   ("2 * value" => "2 * other") => (),
                                   # The closure that was the first one of its method is the second one now.
@@ -1501,6 +1529,9 @@ end
         @test has_answer(""""reason": "the value has the type String, and its place needs a value of the type Int64\"""")
         @test has_answer(""""reason": "the called function gives no value, and the place of its call needs one\"""")
         @test has_answer(""""first_difference": {"call": "closure 1 of make_adder(Int)(closure 1 of make_adder(Int), 4)", "place": "result", "before": "7", "now": "1", "callers": [{"call": "test_adder()", "expression": "make_adder(3)(4)"}]}""")
+        # The value of a shared variable in its box, and the call of a local function that calls itself.
+        @test has_answer(""""call": "closure 1 of count_large(Vector{Int})(closure 1 of count_large(Vector{Int}), 5)", "place": "closure value.count.value", "before": "1", "now": "2\"""")
+        @test has_answer(""""call": "closure 1 of find_depth(Int)(closure 1 of find_depth(Int), 5)", "place": "result", "before": "4", "now": "6\"""")
         @test has_answer(""""blocked": [{"test": "test_cell()", "error_in": "double(Int)"}, {"test": "test_nothing()", "error_in": "double(Int)"}, {"test": "test_sum()", "error_in": "double(Int)"}]""")
     end
 

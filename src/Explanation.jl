@@ -155,10 +155,14 @@ find_type_definition(program::Program, type::String) = get(() -> get(DEFINED_TYP
 "Whether a type is that of a closure or of a function with a name."
 is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) || startswith(type, Compiler.NAMED_FUNCTION_TYPE_START)
 
-"The fields of a struct, or the variables that a closure uses, with their types. Each other type has none."
+"Whether a type is that of the box of a variable that closures share, such as `Shared{Int}`."
+is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
+
+"The fields of a struct, the variables that a closure uses, or the value in a box, with their types. Each other type has none."
 function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
     definition isa StructDefinition && return definition.fields
+    is_shared_type(type) && return [TypedName("value", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
     startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
     return @lock COMPILER_LOCK begin
         (; program) = use_questions!(checked)
@@ -185,6 +189,7 @@ end
 "The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
 function get_type_kind(program::Program, type::String)
     is_function_type(type) && return KIND_FUNCTION
+    is_shared_type(type) && return KIND_MUTABLE_STRUCT
     definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN

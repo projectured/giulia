@@ -141,7 +141,7 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 | a function as a value | `width`, where no variable has this name |
 | a call of a value | `action(x)` where `action` is a variable, `cell.compute(x)`, `make(1)(2)` |
 | the type of a value | `value::Type` |
-| a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement; the text has it, and the checker refuses it today |
+| a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
 
 - **The value.** The value after `->` is the value of the closure. A block gives a value only with `return`, as a method does.
 - **What stands after `->`.** An assignment, an `if`, a loop, a `try` and a call of a function without a value, such as `push!(values, x)`,
@@ -150,10 +150,14 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
   closure. A closure reads only variables that have a value on each path to it.
 - **The result type** is the type of all values that the closure gives, and `Any` when no exact type joins them. As in Julia, a closure can not write it:
   `function (x)::Int` is an error. `return value::Type` gives one value a type.
-- **A closure copies its variables** when it is made. The checker refuses a closure that uses a variable which can get another value later:
-  behind the closure, in it, or in the next pass of a loop around both. Step 3 of
-  [the plan](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#18-the-design-of-step-3) gives these variables and the
-  local functions in its part 3.
+- **A closure and the function around it share a variable** that can get another value after the closure is made: behind the closure, in it, or in
+  the next pass of a loop around both. Each of them sees the new value, as in Julia. A closure copies each other variable when it is made.
+- **A variable that belongs to a pass of a loop** is a new one in each pass, and so is the variable of the loop. The closures of one pass share it.
+- **A shared variable keeps the type of all its values**, also behind a test with `isa`, because each call can change it. Copy it into another
+  variable and test this one: `found = box`, then `if found !== nothing`. A shared variable has a value on each path to the closure. Julia also takes
+  a closure whose variable gets its first value later.
+- **A local function** is a closure with a name. It has one method, and its uses stand after it. When it calls itself, it needs a written result
+  type, as each method does: `function walk(part::Part)::Int`.
 - **An argument** is `name`, `name::Type` or `::Type`. It is no keyword, and it has no default value. Without a type it is `Any`.
 - **One closure has one printed form.** It is `x -> value` when the block is one short statement without a comment. A longer block is `do` when
   the closure is the first value of a call, and else it is `function (x)` … `end`. A local function is
@@ -326,8 +330,8 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``` `length` takes no keyword``` | a keyword in a call of a function of the language |
 | ``the call gives the keyword b two times`` | the same keyword two times in one call |
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
-| ``a local function is not in the language yet; …`` | `name(x) = value` inside a function |
-| ``the variable count can get another value after the closure is made, and this is not in the language yet; …`` | a closure that assigns a variable from outside, or a variable that gets a value behind the closure |
+| ``g calls itself and has no written result type`` | a local function that uses its own name, such as `g(n) = g(n - 1)` |
+| ``…; a closure can change it at each call, so copy it into another variable, …`` | a use of a shared variable of an open type, also behind a test with `isa` |
 | ``a closure in a request is not in the language yet; …`` | a closure in a request of an instance |
 | ``length is a function of the language, which is no value; …`` | a function of the language in the place of a value |
 | ``a call needs a function, size gives Int`` | a call of a value that is never a function |
@@ -357,12 +361,12 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state, no variables that a closure changes, no type parameters of the program, no tasks and no `Dict`.
+The language has no macros, no global state, no type parameters of the program, no tasks and no `Dict`.
 Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
-| a variable that a closure changes, local functions, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
 | tuples, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
