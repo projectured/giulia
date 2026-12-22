@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 11:44. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 11:53. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 21 open plans in [plan/pending/](../../plan/pending/) have 132 steps: 39 are done and on `main`, and 93 are open. The port of the editor is a
+The 21 open plans in [plan/pending/](../../plan/pending/) have 132 steps: 41 are done and on `main`, and 91 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -134,8 +134,7 @@ those of `main`.
 | `github-probe` | Short tests 4 | On `main`: GitHub runs all test files after each push. The first five green runs in a row are open. Step 5, the two counts of each comparison, is next. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The design of the comparison in a large program waits for the owner. |
 | `addresses` | Window 2 | Started: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. |
-| `changed-struct` | Update 1 | The probe is in work: the time and the memory of the conversion of old values, and 50 real changes of structs. |
-| `live-copy` | Live copy 1 | The probe is in work: a copy that lives for hours, its files and connections, and a window in a copy. |
+| `live-copy` | Live copy 2 | Started: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. |
 
 ## How to change the map
 
