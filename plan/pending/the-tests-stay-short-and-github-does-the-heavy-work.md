@@ -339,6 +339,8 @@ of the owner.
   - **A change to P8:** a push of only documents runs only their check when the commit before it is green, and all tests otherwise. With the
     first form, a push of a document after a red push gave a green commit and a green badge, and the fault stayed in the code.
   - The summary of the run is the output of the test command, so it names each test that did not pass.
+  - The first green run of `tests.yml` on the branch (9845b8b): 41 files, 28,664 checks, 230.8 s for all test files, and 5 min 53 s from the push to the
+    result.
   *Done when* measures 4 and 5 hold.
 - [ ] **Step 5: the two counts of each comparison.** The table of the kinds gets the count of the short comparison and the count of a night.
   `run-comparisons.jl` gets the run without a count and `--night`, and `run-faults.jl` gets the form of a report.
