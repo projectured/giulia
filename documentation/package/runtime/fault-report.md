@@ -80,6 +80,8 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(closure 1 of make_adder(Int), 4)`. Its first argument is the closure, and a
   place in it names a variable, such as `closure value.limit`. Its part of the report has no expression yet: `null`. A value whose type is that of a closure
   or of a function prints only this type.
+- **A function that calls a value can call each value whose code ran.** The text of `cell.compute(2)` names no slot. So the server takes the functions with such a call from
+  their local facts, and gives traced code to them and to the code of each value that the run called. The callers, the writes and the last calls are then complete.
 - **The types that the server sends** are those that the code that ran reaches, with each type that they hold. A value can only have a type
   whose number this code writes.
 
