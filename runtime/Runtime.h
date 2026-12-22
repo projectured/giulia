@@ -245,6 +245,7 @@ void keep_region(void);
 void search_kept_region(Program *program);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
+size_t get_written_memory(void);
 void give_back_free_memory(void);
 int64_t get_fixed_count(void);
 const Fault *get_fault(void);

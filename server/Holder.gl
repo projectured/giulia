@@ -221,7 +221,7 @@ end
 
 # Search for free memory when the requests took much since the last search, no request comes for some time, and no copy of the holder runs.
 function search_when_idle!(holder::Holder)
-    while get_used_memory() >= holder.searched_memory + SEARCH_ROOM && !wait_for_reading(holder.socket, SEARCH_PAUSE)
+    while get_written_memory() >= holder.searched_memory + SEARCH_ROOM && !wait_for_reading(holder.socket, SEARCH_PAUSE)
         if has_own_memory!(holder, 0)
             search_memory!(holder)
         end
@@ -235,7 +235,7 @@ function search_memory!(holder::Holder)
     end
     GC.gc()
     ccall((:give_back_free_memory, RUNTIME), Cvoid, ())
-    holder.searched_memory = get_used_memory()
+    holder.searched_memory = get_written_memory()
 end
 
 # Whether each process that shares the memory of the holder ends within some milliseconds. A search moves no value out of a shared page, so it frees little
@@ -255,9 +255,9 @@ function has_own_memory!(holder::Holder, milliseconds::Int)
     return length(running) == 0
 end
 
-# The bytes of the pages that hold values, also of those that no value uses any more.
-function get_used_memory()
-    return ccall((:get_used_memory, RUNTIME), Int, ())
+# The bytes of the pages that this process wrote and that the system did not get back. After a search that the machine starts by itself, some hold no value.
+function get_written_memory()
+    return ccall((:get_written_memory, RUNTIME), Int, ())
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------ a read in the holder
@@ -374,7 +374,7 @@ function start_request_copy!(holder::Holder, message::HolderMessage, compiler::I
         answer = make_held_answer(holder, connection, compiler)
         if holder.written != 0 && make_next_holder!(holder, connection)
             # Without this search, the memory would grow with each edit of an agent that makes no pause.
-            if get_used_memory() >= holder.searched_memory + SEARCH_LIMIT && has_own_memory!(holder, END_PAUSE)
+            if get_written_memory() >= holder.searched_memory + SEARCH_LIMIT && has_own_memory!(holder, END_PAUSE)
                 search_memory!(holder)
             end
             return

@@ -19,11 +19,13 @@ end
 
 """
 Call a function with a function that sends a command to a new server, the process of the server and the folder of its store. `holders` and `pause` are
-the settings `GIULIA_HOLDERS` and `GIULIA_HOLDER_PAUSE` of the server, and `nothing` leaves a setting out.
+the settings `GIULIA_HOLDERS` and `GIULIA_HOLDER_PAUSE` of the server, and `nothing` leaves a setting out. With `searches_seldom`, the server searches for
+free memory as the one of an agent, and not after each 100 values.
 """
-function with_holders(action; holders = nothing, pause = nothing, seed = 0)
+function with_holders(action; holders = nothing, pause = nothing, seed = 0, searches_seldom = false)
+    memory_settings = searches_seldom ? [name => nothing for name in ("GIULIA_SEARCH_EACH", "GIULIA_MOVE_ALL", "GIULIA_CHECK_MEMORY")] : []
     mktempdir() do folder
-        server = withenv(() -> start_new_server(folder; seed), "GIULIA_HOLDERS" => holders, "GIULIA_HOLDER_PAUSE" => pause)
+        server = withenv(() -> start_new_server(folder; seed), "GIULIA_HOLDERS" => holders, "GIULIA_HOLDER_PAUSE" => pause, memory_settings...)
         try
             action((arguments...; input = "") -> send_command(folder, arguments...; input), server, folder)
         finally
@@ -191,17 +193,15 @@ end
     end
 
     @testset "1,000 reads take no more memory of a holder than its next search" begin
-        with_holders() do send, server, folder
-            send("set", "main"; input = EXAMPLE), send("show", "main")
+        with_holders(; searches_seldom = true) do send, server, folder
+            # The reads take about 290 MB. After 256 MB the machine searches by itself, and it keeps the free pages for the run. The holder must give them back.
+            send("set", "main"; input = EXAMPLE * join("function work_$index(x::Int)\n    return x + $index\nend\n" for index in 1:1300)), send("show", "main")
             @test wait_until(() -> has_one_holder(server))
             holder = only(list_holders(server))
             answers = Set{String}()
-            for index in 1:1000
-                request = isodd(index) ? ("list", "main") : ("show", "main", "wrap")
-                push!(answers, String(read(start_request(folder, request...))))
-            end
-            @test length(answers) == 2 && list_holders(server) == [holder]
-            @test wait_until(() -> read_own_memory(holder) < 100)
+            foreach(_ -> push!(answers, String(read(start_request(folder, "list", "main", "position")))), 1:1000)
+            @test length(answers) == 1 && list_holders(server) == [holder]
+            @test wait_until(() -> read_own_memory(holder) < 120)
         end
     end
 
