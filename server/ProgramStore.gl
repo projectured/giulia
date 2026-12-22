@@ -189,6 +189,7 @@ end
 # last looked. A new request gives it this number, and compares it with the records of the store. A holder keeps its program while other requests write.
 function take_new_text_numbers!(program::Program)
     link = program.store
+    old_last_text = link.last_text
     numbers = make_number_map()
     count = 0
     statement = prepare_query!(link.store, QUERY_NEW_TEXTS, "SELECT number, text FROM texts WHERE number > ? ORDER BY number")
@@ -206,6 +207,14 @@ function take_new_text_numbers!(program::Program)
     end
     if count > 0
         renumber_answers!(program, numbers)
+    end
+    if link.last_text != old_last_text
+        # A name that the store did not have can be there now.
+        for index in 1:length(link.name_numbers)
+            if link.name_numbers[index] < 0
+                link.name_numbers[index] = 0
+            end
+        end
     end
 end
 

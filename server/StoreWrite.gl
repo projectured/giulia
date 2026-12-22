@@ -492,12 +492,6 @@ function keep_written_parts!(bound::BoundProgram, number::Int)
     end
     link.written_states = Int[]
     take_new_text_numbers!(program)
-    # A name that the store did not have can be there now.
-    for index in 1:length(link.name_numbers)
-        if link.name_numbers[index] < 0
-            link.name_numbers[index] = 0
-        end
-    end
 end
 
 # Write an edited program, which was made from the programs `origins`, with its check. Return its number.

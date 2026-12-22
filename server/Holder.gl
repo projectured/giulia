@@ -1,14 +1,16 @@
-# A holder keeps the newest program of a branch in memory. The server gives it each request of the branch through a pair of sockets, and the holder makes a
-# copy of itself for each one, whose parent is the server. So a request starts from the program in memory, and a fault in a request ends only its copy.
-# A copy of an edit that wrote the new program of the branch makes a copy of itself as the next holder, before it answers.
+# A holder keeps the newest program of a branch in memory. The server gives it each request of the branch through a pair of sockets. The holder answers a read
+# itself, so what the read brings into the memory stays for the next one. For each other request it makes a copy of itself, whose parent is the server. So an
+# edit that is refused changes nothing in the holder. A copy of an edit that wrote the new program of the branch makes a copy of itself as the next holder,
+# before it answers.
 
 # ------------------------------------------------------------------------------------------------------------------------------ messages
 
 # A message through a pair starts with five numbers: its kind, and the numbers of its kind. Some kinds have a branch after them, or files.
-const MESSAGE_REQUEST = 1                    # to a holder: the numbers of the connection, of the file of the fault and of the watch in the server; with the connection and the file
+const MESSAGE_REQUEST = 1                    # to a holder: the numbers of the connection, of the file of the fault and of the watch in the server, and 1 for a read that the holder answers itself; with the connection and the file
 const MESSAGE_END = 2                        # to a holder: end after the requests before this message
 const MESSAGE_READY = 3                      # from a holder: its program, or 0 when the branch has none, and its process
-const MESSAGE_STARTED = 4                    # from a holder: the three numbers of a request, and the process of its copy
+const MESSAGE_STARTED = 4                    # from a holder: the three numbers of a request, and the process of its copy, or 0 when the holder answers it itself
+const MESSAGE_ANSWERED = 10                  # from a holder: the three numbers of a read whose answer went out
 const MESSAGE_TAKEOVER = 5                   # from a copy: the program of the next holder and its process, with the branch, and with the end of its pair for the server
 const MESSAGE_STALE = 6                      # from a copy: the branch has another program than the holder whose process this is
 const MESSAGE_INSTANCE = 7                   # from a copy: the process of an instance that it started, its program, and 1 when it listens, with its name, a line end and its branch, and with the end of its pair for the server
@@ -18,6 +20,11 @@ const MESSAGE_SIZE = 296                     # the five numbers, and a branch of
 const SOCKET_PACKETS = 5                     # `SOCK_SEQPACKET`: each message arrives whole, and alone
 const SEND_NO_WAIT = 64                      # `MSG_DONTWAIT`
 const RECEIVE_CLOSE_ON_EXEC = 1073741824     # `MSG_CMSG_CLOEXEC`
+
+const WAIT_FOR_WRITE = 4                     # `POLLOUT`
+const ANSWER_PAUSE = 100                     # the milliseconds that a holder waits for an agent to take more bytes of an answer
+const SEARCH_PAUSE = 100                     # the milliseconds without a request after which a holder searches for free memory
+const SEARCH_ROOM = 67108864                 # and the bytes that the requests must have taken since the last search
 
 # A message that a socket of a pair received.
 struct HolderMessage
@@ -164,7 +171,7 @@ function copy_beside_parent()
     return process
 end
 
-# The holder of a branch, in a copy of the server: keep the newest program of the branch, and make a copy for each request that the server gives.
+# The holder of a branch, in a copy of the server: keep the newest program of the branch, and serve each request that the server gives.
 function run_holder(socket::Int, branch::String, compiler::Int)
     name_process("holder")
     holder = hold_program(branch, compiler)
@@ -180,7 +187,7 @@ function hold_program(branch::String, compiler::Int)
     store = connect_to_store()
     load_compiler!(store, compiler)
     start_reading!(store)
-    holder = Holder(store, branch, BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, make_request_edit())
+    holder = Holder(store, branch, BoundProgram[], 0, false, 0, -1, 0, 2, 0, 0, make_request_edit(), 0)
     number = find_branch(store, branch)
     if number != 0
         bound = open_program(store, number)
@@ -193,16 +200,143 @@ function hold_program(branch::String, compiler::Int)
     return holder
 end
 
-# Make a copy for each request, until the server sends `END` or ends. A copy that made the next holder comes back here as the holder.
+# Answer each read and make a copy for each other request, until the server sends `END` or ends. A copy that made the next holder comes back here as the holder.
 function serve_requests!(holder::Holder, compiler::Int)
     while true
+        search_when_idle!(holder)
         message = receive_message(holder.socket, 0)
         if message.size <= 0 || length(message.words) == 0 || message.words[1] != MESSAGE_REQUEST || length(message.files) != 2
             end_process(0)
         end
-        start_request_copy!(holder, message, compiler)
+        if message.words[5] == 1
+            serve_read!(holder, message)
+        else
+            start_request_copy!(holder, message, compiler)
+        end
     end
 end
+
+# Search for free memory when the requests took much since the last search and no request comes for some time. The search gives all free memory back to the
+# system, because the system copies the table of the pages of this process for each copy.
+function search_when_idle!(holder::Holder)
+    if get_used_memory() < holder.searched_memory + SEARCH_ROOM || wait_for_file(holder.socket, WAIT_FOR_READ, SEARCH_PAUSE)
+        return
+    end
+    GC.gc()
+    ccall((:give_back_free_memory, RUNTIME), Cvoid, ())
+    holder.searched_memory = get_used_memory()
+end
+
+# The bytes of the pages that hold values, also of those that no value uses any more.
+function get_used_memory()
+    return ccall((:get_used_memory, RUNTIME), Int, ())
+end
+
+# Wait until a file is ready for `kind`, such as `WAIT_FOR_READ`, or until its other end closed. Return false when the milliseconds are over before.
+function wait_for_file(file::Int, kind::Int, milliseconds::Int)
+    source = [Int32(file), Int32(kind)]
+    return ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), source, UInt64(1), Int32(milliseconds)) != Int32(0)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ a read in the holder
+
+# Answer a read. The server watches the holder as the process of the request until it gets the word that the answer went out. After a refused read, the holder
+# goes on with its program. After a fault, the memory of the program can be half changed, so the next request reads it from the store again.
+function serve_read!(holder::Holder, message::HolderMessage)
+    connection = message.files[1]
+    fault = message.files[2]
+    send_message(holder.socket, [MESSAGE_STARTED, message.words[2], message.words[3], message.words[4], 0], "", Int[], 0)
+    replace_file(2, fault)
+    try
+        answer = make_read_answer(holder, connection)
+        send_read_answer(holder, message, answer)
+    catch
+        # A copy ends with the fault, so the server gives the agent the same answer as for a fault in each other process.
+        process = copy_beside_parent()
+        if process == 0
+            rethrow()
+        end
+        tell_copy(holder, message, process)
+        drop_held_program!(holder)
+    end
+    close_file(connection)
+    close_file(fault)
+    replace_file(2, holder.errors)
+    disconnect_store!(holder.store)
+    holder.is_given = false
+end
+
+function make_read_answer(holder::Holder, connection::Int)::Answer
+    request = read_request(connection)
+    store = holder.store
+    connect_again!(store)
+    store.connection = connection
+    start_reading!(store)
+    renew_held_program!(holder)
+    answer = answer_request(store, holder, request.arguments, request.input)
+    if holder.number != 0
+        # A new version of a library gave the program a new check.
+        take_held_program!(holder, holder.programs[1], holder.number)
+    end
+    return answer
+end
+
+# Keep the newest program of the branch in place of the one of the holder, when another process moved the branch or changed the store. Nothing of the new one
+# is in memory yet: each read brings what it needs. The server gets the number of the program, or 0 when the branch is gone, and then it ends the holder.
+function renew_held_program!(holder::Holder)
+    store = holder.store
+    number = find_branch(store, holder.branch)
+    if is_held_program_current(holder, store, number)
+        return
+    end
+    drop_held_program!(holder)
+    if number != 0
+        take_held_program!(holder, open_program(store, number), number)
+    end
+    send_message(holder.socket, [MESSAGE_READY, number, holder.process, 0, 0], "", Int[], 0)
+end
+
+function drop_held_program!(holder::Holder)
+    holder.programs = BoundProgram[]
+    holder.number = 0
+end
+
+# Send the answer of a read. An agent that does not take it can not stop the holder: a copy of the holder then waits for this agent. The server gets the word
+# before the agent sees the end of the answer, so it does not take the end of the connection for an agent that left.
+function send_read_answer(holder::Holder, message::HolderMessage, answer::Answer)
+    connection = message.files[1]
+    bytes = make_answer_bytes(answer)
+    done = 0
+    while done < length(bytes)
+        count = ccall((:send, LIBC), Int, (Int32, Int, Int, Int32), Int32(connection), get_address(bytes) + done, length(bytes) - done, Int32(SEND_NO_WAIT))
+        if count >= 0
+            done = done + count
+        elseif get_error_number() == ERROR_TRY_AGAIN
+            if !wait_for_file(connection, WAIT_FOR_WRITE, ANSWER_PAUSE)
+                process = copy_beside_parent()
+                if process == 0
+                    name_process("request")
+                    try_to_write(connection, get_address(bytes) + done, length(bytes) - done)
+                    end_process(0)
+                end
+                tell_copy(holder, message, process)
+                return
+            end
+        elseif get_error_number() != ERROR_INTERRUPTED
+            # The agent left.
+            done = length(bytes)
+        end
+    end
+    send_message(holder.socket, [MESSAGE_ANSWERED, message.words[2], message.words[3], message.words[4], 0], "", Int[], 0)
+    ccall((:shutdown, LIBC), Int32, (Int32, Int32), Int32(connection), Int32(2))
+end
+
+# Tell the server the process that a request has now.
+function tell_copy(holder::Holder, message::HolderMessage, process::Int)
+    send_message(holder.socket, [MESSAGE_STARTED, message.words[2], message.words[3], message.words[4], process], "", Int[], 0)
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ a copy of the holder
 
 # Make the copy for a request, and tell the server its process. Return in the holder, and in a next holder that the copy made.
 function start_request_copy!(holder::Holder, message::HolderMessage, compiler::Int)
@@ -221,7 +355,7 @@ function start_request_copy!(holder::Holder, message::HolderMessage, compiler::I
     end
     close_file(connection)
     close_file(fault)
-    send_message(holder.socket, [MESSAGE_STARTED, message.words[2], message.words[3], message.words[4], process], "", Int[], 0)
+    tell_copy(holder, message, process)
 end
 
 # The answer to the request of a connection, in a copy of a holder.
@@ -386,7 +520,8 @@ end
 # ------------------------------------------------------------------------------------------------------------------------------ the holders in the server
 
 # Give a request to the holder of its branch, and start the holder when the branch has none. When the holder can not take it now, a copy of the server answers.
-function give_request!(state::ServerState, connection::Int, branch::String)
+# With `is_read`, the holder answers the request itself.
+function give_request!(state::ServerState, connection::Int, branch::String, is_read::Bool)
     rows = list_holder_rows(state)
     index = find_branch_row(rows, branch)
     if index == 0
@@ -397,7 +532,11 @@ function give_request!(state::ServerState, connection::Int, branch::String)
     fault = make_memory_file()
     # The holder can end before it starts the copy of the request. A copy of the file of its process tells the server.
     waiting = check_call(Int(ccall((:fcntl, LIBC), Int32, (Int32, Int32, Int32), Int32(row.process), Int32(1030), Int32(3))), "copy a file")
-    if fault >= FILE_LIMIT || waiting >= FILE_LIMIT || !send_message(row.socket, [MESSAGE_REQUEST, connection, fault, waiting, 0], "", [connection, fault], SEND_NO_WAIT)
+    read_word = 0
+    if is_read
+        read_word = 1
+    end
+    if fault >= FILE_LIMIT || waiting >= FILE_LIMIT || !send_message(row.socket, [MESSAGE_REQUEST, connection, fault, waiting, read_word], "", [connection, fault], SEND_NO_WAIT)
         close_file(fault)
         close_file(waiting)
         start_request(state, connection)
@@ -494,9 +633,9 @@ function end_paused_holders!(state::ServerState)
     end
 end
 
-# Take each message that the pair of a holder has now. Return the watches of the requests whose copies started.
+# Take each message that the pair of a holder has now. Return the watches of the requests that a message is about.
 function read_holder_messages(state::ServerState, socket::Int)
-    started = Int[]
+    told = Int[]
     is_reading = true
     while is_reading
         message = receive_message(socket, SEND_NO_WAIT)
@@ -508,21 +647,41 @@ function read_holder_messages(state::ServerState, socket::Int)
         elseif length(message.words) > 0
             waiting = take_holder_message!(state, socket, message)
             if waiting != 0
-                push!(started, waiting)
+                push!(told, waiting)
             end
         end
     end
-    return started
+    return told
 end
 
-# Act on a message of a holder or of a copy of it. Return the watch of a request whose copy started, or 0.
+# Whether a message that waits in the pair of a holder is about the request with a watch. A socket without a row is no socket of a holder now, and its
+# messages are not for the server.
+function has_message_about(state::ServerState, socket::Int, waiting::Int)
+    return find_socket_row(list_holder_rows(state), socket) != 0 && has_number(read_holder_messages(state, socket), waiting)
+end
+
+# Act on a message of a holder or of a copy of it. Return the watch of the request that the message is about, or 0.
 function take_holder_message!(state::ServerState, socket::Int, message::HolderMessage)
     kind = message.words[1]
-    if kind == MESSAGE_STARTED
+    if kind == MESSAGE_STARTED || kind == MESSAGE_ANSWERED
+        connection = message.words[2]
+        fault = message.words[3]
         waiting = message.words[4]
+        if kind == MESSAGE_STARTED && message.words[5] == 0
+            # The watch of the holder is the watch of the process of the request until the holder answered it.
+            change_event!(state.events, waiting, EVENT_READ, join_files(EVENT_END, connection, fault, waiting, socket))
+            add_event!(state.events, connection, EVENT_HANG_UP, join_files(EVENT_LEFT, connection, fault, waiting, socket))
+            return waiting
+        end
         remove_event!(state.events, waiting)
         close_file(waiting)
-        watch_request(state, message.words[2], message.words[3], message.words[5])
+        remove_event!(state.events, connection)
+        if kind == MESSAGE_STARTED
+            watch_request(state, connection, fault, message.words[5])
+        else
+            close_file(connection)
+            close_file(fault)
+        end
         return waiting
     end
     rows = list_holder_rows(state)
@@ -602,11 +761,10 @@ function close_holder_socket(state::ServerState, socket::Int)
     end
 end
 
-# The holder of a request ended. When it did not start the copy of the request, a copy of the server answers the request, as without holders. So a
-# holder that can not read its program gives the agent the answer of a new request.
+# The holder of a request ended. When it did not start with the request, a copy of the server answers the request, as without holders. So a holder that can
+# not read its program gives the agent the answer of a new request.
 function finish_waiting_request(state::ServerState, connection::Int, fault::Int, waiting::Int, socket::Int)
-    # A socket without a row is no socket of a holder now, and its messages are not for the server.
-    if find_socket_row(list_holder_rows(state), socket) != 0 && has_number(read_holder_messages(state, socket), waiting)
+    if has_message_about(state, socket, waiting)
         return
     end
     remove_event!(state.events, waiting)

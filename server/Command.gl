@@ -6,7 +6,19 @@ const PROCESS_LEVEL = -1                     # a request without `--safety` runs
 const WRONG_LEVEL = -2
 
 # Answer one request. A request that fails changes nothing.
-function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)
+function answer_request(store::Store, holder::Holder, arguments::Vector{String}, input::String)::Answer
+    try
+        return answer_command(store, holder, arguments, input)
+    catch exception
+        if exception isa RequestRefusal
+            return exception.answer
+        end
+        rethrow()
+    end
+end
+
+# Answer a request, or throw a `RequestRefusal`.
+function answer_command(store::Store, holder::Holder, arguments::Vector{String}, input::String)::Answer
     command = get_parameter(arguments, 1, "")
     parameters = get_texts_behind(arguments, 1)
     level = PROCESS_LEVEL

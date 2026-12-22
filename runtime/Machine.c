@@ -1880,6 +1880,10 @@ size_t get_used_memory(void) {
     return size;
 }
 
+// Gives the system back each free page that the run wrote, also those that `give_back_pages` keeps for the run. A process calls it after a search and before
+// it waits.
+void give_back_free_memory(void) { give_back_pages(0); }
+
 const Fault *get_fault(void) { return &fault; }
 
 const char *get_fault_reason(int64_t *size) {
