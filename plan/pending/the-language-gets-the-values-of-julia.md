@@ -787,6 +787,7 @@ What the last step showed:
   this copy only for a function with such memory. And the code for a tuple stood inside the loops of the search for free memory, so the C compiler no longer put the small functions of the loop into it. Now this code has functions of its
   own, with the mark `RARE`. The compiler on the source of `2bb1785`: 5.279 G instructions with the closures, 5.336 G now, before 5.402 G. A `load` of 10,000 functions: 29.63 G with the closures, 29.76 G now, before 30.04 G. The written code
   of `2bb1785` is equal byte for byte.
+- **The new seed has 98 functions more,** 2,786 in 2,471,114 bytes, which is 5.1 % more. A clone with the old seed wrote it, and two more clones, each with the seed of the one before, wrote the same bytes.
 
 ### Part 7: the proof of the step
 
