@@ -96,6 +96,7 @@ digraph plan_map_progress {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  C4 [label="4 · scoped values,\ndictionaries\n(part 1 in work)", group=C];
   T7 [label="7 · comparison\nwith agents\n(100 runs at 20:00)", group=T];
   F5 [label="5 · same result\neach time\n(in work)", group=F];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
@@ -103,7 +104,7 @@ digraph plan_map_progress {
   I1 [label="1 · two kinds\nof tables\n(in work)", group=I];
   Y6 [label="6 · night run\n(in work)", group=Y];
   B2 [label="2 · abstract types\n5 of 6 parts done\n(in work)", group=B];
-  B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
+  B3 [label="3 · closures\n1 of 5 parts done\n(part 2 on a branch)", group=B];
   C3 [label="3 · exceptions\n3 of 6 parts done\n(in work)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
@@ -113,7 +114,6 @@ digraph plan_map_progress {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   S1 [label="1 · probe\n(can start now)", group=S];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
-  C4 [label="4 · scoped values,\ndictionaries\n(part 1 can start)", group=C];
   J3 [label="3 · keywords,\ninvoke\n(can start now)", group=J];
   J4 [label="4 · two kinds\nof numbers\n(can start now)", group=J];
 
