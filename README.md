@@ -57,7 +57,8 @@ store/giulia build main 'count_words(Vector{String})' count-words
 ## Features
 
 Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans hold the steps, the measures and the reasons.
-[The roadmap](documentation/requirement/delivery-roadmap.md) says how far each plan is.
+[The state of the plans](documentation/requirement/delivery-roadmap.md) says how far each plan is, and
+[the roadmap](plan/pending/the-roadmap.md) has the stages that come next.
 
 | Mark | State |
 | --- | --- |
@@ -78,7 +79,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ✅ | The queries `show`, `uses`, `list` and `compare`, and edits by text with the results of the tests in the answer | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 2 and 3 |
 | ✅ | `giulia run` and instances: a program stays open, an agent evaluates code in it, and it takes the edits of its branch. A changed struct with old values in memory still needs a new start | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 4 and 5 |
 | ✅ | Code of an agent reads and changes the program, with the same functions as the commands | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 6 |
-| 🔶 | The proof and the measures of the tools. The comparison with agents, and the limits of two measures, are open | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 7 |
+| 🔶 | The proof and the measures of the tools. The comparison with agents is open | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 7 |
 | ✅ | `giulia explain` names the first call that gives another result than in the last program where the test passed | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 5 |
 | ✅ | The store keeps the version of each C library that a program uses | [the libraries](plan/done/the-store-keeps-the-version-of-each-library.md) |
 
@@ -153,19 +154,19 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 
 | | Feature | Plan |
 | --- | --- | --- |
-| ➖ | The plain parts of the run process are a program of Giulia, which an agent changes with `giulia set` | [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 3 |
-| ➖ | A live program takes an update of a struct, with a conversion of the old values | [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 4 |
-| ➖ | The copy of a live program: an agent tries an edit on a copy, and goes back after a wrong result | [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 5 |
-| ⬜ | The projectured editor runs in Giulia, and an agent develops it from within while it runs | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md); [the roadmap](plan/pending/the-system-and-its-programs-are-developed-from-within.md), stage 6 |
+| ➖ | The plain parts of the run process are a program of Giulia, which an agent changes with `giulia set` | [the roadmap](plan/pending/the-roadmap.md), stage 3 |
+| ⬜ | A live program, also one that a person started, takes an update of a struct and keeps its data. The system copies what stayed, and the agent writes an expression for the rest | [a live program takes a changed struct](plan/pending/a-live-program-takes-a-changed-struct.md) |
+| ➖ | The copy of a live program: an agent tries an edit on a copy, and goes back after a wrong result | [the roadmap](plan/pending/the-roadmap.md), stage 5 |
+| ⬜ | The projectured editor runs in Giulia, and an agent develops it from within while it runs | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md); [the roadmap](plan/pending/the-roadmap.md), stage 6 |
 
 ### Two persons with two stores
 
 | | Feature | Plan |
 | --- | --- | --- |
 | ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
-| ➖ | A team has a common program: a branch that its store moves on the request of a member, after the tests pass in this store | [two stores](plan/pending/two-stores-share-their-programs.md), stage 2 |
-| ➖ | A take brings one function or one library from another program, without the rest of that program | [two stores](plan/pending/two-stores-share-their-programs.md), stage 3 |
-| ➖ | Machine code and the results of tests go with a version, between stores that trust each other | [two stores](plan/pending/two-stores-share-their-programs.md), stage 4 |
+| ➖ | A team has a common program: a branch that its store moves on the request of a member, after the tests pass in this store | [the roadmap](plan/pending/the-roadmap.md), stage 8 |
+| ➖ | A take brings one function or one library from another program, without the rest of that program | [the roadmap](plan/pending/the-roadmap.md), stage 9 |
+| ➖ | Machine code and the results of tests go with a version, between stores that trust each other | [the roadmap](plan/pending/the-roadmap.md), stage 10 |
 
 No plan covers these yet:
 
