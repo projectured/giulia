@@ -11,17 +11,18 @@ digraph plan_map_language {
   C2 [label="C · memory, exceptions\nsteps 1 and 2", group=C];
   A1 [label="A · values, library\nstep 1, parts 1 to 5 of step 2,\nparts 1 to 4 of step 3", group=A];
   D1 [label="D · fields by name\nstep 1", group=D];
+  W1 [label="Window, C libraries\nstep 1", group=W];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   B3 [label="B3 · closures\npart 1 of 5 is done\n(in work)", group=B];
   B2 [label="B2 · abstract types\npart 6 of 6\n(in work)", group=B];
   C3 [label="C3 · exceptions\npart 1 of 6 is done\n(in work)", group=C];
+  W2 [label="Window 2 · addresses,\nnames of C\n(in work)", group=W];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P1 [label="Port 1 · the converter\n(can start now)", group=P];
-  W1 [label="Window 1 · a window\nas a test\n(can start now)", group=W];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
@@ -37,7 +38,6 @@ digraph plan_map_language {
   D3 [label="D3 · names as values", group=D];
   D4 [label="D4 · own getproperty", group=D];
   D5 [label="D5 · lists for rename\nand merge", group=D];
-  W2 [label="Window 2 · addresses,\nnames of C", group=W];
   W3 [label="Window 3 · the\nmemory of C", group=W];
   W4 [label="Window 4 · Ref", group=W];
   P3 [label="Port 3 · the cells", group=P];

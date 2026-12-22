@@ -9,6 +9,8 @@ const SIGNAL_KILL, SIGNAL_SHOW = 9, 10
 const OUTPUT_LIMIT = 100 * 2^20
 # The start of the line that a process prints when it ended a piece of its work.
 const RESULT_MARK = "#result "
+# The start of the line with which a process says that it skipped a test, and why.
+const SKIP_MARK = "  skipped: "
 
 "A command with the name that the answer has for it."
 struct Job

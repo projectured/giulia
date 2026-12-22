@@ -15,6 +15,7 @@ const TRIED_FILES = Dict(
         @testset "the example" begin
             @test contains(EXAMPLE, "wrap")
             println("nobody reads this line")
+            @test_skip "this machine has no screen"
         end
         """,
     "Failing.jl" => """
@@ -76,7 +77,7 @@ const ENDLESS_FILES = ["Endless.jl", "Waiting.jl"]
 
 "The start of what the command must print for each file, without the times."
 const EXPECTED_ANSWERS = Dict(
-    "Good.jl" => "1 checks",
+    "Good.jl" => "2 checks\n  skipped: the example: this machine has no screen",
     "Failing.jl" => """
         failed
           numbers: Failing.jl:5
@@ -113,7 +114,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
                 @test startswith(get(answers, name, answer), EXPECTED_ANSWERS[name])
             end
             # A run of chosen files shows no share of the budget for all of them.
-            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 6 files did not pass, 5 checks, [\d.]+ s$"m)
+            @test contains(answer, r"^2 of 2 files did not pass, 0 checks, [\d.]+ s$"m) && contains(answer, r"^4 of 6 files did not pass, 6 checks, [\d.]+ s$"m)
             @test all(path -> has_no_process(read_group(path)), paths)
         end
     end
