@@ -3001,6 +3001,48 @@ end
   when a method that declares `same_result` reaches a C function or the number of a value that can change" in [LanguageTest.jl](../../test/LanguageTest.jl),
   with stock Julia, and the tests of decision 122 in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl).
 
+## 150. A method declares which exceptions can leave it, and the run ends where another one is thrown
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl), and
+the check of a run in [LlvmText.gl](../../compiler/LlvmText.gl) and [Machine.c](../../runtime/Machine.c)** by step 6 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, and that an agent can declare
+it: the owner, 2026-12-19 and 2026-12-20. The form of the data, the two words, and the check of a run: a proposal.** The compiler finds the types of the
+exceptions that can leave a method. The fact is a yes when there are none.
+
+```julia
+function get_part(values::Vector{Int}, index::Int, count::Int)     # can throw `BoundsError` and `DivideError`
+    return div(values[index], count)
+end
+
+function get_half(values::Vector{Int}, index::Int)
+    requires(index >= 1 && index <= length(values))
+    declares(throws_nothing)                                       # yes by the declaration
+    return get_part(values, index, 2)
+end
+```
+
+- **The data are the types, by their names and in order,** because a fault of a program is an exception with a type
+  ([decision 50](#50-a-fault-is-an-exception)). An unknown fact has the list, and `Any` in it says that nothing is known. The compiler never gives a no,
+  because it can not say that the run comes to a step that throws, as for the fact that a method ends
+  ([decision 138](#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
+- **The exceptions of a `requires` and of a measure are the fault of the caller.** They are a second list of the summary. The fact of the method does not have
+  them, and the fact of its caller does. **Rejected: one list.** Then no method with a `requires` can declare that it throws nothing.
+- **Two words:** `throws_nothing` says a yes, and `throws` says a no and names the types that remain. A type stands for each type under it. The declaration counts only
+  where the compiler finds a type that the declaration does not have. Else it gives a warning. No step that throws is an error against it.
+- **The run checks the declaration at the safety level 2,** at the throw. A method that declares has a record in its frame, and the machine reads the records of the
+  calls that an exception leaves. So the run ends at the place of the throw, with the calls that wait, and the reason is "`get_half(Vector{Int}, Int)` declares
+  `throws_nothing`, and its run threw `DivideError`". No `catch` takes this end, as for each other declaration.
+- **Rejected: a hidden `try` around the body** that tests the type and throws the exception again. Each call then pays for a handler, and the run ends
+  after the throw, where the place of the exception is lost.
+- **What the check costs:** 1 ns for each call of such a method. A throw reads one record for each such call that it leaves. A method with a record has no copies
+  in its callers at the level 2, as a method with a measure.
+- **A full stack and full memory are no part of the fact.** They depend on the calls before this one and on the machine, so with them no method has a yes.
+  An exponent of a float outside of its range and `free_address!` of a value without a fix end the run and are no exceptions, so the fact does not have them either.
+- **Shown by:** "a method declares which exceptions can leave it" in [CheckerTest.jl](../../test/CheckerTest.jl), "the types of the exceptions that can leave a method" in
+  [QuestionTest.jl](../../test/QuestionTest.jl), "a run at level 2 ends when an exception leaves a method whose declaration does not name it" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
+  `conditions`, each exception that ends a run must be in the list of the method.
+
 ## Open decisions
 
 | Question | Used now |

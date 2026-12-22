@@ -151,10 +151,10 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), "")
 end
 
-# The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the number
-# of each slot in the table of the executable, which the first number of a broken condition and of a broken declaration holds. The reason of a
-# declaration that a call of a function or an exception breaks ends before the name of this function or of this type, which the run gives. A method that declares what it
-# changes has one reason more for each of its arguments, for a run that changed this argument.
+# The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the
+# number of each slot in the table of the executable, which the first number of a broken condition and of a broken declaration holds. The reason
+# of a declaration that a call of a function or an exception breaks ends before the name of this function or of this type, which the run gives.
+# A method that declares what it changes has one reason more for each of its arguments, for a run that changed this argument.
 function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numbers::Vector{Int})
     program = bound.program
     names = program.names

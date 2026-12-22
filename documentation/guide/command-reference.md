@@ -26,7 +26,7 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
 | `giulia test <branch> --again [<test>...] [--safety <level>]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
-| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, whether it has no effect outside of the program, whether a run of it ends, and whether it gives the same result each time, each with its cause; only the server in the language |
+| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, whether it has no effect outside of the program, whether a run of it ends, whether it gives the same result each time, and which exceptions can leave it, each with its cause; only the server in the language |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
@@ -52,7 +52,7 @@ runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
 
 | Level | The conditions that run | The declarations | Use |
 |---|---|---|---|
-| 2 | each condition | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when a method that declares `same_result` reaches such a function or `objectid` of a value that can change, when a method changes an argument that its `reads_only` or `writes` keeps, and when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while` | the default of each run |
+| 2 | each condition | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when a method that declares `same_result` reaches such a function or `objectid` of a value that can change, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, and when an exception leaves a method whose `throws_nothing` or `throws` does not have its type | the default of each run |
 | 1 | each condition with the level 1 | no check | a program for a user |
 | 0 | none | no check | a measure of speed |
 

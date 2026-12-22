@@ -151,6 +151,7 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 | `no_outside_effect` | The method has no effect outside of the program: it reaches no C function without the pure declaration. A call that shows an effect makes the fact a `no`, also when nothing more is known about the method. Where the compiler can not say and the method has a `declares`, the value is that of the declaration. The fact then has `"from": "the declaration"`, and its `cause` says why the compiler can not find the value. |
 | `ends` | A run of the method ends. A fault ends the run too. The compiler gives `yes` or `unknown`, and never `no`. The fact is `unknown` when the method has a `while` without a measure, a `for` over an array whose body can change the array, or a C function without the pure declaration, which can wait for the outside. It is also `unknown` when the method calls a method that is not known to end, also in a condition, and when it is in a cycle of calls that the measures do not cut. A method of a cycle of calls that the measures cut has `yes` with `"from": "the measures of the cycle of calls"`, and its `cause` is its call of a method of the cycle. A method that ends by the measure of a `while` has `yes` with `"from": "the measure of a loop"`, and its `cause` is this `while`. A `for` over a range ends. The body of a `for` can change its array when it writes an array that can be the same one: both are arrays that the method made, or both come from outside of the method. So `add_all!(target, items)`, which pushes each element of `items` into `target`, is `unknown`: a caller can give one array two times. |
 | `same_result` | The method gives the same result each time: its result and what it changes in its arguments depend only on the values of the arguments. The fact is `no` when the method reaches a C function without the pure declaration, or `objectid` of a value that can change, which gives a number of the run. So a method with this `yes` has the `yes` of `no_outside_effect` too. Where the compiler can not say, `same_result` in a `declares` gives both facts a `yes`, and `outside_effect` gives both a `no`, each with `"from": "the declaration"`. |
+| `throws_nothing` | No exception leaves the method. The compiler gives `yes` or `unknown`, and never `no`. With an `unknown`, `types` has the types of the exceptions that can leave the method, and `Any` when nothing is known. The exceptions of the `requires` and of the measure of the method are the fault of its caller, so `types` of the caller has them. A full stack is no part of the fact. Where the compiler finds a type that the declaration does not have, `throws_nothing` in a `declares` gives a `yes`, and `throws` gives a `no` with its types, each with `"from": "the declaration"`. |
 
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
 line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without
@@ -164,7 +165,8 @@ $ giulia explain main add_two --facts
     {"method": "add(Vector{Int}, Int)", "line": 3, "step": "`push!` changes a value"}]},
   "no_outside_effect": {"value": "yes"},
   "ends": {"value": "yes"},
-  "same_result": {"value": "yes"}}}]}
+  "same_result": {"value": "yes"},
+  "throws_nothing": {"value": "yes"}}}]}
 ```
 
 Nothing is known about a method with an error, about a method that the compiler can not check because another definition has an error, and about

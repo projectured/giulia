@@ -1,7 +1,7 @@
 # The summary of a method: which arguments or parts of them it can change, and which fields in them, whether it can change the memory of the
-# run, which arguments its result can be or hold, and its facts. A fact is yes, no or unknown, and a no and an unknown name the step of the method that is the cause. A
-# summary comes from the local facts of its method and from the summary of each method that the method calls. The methods of a cycle of calls
-# are solved together, in `Cycle.gl`, where the cycles are data.
+# run, which arguments its result can be or hold, and its facts. A fact is yes, no or unknown, and a no and an unknown name the step of the
+# method that is the cause. A summary comes from the local facts of its method and from the summary of each method that the method calls. The
+# methods of a cycle of calls are solved together, in `Cycle.gl`, where the cycles are data.
 
 const STEP_COPY = 1                          # the target can be each object that the source can be
 const STEP_LOAD = 2                          # the target can be each object that the objects of the source hold
@@ -202,8 +202,9 @@ function make_unknown_summary()
     return Summary(false, 0, 0, String[], 0, 0, false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0))
 end
 
-# The summary at the start of the solution of a cycle of calls: the method changes nothing, it has no effect outside of the program, it gives the
-# same result each time, and it throws nothing. It is not known to end: a method of a cycle ends only when something outside of the cycle says so. Nothing is known when the method has an error.
+# The summary at the start of the solution of a cycle of calls: the method changes nothing, it has no effect outside of the program, it gives
+# the same result each time, and it throws nothing. It is not known to end: a method of a cycle ends only when something outside of the cycle
+# says so. Nothing is known when the method has an error.
 function make_first_summary(is_known::Bool)
     if !is_known
         return make_unknown_summary()
@@ -1985,7 +1986,8 @@ end
 # does not have is an error at this step, and so is a step that changes the memory of the run. The rule reads what the steps of the method show.
 # A call of a method that declares changes what this method declares, and a call about which nothing is known changes nothing here. The result
 # of each of the two is a new value for the rule, and the call puts no object into another one: the compiler can not say more, and the run of
-# level 2 checks it. The exception that a `catch` gets is a new value for the rule for the same reason. A `declares` that the compiler does not need, because it finds no more changes than the declared ones, gets a warning.
+# level 2 checks it. The exception that a `catch` gets is a new value for the rule for the same reason. A `declares` that the compiler does not
+# need, because it finds no more changes than the declared ones, gets a warning.
 function check_declared_writes!(checker::FunctionChecker)
     program = checker.program
     tree = checker.tree
@@ -2158,9 +2160,9 @@ function describe_broken_measure(definition::String, tree::Node, method::String,
 end
 
 # The reason of a run that broke the declaration of a method, from the data of its fault: the place of the declaration, and the name of the
-# function that the run called or of the type of the exception that left the method, or "" for a run that changed an argument. `definition` is the text of the method, and `method` its name as the
-# reason shows it. A method without the statement `no_outside_effect` is a test. Without an argument and without the name of a function, the
-# reason ends before this name, and an executable adds the name.
+# function that the run called or of the type of the exception that left the method, or "" for a run that changed an argument. `definition` is
+# the text of the method, and `method` its name as the reason shows it. A method without the statement `no_outside_effect` is a test. Without an
+# argument and without the name of a function, the reason ends before this name, and an executable adds the name.
 function describe_broken_declaration(program::Program, definition::String, method::String, place::Int, function_name::String)
     requires(is_declaration_place(place))
     tree = read_source(program, definition)

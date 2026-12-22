@@ -247,7 +247,8 @@ plan comes last.
   get smaller.
 - [ ] **Step 5: fact 4, the same result each time.** Value: a call that the compiler evaluates. Cost: small, after facts 2 and 5.
   *Done when* `explain` shows the fact, the rule for a kept result did not change, and level 2 ends the call of a declared method that reaches another result.
-- [ ] **Step 6: fact 3, faults.** Value: grows with stage 4. Cost: each fault site.
+- [x] **Step 6: fact 3, faults.** *Done 2026-12-22 on the branch `fault-facts`, with the four parts of
+  [section 20](#20-step-6-the-design-in-the-work).* The kinds of faults are types of exceptions. Measure 3 does not hold for the smallest method. Value: grows with stage 4. Cost: each fault site.
   *Done when* each kind of fault has a test, and level 2 names the declaration of a method that gave a fault that it declared away.
 - [ ] **Step 7: fact 6, allocation and references.** Value: fact 11 needs it. Cost: small, from the summary of step 4.
   *Done when* each form that makes a value gives "allocates", and each way to keep an object gives "keeps a reference".
@@ -1529,7 +1530,7 @@ one decision; and a test that the rule for a kept result did not change.
 Fact 3 says which exceptions can leave a call of a method. Since 2026-12-22 each fault of a program is an exception with a type, and a `catch` takes it
 ([the exceptions](the-program-gets-its-memory-back.md#17-the-design-of-step-3)). So the kinds of faults of section 8 are types of exceptions. The design below is
 **a proposal** of the assistant, inside section 8. It changes section 8 in one place: a full stack and full memory are no part of the fact (part 1). Step 6 has four parts.
-*Parts 1, 2 and 3 are done (2026-12-22), on the branch `fault-facts`.* In the language tests, each exception that ends a run must be in the list that the compiler
+*The four parts are done (2026-12-22), on the branch `fault-facts`.* In the language tests, each exception that ends a run must be in the list that the compiler
 finds. This check found two faults of the facts since step 1, and the branch of step 4 has their correction: a call that selects a method of a struct counted as a
 plain new value, and the value of `new(...)` counted as a value that holds nothing.
 
@@ -1600,3 +1601,26 @@ end
 
 **Part 4: the proof of step 6.** The comparison `questions` compares the fact and its declaration. The comparison `conditions` gets the proof that the list is complete: each exception that ends a test
 must be under a type of the list of this test. It also gets methods that declare `throws` and `throws_nothing`, against stock Julia at level 2. Then measures 1, 3 and 4, a new seed, and the documents with one decision.
+
+**The results of step 6.** Built 2026-12-22 on the branch `fault-facts`, on top of `facts`.
+
+- **The comparisons show no difference:** `questions` in 2 rounds with 698,509 answers; `conditions` in 14 rounds, of which the last 10 have 2,626 outcomes, in
+  Giulia at three levels and in stock Julia, with 49 runs that ended at a `throws` or a `throws_nothing`; and `language` in 9 rounds. In `language` and in `conditions`, each exception that ends
+  a run is in the list of its method. A compiler without the rule about copies makes `LanguageTest` and the first round of `conditions` fail, so the proof can fail.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.607 s, the local facts 0.159 s and the summaries 0.206 s, the median of 3 rounds. This is 0.60 times the time of
+  the check, against 0.53 times after step 5, and 0.33 times its memory. `answers_differ 0` in three orders. On the 1,415 functions of the compiler, 180 throw
+  nothing. A `BoundsError` can leave 1,212, a `ConditionError` 892, an `InexactError` 838, an `ArgumentError` 700, an `ErrorException` 434 and a `DivideError` 377.
+- **Measure 3 holds for a method with work of its own, and does not hold for the smallest method:**
+
+  | Program | Level 2 | Level 0 | Level 2 against level 0 |
+  | --- | --- | --- | --- |
+  | `throws-small`: 200,000,000 calls of a method with `throws_nothing` that reads one number of an array | 0.322 s | 0.123 s | 2.63 times, 1.0 ns more for each call |
+  | `throws-open`: 100,000,000 calls of a method with `throws_nothing` whose call selects its method | 1.722 s | 1.493 s | 1.15 times, 2.3 ns more for each call |
+  | `throws-catch`: 4,000,000 calls of a method with `throws, BoundsError`, of which each second one throws, and its caller catches | 0.091 s | 0.083 s | 1.10 times |
+
+  At level 0 the loop holds a copy of the smallest method. **A proposal, not a decision of the owner:** the limit for this fact is a cost, as for the facts 1 and 2: at most 3 ns for
+  each call, because a ratio against a call of 0.6 ns says little.
+- **Measure 4 holds:** the machine code of the 210 functions of the language tests, which declare nothing, is the same text on `facts` and on this branch at each
+  level. `LanguageTest` compares the code of a program with these declarations at the levels 1 and 0 with that of the program without them.
+- **The documents** have the fact, its two words and the check: [decision 150](../../documentation/design/architecture-decisions.md#150-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown).
+- **Open:** a new seed, all test files and the exact measures. They come with the land, after the word of the owner.

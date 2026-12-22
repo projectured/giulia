@@ -81,10 +81,11 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 98 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 99 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
-`try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The last 64 are the records of the newest
-measures ([The measure of a method](#the-measure-of-a-method)). The others are functions of
+`try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
+measures ([The measure of a method](#the-measure-of-a-method)), and the last one is the record of the newest declaration of exceptions
+([The exceptions that leave a method](#the-exceptions-that-leave-a-method)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -259,6 +260,24 @@ The place of the fault is that of `get_measure_place`: the number of the fact, a
 text of the method plus the kind, `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`, times `DECLARATION_ARGUMENT_UNIT`. The place 0 is the measure of the method. The reason
 reads the text of the measure at this place.
 
+### The exceptions that leave a method
+
+At the safety level 2, the run also checks the declarations `throws_nothing` and `throws` of a method
+([decision 150](../../design/architecture-decisions.md#150-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). Such a
+method has a record in its frame: the address of a constant with its declaration, and the address of the record before it. The word `active_throws` of
+the machine has the address of the newest record, or 0. The constant (`ThrowsDeclaration`) has the slot of the method, a bit for each kind of fault
+whose exception the declaration has, and the numbers of the declared types. A fault has no value at its throw, so its kind is enough.
+
+| Code | What it does |
+| --- | --- |
+| a method that declares `throws_nothing` or `throws` | `write_throws_start!` fills the record and writes its address into the word, after the measure and each `requires`, whose exceptions are a fault of the caller. `write_end!` writes the old address back at each end, after the checks of the `provides`. |
+| an exception, of a `throw` or of a fault | `leave_throws` reads the record of each call that the exception leaves, as for the measures, or each record when no `try` waits. The run ends with the fault `FAULT_DECLARES` at the first declaration without the type of the exception: the slot of the method with the number of the fact, and the address of the name of the type. The run ends at the place of the throw, so the report still has the calls that wait. |
+| a full stack | takes the records away, and checks nothing, because the declaration says nothing about it |
+| a method that declares `throws, Any`, each other code, and all code at the levels 1 and 0 | nothing |
+
+A `try` in a method with a declaration that takes the exception is no fault, because the exception does not leave the method. `start_run` gives each run
+the word 0, and `start_call` of a traced run gives the inner machine the word of the outer one.
+
 ## Floats
 
 Each operation with floats is an instruction of LLVM without a flag that lets LLVM join or reorder two of them. So a
@@ -313,8 +332,8 @@ last handler from the machine and continues at its place, with its frame pointer
 A throw jumps over the ends of the methods that it leaves, and each of them would write the old value of its active declaration back. So at
 the safety level 2, the last two words of a handler keep `active_declaration` and `active_writes_declaration` at the start of the `try`, and the
 code of the `catch` and of the `finally` writes them back before each other thing. The code of the levels 1 and 0 does not use these two words.
-The words of the measures need no place in the handler: the machine takes the records of the calls that an exception leaves away
-([The measure of a method](#the-measure-of-a-method)).
+The words of the measures and of the declared exceptions need no place in the handler: the machine takes the records of the calls that an exception leaves away
+([The measure of a method](#the-measure-of-a-method), [The exceptions that leave a method](#the-exceptions-that-leave-a-method)).
 
 The code after the `setjmp` runs two times: before the body, and after a throw. So the call has the attribute `returns_twice`. Without it, LLVM gives one
 place of the frame to two values that are never needed at the same time in one pass. The body then changes a place that the code after the throw reads.
@@ -370,8 +389,8 @@ compiler says how small: the default is 20 ([questions.md](questions.md#the-sett
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, a slot with keywords and
 the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key. A function
-with a `try` is never copied either, because its handler belongs to its own frame. At the safety level 2, a method that declares `ends` is never
-copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames.
+with a `try` is never copied either, because its handler belongs to its own frame. At the safety level 2, a method that declares `ends`,
+`throws_nothing` or `throws` is never copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames.
 
 The nodes of a side statement without code do not count for the limit: a condition whose check does not run at the safety level, and a
 `declares` that the run does not check. So such a statement does not change which callers hold a copy of the method.

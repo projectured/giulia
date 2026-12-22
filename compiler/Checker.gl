@@ -725,8 +725,9 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
 end
 
 # Check a fact that a method declares. The word names a fact that takes a declaration, and the method declares a fact one time. `writes` takes
-# what the method can change, as values without a name, and `throws` the types of the exceptions that can leave it. `ends` takes one value with the name `measure`, which gives an `Int`. Each other word
-# takes no value. Each other value is an expression that reads the arguments, and it has its own errors.
+# what the method can change, as values without a name, and `throws` the types of the exceptions that can leave it. `ends` takes one value with
+# the name `measure`, which gives an `Int`. Each other word takes no value. Each other value is an expression that reads the arguments, and it
+# has its own errors.
 function check_declaration!(checker::FunctionChecker, statement::Node)
     word = get_text(checker.program.names, statement.name)
     fact = find_declared_fact(word)
