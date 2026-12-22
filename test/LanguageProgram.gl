@@ -1113,6 +1113,96 @@ function run_c_calls_in_loops(text::String)
     return describe(sum)
 end
 
+# The addresses of C. A struct can hold the address of a value of its own type, and the names of C mean types of the language.
+struct Pixel
+    red::Cuchar
+    height::Cshort
+    count::Cint
+    next::Ptr{Pixel}
+    row::Ptr{Ptr{UInt32}}
+end
+
+# An address is a new one in each run, so the texts have only the distance between two of them, or the null address.
+function describe(address::Ptr{Cvoid})
+    if address == C_NULL
+        return "null"
+    end
+    return "an address"
+end
+
+function count_bytes(first::Ptr{UInt8}, last::Ptr{Cvoid})
+    return Int(last) - Int(first)
+end
+
+function find_letter(text::String, letter::Char)
+    return ccall((:strchr, LIBC), Ptr{Cvoid}, (Ptr{Cchar}, Cint), text, Cint(letter))
+end
+
+function run_addresses(text::String)
+    word = "a word of C"
+    start = Ptr{UInt8}(find_letter(word, 'a'))
+    place = find_letter(word, 'w')
+    nowhere = find_letter(word, 'x')
+    numbers = Ptr{Int32}(place)
+    parts = [describe(place), describe(nowhere), describe(count_bytes(start, place)), describe(count_bytes(start, Ptr{Cvoid}(numbers + 3))),
+             describe(count_bytes(start, place - UInt8(2))), describe(count_bytes(start, place + Int16(-1))), describe(numbers == place),
+             describe(numbers != place + 1), describe(nowhere == C_NULL), describe(C_NULL != start), describe(Ptr{UInt8}(place) === start + 5 - 3),
+             describe(nowhere === C_NULL), describe(Ptr{Ptr{UInt8}}(C_NULL) == C_NULL), describe(Int(C_NULL + 40)), describe(UInt64(C_NULL)),
+             describe(Int(C_NULL - 8 + 16)), describe(Int(C_NULL - 8)), describe(UInt64(C_NULL - 8))]
+    return join_texts(parts, ",")
+end
+
+function run_address_places(text::String)
+    word = "abc"
+    start = Ptr{UInt8}(find_letter(word, 'a'))
+    addresses = [start, start + 1, start + 2]
+    push!(addresses, Ptr{UInt8}(C_NULL))
+    pixel = Pixel(UInt8(1), Int16(-2), Int32(3), Ptr{Pixel}(C_NULL), Ptr{Ptr{UInt32}}(start))
+    other = Pixel(Cuchar(1), Cshort(-2), Cint(3), pixel.next, pixel.row)
+    found = nothing
+    values = Any[]
+    for address in addresses
+        push!(values, address)
+        if address == start + 2
+            found = address
+        end
+    end
+    push!(values, C_NULL)
+    count = 0
+    for value in values
+        if value isa Ptr{UInt8}
+            count = count + 1
+        elseif value isa Ptr{Cvoid} && value === C_NULL
+            count = count + 100
+        end
+    end
+    parts = [describe(length(addresses)), describe(addresses[3] == start + 2), describe(count), describe(pixel === other), describe(pixel.next == C_NULL),
+             describe(pixel.row == start), describe(found === start + 2), describe(values[1] === values[2]), describe(values[4] === values[5]),
+             describe(typeof(pixel.next) === Ptr{Pixel}), describe(typeof(C_NULL) === Ptr{Nothing}), describe(typeof(Cint(1)) === Int32),
+             describe(Cint === Int32), describe(objectid(pixel) == objectid(other)), describe(objectid(start) == objectid(start + 1))]
+    return join_texts(parts, ",")
+end
+
+# The names of the types of C, each with the type that it means.
+function run_c_types(text::String)
+    names = [typeof(Cint(1)) === Int32, typeof(Cuint(1)) === UInt32, typeof(Cshort(1)) === Int16, typeof(Cushort(1)) === UInt16, typeof(Clong(1)) === Int,
+             typeof(Culong(1)) === UInt64, typeof(Clonglong(1)) === Int, typeof(Culonglong(1)) === UInt64, typeof(Cchar(1)) === Int8, typeof(Cuchar(1)) === UInt8,
+             typeof(Csize_t(1)) === UInt64, typeof(Cssize_t(1)) === Int, typeof(Cfloat(1)) === Float32, typeof(Cdouble(1)) === Float64]
+    return describe_flags(names)
+end
+
+# C gets an array of addresses and an array of structs by the address of its first element, and changes them.
+function run_c_arrays(text::String)
+    start = Ptr{UInt8}(find_letter("abc", 'a'))
+    addresses = [start, start + 1]
+    ccall((:memset, LIBC), Ptr{Cvoid}, (Ptr{Ptr{UInt8}}, Cint, Csize_t), addresses, Cint(0), Csize_t(8))
+    pixels = [Pixel(UInt8(1), Int16(2), Int32(3), Ptr{Pixel}(C_NULL), Ptr{Ptr{UInt32}}(C_NULL)), Pixel(UInt8(4), Int16(5), Int32(6), Ptr{Pixel}(C_NULL), Ptr{Ptr{UInt32}}(C_NULL))]
+    ccall((:memset, LIBC), Ptr{Cvoid}, (Ptr{Pixel}, Cint, Csize_t), pixels, Cint(1), Csize_t(24))
+    parts = [describe(addresses[1] == C_NULL), describe(addresses[2] == start + 1), describe(pixels[1].height), describe(pixels[1].count), describe(Int(pixels[1].next)),
+             describe(pixels[1].row == C_NULL), describe(pixels[2].count)]
+    return join_texts(parts, ",")
+end
+
 # A method that makes the value with `new` stands inside its struct, and the struct has no default constructor then.
 struct Count
     value::Int
@@ -1604,4 +1694,344 @@ end
 
 function run_deep_catch(text::String)
     return describe(catch_deep(10, text))
+end
+
+# ---------------------------------------------------------------------------------------------------------- the exceptions of the faults
+
+# A fault of the language throws the exception of Julia. `cause_fault` has each fault, with values that the compiler does not know, and
+# `describe_exception` gives the type and the fields of the exception that a `catch` takes.
+
+struct Caught <: Exception
+    value::Any
+end
+
+abstract type Part end
+struct Wheel <: Part
+    size::Int
+end
+struct Bolt <: Part
+    size::Int
+end
+function join_parts(first::Wheel, second::Bolt)
+    return 1
+end
+function join_parts(first::Bolt, second::Part)
+    return 2
+end
+function join_parts(first::Part, second::Bolt)
+    return 3
+end
+function make_part(size::Int)::Part
+    if size > 0
+        return Wheel(size)
+    end
+    return Bolt(size)
+end
+
+# A broken condition throws a `ConditionError`, with the value that a `provides` names.
+function take_share(count::Int, limit::Int)::Int
+    requires(count < limit)
+    provides(share -> share < 5)
+    provides(count > 1)
+    return count - 1
+end
+function make_short_name(name::String)
+    provides(result -> ncodeunits(result) < 3)
+    return name
+end
+function make_large_wheel(size::Int)
+    provides(wheel -> wheel.size > 100)
+    return Wheel(size)
+end
+function make_wheel(size::Int)::Part
+    provides(part -> part isa Wheel)
+    return make_part(size - 100)
+end
+function find_place(numbers::Vector{Int}, number::Int)::Union{Int, Nothing}
+    provides(found -> found isa Int)
+    for place in 1:length(numbers)
+        if numbers[place] == number
+            return place
+        end
+    end
+    return nothing
+end
+function halve_single(number::Float32)
+    provides(half -> half > 100.0f0)
+    return number / 2.0f0
+end
+function clear_last!(numbers::Vector{Int})
+    provides(length(numbers) == 0)
+    pop!(numbers)
+end
+
+const FAULT_LIBRARY = "libc.so.6"
+const MISSING_LIBRARY = "libmissing.so"
+
+function cause_fault(text::String)::Any
+    count = ncodeunits(text)
+    numbers = [count, 2, 3]
+    if text == "index"
+        return numbers[count + 1]
+    elseif text == "write"
+        numbers[count - 5] = 1
+    elseif text == "text"
+        return codeunit(text, count + 1)
+    elseif text == "chär"
+        return text[4]
+    elseif text == "character"
+        return text[count + 1]
+    elseif text == "divide"
+        return div(count, count - 6)
+    elseif text == "rem"
+        return rem(count, count - 3)
+    elseif text == "smallest"
+        return div(count - 8 - 9223372036854775807 - 1, count - 9)
+    elseif text == "Int8"
+        return Int8(count + 300)
+    elseif text == "UInt8"
+        return UInt8(count - 6)
+    elseif text == "UInt64"
+        return UInt64(count - 7)
+    elseif text == "UInt32"
+        return UInt32(Int32(count - 7))
+    elseif text == "Int32"
+        return Int32(UInt32(count + 4294967040))
+    elseif text == "wide"
+        return UInt32(Int8(count - 5))
+    elseif text == "half"
+        return Int(Float64(count) + 0.5)
+    elseif text == "single"
+        return UInt8(Float32(count) + 0.5f0)
+    elseif text == "round"
+        return round(Int32, Float64(count) * 1e30)
+    elseif text == "sqrt"
+        return sqrt(Float64(count) - 10.0)
+    elseif text == "root"
+        return sqrt(Float32(count) - 10.0f0)
+    elseif text == "power"
+        return count^(count - 8)
+    elseif text == "empty"
+        empty = Int[]
+        return pop!(empty)
+    elseif text == "zero"
+        bytes = UInt8[]
+        push!(bytes, UInt8(97))
+        push!(bytes, UInt8(count - 4))
+        return Symbol(String(copy(bytes)))
+    elseif text == "point"
+        return Char(count + 2097152)
+    elseif text == "minus"
+        return Char(count - 6)
+    elseif text == "bytes"
+        bytes = UInt8[]
+        push!(bytes, UInt8(255))
+        broken = String(copy(bytes))
+        return Int(broken[1])
+    elseif text == "method"
+        return join_parts(make_part(count), make_part(count))
+    elseif text == "two"
+        return join_parts(make_part(count - 3), make_part(count - 3))
+    elseif text == "missing"
+        return ccall((:missing_function, FAULT_LIBRARY), Int, ())
+    elseif text == "library"
+        return ccall((:other_function, MISSING_LIBRARY), Int, ())
+    elseif text == "error"
+        error("a reason")
+    elseif text == "requires"
+        return take_share(count, count)
+    elseif text == "provides"
+        return take_share(count, count + 1)
+    elseif text == "arguments"
+        return take_share(count - 8, count)
+    elseif text == "name"
+        return make_short_name(text)
+    elseif text == "wheel"
+        return make_large_wheel(count)
+    elseif text == "bolt"
+        return make_wheel(count)
+    elseif text == "nothing"
+        return find_place(numbers, 100)
+    elseif text == "small"
+        return halve_single(Float32(count))
+    elseif text == "last"
+        clear_last!(numbers)
+    end
+    return count
+end
+
+function describe_exception(exception::Any)
+    texts = String[]
+    exception isa Exception || return "no exception"
+    if exception isa BoundsError
+        push!(texts, "BoundsError")
+        array = exception.a
+        if array isa Vector{Int}
+            push!(texts, describe(length(array)))
+        elseif array isa String
+            push!(texts, array)
+        end
+    elseif exception isa StringIndexError
+        push!(texts, "StringIndexError")
+        push!(texts, exception.string)
+        push!(texts, describe(exception.index))
+    elseif exception isa DivideError
+        push!(texts, "DivideError")
+    elseif exception isa InexactError
+        push!(texts, "InexactError")
+        exception.func === :trunc && push!(texts, "trunc")
+        exception.func === :convert && push!(texts, "convert")
+        exception.func === :Int64 && push!(texts, "Int64")
+        exception.func === :Int32 && push!(texts, "Int32")
+        exception.func === :UInt8 && push!(texts, "UInt8")
+    elseif exception isa DomainError
+        push!(texts, "DomainError")
+        push!(texts, exception.msg)
+        value = exception.val
+        if value isa Int
+            push!(texts, describe(value))
+        elseif value isa Float64
+            push!(texts, describe(round(Int, value)))
+        elseif value isa Float32
+            push!(texts, "single")
+            push!(texts, describe(round(Int, value)))
+        end
+    elseif exception isa ArgumentError
+        push!(texts, "ArgumentError")
+        push!(texts, exception.msg)
+    elseif exception isa MethodError
+        push!(texts, "MethodError")
+    elseif exception isa UndefKeywordError
+        push!(texts, "UndefKeywordError")
+        exception.var === :factor && push!(texts, "factor")
+    elseif exception isa ErrorException
+        push!(texts, "ErrorException")
+        push!(texts, exception.msg)
+    elseif exception isa ConditionError
+        push!(texts, "ConditionError")
+        exception.kind === :requires && push!(texts, "requires")
+        exception.kind === :provides && push!(texts, "provides")
+        value = exception.value
+        if value isa Int
+            push!(texts, describe(value))
+        elseif value isa String
+            push!(texts, value)
+        elseif value isa Wheel
+            push!(texts, describe(value.size))
+        elseif value === nothing
+            push!(texts, "nothing")
+        end
+    else
+        push!(texts, "another")
+    end
+    return join_texts(texts, ",")
+end
+
+function run_fault(text::String)
+    try
+        cause_fault(text)
+    catch exception
+        return describe_exception(exception)
+    end
+    return "no fault"
+end
+
+# The fault itself ends the run.
+function fail_fault(text::String)
+    cause_fault(text)
+    return "no fault"
+end
+
+# An exception that a `catch` or a `finally` throws again ends the run with the same reason.
+function fail_fault_again(text::String)
+    try
+        try
+            cause_fault(text)
+        finally
+            text = "after"
+        end
+    catch exception
+        text == "after" || return "no finally"
+        rethrow()
+    end
+    return "no fault"
+end
+
+# The print of an exception, for the types that a program can not name.
+function fail_caught(text::String)
+    try
+        cause_fault(text)
+    catch exception
+        throw(Caught(exception))
+    end
+    return "no fault"
+end
+
+# A program makes the exceptions of Julia itself.
+function make_exception(text::String)::Any
+    if text == "string index"
+        return StringIndexError(text, 3)
+    elseif text == "divide"
+        return DivideError()
+    elseif text == "domain"
+        return DomainError(ncodeunits(text), "the domain")
+    elseif text == "argument"
+        return ArgumentError("the argument")
+    elseif text == "keyword"
+        return UndefKeywordError(:factor)
+    end
+    return ErrorException(text)
+end
+
+function run_made_exception(text::String)
+    try
+        throw(make_exception(text))
+    catch exception
+        return describe_exception(exception)
+    end
+end
+
+function fail_made_exception(text::String)
+    throw(make_exception(text))
+end
+
+# Two exceptions of one condition with the same value are the same value, and two conditions give two values. `objectid` gives one number for a value,
+# with its exact type and in a place of an open type.
+function catch_fault(text::String)::Any
+    try
+        cause_fault(text)
+    catch exception
+        return exception
+    end
+    return nothing
+end
+
+function run_condition_identity(text::String)
+    first = catch_fault("nothing")
+    second = catch_fault("nothing")
+    other = catch_fault("last")
+    texts = String[]
+    first === second && push!(texts, "one value")
+    first === other || push!(texts, "two values")
+    if first isa ConditionError
+        objectid(first) == objectid(second) && push!(texts, "one number")
+    end
+    return join_texts(texts, ",")
+end
+
+# The handler takes the exception of a fault in a function that the `try` calls, and the variables have their last values.
+function run_fault_in_loop(text::String)
+    numbers = [1, 2, 3]
+    total = 0
+    count = 0
+    for index in 1:6
+        try
+            total = total + numbers[index]
+            total = total + div(6, index)
+        catch exception
+            exception isa BoundsError || error("another exception")
+            count = count + 1
+        end
+    end
+    return join_texts([describe(total), describe(count)], ",")
 end

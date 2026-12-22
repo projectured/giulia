@@ -28,10 +28,11 @@ of the edits by text. Both servers answer the same commands in the same way, but
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests; only the server in the language |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
-| `giulia update <name>` | gives an instance the newest program of its branch |
+| `giulia copy-instance <name> <new name>` | makes a copy of an instance with all its variables; the copy is an instance, and lives until `giulia stop` |
+| `giulia update <name> [--branch <branch>]` | gives an instance the newest program of its branch, or of another branch, to which it belongs then |
 | `giulia forget <name> <variable>...` | removes variables from an instance |
 | `giulia stop <name>` | ends an instance |
-| `giulia instances` | gives the state of each instance: its branch, program, memory and variables |
+| `giulia instances` | gives the state of each instance: its branch, program, memory and variables, and for a copy its origin and its own memory |
 | `giulia merge <from> <into> [<thing>...] [-] [--all]` | brings the edits of one branch into another one |
 | `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
@@ -95,7 +96,7 @@ their small numbers, such as `wrap₄₁₂`, and the agent sends the command ag
 ### The limit of an answer
 
 The entries of an answer have at most 10,000 characters together, so that an agent reads the whole answer
-([decision 125](../design/architecture-decisions.md#125-the-lists-of-an-answer-share-its-room)). `--all` gives each entry. `left_out` says how many
+([decision 133](../design/architecture-decisions.md#133-the-lists-of-an-answer-share-its-room)). `--all` gives each entry. `left_out` says how many
 entries are not in the answer:
 
 - **A query** has entries of one kind, so `left_out` is a number: `"left_out": 418`.

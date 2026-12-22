@@ -97,7 +97,8 @@ end
 function write_outcome!(writer::JsonWriter, bound::BoundProgram, result::TestResult)
     write_text_field!(writer, "outcome", get_outcome_name(result.outcome))
     if result.outcome == OUTCOME_STOPPED
-        write_text_field!(writer, "reason", describe_run_fault(bound, result.fault))
+        fault = result.fault
+        write_run_fault!(writer, get_exception_name(bound.program.names, fault.kind, fault.slot), describe_run_fault(bound, fault))
     elseif result.outcome == OUTCOME_CRASHED
         write_number_field!(writer, "signal", result.signal)
     end
@@ -526,7 +527,11 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             append_word!(bytes, 0)
             append_word!(bytes, length(layout.field_names))
             for index in 1:length(layout.field_names)
-                append_sized_text!(bytes, write_plain_names(programs, get_text(names, layout.field_names[index])))
+                name = ""
+                if index <= count_shown_fields(type, length(layout.field_names))
+                    name = write_plain_names(programs, get_text(names, layout.field_names[index]))
+                end
+                append_sized_text!(bytes, name)
                 append_word!(bytes, get_type_slot_number!(program, layout.field_types[index]))
             end
         else
@@ -616,9 +621,9 @@ function get_type_kind(type::String)
         return KIND_DATA_TYPE
     end
     kinds = ["nothing", "Int", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol", "Bool",
-             "String", "Ptr{UInt8}"]
+             "String", "Ptr{"]
     for kind in 1:length(kinds)
-        if kinds[kind] == type
+        if kinds[kind] == type || kinds[kind] == "Ptr{" && starts_with(type, "Ptr{")
             return kind
         end
     end
@@ -706,7 +711,7 @@ end
 
 # The fault of a traced run, whose slot is a number of the program table.
 function read_traced_fault(reader::AnswerReader, program::Program, kind::Int, first::Int, text::String)
-    if has_fault_method(kind)
+    if has_fault_slot(kind)
         return RunFault(kind, find_number_slot!(reader, program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
     end
     return RunFault(kind, 0, 0, text)
@@ -869,7 +874,8 @@ function write_run!(writer::JsonWriter, bound::BoundProgram, report::RunReport)
         end
         write_key!(writer, "ended")
         open_object!(writer)
-        write_text_field!(writer, "reason", describe_end_of_run(bound, report.fault, call))
+        fault = report.fault
+        write_run_fault!(writer, get_exception_name(bound.program.names, fault.kind, fault.slot), describe_end_of_run(bound, fault, call))
         write_text_field!(writer, "call", describe_call(bound, call))
         write_open_field!(writer, "expression", get_expression(bound, call))
         write_callers!(writer, bound, report.fault_calls, last)

@@ -79,6 +79,31 @@ loop uses the budget, and the load of the machine decides if it is long enough.
 A test file has no check of a time, because the load of the machine decides it. A time is a row of
 [run-measures.jl](../../test/run-measures.jl).
 
+## The run on GitHub
+
+A fault that only another machine shows would reach a user, such as a library that only one machine has. So GitHub runs the tests on a clean
+machine, with the newest official build of Julia 1.14 and only the needs that the [setup guide](setup-guide.md) names. The workflow is
+[tests.yml](../../.github/workflows/tests.yml), and it has two jobs: the check of the documents, and all test files. The second one takes about 5 minutes,
+and its limit is 15 minutes.
+
+| It starts | What it runs |
+| --- | --- |
+| for each push to `main`, and for each pull request | both jobs |
+| the same, when only plans and documents changed after a green commit | the check of the documents |
+| by hand, with `gh workflow run tests.yml` | both jobs |
+
+So a green commit always means that its code passed all tests.
+
+After a push to `main`:
+
+1. Go on with other work. Nobody waits for the run.
+2. Before the session ends, read the result: `gh run list --commit <the full number of the commit>`.
+3. If the run is red, read its summary on the page that `gh run view <number> --web` opens. It has the output of the test command, with each test that
+   did not pass. `gh run view <number> --log-failed` prints the log.
+4. A red run is a fault of `main`. Correct it before more work lands, also when the tests pass on your machine.
+
+GitHub can not count instructions, so [the budget](#the-budget-of-all-test-files) is checked only on this machine, before a merge into `main`.
+
 ## The helper files
 
 A test file starts with the names of the helper files that it uses, for example
@@ -89,6 +114,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
 | `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl` | the texts of programs, and pieces of text for each place of a definition |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
+| `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, and edits of values of open types and of addresses for a report |
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
 | `StoreUse.jl` | a store for a test, the run process, and the check of the code file |
 | `ServerUse.jl` | a server for a test, its commands, and a program that runs |

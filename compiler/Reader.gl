@@ -10,7 +10,7 @@ mutable struct Definition
     notes::Vector{Note}                      # its comments, and the spelling of its numbers
 end
 
-const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{UInt8}`, `Nothing`, `DataType`, `Any`, the name of a struct or of an abstract type, `Vector{T}`, or `Union{A,B}`"
+const TYPES_ARE = "a type is `Int`, `UInt8`, `Int32`, `UInt32`, `UInt64`, `Bool`, `String`, `Ptr{T}`, `Nothing`, `DataType`, `Any`, the name of a struct or of an abstract type, `Vector{T}`, or `Union{A,B}`"
 
 # The result of `read_definitions`. The definitions hold only when there is no error.
 mutable struct Reading
@@ -384,7 +384,7 @@ function check_definition!(reading::Reading, node::Node)
     check_name!(reading, node.name, node.line)
     check_condition_name!(reading, node.name, node.line)
     name = get_text(reading.names, node.name)
-    if node.name >= FIRST_TYPE && node.name <= LAST_TYPE || node.name >= FIRST_DEFINED_TYPE && node.name <= LAST_DEFINED_TYPE
+    if node.name >= FIRST_TYPE && node.name <= LAST_C_TYPE || node.name >= FIRST_DEFINED_TYPE && node.name <= LAST_DEFINED_TYPE
         add_error!(reading, node.line, combine_texts([name, " is a type of the language"]))
     elseif node.name >= FIRST_VALUE && node.name <= LAST_VALUE
         add_error!(reading, node.line, combine_texts([name, " is a value of the language"]))
@@ -408,7 +408,7 @@ end
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
 function check_supertype!(reading::Reading, node::Node)
     supertype = get_supertype(node)
-    if supertype != NAME_ANY && supertype >= FIRST_TYPE && supertype <= LAST_TYPE
+    if supertype != NAME_ANY && supertype >= FIRST_TYPE && supertype <= LAST_C_TYPE
         message = combine_texts([get_text(reading.names, supertype), " is no abstract type, so it can not be a supertype"])
         add_error!(reading, node.children[1].line, message)
     elseif supertype != NAME_ANY
@@ -494,6 +494,9 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
         add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
     elseif name >= NAME_VECTOR && name <= LAST_TYPE && name != NAME_NOTHING
         add_error!(reading, line, combine_texts(["`", text, "` is a part of a type, so it can not be a variable"]))
+    elseif name >= FIRST_C_TYPE && name <= LAST_C_TYPE
+        # The reader puts the type into the place of this name, so a variable with the name would have no use.
+        add_error!(reading, line, combine_texts(["`", text, "` is a type of the language, so it can not be a variable"]))
     elseif name >= FIRST_VALUE && name <= LAST_VALUE
         add_error!(reading, line, combine_texts(["`", text, "` is a value of the language, so it can not be a variable"]))
     end
@@ -563,6 +566,7 @@ function make_any_name(node::Node)::Node
 end
 
 function check_type!(reading::Reading, node::Node)
+    node.name = get_c_meaning(node.name)
     # A type in braces becomes one name, which is the same for each way to write it.
     if node.kind == NODE_PARAMETERS && length(node.children) == 1
         parameter = node.children[1]
@@ -572,8 +576,9 @@ function check_type!(reading::Reading, node::Node)
             node.kind = NODE_NAME
             node.children = Node[]
             return
-        elseif node.name == NAME_PTR && parameter.kind == NODE_NAME && parameter.name == NAME_UINT8
-            node.name = NAME_POINTER
+        elseif node.name == NAME_PTR
+            check_address_target!(reading, parameter)
+            node.name = get_address_type(reading.names, parameter.name)
             node.kind = NODE_NAME
             node.children = Node[]
             return
@@ -597,6 +602,23 @@ function check_type!(reading::Reading, node::Node)
         node.kind = NODE_NAME
         node.name = NAME_INT
         node.children = Node[]
+    end
+end
+
+const ADDRESSES_ARE = "`Ptr{T}` is the address of a value of C: `T` is a type of numbers, `Cvoid`, another address, or a struct that can not change and has only fields of these types"
+
+# The type of the value at an address. `Cvoid` is another name of `Nothing` in Julia. Only the checker knows the structs.
+function check_address_target!(reading::Reading, node::Node)
+    if node.kind == NODE_NAME && node.name == NAME_CVOID
+        node.name = NAME_NOTHING_TYPE
+        return
+    end
+    check_type!(reading, node)
+    names = reading.names
+    type = node.name
+    if is_plain_type(type) && !is_number_type(type) && type != NAME_NOTHING_TYPE && type != NAME_POINTER || is_vector_type(names, type) || is_union_type(names, type)
+        add_code_error!(reading, node, ADDRESSES_ARE)
+        node.name = NAME_NOTHING_TYPE
     end
 end
 
@@ -997,6 +1019,8 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
             add_error!(reader.reading, node.line, combine_texts(["a path reads ", name, " before it has a value"]))
         elseif variable == 0 && node.name >= NAME_VECTOR && node.name <= LAST_TYPE && node.name != NAME_NOTHING
             add_code_error!(reader.reading, node, TYPES_ARE)
+        elseif variable == 0
+            node.name = get_c_meaning(node.name)
         end
     elseif node.kind == NODE_PARAMETERS
         # A type is a value too.
@@ -1090,7 +1114,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         node.children = values
         check_value_call!(reader, node, assigned)
         return
-    elseif node.name == NAME_HASMETHOD
+    end
+    node.name = get_c_meaning(node.name)
+    if node.name == NAME_HASMETHOD
         check_question!(reader, node, assigned)
         return
     elseif node.name == NAME_RETHROW
@@ -1144,8 +1170,22 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     end
 end
 
-# The call of a value: a variable, a field, or another expression. The compiler does not know the keywords of the function.
+# The call of a value: a variable, a field, or another expression. The compiler does not know the keywords of the function. The parser makes a
+# node of this kind for `Ptr{T}(address)` too, because a type in braces is no name there.
 function check_value_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if node.children[1].kind == NODE_PARAMETERS
+        type = node.children[1]
+        check_inner_type!(reader, type)
+        values = Node[]
+        for index in 2:length(node.children)
+            push!(values, node.children[index])
+        end
+        node.kind = NODE_CALL
+        node.name = type.name
+        node.children = values
+        check_call!(reader, node, assigned)
+        return
+    end
     read_call_keywords!(reader.reading, node)
     for child in node.children
         if child.kind == NODE_KEYWORD && child.name != 0
@@ -1197,6 +1237,9 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     check_name!(reader.reading, node.name, node.line)
     check_condition_name!(reader.reading, node.name, node.line)
     count = get_argument_count(node.name)
+    if is_address_type(reader.reading.names, node.name)
+        count = 1
+    end
     if node.name == NAME_GC
         if length(node.children) > 1
             add_code_error!(reader.reading, node, "`GC.gc` needs 0 or 1 values")
@@ -1212,7 +1255,7 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         if value.kind != NODE_CALL || value.name != NAME_COPY
             add_code_error!(reader.reading, node, "write `String(copy(bytes))`, because `String(bytes)` empties the array in Julia")
         end
-    elseif node.name == NAME_BOOL || node.name >= NAME_POINTER && node.name <= LAST_TYPE
+    elseif node.name == NAME_BOOL || node.name > NAME_POINTER && node.name <= LAST_TYPE
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
     end
 end
@@ -1239,16 +1282,12 @@ function check_c_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
         check_not_variable!(reader, NAME_CVOID, result_type)
     else
         check_inner_type!(reader, result_type)
-        if !is_c_type(result_type.name)
-            add_code_error!(reader.reading, result_type, C_TYPES_ARE)
-        end
+        check_c_type!(reader.reading, result_type)
     end
     types = node.children[3].children
     for type in types
         check_inner_type!(reader, type)
-        if !is_c_type(type.name)
-            add_code_error!(reader.reading, type, C_TYPES_ARE)
-        end
+        check_c_type!(reader.reading, type)
     end
     if length(node.children) - 3 != length(types)
         add_code_error!(reader.reading, node, "the number of values is not the number of types")
@@ -1258,10 +1297,20 @@ function check_c_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     end
 end
 
-const C_TYPES_ARE = "C takes and gives only numbers, `Bool` and `Ptr{UInt8}`; a text or an array goes as `Ptr{UInt8}`"
+const C_TYPES_ARE = "C takes and gives only numbers, `Bool` and addresses; a text goes as `Ptr{UInt8}`, and an array as the `Ptr` of its elements"
+const C_STRUCTS_ARE = "C takes and gives a struct only by its address; a struct of at most 8 bytes can also go as a `UInt32` or a `UInt64`"
 
-function is_c_type(type::Int)
-    return is_number_type(type) || type == NAME_BOOL || type == NAME_POINTER
+# The type of an argument or of the result of a C function. Another name than one of the language is a struct.
+function check_c_type!(reading::Reading, node::Node)
+    names = reading.names
+    type = node.name
+    if is_number_type(type) || type == NAME_BOOL || is_address_type(names, type)
+        return
+    elseif is_plain_type(type) || is_vector_type(names, type) || is_union_type(names, type)
+        add_code_error!(reading, node, C_TYPES_ARE)
+    else
+        add_code_error!(reading, node, C_STRUCTS_ARE)
+    end
 end
 
 # Make one value of the first two values of an operation.

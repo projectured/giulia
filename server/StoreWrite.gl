@@ -293,6 +293,7 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
             set_value!(written, number, 1)
             write_state!(program, number, check, line, has_parent)
         end
+        push!(link.unnumbered, number)
     end
     program.answered = Int[]
 end

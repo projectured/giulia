@@ -1,35 +1,44 @@
-// The steps of the copy between two stores and of the small merge, and stages 8 and 10 of the roadmap.
+// The steps of the copy between two stores, of the small merge, of the common program of a team, and of the test results.
 digraph plan_map_two_stores {
   rankdir=TB;
   graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
   node  [fontname="Helvetica", fontsize=11, margin="0.10,0.06", shape=box];
   edge  [fontname="Helvetica", fontsize=9, color="#555555", arrowsize=0.7];
 
+  // done, and on main
+  node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  V1 [label="Copy 1 · the probe", group=V];
+  M1 [label="Small merge 1 · the probe", group=M];
+  R1 [label="Results 1 · the probe", group=R];
+
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  V1 [label="Copy 1 · the probe\n(in work)", group=V];
+  T1 [label="Team 1 · the probe\n(in work)", group=T];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  M1 [label="Small merge 1 · the probe\n(can start now)", group=M];
+  M2 [label="Small merge 2 · the origin\nof each definition\n(can start now)", group=M];
+  R2 [label="Results 2 · a test\nruns again\n(can start now)", group=R];
 
   // waits for the steps that its arrows come from
-  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
+  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   V2 [label="Copy 2 · the identifier\nof a store"];
   V3 [label="Copy 3 · the name\nof a version"];
   V4 [label="Copy 4 · the copy"];
   V5 [label="Copy 5 · what stays,\nand ssh"];
   V6 [label="Copy 6 · proof\n(end of stage 7)"];
-  M2 [label="Small merge 2 · the origin\nof each definition", group=M];
   M3 [label="Small merge 3 · what is\nmissing, and a library", group=M];
   M4 [label="Small merge 4 · git", group=M];
   M5 [label="Small merge 5 · proof", group=M];
   M6 [label="Small merge 6 · another store\n(end of stage 9)", group=M];
-
-  // a stage of the roadmap without a plan
-  node [style="rounded,filled,dashed", fillcolor="#ffffff", color="#777777"];
-  S8 [label="Stage 8 · the common\nprogram of a team\n(no plan yet)"];
-  S10 [label="Stage 10 · the results\ngo with a version\n(no plan yet)"];
+  T2 [label="Team 2 · the git branch\nthat follows", group=T];
+  T3 [label="Team 3 · what the\ntests must show", group=T];
+  T4 [label="Team 4 · the shared\nbranches", group=T];
+  T5 [label="Team 5 · the request\nfor a move", group=T];
+  T6 [label="Team 6 · proof\n(end of stage 8)", group=T];
+  R3 [label="Results 3 · the key\nof a result", group=R];
+  R4 [label="Results 4 · the results\nin a copy", group=R];
+  R5 [label="Results 5 · proof\n(end of stage 10)", group=R];
 
   // a step that another picture shows
   node [style="filled", fillcolor="#ffffff", color="#bbbbbb", fontcolor="#666666"];
@@ -38,10 +47,13 @@ digraph plan_map_two_stores {
   // a step -> a step that needs it
   V1 -> V2 -> V3 -> V4 -> V5 -> V6;
   K6 -> V2 [style=dashed];
-  V6 -> S8;
+  T1 -> T2 -> T3 -> T4 -> T5 -> T6;
+  V4 -> T4;
+  V5 -> T5;
   M1 -> M2 -> M3 -> M4 -> M5 -> M6;
   K6 -> M4 [style=dashed];
   V4 -> M6;
-  V6 -> S10;
-  S8 -> S10 [style=dashed];
+  R1 -> R2 -> R3 -> R4 -> R5;
+  V4 -> R4;
+  V5 -> R5;
 }

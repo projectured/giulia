@@ -24,7 +24,7 @@ uses it. Only the server in the language has instances.
 | --- | --- |
 | the instance: its variables, its requests, its backup | [InstanceRun.c](../../../runtime/InstanceRun.c) |
 | a request as a function: its reader, its check, its blocks in memory | [Request.gl](../../../compiler/Request.gl) |
-| the commands `start`, `evaluate`, `update`, `forget`, `stop` and `instances` | [Instance.gl](../../../server/Instance.gl) |
+| the commands `start`, `evaluate`, `copy-instance`, `update`, `forget`, `stop` and `instances` | [Instance.gl](../../../server/Instance.gl) |
 | the answers to the questions of the code, and the edits of a request | [Tools.gl](../../../server/Tools.gl) |
 | the tools of an agent, which the code calls | [Program.gl](../../../tools/Program.gl) |
 | the print of a value as `repr` of Julia does, from the descriptions of the types in the program table and their names beside it | [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) |
@@ -60,6 +60,10 @@ Before the code runs, the instance makes a copy of itself, the *backup*, which w
 | the agent leaves during the code | nothing | sees that the connection closed, ends the instance, and is the instance now |
 
 So each request gets one answer. A death after `d` loses the instance with no answer.
+
+While the code of a request runs, the instance tells the system to write no report of a crash (`prctl` with `PR_SET_DUMPABLE`). The system
+closes the pipe only after it wrote the report, and on many systems this takes seconds. In this time, other processes of the user can not read
+the instance in `/proc`. Between two requests they can.
 
 A backup that takes the place of the instance has no parent in the server, because its parent ended. The system gives it another parent. It keeps
 the control socket of the instance, so it ends with the server as the instance does, also after a `kill -9` of the server.
@@ -101,7 +105,8 @@ stack. `forget` removes a variable, and the next search frees the pages that no 
 
 ## An update
 
-`giulia update <name>` gives the instance the newest program of its branch. It changes no value:
+`giulia update <name>` gives the instance the newest program of its branch. `giulia update <name> --branch <branch>` gives it the newest program of another
+branch, and the instance belongs to this branch from then on. An update changes no value:
 
 1. The copy of the holder asks the instance for its program and for the types of its variables. When the branch has no newer program, the
    answer has an empty list `changed`.
@@ -110,9 +115,55 @@ stack. `forget` removes a variable, and the next search frees the pages that no 
    `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, and the struct.
 3. The instance runs a search, so no value of a changed struct stays that no variable holds.
 4. The instance refuses the update while C keeps the address of one of its values.
-5. Else the instance takes the number of the new program, and the next request uses the new code.
+5. Else the instance takes the number of the new program and its branch, and the next request uses the new code.
+6. When the branch is another one, the variable `program` gets the new branch, in a request on the same connection. The copy of the holder also tells the
+   server the new branch, so the next requests go to the holder of this branch.
 
 After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
+
+## A copy
+
+`giulia copy-instance <name> <new name>` makes a copy of an instance with all its variables: in 10 ms with 15 MB of values, and in 140 ms with 308 MB
+([decision 125](../../design/architecture-decisions.md#125-a-copy-of-an-instance-is-an-instance)). The copy is an instance: `evaluate`, `update`, `forget`,
+`stop` and `copy-instance` work on it as on each other one. So an agent can try an edit on the values of now, or run five versions of a program on
+one table that took long to make:
+
+```
+giulia copy-instance work try                            all variables of `work`, with the same program
+giulia update try --branch faster                        the program of another branch
+giulia evaluate try 'sum_column(table, 2)'               `work` does not change
+giulia stop try
+```
+
+```
+ the copy of the holder                          work                                 try
+ asks the server for the socket file
+ instances/try and for a row
+ ── copy, "try", with two files ──────────────> fork ─────────────────────────────> takes the two files
+                                                takes its next connection            searches its memory
+ <────────────────────────────────────────────────────────────────────────────────── 0 and its process
+```
+
+- **What the copy has:** the variables, their values, the program with its table, the branch, the safety level, and the backup before each request. Both
+  processes share each page of memory until one of them writes into it.
+- **What it gets new:** its name, its socket file, its control socket, its age, and the name of the instance that it is a copy of.
+- **The instance does not wait** for the copy. It takes its next request right after the `fork`.
+- **The copy searches its memory first,** and gives back each page without a live value. The instance writes into its own pages from then on, so
+  each page that the copy keeps can cost the machine a page. A search moves no value out of a page, so a page with one live value stays.
+- **The server knows the copy by its pair of sockets,** and not by its process, because the instance is the parent of the copy. When each process with the
+  other end closed it, the server deletes the socket file. The server also makes this file, together with its row. So a copy that never started, or an agent
+  that left, leaves nothing behind.
+- **A copy lives until `giulia stop`,** and has no pause of one hour. It also ends with its branch and with the server. The end of the instance does not
+  reach it.
+- **A copy is refused** when the machine has less free memory (`MemAvailable`) than the process of the instance uses (`Rss`), because the copy can need
+  this much in time. The variable `GIULIA_COPY_RESERVE` of the server names megabytes that must stay free besides.
+- **`giulia instances`** shows for a copy `copy_of`, the name that the first instance had, and `own_memory`, the bytes that the copy does not share.
+
+| Who dies | What is left |
+| --- | --- |
+| the copy, before it takes requests | the instance as it was. The answer says that there is no copy |
+| the instance, before the `fork` | nothing, as at each death of an instance between two requests |
+| the instance, after the `fork` | a whole copy, with all variables |
 
 ## Code that reads and changes the program
 
@@ -154,7 +205,8 @@ An instance with `--no-backup` answers `0` to `DROP`, and keeps the variables th
 | the value in an answer | the whole print up to 10,000 bytes; else its first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes. The server cuts the print after it shows the names of now |
 | the print that the instance sends | its first and its last 55,022 bytes, with the long numbers of things, and how often it wrote each name of a type |
 | requests that wait for one instance | 8 connections |
-| the life | until `stop`, until the branch is deleted, until the server stops, or one hour after the last request (`GIULIA_INSTANCE_PAUSE`) |
+| the life | until `stop`, until the branch is deleted, until the server stops, or one hour after the last request (`GIULIA_INSTANCE_PAUSE`). A copy has no such hour |
+| the memory for a copy | the free memory of the machine is at least the memory of the process of the instance, with `GIULIA_COPY_RESERVE` megabytes besides |
 | the answer of `instances` | waits 200 ms for each instance; one that runs a request shows `"busy": true` |
 
 The store keeps nothing of an instance. Its socket file is `instances/<name>` in the folder of the store, and the server deletes these files when
@@ -165,7 +217,7 @@ it starts.
 | Test | What it checks |
 | --- | --- |
 | [RequestTest.jl](../../../test/RequestTest.jl) | a request as a function: the variables that it reads and gives, and its errors |
-| [InstanceTest.jl](../../../test/InstanceTest.jl) | the run process alone: the variables, the backup at each of its 18 points, the searches, the update, the questions and the word |
+| [InstanceTest.jl](../../../test/InstanceTest.jl) | the run process alone: the variables, the backup and the copy at each of the 24 test points, the searches, the update, the questions and the word |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands through the server in the language |
 | [InstanceComparisonTest.jl](../../../test/InstanceComparisonTest.jl) | a small round of the comparison `instances`: random requests with edits, crashes and kills, against the REPL of Julia |
 
@@ -175,6 +227,8 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
 
 - The code of a request can send only the commands that read or change the program of a branch, and it changes only the branch of its instance.
 - After `collect` wrote a new code file, an instance takes no new code. The answer says so, and the agent starts a new instance.
+- When the agent of a `start` leaves right after the instance made its socket file, the instance ends and the file stays. Its name is then taken until the
+  server starts again. A copy does not have this fault, because the server makes its file.
 - An update looks at the types of the structs, and not at the real values
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
 - An instance has one thread and no background tasks

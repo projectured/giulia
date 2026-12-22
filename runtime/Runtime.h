@@ -154,10 +154,13 @@ typedef struct {
     // and it is not 0 in each other case.
     uint64_t (*compute_content)(char **table, int64_t type, const char *value, const int64_t *skipped, int64_t count, const int64_t *declared,
                                 int64_t declared_count);
-    // `try` and `throw` use these three: the handler of the last `try` that waits, the function that throws, and the exception of the last throw.
+    // `try` and `throw` use these four: the handler of the last `try` that waits, the function that throws, the exception of the last throw, or
+    // NULL after a fault, and the function that gives this exception to a `catch` or a `finally`. It makes the exception of a fault. `types`
+    // has the numbers of the types that it needs, in the order of `enum ExceptionType` of `Machine.c`.
     Handler *handler;
     void (*throw_exception)(char **table, char *exception);   // it does not return
     char *exception;
+    char *(*take_exception)(char **table, const int64_t *types);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -166,17 +169,24 @@ typedef struct {
 } Machine;
 
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
-// `FAULT_SYMBOL`, and for `FAULT_DECLARES`. The first number of `FAULT_FLOAT` and `FAULT_SQRT` is the bits of a float as a `Float64`, and the
-// second is 1 for a `Float32`. `FAULT_EXPONENT` has the exponent, and 1 for a float. `FAULT_CODE_POINT` has the code point,
-// `FAULT_CHARACTER` the bits of the character, `FAULT_TEXT_INDEX` the index, and `FAULT_SYMBOL` the place of the byte 0 in the text.
+// `FAULT_SYMBOL`, for `FAULT_DECLARES` and for `FAULT_TEXT_BOUNDS`. The code and the machine give these numbers to `stop`:
+//   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array or of the text
+//   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type
+//   FAULT_FLOAT                                        the bits of the float as a `Float64`, and two times the place of the other type after
+//                                                      `FIRST_TYPE`, and 1 more for a `Float32`
+//   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
+//   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
+//   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character
+//   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it
+// The fault that a run gives has the number of the elements or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
 // `CONDITION_PLACE_UNIT` is added, and the second number is 0. Else the second number is the address of the name of the function that the run
 // called: a C function, or a function of the language that changes the memory of the run. `FAULT_THROWN` has the address of an exception that no
-// `catch` took, whose print is the reason.
+// `catch` took, whose print is the reason. The fault that a run gives has the number of its type in place of the address.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
-             FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN };
+             FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -232,6 +242,7 @@ void check_memory(char **table);
 _Noreturn void stop_unknown_function(char **table);
 void start_run(Program *program, const char *stack_end);
 void keep_region(void);
+void search_kept_region(Program *program);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
 int64_t get_fixed_count(void);
@@ -242,8 +253,7 @@ const char *get_fault_reason(int64_t *size);
 
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
-void run_instance(const char *code_path);
-void print_value(char **table, int64_t type, const char *value, char **text, size_t *size);
+_Noreturn void run_instance(const char *code_path);
 void print_open_value(char **table, const char *place, char **text, size_t *size);
 // The print of the value of a request, which the server cuts after it shows the names that the agent sees: the first and the last bytes of the
 // print, the bytes of the whole print, and for each slot how often the print wrote the name of its type.
@@ -281,6 +291,10 @@ int64_t read_number(void);
 Text *read_text(void);
 void write_bytes(int file, const void *bytes, size_t size);
 void *allocate(size_t count, size_t size);
+// An object with its header outside of the region, for a value that a call gets from outside. `type` is the number of its type in the program,
+// which the maker of the request or of the executable gives.
+void *allocate_object(int64_t type, size_t size);
+void free_object(void *object);
 void *reallocate(void *memory, size_t size);
 void *map_memory(size_t size, int protection, int flags);
 _Noreturn void fail(const char *message);

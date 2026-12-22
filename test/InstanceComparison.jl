@@ -236,11 +236,14 @@ function run_in_model(model, text, edit_answer)
             value = Core.eval(request, expression)
         end
     catch exception
-        exception isa CrashException && return (outcome = "crashed", text = "", state = before, edits = String[], is_no_value = false)
-        exception isa ErrorException && return (outcome = "stopped", text = replace_invalid_bytes(exception.msg), state = before, edits = String[], is_no_value = false)
+        exception isa CrashException && return (outcome = "crashed", text = "", exception = "", state = before, edits = String[], is_no_value = false)
+        type = string(typeof(exception))
+        exception isa ConditionError && return (outcome = "stopped", text = replace_invalid_bytes(exception.reason), exception = type, state = before, edits = String[],
+                                                is_no_value = false)
+        exception isa ErrorException && return (outcome = "stopped", text = replace_invalid_bytes(exception.msg), exception = type, state = before, edits = String[], is_no_value = false)
         # The comparison `language` checks the reasons of these stops.
         exception isa Union{BoundsError,StringIndexError,Base.CodePointError,Base.InvalidCharError,DivideError,InexactError,DomainError,ArgumentError,
-                            OverflowError} && return (outcome = "stopped", text = "", state = before, edits = String[], is_no_value = false)
+                            OverflowError} && return (outcome = "stopped", text = "", exception = type, state = before, edits = String[], is_no_value = false)
         rethrow()
     end
     after = Dict{Symbol,Any}(name => Base.invokelatest(getglobal, request, name) for name in Base.invokelatest(list_global_names, request, model.names))
@@ -253,8 +256,8 @@ function run_in_model(model, text, edit_answer)
     kinds = is_call ? get(model.value_kinds, (last_statement.args[1], positional_count), Set([true])) : Set([true])
     is_no_value = kinds == Set([false])
     has_value = value !== nothing && !is_no_value && !(last_statement isa Expr && last_statement.head in (:if, :for, :while))
-    return (outcome = "passed", text = length(kinds) == 2 ? :unchecked : has_value ? show_value(model, value) : nothing, state = after, edits = copy(texts),
-            is_no_value = is_no_value && value !== nothing)
+    return (outcome = "passed", text = length(kinds) == 2 ? :unchecked : has_value ? show_value(model, value) : nothing, exception = "", state = after,
+            edits = copy(texts), is_no_value = is_no_value && value !== nothing)
 end
 
 "The program of `main` as a text, without the line with its number."
@@ -437,7 +440,7 @@ function compare_instances(random, count)
                     text = "update"
                     kill_delay = rand(random, 1:3) == 1 ? rand(random) * 0.02 : -1.0
                 end
-                expected = text == "update" ? (outcome = "passed", text = nothing, state = model.state, edits = String[], is_no_value = false) :
+                expected = text == "update" ? (outcome = "passed", text = nothing, exception = "", state = model.state, edits = String[], is_no_value = false) :
                            Base.invokelatest(run_in_model, model, text, "{\"program\": $before_number}")
                 after_text = before_text
                 twin = ""
@@ -501,6 +504,8 @@ function compare_instances(random, count)
                         push!(problems, "the value is $(repr(get(answer, "value", nothing))), and Julia gives $(repr(expected.text))")
                     elseif outcome == "stopped" && expected.text != "" && get(answer, "reason", "") != expected.text
                         push!(problems, "the reason is $(repr(get(answer, "reason", ""))), and Julia gives $(repr(expected.text))")
+                    elseif outcome == "stopped" && get(answer, "exception", "") != expected.exception
+                        push!(problems, "the exception is $(repr(get(answer, "exception", ""))), and Julia gives $(expected.exception)")
                     end
                 end
                 if victim == 0 && text == "update" && (answer["code"] != 0 || read === nothing || last(read)["program"] != before_number)

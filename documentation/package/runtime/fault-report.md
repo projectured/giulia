@@ -22,7 +22,7 @@ A test that fails says only that it fails. The report says which call gives anot
 | `passed_in` | the number of the last program of the branch where the test passed, or `null` |
 | `first_difference` | the first call that gives something else than in that program. `place` is `result`, or a way such as `table.counts[2]` from an argument. |
 | `callers` | the calls that wait for it, the innermost one first, with the expression that each one computes. The list ends after some calls, and `more_callers` is the number of the others. |
-| `ended` | where the run ended, when it gave no result, with the reason. A fault in a condition names this condition. |
+| `ended` | where the run ended, when it gave no result, with the reason, and with the type of the exception in the field `exception`. A fault in a condition names this condition. |
 | `last_calls` | the calls of the test itself with their results, when no call in the test differs or the test never passed |
 | `note` | why there is no difference, such as a C function that can give something else each time |
 
@@ -107,6 +107,6 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - `collect` deletes programs, so the report can find only an older program where the test passed, or none.
 - A traced run has no search for free memory, so a test that needs the search to stay below 4 GB ends as `stopped` in the report.
 - A throw that a `catch` takes jumps over the end of each traced call between the throw and the `catch`. So the report of a test that catches
-  an exception can name a wrong call. The machine for the changed functions has handlers of its own, so a throw in a changed function does not
+  an exception can name a wrong call, or the run process of the report ends with a signal and `explain` answers with an error. The machine for the changed functions has handlers of its own, so a throw in a changed function does not
   find the `try` of a function that did not change, and the traced run then ends with this exception. Part 5 of step 3 of [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md)
   ends each call that a throw leaves.

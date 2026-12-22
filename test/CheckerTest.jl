@@ -547,6 +547,28 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                    "b(Vector{Int})" => [(2, "b(Vector{Int}) calls itself through a(Vector{Int}), and none of them has a written result type")])
     end
 
+    @testset "a field of an exception that the language does not have gives an error" begin
+        read_field(type, field) = "function f(x::Any)\n x isa $type || return 0\n y = x.$field\n return 1\nend"
+        tuple = "is not in the language yet, because it is a tuple: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+        value = "is not in the language yet, because it is for a function as a value: step 3 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+        for (type, field, reason) in [("BoundsError", "i", tuple), ("InexactError", "args", tuple), ("MethodError", "args", tuple), ("MethodError", "f", value),
+                                      ("MethodError", "world", value)]
+            @test find_check_errors(read_field(type, field)) == Dict("f(Any)" => [(3, "the field $field of $type $reason")])
+        end
+        for (type, field) in ["BoundsError" => "a", "InexactError" => "func", "StringIndexError" => "index", "DomainError" => "val", "DomainError" => "msg",
+                              "ArgumentError" => "msg", "UndefKeywordError" => "var", "ConditionError" => "kind", "ConditionError" => "value"]
+            @test isempty(find_check_errors(read_field(type, field)))
+        end
+        condition = "is not for a program: it names the broken condition for the reason of the run"
+        @test find_check_errors(read_field("ConditionError", "condition")) == Dict("f(Any)" => [(3, "the field condition of ConditionError $condition")])
+        @test find_check_errors("function f()\n throw(ConditionError(:requires, 1))\nend") ==
+              Dict("f()" => [(2, "ConditionError takes no values yet: the field condition $condition")])
+        for (call, field, reason) in [("BoundsError([1], 2)", "i", tuple), ("InexactError(:Int8, 300)", "args", tuple), ("MethodError(1, 2)", "f", value)]
+            type = first(split(call, '('))
+            @test find_check_errors("function f()\n throw($call)\nend") == Dict("f()" => [(2, "$type takes no values yet: the field $field $reason")])
+        end
+    end
+
     @testset "a variable has one type" begin
         @test find_check_errors("function f()\n x = 1\n x = true\n return x\nend") == Dict("f()" => [(3, "x is Int, the value gives Bool")])
         @test find_check_errors("function f(x::Int)\n x = x < 1\n return x\nend") == Dict("f(Int)" => [(2, "x is Int, the value gives Bool")])
@@ -575,10 +597,10 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         # Julia converts `true` to `1` in the first three programs.
         @test find_check_errors(STATE * "function f()\n return State(true, 1)\nend") == Dict("f()" => [(2, "field position needs Int, the value gives Bool")])
         @test find_check_errors("function f()::Int\n return true\nend") == Dict("f()" => [(2, "the result of f() is Int, the value gives Bool")])
-        @test find_check_errors("function f()\n return 1 == true\nend") == Dict("f()" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Int and Bool")])
+        @test find_check_errors("function f()\n return 1 == true\nend") == Dict("f()" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Int and Bool")])
         @test find_check_errors("function f()\n return true + 1\nend") == Dict("f()" => [(2, "`+` needs two numbers of one type, it gets Bool and Int")])
         @test find_check_errors("function f(x::Int)\n if x\n return 1\n end\n return 2\nend") == Dict("f(Int)" => [(2, "`if` needs Bool, x gives Int")])
-        @test find_check_errors(STATE * "function f(x::State)\n return x == x\nend") == Dict("f(State)" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets State and State")])
+        @test find_check_errors(STATE * "function f(x::State)\n return x == x\nend") == Dict("f(State)" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets State and State")])
         @test find_check_errors(STATE * "function f()\n return State(1)\nend") == Dict("f()" => [(2, "State has 2 fields, it gets 1 values")])
         @test find_check_errors(STATE * "function f(x::State)\n return x.y + x.speed.z\nend") ==
               Dict("f(State)" => [(2, "State has no field y"), (2, "Int has no field z")])
@@ -590,7 +612,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "for y in 1:true\n end" => "`for` needs Int, the value gives Bool", "while x\n end" => "`while` needs Bool, x gives Int",
                 "y = x && true" => "`&&` needs Bool, x gives Int", "y = x + UInt8(1)" => "`+` needs two numbers of one type, it gets Int and UInt8",
                 "y = \"a\" < \"b\"" => "`<` needs two numbers of one type, it gets String and String",
-                "y = v == v" => "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Vector{Int} and Vector{Int}",
+                "y = v == v" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Vector{Int} and Vector{Int}",
                 "y = \"a\" << 1" => "`<<` needs a whole number, it gets String", "y = x << UInt8(1)" => "`<<` needs Int, UInt8 gives UInt8",
                 "y = Int(\"1\")" => "Int needs a number or a character, the value gives String", "y = String(copy(v))" => "String needs Vector{UInt8}, copy gives Vector{Int}",
                 "error(1)" => "error needs String, the value gives Int", "y = codeunit(v, 1)" => "codeunit needs String, v gives Vector{Int}",
@@ -607,11 +629,63 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "\"ab\"[1] = 'c'" => "the characters of a text can not change; make a new text",
                 "y = Char(\"a\")" => "Char needs a number or a character, the value gives String",
                 "y = :a < :b" => "`<` needs two numbers of one type, it gets Symbol and Symbol",
-                "y = :a == \"a\"" => "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Symbol and String",
+                "y = :a == \"a\"" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Symbol and String",
                 "y = Symbol(1)" => "Symbol needs String, the value gives Int", "y = Int(:a)" => "Int needs a number or a character, the value gives Symbol")
             text = STATE * "const NUMBER = 1\nconst LIBC = \"libc.so.6\"\nfunction f(v::Vector{Int}, x::Int, s::State)\n $statement\nend"
             @test find_check_errors(text) == Dict("f(Vector{Int}, Int, State)" => [(2, message)])
         end
+    end
+
+    @testset "an address comes only from C, and `===` of two types of addresses is always false" begin
+        address_rule = "`Ptr{T}` is the address of a value of C: `T` is a type of numbers, `Cvoid`, another address, or a struct that can not change and has only fields of these types"
+        for (statement, message) in (
+                "y = p === C_NULL" => "`===` finds a Ptr{Int32} and a Ptr{Nothing} always different; write `==` to compare the two addresses",
+                "y = p !== q" => "`!==` finds a Ptr{Int32} and a Ptr{Row} always different; write `!=` to compare the two addresses",
+                "y = p == 0" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Ptr{Int32} and Int",
+                "y = Ptr{UInt8}(x)" => "Ptr{UInt8} needs another address, x gives Int; an address comes only from C, and a call of C takes an array or a text itself",
+                "y = Ptr{Int}(v)" => "Ptr{Int} needs another address, v gives Vector{Int}; an address comes only from C, and a call of C takes an array or a text itself",
+                "y = Ptr{UInt8}(a)" => "Ptr{UInt8} needs a value of an exact type, a gives Any; test it with `isa` first",
+                "y = p + 1.5" => "`+` moves an address by a whole number of bytes, as in `address + 4`, it gets Ptr{Int32} and Float64",
+                "y = 1 + p" => "`+` moves an address by a whole number of bytes, as in `address + 4`, it gets Int and Ptr{Int32}",
+                "y = p - p" => "`-` moves an address by a whole number of bytes, as in `address + 4`, it gets Ptr{Int32} and Ptr{Int32}",
+                "y = p + a" => "`+` needs a value of an exact type, a gives Any; test it with `isa` first",
+                "y = p * 2" => "`*` needs two numbers of one type, it gets Ptr{Int32} and Int",
+                "y = p < q" => "`<` needs two numbers of one type, it gets Ptr{Int32} and Ptr{Row}",
+                "y = Int32(p)" => "Int32 needs a number or a character, p gives Ptr{Int32}",
+                "p = q" => "p is Ptr{Int32}, q gives Ptr{Row}",
+                "y = Ptr{Nobody}[]" => "there is no type Nobody",
+                "y = Ptr{Table}(p)" => "Table is no type of a value of C; $address_rule",
+                "y = Ptr{Ptr{Named}}[]" => "Named is no type of a value of C; $address_rule",
+                "y = Ptr{Shape}(p)" => "Shape is no type of a value of C; $address_rule",
+                "ccall((:free, LIBC), Cvoid, (Ptr{Cvoid},), \"a\")" => "C needs Ptr{Nothing}, the value gives String",
+                "ccall((:free, LIBC), Cvoid, (Ptr{Cint},), x)" => "C needs Ptr{Int32}, x gives Int",
+                "ccall((:free, LIBC), Cvoid, (Ptr{Cint},), [\"a\"])" => "C needs Ptr{Int32}, the value gives Vector{String}",
+                "ccall((:abs, LIBC), Cint, (Cint,), p)" => "C needs Int32, p gives Ptr{Int32}")
+            text = """
+                const LIBC = "libc.so.6"
+                struct Row
+                    count::Cint
+                    next::Ptr{Row}
+                end
+                struct Named
+                    row::Row
+                    name::String
+                end
+                mutable struct Table
+                    count::Int
+                end
+                abstract type Shape end
+                function f(p::Ptr{Cint}, q::Ptr{Row}, x::Int, v::Vector{Int}, a::Any)
+                    $statement
+                end
+                """
+            @test find_check_errors(text) == Dict("f(Ptr{Int32}, Ptr{Row}, Int, Vector{Int}, Any)" => [(2, message)])
+        end
+        @test find_check_errors("struct A\n b::Ptr{B}\nend") == Dict("A" => [(2, "there is no type B")])
+        @test find_check_errors("mutable struct B\n x::Int\nend\nstruct A\n b::Ptr{B}\nend") == Dict("A" => [(2, "B is no type of a value of C; $address_rule")])
+        # A struct can hold the address of a value of its own type, and Julia needs each of two structs before the other one here.
+        @test isempty(find_check_errors("struct A\n next::Ptr{A}\nend\nfunction f(a::A)\n return a.next == C_NULL\nend"))
+        @test !isempty(find_check_errors("struct A\n b::Ptr{B}\nend\nstruct B\n a::Ptr{A}\nend"))
     end
 
     @testset "a test gives a Bool" begin
@@ -715,7 +789,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         edited = replace(EXAMPLE, "return position\n" => "return true\n", "return 0\n" => "return false\n")
         @test find_check_errors(edited) == Dict(
             "advance(State)" => [(2, "field position needs Int, wrap(Int) gives Bool")],
-            "test_wrap()" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool or two texts, it gets Bool and Int")],
+            "test_wrap()" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Bool and Int")],
             "test_advance()" => "advance(State)", "test_second_step()" => "advance(State)")
         @test find_result_types(make_program(edited))["test_make_state()"] == "Bool"
         # A written result type lets the callers of a function with an error be checked.

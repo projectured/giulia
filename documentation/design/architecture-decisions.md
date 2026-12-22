@@ -11,7 +11,7 @@ approved.
 
 ## 1. A subset of Julia, with the same result
 
-**Built. The syntax: the owner. The same result: a proposal, open. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
+**Built. The syntax: the owner. The same result: a proposal, in use. One way: the owner, 2026-12-18.** Giulia takes the syntax of Julia. It can
 reject a Julia program, but a Julia program that it accepts gives the result that stock Julia gives. The compatibility goes one way, as
 [GR-JULIA-PROGRAMS](../requirement/accepted-requirements.md#gr-julia-programs) says: a program of Giulia can use names that stock Julia does not have.
 
@@ -20,6 +20,12 @@ reject a Julia program, but a Julia program that it accepts gives the result tha
 - **Rejected:** a new syntax, because agents have no examples of it. Equal syntax with another meaning,
   because an agent then makes errors that nobody sees.
 - **Cost:** the language can not correct a rule of Julia. It can only forbid its use.
+- **The decided exceptions:** the order of the entries of a dictionary ([decision 52](#52-a-dictionary-gives-its-entries-in-the-order-of-the-program)), the
+  numbers that `objectid` gives ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)), and the bits of a
+  `NaN` ([decision 58](#58-a-float-has-the-bits-that-it-has-in-julia)). A struct whose inner method does not call `new` keeps its default constructor
+  ([decision 110](#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). A program can also stop with a message where Julia goes on: at a use of the result of a method
+  without a `return`, and at a call for which only Julia finds a winner. A difference that is not in this list is a fault.
+- **Later:** when the editor runs in Giulia, the owner decides whether this rule stays ([the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md)).
 
 ## 2. The program is in a database
 
@@ -80,6 +86,12 @@ has the same answer there.
 the edit upwards and stops at equal answers. It checks a marked question before it uses the old answer.
 
 - **Why:** the time follows the edit, and not the size of the program.
+- **One layer after the other: a proposal.** The questions have three layers: those before the cycles of calls
+  ([decision 118](#118-the-cycles-of-calls-are-data-and-a-summary-reads-the-summaries-of-the-methods-that-its-method-calls)), the cycles, and
+  those that can read the cycles. No question reads one of a later layer. The system marks and answers a layer before it marks the next one, and
+  the marks of a layer start at the questions with a changed answer. Each method reads the cycles, so marks without layers reach each method of
+  the program. An edit of an older program of 10,000 functions then read all of these questions from the store. **Rejected:** no marks in the
+  last layer. A question there can be computed before an answer that it reads, and then again.
 - **Rejected:** a check from the tests down, which needs 45 to 128 ms with 10,000 functions. The way up
   without marks, which gave a wrong answer in 12,625 of 200,000 random edits.
 - **Shown by:** [check-from-edit.jl](../../probe/check-from-edit.jl).
@@ -333,7 +345,7 @@ continues with its old code, and it takes a later edit that brings the old struc
 - **Why:** a step would read the values of the old state with the meaning of the new struct.
 - **Rejected:** a check of the places in memory only. Two fields that change their places have the same memory, so
   the program would take a speed for a position.
-- **Open:** a function that makes a new state from an old one. The agent must start the program again today.
+- **Planned:** the update converts the values of an old struct ([decision 51](#51-an-update-looks-at-the-real-values)). The agent must start the program again today.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
 ## 25. A step that breaks a limit does not end the program
@@ -482,8 +494,8 @@ empty array, a broken condition, too much memory, and a missing C function end t
 - **Why:** the reason is what an agent needs first. The same programs stop in stock Julia with an exception.
 - **Rejected:** a crash by a signal, as in the prototype. It can not be told from a fault of the compiler.
 - **More:** the report of a fault (decision 8) gives the calls that waited when the run ended.
-- **Planned:** each of these reasons becomes an exception, but for full memory (decision 50). Without a `catch`, the run ends as now. `error`
-  is a throw of an `ErrorException` already.
+- **An exception:** each of these reasons is an exception that a `catch` can take, but for full memory
+  ([decision 50](#50-a-fault-is-an-exception)). A broken declaration is none. The answer names its type in the field `exception`.
 - **Shown by:** [LanguageTest.jl](../../test/LanguageTest.jl), which compares each such case with stock Julia.
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
@@ -503,6 +515,10 @@ takes its place only when the code fails.
 - **Without a backup:** the owner decided on 2026-12-18 that the backup is there by default, and that `giulia start --no-backup` makes an instance
   without it. It is for many short requests in a large instance, and for a C library with threads of its own, which a copy can stop. When the code of
   such an instance fails, the variables can be changed in part, and the answer says so. The branch still takes an edit only when the code ends well.
+- **Planned: a program with a window** has a backup only when the request asks for it with `--copy`. The owner decided on 2026-12-22 that this is an exception
+  to the rule: when a request without `--copy` fails, its changes stay, and the answer says so
+  ([section 3.7 of the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)). **Rejected:** a backup
+  before each request. A copy of the process needs a closed window, so the window of the person then goes away for a moment at each request of an agent.
 - **Shown by:** [instance-kill.c](../../probe/instance-kill.c), where a process dies at each point of a request, and
   [instance-copy.c](../../probe/instance-copy.c) for the cost.
 
@@ -695,8 +711,8 @@ with its type and its first value. Only `with` sets it, for the call inside. A n
 
 ## 50. A fault is an exception
 
-**Built in part** by part 1 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
-`finally`, `throw`, `rethrow()`, and `error` as a throw. The exceptions of the other faults, a full stack and the list of the calls are planned
+**Built in part** by parts 1 and 2 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
+`finally`, `throw`, `rethrow()`, `error` as a throw, and the exceptions of the faults. A full stack as an exception and the list of the calls are planned
 there. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
 full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
 
@@ -707,10 +723,21 @@ full stack. Full memory ends the process. An exception holds the list of the cal
   finds the frames is open until part 4 of step 3.
 - **Rejected, a proposal:** a frame pointer in each function, so that the list can follow the frames. It costs programs without a `try` up to 14 %
   more instructions: Fibonacci 501,497 and 573,139 for one round, BinaryTree 8.07 and 9.04 million.
-- **The types of the exceptions: the owner, 2026-12-20.** The compiler knows `Exception` and `ErrorException`, as it knows `Symbol`, so each
-  program has them and no program can define them.
-- **The reason without a `catch` is a proposal:** the type of the exception gives it: the text of an `ErrorException`, as for `error(text)`,
-  and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first throw.
+- **The types of the exceptions: the owner, 2026-12-20.** The compiler knows `Exception` and the exception types of Julia with their fields, as it knows
+  `Symbol`, so each program has them and no program can define them.
+- **The fields that are not in the language yet: the owner, 2026-12-22.** A fault throws its exception now, and the compiler refuses to read a field that
+  needs a tuple or a function as a value ([language.md](../package/compiler/language.md#the-exceptions-of-the-faults)).
+- **A broken condition: the owner, 2026-12-22.** A broken `requires` or `provides` throws a `ConditionError` with the fields `kind`, which says whether the
+  caller or the method is wrong, and `value`, what the method gave. A broken declaration still ends the run. **Rejected:** an `ErrorException` with
+  the text of the condition. The run process has no names, and a kept result of a test that reads such a text goes stale with each rename.
+- **The place of the condition is a hidden field, a proposal:** the exception holds the slot of the method and the place of the condition
+  ([decision 104](#104-a-broken-condition-is-data-until-something-shows-it)), so a `rethrow()` ends the run with the reason of the first throw. No program can read this field.
+- **The `catch` makes the exception, a proposal:** a check gives the kind of its fault and two numbers to the machine, and the code of the `catch` asks the machine
+  for the value. So a check costs what it costs without exceptions, and only a function with a `try` needs the types. **Rejected:** each check
+  makes the value, which puts the types into the code of each function with an index.
+- **The reason without a `catch` is a proposal:** the type of the exception and its fields give it: the text of an `ErrorException`, as for `error(text)`,
+  the reason of the fault for an exception of a fault, and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first
+  throw. The answer of a run that stopped names the type in the field `exception`. `giulia run` and an executable write only the reason.
 - **The declarations of a method are a proposal:** a `catch` and a `finally` make the declarations active that were active at the start of
   their `try` (decisions 122 and 123). A method that a throw leaves gets no check of what it declares to change, as it gets none of its
   `provides`, because it gives no result. So a method that changes a kept argument and then throws breaks its `reads_only`, and the run does
@@ -725,13 +752,13 @@ full stack. Full memory ends the process. An exception holds the list of the cal
 
 ## 51. An update looks at the real values
 
-**Planned** in the same plan. **The owner.** An update of a running program is refused while the program can reach a value of an old struct. The search of decision 47 counts
-these values, and the answer names the way to the first few. The system converts nothing. The agent does this.
+**Planned** in the same plan. **The owner.** An update of a running program looks at the values that the program can reach. The search of decision 47 counts
+the values of old structs, and the answer names the way to the first few. **The owner, 2026-12-22:** the update converts them. The system copies each field that
+stayed, and the agent writes an expression for the rest ([its plan](../../plan/pending/a-live-program-takes-a-changed-struct.md)). Until this plan is built, such an update is refused.
 
 - **Why:** a field can hold a value of any type. A check of the types alone would then refuse each update of a struct.
-- **Rejected:** a conversion by the system alone. No general rule says what the new data must be.
-- **Planned after it:** the update converts the old values, and does not refuse them. The system copies each field that stayed, and the agent writes an
-  expression for the rest ([its plan](../../plan/pending/a-live-program-takes-a-changed-struct.md), which the owner approved on 2026-12-22).
+- **Rejected:** a conversion by the system alone. No general rule says what the new data must be. So the agent asks for each update, and an update that needs an
+  expression gives a list first and changes nothing.
 - **Cost:** one full search for each update that changes a struct.
 
 ## 52. A dictionary gives its entries in the order of the program
@@ -887,6 +914,8 @@ temporary folder, and what is in it is no input.
 - **Why:** 107 of the 741 test files of projectured use files and nothing else from outside.
 - **Rejected:** a test that reads a file runs each time.
 - **Limit:** the system sees only files that the library of Giulia opens. A C library that opens a file is the outside.
+- **An input is no effect.** The owner confirmed it on 2026-12-22 for a file that the test reads through the library, for the clock of the test, and for its random numbers. So such a
+  test needs no `declares(outside_effect)` ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
 - **Shown by:** [count-outside.jl](../../probe/count-outside.jl).
 
 ## 63. The waits are our own code on the functions of Linux
@@ -1503,7 +1532,7 @@ this type:
 | --- | --- |
 | text | the hash of its bytes, as the text table of the compiler computes it, so two texts with the same bytes have the same number |
 | array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
-| number, `Bool`, `Ptr{UInt8}` | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
+| number, `Bool`, address of C | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
 | struct that can not change | its type number ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)), mixed with the number of each field, so two such structs with the same fields have the same number |
 
 - **Why:** Julia promises the same. A value that can change has a number of its own, and each other value gets its number from its contents. Julia
@@ -1546,7 +1575,7 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
 *open* types: their values can have more than one type. A value in a place of an open type is an address with the number of its type in the 8 bytes before it.
 
 - **A text, an array and a struct that can change** are such an address already.
-- **A number, a `Bool`, `Ptr{UInt8}`, a type and a struct that can not change** get a box: a new value in a page with the number of its type and the value. Its description is
+- **A number, a `Bool`, an address of C, a type and a struct that can not change** get a box: a new value in a page with the number of its type and the value. Its description is
   that of its type.
 - **`nothing`** is a constant in the code of each function that uses it, outside the pages. `x === nothing` tests the type, so two copies give the same answer.
 - **A value of `DataType`** is the address of the description of its type. So `typeof(x)` reads the number of the type before the value, and takes the entry of its slot.
@@ -1632,7 +1661,8 @@ end
 **Built in [LlvmText.gl](../../compiler/LlvmText.gl), [Machine.c](../../runtime/Machine.c), [Condition.gl](../../compiler/Condition.gl) and both
 servers** by step 3 of [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). **That a fault
 is data, and that whoever shows it puts in the names: the owner, 2026-12-19. The form of the data: a proposal.** The code of a method checks each
-`requires` at its start and each `provides` before each `return`. A broken condition ends the run with the fault `FAULT_REQUIRES` or `FAULT_PROVIDES`.
+`requires` at its start and each `provides` before each `return`. A broken condition is the fault `FAULT_REQUIRES` or `FAULT_PROVIDES`. It ends the run when no `try` waits, and else
+a `catch` takes it as a `ConditionError` ([decision 50](#50-a-fault-is-an-exception)).
 The machine keeps each fault as data: its kind, two numbers and a text. For a condition, the first number is the slot of the method and the place of
 the condition in its part, and the text is the value of the method, which the run prints before its memory goes. Each run process that a server reads
 sends this data in its answer, and the server writes the reason with the names of now.
@@ -1644,12 +1674,10 @@ after a rename:           the caller broke `0 <= part && part <= whole` of `comp
 ```
 
 - **Why:** the store keeps data with long numbers and puts in the names only when it shows something, as `explain` does with its calls. So a new name
-  compiles nothing, and a running instance gives the new name at its next broken condition. When a fault becomes an exception
-  ([decision 50](#50-a-fault-is-an-exception)), the exception holds this data, and its text is made when the program shows it, as `showerror` of Julia
-  makes the text of a `BoundsError`.
-- **The value of a `provides`:** the code passes the address of a record in the stack: the type number of the type of the result, and the value
-  after it. A struct without fields and `nothing` have no value in memory, so their record has only the type number. `print_value` reads the
-  description and the name of the type through the program table
+  compiles nothing, and a running instance gives the new name at its next broken condition. The `ConditionError` holds this data too. It has no text for the program until
+  the language has `showerror`, which makes the text when the program shows it, as `showerror` of Julia makes the text of a `BoundsError`.
+- **The value of a `provides`:** the code passes the address of the result as a value of an open type, with the number of its type in the 8 bytes before
+  it. For a condition that does not name the result, it is the address of `nothing`. The print reads the description and the name of the type through the program table
   ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)). So the code holds no name, and a new
   name of a struct or of a field compiles nothing.
 - **Rejected:** a table of the texts of the conditions in each run, which the server writes with the names of the start of the run. Its names go stale
@@ -1958,9 +1986,8 @@ plan.
   long number of a thing into its name of now. So these run processes get the names with the long numbers of the store. A rename changes no
   long number, so `update` gives no names, and a kept test result stays right. The run of a program, an executable and the seed print for the
   person, so they get the names that the person sees.
-- **A broken `provides`** puts a record in the stack: the type number of the type of the result, and the value after it. The record of a struct
-  without fields has only the type number, and that of a method that gives `nothing` the type number of `Nothing`. The print reads the value
-  through the table, as for the value of a request. The compiler in Julia gives each type the number 0, so its fault has no value.
+- **A broken `provides`** gives the address of the result as a value of an open type, and a method without a result gives that of `nothing`. The print reads
+  the value through the table, as for the value of a request. The compiler in Julia gives each type the number 0, so its fault has no value.
 - **The print** reads the descriptions through the program table, and the names through the machine at the start of the table. It reads the
   type number of a value in a place of an open type in the 8 bytes before the value. The answer of a request names the slot of the type of its
   value, and the request sends its number to the instance. `nothing` prints `nothing`, and a type prints its name, as `repr` of Julia.
@@ -2119,12 +2146,15 @@ one question over the calls of all methods with an input that lists the methods,
 methods and from the facts of the cycles that it calls: the owner, 2026-12-20. The questions and their answers: a proposal.** This replaces the
 rule of step 4 of the conditions, that a summary reads the local facts of each method that its method reaches and never another summary.
 
-- `ASK_ALL_METHODS` is an input: the slots of the methods of the program. `update_program!` gives it one new text for all methods that came or went.
-  It is about the whole program, so no thing holds it. A server that checks a stored program again with another compiler gives it from the
-  things of the program ([OpenProgram.gl](../../server/OpenProgram.gl)), so a check of a compiler without the list gets it too.
+- `ASK_METHOD_GROUPS` and `ASK_GROUP_METHODS` are inputs: the methods of the program are in 256 groups, by the hash of the text of their slots.
+  The first one gives the groups that have a method, and the second one the slots of the methods of a group. `update_program!` gives each group
+  with a method that came or went one new text. The groups are about the whole program, so no thing holds them. A server that checks a stored
+  program again with another compiler gives them from the things of the program ([OpenProgram.gl](../../server/OpenProgram.gl)), so a check of a
+  compiler without the groups gets them too.
 - `ASK_CALLS` gives the methods that a function calls, from the answer about its body.
+- `ASK_GROUP_CALLS` gives the calls of each method of a group.
 - `ASK_CYCLES` gives each set of methods that reach each other through calls, and each method that calls itself. It reads the calls of each
-  method, and of each slot without a definition that a method reaches, such as a method of default values.
+  group, and of each slot without a definition that a method reaches, such as a method of default values.
 - `ASK_CYCLE` gives the cycle of one method, or nothing.
 - `ASK_CYCLE_FACTS` solves the local facts of the methods of one cycle together, with the summary of each method that they call outside of the
   cycle, until no summary changes.
@@ -2163,16 +2193,22 @@ end
 - **Rejected:** one solution of all methods of the program, which each summary reads: an edit of one body then solves the whole program again.
   **Rejected:** cycles that the questions find while they compute. An answer from such a circle has no record, so each edit that can reach it
   computes it again.
-- **Cost:** one more question for each function, for its calls. `ASK_CYCLES` reads one answer for each method, and the questions look through the
-  reads of a computation at each new read, so one computation of the cycles takes the square of the count of the methods in small steps: 650,000
-  for the compiler. A program of 100,000 methods needs the methods in groups, each with the cycles inside it, and a question for the cycles
-  between the groups. `ASK_CYCLE` and each answer above it stay as they are then. A summary that reads other summaries is exact only as far as
-  the calls of `ASK_CALLS` hold each call of the local facts.
+- **The groups: a proposal.** Without them, `ASK_CYCLES` reads one answer for each method. Its record and each comparison of it then have the size of
+  the program: with 10,000 functions, an edit that changes a call paid 45 million instructions for the write and the read of this record. With the
+  groups, `ASK_CYCLES` reads at most 256 answers, and an edit reads the calls of one group. **Rejected:** a question of a group that reads the
+  bodies of its methods. It needs no question for the calls of a method, but each edit of a body then reads all bodies of the group.
+- **Cost:** two more questions for each function: its calls and its cycle. An edit that changes a call computes all cycles from the texts of the
+  groups. With 10,000 functions, an edit that no test reaches and that changes a call costs 34.5 million instructions, and a profile shows about
+  20 million of them in the cycles. It takes 8.4 MB of new values, against 0.33 MB for an edit that keeps the calls, so a search for free memory
+  comes after fewer edits. The search for the cycles reads the calls of the whole program, so its cost grows with the program: a program of
+  100,000 methods needs the cycles inside each group, and a question for the cycles between the groups. `ASK_CYCLE` and each answer above it stay
+  as they are then. A summary that reads other summaries is exact only as far as the calls of `ASK_CALLS` hold each call of the local facts.
 - **Shown by:** "the cycles of calls are data, and a summary reads the summaries of the methods that its method calls" in
   [QuestionTest.jl](../../test/QuestionTest.jl), with a method that calls itself, a cycle through a method of default values, and three edits that
   make a cycle, change a method outside of it and end it. [fact-costs.jl](../../probe/fact-costs.jl) compares the summary of each method of the
-  compiler and each cycle with a solution of its own from the local facts: no difference. "a check by another compiler keeps the list of all
-  methods of the program" in [NewServerTest.jl](../../test/NewServerTest.jl) has the list after such a check and an edit.
+  compiler and each cycle with a solution of its own from the local facts: no difference. "a check by another compiler keeps the
+  methods of the groups of the program" in [NewServerTest.jl](../../test/NewServerTest.jl) has the methods after such a check and an edit. "an edit
+  changes only the groups of the methods that came or went" and "a group has the calls of each of its methods" show the groups.
 
 ## 119. A computation names each answer that it needs, when the names do not come from the answers
 
@@ -2295,6 +2331,12 @@ declare it, that a test with an effect fails before it runs unless it declares t
 that reaches C: the owner, 2026-12-19 and [decision 61](#61-each-test-is-deterministic). The two words, the memory of the run, the error of a
 test, and the word of the machine: a proposal.** The fact "no effect outside of the program" is a no when the method reaches a C function
 without the pure declaration of [decision 9](#9-a-library-is-a-definition). Files, processes, sockets and output all go through C.
+
+**What the system records or replaces is no effect outside (the owner, 2026-12-22). Planned,** with step 3 of
+[plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md): a file that the library reads, the clock of the test, and its random numbers. They
+are inputs of the result ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)). A process, the network, an environment variable, a write outside
+of the temporary folder, and each other C function without the pure declaration stay outside. Today the language has no function for a file or a clock, so the rule
+below is exact. When these functions come, each of them says that it is an input, and the form of this word is a part of the same step.
 
 ```julia
 function show_shape(shape::Shape)                    # unknown by the compiler: the call selects its method when the program runs
@@ -2502,7 +2544,58 @@ and its last 4,950 bytes, with whole UTF-8 characters.
 - **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
   shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
-## 125. The lists of an answer share its room
+## 125. A copy of an instance is an instance
+
+**Built** in step 2 of [the plan of the copy](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md)
+([InstanceRun.c](../../runtime/InstanceRun.c), [Instance.gl](../../server/Instance.gl), [instance.md](../package/runtime/instance.md#a-copy)). **The owner**,
+on 2026-12-22, on proposals of the assistant. `giulia copy-instance <name> <new name>` makes a copy of an instance with all its variables. The copy has a name
+of its own, and each command of an instance works on it. `giulia update <name> --branch <branch>` gives an instance the program of another branch.
+
+- **How:** the instance makes a copy of its process with `fork`, as it does for the backup before each request. The copy takes a socket file and a control
+  socket of its own, which the request made and gave to the instance. It searches its memory, and then answers the request. The instance does not wait for it.
+- **Why:** a table that took 3 s to make can then serve five versions of a function, each in a process of its own. An edit that is wrong ends or changes
+  only the copy. A copy costs only the pages that one of the two processes writes.
+- **The life:** a copy ends with `giulia stop`, with its branch or with the server. It has no pause of one hour, because the copy can be the way back to older
+  data. `giulia instances` shows its origin and its own memory.
+- **The memory:** a copy is refused when the machine has less free memory than the process of the instance uses. The system ends no copy to make room, because a copy
+  can hold the only values that are right.
+- **Rejected:** commands of their own for a try and for a question, because they repeat `copy-instance`, `evaluate` and `stop` with all their options. Also
+  rejected: the branch as an option of `copy-instance`, because the program of an instance then changes in two ways.
+- **Cost:** a search moves no value out of a page that both processes have, so while a copy lives, the instance can keep pages with few values
+  ([decision 97](#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). A copy that nobody stops keeps this memory.
+- **Shown by:** the tests of [InstanceTest.jl](../../test/InstanceTest.jl) with a copy, one of them with a kill at each point, and the test "five copies of an
+  instance run the programs of five branches, and the instance stays as it was" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+
+## 128. An address comes only from C, and `Ptr{T}` is a type as `Vector{T}` is
+
+**Built** in step 2 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([Type.gl](../../compiler/Type.gl),
+[Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [CFunction.gl](../../compiler/CFunction.gl)). **Proposals** 1 to 4 and 7 of
+the plan, which the owner approved on 2026-12-22. The other points are proposals of the assistant in the work on the step.
+
+- **The value.** An address is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. A program can make none
+  from a number or from its own array.
+- **The type.** `Ptr{T}` has the name of `T` in its text, so a rename of a struct changes no use of `Ptr{Row}`. `T` is a type of numbers, `Cvoid`, another
+  address, or a plain struct: a struct that can not change and has only fields of these types and other plain structs. The checker finds this from the trees of
+  the structs and not from their layouts, so a struct can hold an address of its own type.
+- **The names of C**, such as `Cint`, are other names of the types of numbers. The reader puts the type into the program, so `show` prints `Int32`.
+  `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia.
+- **The operations** are those of Julia: `address + n` counts bytes for each type, `==` compares two addresses of two types, and `Ptr{T}(address)` changes only
+  the type. `Int(address)` gives its bits without a check. `===` of addresses of two types is always `false`, and the checker refuses it with the way around it.
+- **Why only from C:** the store keeps the result of a test that reached no C function without the pure declaration. An own array has another address in each
+  run. So `pointer(values)` could give such a test another result each time, and the store would keep the first one. With this rule, the record of a test
+  needs no new part.
+- **Why the names of C are only names:** Julia has one type with two names too. Each part of the compiler that compares two types then knows one of them.
+- **Rejected:** `pointer(values)` and `Ptr{T}(n)`, for the reason above. Also rejected: a type `Ptr` without a target, because `unsafe_load` needs the type of the
+  value. Also rejected: a mark at a struct that C knows, because the layout of a plain struct is that of C already. Also rejected: a struct by value in a call
+  of C. The rules of the processor for it are long, and the editor has one such call, with a struct of 4 bytes, which is a `UInt32` for C.
+- **Cost:** a C function that wants a place for a struct gets an array with one element until the program has `Ref`. The names of C hold only for Linux on an
+  x86-64 processor, where `Cchar` is `Int8` and `Clong` is `Int`.
+- **Shown by:** the functions `run_addresses`, `run_address_places`, `run_c_types` and `run_c_arrays` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which
+  give the results of stock Julia, the test "an address comes only from C, and `===` of two types of addresses is always false" of
+  [CheckerTest.jl](../../test/CheckerTest.jl), the test "a struct behind an address of C" of [BinderTest.jl](../../test/BinderTest.jl), and
+  [WindowTest.jl](../../test/WindowTest.jl).
+
+## 133. The lists of an answer share its room
 
 **Built. The limit for an edit and for `test`: the owner, on a proposal of the assistant, on 2026-12-22. How the lists share the room: a proposal.** The
 entries of an answer of an edit and of `test` have at most 10,000 characters together, as those of a query
@@ -2527,7 +2620,7 @@ complete, and `--all` gives each entry ([AnswerList.gl](../../server/AnswerList.
 | Question | Used now |
 | --- | --- |
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
-| Must an accepted program give the result of stock Julia? | Yes |
+| Must an accepted program still give the result of stock Julia when the editor runs in Giulia? | Yes, with the exceptions of [decision 1](#1-a-subset-of-julia-with-the-same-result) |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
 | How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
 | How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |

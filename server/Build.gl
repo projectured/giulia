@@ -24,6 +24,11 @@ function list_executable_signatures()
     return ["nothing", "Int", "nothing\nVector{String}", "Int\nVector{String}"]
 end
 
+# The slots of the types of the arguments: a text and an array of texts. The run process makes these values, so each executable with arguments has them.
+function list_argument_slots(names::TextTable)
+    return [get_type_slot(names, NAME_STRING), get_type_slot(names, get_number!(names, "Vector{String}"))]
+end
+
 # The bytes of an executable, and what the answer says about it, or the reason why there is none.
 struct Executable
     bytes::Vector{UInt8}
@@ -97,7 +102,13 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     if result == "Int"
         form = form + FORM_GIVES_NUMBER
     end
-    reached = find_reached_slots(program, [start])
+    starts = [start]
+    if arguments != ""
+        for slot in list_argument_slots(names)
+            push!(starts, slot)
+        end
+    end
+    reached = find_reached_slots(program, starts)
     image = make_code_image(program, reached, [signature], get_general_target(program.store.store))
     if image.fault != ""
         return refuse_executable(image.fault)
@@ -111,9 +122,15 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_type_names!(type_names, show_type_names(bound, make_type_names(program, reached, image.slot_numbers)))
     bytes = read_run_process()
     list_place = length(bytes)
-    code_place = round_to_page(list_place + 9 * 8 + 16 * length(image.numbers) + length(type_names) + ncodeunits(source) + length(conditions))
+    text_type = 0
+    array_type = 0
+    if arguments != ""
+        text_type = image.slot_numbers[2]
+        array_type = image.slot_numbers[3]
+    end
+    code_place = round_to_page(list_place + 11 * 8 + 16 * length(image.numbers) + length(type_names) + ncodeunits(source) + length(conditions))
     for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
-                 length(conditions)]
+                 length(conditions), text_type, array_type]
         append_word!(bytes, word)
     end
     for index in 1:length(image.numbers)
@@ -143,7 +160,8 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
     bytes = UInt8[]
     for index in 1:length(slots)
         slot = slots[index]
-        if has_checked_declaration(program, slot)
+        tree = find_method_tree(program, slot)
+        if tree.kind == NODE_FUNCTION && has_active_declaration(program, slot, tree)
             definition = show_definition(bound, find_slot_thing(bound, slot))
             reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, slot), FACT_NO_OUTSIDE_EFFECT, ""))
             for word in [FAULT_DECLARES, slot_numbers[index] + FACT_NO_OUTSIDE_EFFECT * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
@@ -151,9 +169,9 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
             end
             append_text!(bytes, reason)
         end
-        if has_checked_writes(program, slot)
+        if tree.kind == NODE_FUNCTION && has_active_writes_declaration(program, tree)
             definition = show_definition(bound, find_slot_thing(bound, slot))
-            for argument in 0:length(ask_tree(program, slot).children[1].children)
+            for argument in 0:length(tree.children[1].children)
                 place = FACT_READS_ONLY + DECLARATION_ARGUMENT_UNIT * argument
                 reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, slot), place, ""))
                 for word in [FAULT_DECLARES, slot_numbers[index] + place * CONDITION_PLACE_UNIT, ncodeunits(reason), 0]
@@ -162,11 +180,11 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
                 append_text!(bytes, reason)
             end
         end
-        if has_conditions(program, slot)
+        if tree.kind == NODE_FUNCTION && length(tree.children[3].children) > 0 && is_condition(tree.children[3].children[1])
             definition = show_definition(bound, find_slot_thing(bound, slot))
             requires_count = 0
             provides_count = 0
-            body = ask_tree(program, slot).children[3]
+            body = tree.children[3]
             place = 1
             while place <= length(body.children) && is_condition(body.children[place])
                 statement = body.children[place]
@@ -199,31 +217,12 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
     return bytes
 end
 
-# Whether the definition in a slot is a method whose declaration `no_outside_effect` the run checks.
-function has_checked_declaration(program::Program, slot::Int)
+# The tree of the method in a slot, or a `NODE_NONE` for a slot without a definition of its own.
+function find_method_tree(program::Program, slot::Int)
     if is_made_slot(program.names, slot) || ask(program, ASK_SOURCE, slot) == ""
-        return false
+        return make_node(NODE_NONE, 0, Node[])
     end
-    tree = ask_tree(program, slot)
-    return tree.kind == NODE_FUNCTION && has_active_declaration(program, slot, tree)
-end
-
-# Whether the definition in a slot is a method whose declaration `reads_only` or `writes` the run checks.
-function has_checked_writes(program::Program, slot::Int)
-    if is_made_slot(program.names, slot) || ask(program, ASK_SOURCE, slot) == ""
-        return false
-    end
-    tree = ask_tree(program, slot)
-    return tree.kind == NODE_FUNCTION && has_active_writes_declaration(program, tree)
-end
-
-# Whether the definition in a slot is a method with a condition.
-function has_conditions(program::Program, slot::Int)
-    if is_made_slot(program.names, slot) || ask(program, ASK_SOURCE, slot) == ""
-        return false
-    end
-    tree = ask_tree(program, slot)
-    return tree.kind == NODE_FUNCTION && length(tree.children[3].children) > 0 && is_condition(tree.children[3].children[1])
+    return ask_tree(program, slot)
 end
 
 function round_to_page(size::Int)

@@ -254,8 +254,7 @@ Measure 1 counts `ends` apart, because its answer is partly known. Of the 1,212 
 
 - **A use for faster machine code,** such as one call in place of many, or a value that stays in a register. A set gives such a use a fact that rests on no
   promise. Each use gets a plan of its own, as P7 of the plan of the facts says.
-- **A permission,** which is off until a function asks for it. Stage 3 of [the roadmap](the-roadmap.md) needs reads and writes of raw memory in a few functions, and
-  its plan decides the form.
+- **A permission,** which is off until a function asks for it. The plan that needs one decides its form.
 - **A word with values,** such as "it writes only `counter`". A named set can not name the argument of a method.
 - **A set for a group or for a whole program.** The text of a method would then not show what holds for it.
 - **The proof of a measure,** and of an index. This is stage 4 of the conditions.

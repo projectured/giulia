@@ -183,6 +183,7 @@ mutable struct Store
     part_numbers::Vector{Int}                # for each function of the compiler, the number of its name
     part_versions::NumberMap                 # the hash of the version of each function, by the number of its name
     marks::Int                               # the address of the marks of these functions
+    no_marks::Vector{UInt8}                  # a 0 for each of these functions: a copy of it gives the room for a copy of the marks
     has_news::Bool                           # the transaction that writes gave a branch another program
     code_numbers::Vector{Int}                # the code files that this process holds a shared lock of
     code_files::Vector{Int}
@@ -190,7 +191,7 @@ mutable struct Store
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, 0, 0, Int[], make_number_map(), 0, false, Int[], Int[], LibraryVersion[])
+    return Store(0, 0, Int[], 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[])
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -208,7 +209,7 @@ function connect_to_store()
     # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. After that, the log gets smaller again
     # when it is larger than 16 MB.
     run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
-    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), false, Int[], Int[], LibraryVersion[])
+    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[])
 end
 
 # Close the connection of this process. A holder keeps no connection, so a copy of it has no connection of another process, and no locks of SQLite

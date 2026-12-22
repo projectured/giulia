@@ -22,6 +22,9 @@
 // An optional control socket ends the instance: when it has a message or closes, the instance ends before its next request. The copy holds it
 // too, so its other end sees the instance until the last process of the instance ended.
 //
+// A request can also make a copy that lives on as an instance with a name of its own. The client makes the socket of the copy and its control socket, and
+// gives them to the instance. The copy takes them, searches its memory, and answers the request. The instance does not wait for it.
+//
 // The numbers are 64 bits. A text is the number of its bytes and then the bytes.
 //   the start, on the input: the count of the slots and of the entries; the memory limit; 1 when the instance makes a copy; the file of the
 //              control socket, or -1; the number of the program and of its code file; the safety level of its code; a slot and an offset
@@ -37,7 +40,8 @@
 //   forget:    2; the count of the names, and the names
 //   state:     3
 //   stop:      4
-//   update:    5; the number of the newer program of the branch
+//   update:    5; the number of the newer program, and its branch, which is the branch of the instance from then on
+//   copy:      6; the name of the copy. After the request comes one number, with the control socket and the listening socket of the copy as files
 // An answer is the number of its bytes and then the bytes:
 //   evaluate:  the outcome, or -1 when the request does not fit the instance; the process; the microseconds of the code; the count of the
 //              changed variables and their names; the kind of the fault and its two numbers, which are 0 when the run did not stop; a text:
@@ -45,10 +49,12 @@
 //              of the whole print, its end, the count of the names of types that the print wrote, and each name with how often it wrote it
 //   forget:    the process, the count of the variables that it forgot, and their names
 //   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
-//              since the start; 1 when the instance makes a copy; the safety level; the name and the branch; the count of the variables, and the
-//              name and the type of each
+//              since the start; 1 when the instance makes a copy; the safety level; the name and the branch; the name of the instance that
+//              this one is a copy of, or nothing; the count of the variables, and the name and the type of each
 //   stop:      the process
 //   update:    0, or -1 when the instance refuses the update; the process; a text: why the instance refuses, or nothing
+//   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
+//              can not make a copy, or nothing. The instance closes the connection, so a copy that ends before gives no answer
 // During the code of an evaluate, the instance can send a question: -2 in the place of the outcome, and a text. Its answer is 1 when the command was
 // good, or 0; 1 when the request has an edit now, or 0; and a text. After the answer of a request with an edit, the instance waits for a word: 1 to keep
 // the edit, or 0 to drop it. Its answer to keep is 1, and to drop it is the answer of a request that failed, or 0 without a copy.
@@ -61,13 +67,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
-enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5 };
+enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5, REQUEST_COPY = 6 };
 enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
 enum { CONNECTION_WAIT = 8 };           // connections that wait for the one that the instance serves
 #define REQUEST_LIMIT ((int64_t)1 << 30)        // bytes
@@ -113,8 +120,13 @@ static int64_t variable_count;
 static bool has_backup;
 static int64_t safety_level;           // the level of the checks of the code, which only the server reads
 static int control = -1;
+static int listener = -1;
 static int64_t program_number, code_file_number;
 static Text *instance_name, *branch;
+static Text *origin;                   // the name of the instance that this one is a copy of, or NULL
+static pid_t backup;                   // the copy that waits as the backup of the request that runs now
+static pid_t *copies;                  // the copies that live on and whose end this process did not see yet
+static int64_t copy_count;
 static struct timespec start_time;
 
 #ifdef TEST_POINTS
@@ -544,6 +556,11 @@ static _Noreturn void give_failure_to_backup(int done, enum Outcome outcome, int
     _exit(0);
 }
 
+// Wait until the backup ended. The instance can have other children: the copies that live on, and what its code started.
+static void wait_for_backup(void) {
+    while (waitpid(backup, NULL, 0) < 0 && errno == EINTR) {}
+}
+
 // The words of the copy of the holder at the end of a request with an edit, and the answer of the instance to `KEEP`.
 enum { DROP = 0, KEEP = 1 };
 static const char DROP_REASON[] = "the edit of the request did not take effect";
@@ -567,7 +584,7 @@ static void end_edited_request(int connection, int done, int64_t microseconds) {
         stop_at_test_point(17);
         try_to_write(done, "d", 1);
         close(done);
-        while (wait(NULL) < 0 && errno == EINTR) {}
+        wait_for_backup();
         stop_at_test_point(18);
     }
     Writer answer = make_answer();
@@ -609,7 +626,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     if (has_backup) {
         if (pipe(done) < 0) fail("cannot make a pipe");
         pid_t instance = getpid();
-        pid_t backup = fork();
+        backup = fork();
         if (backup < 0) fail("cannot make a copy of the instance");
         if (backup == 0) {
             close(done[1]);
@@ -627,6 +644,9 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     question_connection = connection;
     has_edit = false;
     int64_t time_end = read_processor_time() + evaluation->time_limit;
+    // A crash of the code is an answer, so the system writes no report of it: the copy sees the crash only after the report, which can take
+    // seconds. Between two requests, other processes of the user can read the instance in `/proc`.
+    prctl(PR_SET_DUMPABLE, 0);
     enum Outcome outcome = call_function(&program, evaluation->code_offset, 0, result, arguments, evaluation->time_limit);
     question_connection = -1;
     // The print reads what the code made, so it comes before the first byte of the answer. It counts in the time of the request, so a value whose
@@ -639,6 +659,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
             outcome = TIME_OVER;
         stop_at_test_point(4);
     }
+    prctl(PR_SET_DUMPABLE, 1);
     int64_t microseconds = measure_microseconds(&start);
     if (outcome != COMPLETE) {
         const Fault *fault = get_fault();
@@ -656,7 +677,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
             try_to_write(done[1], "d", 1);
             close(done[1]);
             stop_at_test_point(5);
-            while (wait(NULL) < 0 && errno == EINTR) {}
+            wait_for_backup();
         }
         stop_at_test_point(6);
         Writer answer = make_answer();
@@ -721,18 +742,28 @@ static bool forget(int connection, Reader *reader) {
     return is_connected;
 }
 
-// Take the number of a newer program of the branch. The copy checked the types of the variables, and the code of each later request comes from the
-// newer program. A value whose address C keeps lives without a variable, and nobody checked its type, so the instance then refuses the update.
+// Take the number of another program, and its branch. The copy of the holder checked the types of the variables, and the code of each later request comes from
+// this program. A value whose address C keeps lives without a variable, and nobody checked its type, so the instance then refuses the update.
 // Return false when the connection closed.
 static bool update(int connection, Reader *reader) {
     int64_t number = take_number(reader);
-    if (reader->is_short) return false;
+    Text *new_branch = take_text(reader);
+    if (reader->is_short) {
+        free(new_branch);
+        return false;
+    }
     Writer answer = make_answer();
     int64_t fixed = get_fixed_count();
     char reason[160] = "";
     if (fixed > 0)
         snprintf(reason, sizeof reason, "the update waits until `free_address!` frees each value whose address C keeps, and C keeps %lld now", (long long)fixed);
-    else program_number = number;
+    else {
+        program_number = number;
+        Text *old_branch = branch;
+        branch = new_branch;
+        new_branch = old_branch;
+    }
+    free(new_branch);
     add_number(&answer, fixed > 0 ? REFUSED : 0);
     add_number(&answer, getpid());
     add_text(&answer, reason, (int64_t)strlen(reason));
@@ -751,6 +782,7 @@ static void answer_state(int connection) {
     add_number(&answer, safety_level);
     add_text(&answer, instance_name->bytes, instance_name->count);
     add_text(&answer, branch->bytes, branch->count);
+    add_text(&answer, origin ? origin->bytes : "", origin ? origin->count : 0);
     add_number(&answer, variable_count);
     for (int64_t index = 0; index < variable_count; index++) {
         add_text(&answer, variables[index].name->bytes, variables[index].name->count);
@@ -759,21 +791,115 @@ static void answer_state(int connection) {
     send_answer(connection, &answer, 0);
 }
 
+// ------------------------------------------------------------------------------------------------------------------------- a copy that lives on
+
+// Receive one number with `count` files. Return false when the connection closed or the number has other files.
+static bool receive_files(int connection, int *files, int count) {
+    int64_t number;
+    union {
+        struct cmsghdr header;
+        char bytes[CMSG_SPACE(4 * sizeof(int))];
+    } parts;
+    struct iovec place = {.iov_base = &number, .iov_len = sizeof number};
+    struct msghdr message = {.msg_iov = &place, .msg_iovlen = 1, .msg_control = parts.bytes, .msg_controllen = sizeof parts.bytes};
+    ssize_t size;
+    while ((size = recvmsg(connection, &message, MSG_CMSG_CLOEXEC | MSG_WAITALL)) < 0 && errno == EINTR) {}
+    int received[4], received_count = 0;
+    struct cmsghdr *part = size > 0 ? CMSG_FIRSTHDR(&message) : NULL;
+    if (part && part->cmsg_level == SOL_SOCKET && part->cmsg_type == SCM_RIGHTS) {
+        received_count = (int)((part->cmsg_len - CMSG_LEN(0)) / sizeof(int));
+        memcpy(received, CMSG_DATA(part), received_count * sizeof(int));
+    }
+    if (size == sizeof number && received_count == count) {
+        memcpy(files, received, count * sizeof(int));
+        return true;
+    }
+    for (int index = 0; index < received_count; index++) close(received[index]);
+    return false;
+}
+
+// Read the end of each copy that ended, so that the system forgets its process. The code of a request can wait for a process that it started, so the
+// instance asks only for its copies. The backup that took the place of an instance is no parent of the copies, and forgets them here.
+static void forget_ended_copies(void) {
+    int64_t kept = 0;
+    for (int64_t index = 0; index < copy_count; index++)
+        if (waitpid(copies[index], NULL, WNOHANG) == 0) copies[kept++] = copies[index];
+    copy_count = kept;
+}
+
+// Be an instance with a name of its own. The copy closes the sockets of the instance, and searches its memory: the instance writes into its pages from now on,
+// so each page without a live value that the copy keeps would cost the machine a page. Then the copy says that it takes requests.
+static void start_copy(int connection, Text *name, const int *files) {
+    stop_at_test_point(20);
+    close(listener);
+    if (control >= 0) close(control);
+    control = files[0];
+    listener = files[1];
+    origin = instance_name;
+    instance_name = name;
+    copy_count = 0;
+    clock_gettime(CLOCK_MONOTONIC, &start_time);
+    hold_variables();
+    search_kept_region(&program);
+    stop_at_test_point(21);
+    Writer answer = make_answer();
+    add_number(&answer, 0);
+    add_number(&answer, getpid());
+    add_text(&answer, "", 0);
+    send_answer(connection, &answer, 22);
+    stop_at_test_point(23);
+}
+
+// Make a copy of the instance that lives on, with all variables. Return false when the connection must close: the copy answers, and the instance takes its
+// next request.
+static bool copy_instance(int connection, Reader *reader) {
+    Text *name = take_text(reader);
+    int files[2];
+    if (reader->is_short || !receive_files(connection, files, 2)) {
+        free(name);
+        return false;
+    }
+    stop_at_test_point(19);
+    pid_t copy = fork();
+    if (copy == 0) {
+        start_copy(connection, name, files);
+        return false;
+    }
+    int reason = errno;
+    stop_at_test_point(24);
+    close(files[0]);
+    close(files[1]);
+    free(name);
+    if (copy > 0) {
+        copies = reallocate(copies, (copy_count + 1) * sizeof *copies);
+        copies[copy_count++] = copy;
+        return false;
+    }
+    char text[160];
+    snprintf(text, sizeof text, "the system makes no copy of the process: %s", strerror(reason));
+    Writer answer = make_answer();
+    add_number(&answer, REFUSED);
+    add_number(&answer, getpid());
+    add_text(&answer, text, (int64_t)strlen(text));
+    send_answer(connection, &answer, 0);
+    return true;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------- connections
 
 static int listen_on(const Text *path) {
     struct sockaddr_un address = {.sun_family = AF_UNIX};
     if (path->count == 0 || path->count >= (int64_t)sizeof address.sun_path) fail("the path of the socket is too long");
     memcpy(address.sun_path, path->bytes, path->count);
-    int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (listener < 0) fail("cannot make a socket");
-    if (bind(listener, (struct sockaddr *)&address, sizeof address) < 0) {
+    int file = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (file < 0) fail("cannot make a socket");
+    if (bind(file, (struct sockaddr *)&address, sizeof address) < 0) {
         if (errno != EADDRINUSE) fail("cannot give the socket its path");
         errno = 0;
         fail("an instance with this name exists");
     }
-    if (listen(listener, CONNECTION_WAIT) < 0) fail("cannot listen on the socket");
-    return listener;
+    if (listen(file, CONNECTION_WAIT) < 0) fail("cannot listen on the socket");
+    return file;
 }
 
 // Wait until a file can be read or the control socket ends the instance. Return false for the end.
@@ -796,6 +922,7 @@ static bool serve_connection(int connection) {
         else if (kind == REQUEST_FORGET) is_connected = forget(connection, &reader);
         else if (kind == REQUEST_STATE) answer_state(connection);
         else if (kind == REQUEST_UPDATE) is_connected = update(connection, &reader);
+        else if (kind == REQUEST_COPY) is_connected = copy_instance(connection, &reader);
         else if (kind == REQUEST_STOP) {
             Writer answer = make_answer();
             add_number(&answer, getpid());
@@ -815,7 +942,9 @@ static void close_standard_files(void) {
     close(nothing);
 }
 
-void run_instance(const char *code_path) {
+// The instance ends with `_exit`. The functions that a C library runs at `exit` can wait for a thread of the library, and a copy does not have the threads of
+// the process that it is a copy of.
+_Noreturn void run_instance(const char *code_path) {
     signal(SIGCHLD, SIG_DFL);
     signal(SIGPIPE, SIG_IGN);           // a client or a copy that is gone is no fault of the instance
     int64_t header[8];
@@ -832,7 +961,7 @@ void run_instance(const char *code_path) {
     Text *path = read_text();
     instance_name = read_text();
     branch = read_text();
-    int listener = listen_on(path);
+    listener = listen_on(path);
     free(path);
     keep_region();
     clock_gettime(CLOCK_MONOTONIC, &start_time);
@@ -842,6 +971,8 @@ void run_instance(const char *code_path) {
         int connection = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
         if (connection < 0 && (errno == EINTR || errno == ECONNABORTED)) continue;
         if (connection < 0) fail("cannot take a connection");
-        if (!serve_connection(connection)) return;
+        forget_ended_copies();
+        if (!serve_connection(connection)) break;
     }
+    _exit(0);
 }

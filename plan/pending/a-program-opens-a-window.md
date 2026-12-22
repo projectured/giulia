@@ -1,6 +1,6 @@
 # A program opens a window
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Step 1 is done. Step 2 needs no other plan. Step 4 needs the type
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 and 2 are done. Step 3 needs no other plan. Step 4 needs the type
 > parameters, which are step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
 
 ## 1. The goal
@@ -23,9 +23,6 @@ This plan answers one question:
 | addresses | `Ptr{T}`, `C_NULL`, `==`, `address + n`, and the names of the types of C, such as `Cint` | 2 |
 | the memory of C | `unsafe_load`, `unsafe_store!`, `unsafe_string`, and structs with the layout of C | 3 |
 | a place for a result of C | `Ref{Cint}(0)` and `Ref(Rect(0, 0, 40, 30))` as arguments of C | 4 |
-
-Stage 3 of [the roadmap](the-roadmap.md#54-the-run-process) moves parts of the run process from C to Giulia, and it needs reads and writes of raw memory
-too. Steps 2 and 3 give them.
 
 ## 2. What is decided
 
@@ -222,9 +219,24 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   - The test takes 3.4 to 4.0 s with 2 cores, beside other work. The start of the server takes 1.9 s of it, as in each other test with a server. So measure 4
     does not hold on such a machine. Step 3 measures it alone, with 8 cores.
   - The test uses 0.7 % of the budget of all test files. One file can use 13 %.
-- [ ] **Step 2: addresses and the names of C.** Section 5.1, the forms of step 2 in section 4, and their messages.
+- [x] **Step 2: addresses and the names of C.** Section 5.1, the forms of step 2 in section 4, and their messages.
   *Done when* each form gives the result of stock Julia in `LanguageProgram.gl`, each message has a test, both servers give the same answers, and an instance, the
   state of `giulia run` and an executable hold an address.
+  **Done on 2026-12-22** ([decision 128](../../documentation/design/architecture-decisions.md#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is)).
+  What the work found and decided, as proposals of the assistant:
+  - `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia, so `show` prints `Ptr{Nothing}`.
+  - A plain struct is a target of an address in this step already, and an array of plain structs goes to C. So the program of the window has its structs with
+    the names of their fields, such as `Rectangle`, and gives C `[rectangle]`. Step 3 adds the reads and the writes.
+  - A struct can hold an address of its own type. The checker finds from the trees of the structs that a struct is plain, because its layout needs this answer.
+  - `n + address` and `address - address` get the message of `address + n`. Julia has both, and the editor uses neither.
+  - `address === other` with two types is an error with the way around it. Julia gives `false`.
+  - The names of C are those of Linux on an x86-64 processor: `Cchar` is `Int8`, and `Clong` is `Int`.
+  - The names of C are no names of definitions and of variables, because the reader puts the type into their place.
+  - `Int(address)` and `UInt64(address)` are the bits of the address without a check, as in Julia. The random programs of the language have addresses now, and
+    they found that `Int` of an address over the largest `Int` ended the run. This fault was older than this step.
+  - The server in Julia made the start code of a run without the struct behind an address of the state. An edit of this struct refuses no program that runs.
+  - The state of `giulia run` found a fault that was older than this step: the server in the language read past the end of a list of sizes for a state with a
+    `Symbol`. The list has a size for each type now, and a test runs such a state in both servers.
 - [ ] **Step 3: the memory of C.** Sections 5.3 and 5.4, plain structs, and the forms of step 3.
   *Done when* a small C library and a program exchange 1,000 random plain structs with the values and the layout of stock Julia, `explain --facts` gives the
   table of section 5.4, a test shows that a read of a wrong address gives `crashed`, and measures 1 to 4 hold.
@@ -252,8 +264,8 @@ If a limit does not hold, the report names the cause, and the owner decides how 
 - **C code that calls Giulia,** `@cfunction`. It is in step 4 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md). The two uses of the editor are a
   filter for the recording of its calls and code for macOS.
 - **A window that answers while an instance waits for a request.** This needs a task, step 2 of the same plan.
-- **A window in an instance with a backup.** Section 3 has the fault. [The plan of the update](a-live-program-takes-a-changed-struct.md) looks at it in part 3 of its
-  step 1, and its option `--restore` makes the window again. Until then, `--no-backup` is the way.
+- **A window in an instance with a backup.** Section 3 has the fault. [The plan of the update](a-live-program-takes-a-changed-struct.md) has the way since its
+  step 1: the program closes its window before the copy, and the process that continues opens it again, with the options `--close` and `--open`. Until then, `--no-backup` is the way.
 - **Numbers such as `0x20` and constants such as `32 | 4`.** They are no part of C. The converter of the port can write the number with its type.
 - **The change of a number to the type of an argument of C,** as in `ccall(..., (Cint,), 4)`. Julia does it, and Giulia asks for `Cint(4)`. The converter
   can write it.

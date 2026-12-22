@@ -522,7 +522,8 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         break;
     }
     case VALUE_POINTER:
-        put_format(printer, "Ptr{UInt8}(0x%0*" PRIx64, (uint64_t)read_address(value), 16);
+        put_name(printer, type);
+        put_format(printer, "(0x%0*" PRIx64, (uint64_t)read_address(value), 16);
         put(printer, ")");
         break;
     case VALUE_CHAR: {
@@ -549,16 +550,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     }
 }
 
-// Prints a value as a whole.
-void print_value(char **table, int64_t type, const char *value, char **text, size_t *size) {
-    Printer printer = {.table = table};
-    show(&printer, type, value, 0);
-    free(printer.shown);
-    *text = printer.text;
-    *size = printer.size;
-}
-
-// Prints the value whose address is in a place of an open type.
+// Prints the value whose address is in a place of an open type, as a whole.
 void print_open_value(char **table, const char *place, char **text, size_t *size) {
     Printer printer = {.table = table};
     const char *value;

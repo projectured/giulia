@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 11:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 14:00. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 20 open plans in [plan/pending/](../../plan/pending/) have 126 steps: 33 are done and on `main`, and 93 are open. The port of the editor is a
+The 23 open plans in [plan/pending/](../../plan/pending/) have 144 steps: 42 are done and on `main`, and 102 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -17,12 +17,19 @@ picture does not show which other plan.
 
 ## What can start now
 
-Nobody works on these two steps, and they wait for no other step:
+Nobody works on these steps, and they wait for no other step:
 
 | Step | Plan |
 | --- | --- |
-| the probe of the small merge: the origin of each definition, and what a definition needs from its program | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 1 |
-| the converter, which puts the Julia program of the editor into a store | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
+| part 2 of the converter, which puts each definition of the editor that Giulia accepts into a store. Part 1, the report, is done: Giulia accepts 16.1 % of the methods of the editor today | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
+| the documents that make the server in the language the one that agents use | [the compiler](../../plan/pending/the-compiler-compiles-itself.md), item 4 of part 7 of step 6 |
+| the change of places of an instance and its copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md), step 3 |
+| the small merge: `giulia merge alice main --only wrap`, with an origin for each definition | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 2 |
+| a test runs again although it has a kept result, with `giulia test main --again` | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md), step 2 |
+| the memory of C: `unsafe_load`, `unsafe_store!` and `unsafe_string` | [a program opens a window](../../plan/pending/a-program-opens-a-window.md), step 3 |
+| the probe of the operations: which operations stock Julia has for each pair of types, and what an operation with open types costs | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 1 |
+
+Each other step is in work, or it waits for another step or for a decision of the owner.
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
 
@@ -39,7 +46,6 @@ dashed arrow is an order that the owner or a plan chose, and not a need. The col
 | yellow, "can start now" | waits for nothing, and nobody works on it |
 | pink, "waits for the owner" | waits for a decision of the owner |
 | gray | waits for the steps that its arrows come from |
-| white with a dashed line, "no plan yet" | is a stage of the roadmap without a plan |
 | white with gray text | is in another picture |
 
 ## All plans and stages
@@ -58,6 +64,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 | C | [the program gets its memory back](../../plan/pending/the-program-gets-its-memory-back.md) |
 | A | [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | D | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md) |
+| Operations | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md) |
 | Port | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md). Its step 2 is the language plans themselves, so it has no box. |
 | Window | [a program opens a window](../../plan/pending/a-program-opens-a-window.md) |
 
@@ -85,23 +92,25 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 ## The system becomes its own program
 
-![The compiler, the holder, the system without Julia, the tools, and stage 3 of the roadmap](../design/diagrams/plan-map-own-program.svg)
+![The compiler, the holder, the system without Julia, and the tools](../design/diagrams/plan-map-own-program.svg)
 
 | Name | Plan |
 | --- | --- |
-| Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). One point of its step 6 is open: the documents make the server in the language the one that agents use. The plan proposes that this point waits for the decision of the owner about the limits that do not hold. |
+| Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). One point of its step 6 is open: the documents make the server in the language the one that agents use. The owner decided on 2026-12-22 that it does not wait for the limits that do not hold. |
 | Holder | [a holder keeps the program of a branch](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
 | No Julia | [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) |
-| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The first comparison is done on a branch: 60 runs of agents in a small program. The design of the comparison in a large program waits for the approval of the owner. |
+| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The first comparison is done on a branch: 60 runs of agents in a small program. The owner approved the design of the comparison in a large program, and it is in work. |
 
 ## Two stores
 
-![The copy between two stores, the small merge, and stages 8 and 10 of the roadmap](../design/diagrams/plan-map-two-stores.svg)
+![The copy between two stores, the small merge, the common program of a team, and the test results](../design/diagrams/plan-map-two-stores.svg)
 
 | Name | Plan |
 | --- | --- |
 | Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md) |
+| Team | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md) |
+| Results | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md) |
 
 ## Facts, measures and tests
 
@@ -118,24 +127,21 @@ These plans are outside of the roadmap.
 
 ## The work on branches
 
-Each branch has a worktree of its own on the computer of the owner, and only `github-probe` is on GitHub. The plan files of the branches have more than
+Each branch has a worktree of its own on the computer of the owner, and none is on GitHub. The plan files of the branches have more than
 those of `main`.
 
 | Branch | Step | State |
 | --- | --- | --- |
-| `open-types-proof` | B2, part 6 | The random programs of the language have open types. The programs with tests, the rows of the real server and the limits are open. |
+| `open-types-proof` | B2, part 6 | The random programs of the language and the programs with tests have open types. The owner decided on 2026-12-22 that the branch lands without the rows of the real server and the limits, which are parts 6.3 and 6.4. They come later, on a branch of their own. |
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, waits for `open-types-proof`. |
-| `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. The design of part 2, in which each fault of Julia throws its exception, is done, and its code is in work. |
-| `facts` | Facts 4 | Parts 1 to 3 of 4 are done, and part 4 is in work. The owner answered its two questions. |
-| `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits of a large program much slower. It is written, and its measures run. |
-| `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. The correction of the frame pointers is on `main`, and that of `facts-cost` is open. |
-| `short-tests` | Short tests 2 | On `main`: the budget and the limit of a file work. The runs on a quiet machine are open. The owner approved the land before them; they run in the night of 2026-12-22. |
-| `github-probe` | Short tests 3 | The workflow that runs all test files on GitHub is in work. |
-| `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The design of the comparison in a large program waits for the owner. |
-| `addresses` | Window 2 | Started: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. |
-| `changed-struct` | Update 1 | The probe is in work: the time and the memory of the conversion of old values, and 50 real changes of structs. |
-| `live-copy` | Live copy 1 | The probe is in work: a copy that lives for hours, its files and connections, and a window in a copy. |
-| `store-copy` | Copy 1 | The probe is in work: the name of a version, and two stores that merge the same two versions. |
+| `full-stack` | C3 | Parts 1 and 2 are on `main`: `try`, `catch`, `finally` and `throw`, and an exception for each fault of Julia and for a broken condition. Part 3, in which a full stack throws a `StackOverflowError`, started. |
+| `facts` | Facts 4 | All 4 parts are built: a condition calls only methods that end, and a method in a cycle of calls declares a measure. The last checks before the land run. |
+| `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The two corrections that the land waited for are on `main`, and the last tests before the land run. |
+| `short-comparisons` | Short tests 5 | Built: each random comparison has the count of a short run and the count of a night. The owner approved the land, and the last tests run. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
+| `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The comparison in a program of about 50 times the size is in work: the limit of the answers and the generator of the program are done. |
+| `live-copy` | Live copy 2 | On `main`: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. Step 3, the change of places, is next. |
+| `holder-reads` | Holder 4 | Started: a holder answers a read itself, without a copy of its process. |
+| `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 
 ## How to change the map
 
