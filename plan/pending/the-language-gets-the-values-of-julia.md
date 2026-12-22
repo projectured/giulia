@@ -714,18 +714,23 @@ Written on 2026-12-22 by the assistant, inside the approved design. Each point i
 - **Refused until part 6.2, with a message:** a call with a value of an open type when a method that can fit has a tuple type at this place. `typeof` of a value of an open type stops the run when the value is a
   tuple.
 - **`a, b = "xy"`** is refused with a message, because the design takes a tuple or an array. Julia gives the two characters.
+- **`NTuple{n,T}` takes a written number from 0 to 100,** and the printer writes it for more than three equal parts. The limit keeps an edit from a type with a million parts.
+- **Two names of one argument of a closure are different.** Julia takes `((x, x),) -> x`, and the reader refuses it, as it refuses two arguments with one name. In an assignment, a name can stand two times, and the last part counts, as
+  in Julia.
 - **One limit against Julia:** `Tuple{Union{Int,Nothing}}` is below `Union{Tuple{Int},Tuple{Nothing}}` in Julia, and here it is not.
 
 What stock Julia does, from a run on 2026-12-22, and what the tests compare:
 
 - `x[i], y[j] = v, w` computes `v` and `w` first, and then each place from left to right. So `i, x[i] = 2, 9` writes `x[2]`.
+- With another value on the right side, as in `x[i], i = f()`, each variable gets its part when the part is read, and the fields and the elements get theirs after the last part, from left to right. A `catch` sees the difference:
+  with `a, b = [7]`, `a` is 7 when the `BoundsError` comes.
 - An array of tuples gives its type to the print of each part: `[(true, 1)]` prints `Tuple{Bool, Int64}[(1, 1)]`, and `[(1, "a")]` prints without a type.
 - More than three equal types at the end of a tuple type print as one: `NTuple{4, Int64}` and `Tuple{String, Vararg{Int64, 4}}`.
 
 The steps of part 6.1:
 
 - [x] The rules of the types, compared with stock Julia. The list of the files of the compiler gets the file with the next step.
-- [ ] The text: the parser, the reader, the printer, and the uses of a type.
+- [x] The text: the parser, the reader, the printer, and the uses of a type. The reader agrees with the parser of Julia on a program with each form, and on 80 new pieces of text in each place of a program.
 - [ ] The checker.
 - [ ] The code for a tuple with a known number of parts.
 - [ ] The form in a place of an open type: the search, `===`, `objectid`, `isa`, the print, and the comparison of two runs.

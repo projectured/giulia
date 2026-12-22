@@ -6,8 +6,10 @@ load_helpers("LanguageComparison", "LanguageText")
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
     @test compare_readers(definitions) == (; accepted = length(definitions), rejected = 0, stricter = 0, different = 0)
-    closures = String.(split(CLOSURE_PROGRAM, "\n\n"))
-    @test compare_readers(closures) == (; accepted = length(closures), rejected = 0, stricter = 0, different = 0)
+    for program in (CLOSURE_PROGRAM, TUPLE_PROGRAM)
+        parts = String.(split(program, "\n\n"))
+        @test compare_readers(parts) == (; accepted = length(parts), rejected = 0, stricter = 0, different = 0)
+    end
     @test compare_readers(["function wrap end", "function wrap # a comment\nend", "function wrap\n\nend"]) == (; accepted = 3, rejected = 0, stricter = 0, different = 0)
     @test compare_readers(["function wrap; end", "function end", "function wrap return 1 end"]).different == 0
     # Julia takes `return 1 else` in one line, and no `break else`.

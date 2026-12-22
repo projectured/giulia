@@ -12,7 +12,9 @@ const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end` o
 const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol or a text"
 const CHARACTER_FORM = "a character has the form `'a'`, with one letter, or with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`"
 const SYMBOL_FORM = "a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)`"
-const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in values`, or with `while`"
+const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in values`, as `for (name, other) in values`, or with `while`"
+const REST_FORM = "`...` in a tuple is not in the language yet; write each part, as in `(a, b)`"
+const NAMED_TUPLE_FORM = "a tuple with names is not in the language yet; write its values, as in `(3, 4)`, or a struct"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
 const TEXT_FORM = "a text has the form `\"…\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"` and `\\\$` as the only signs that start with `\\`"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
@@ -632,19 +634,45 @@ function parse_try!(parser::Parser)::Node
     return finish_node(parser, start, NODE_TRY, variable, [body, catch_block, finally_block])
 end
 
+# Whether a node is a tuple of one name or more, which a loop or an argument of a closure can take apart.
+function has_only_names(node::Node)
+    if node.kind != NODE_TUPLE || length(node.children) == 0
+        return false
+    end
+    for part in node.children
+        if part.kind != NODE_NAME
+            return false
+        end
+    end
+    return true
+end
+
 function parse_for!(parser::Parser)::Node
     start = take_token!(parser)
     place = parser.place
     skip_new_lines!(parser)
-    name = take_token!(parser)
-    if name.kind == TOKEN_NAME && is_sign(get_token(parser), NAME_IN)
+    name = 0
+    parts = Node[]
+    if is_sign(get_token(parser), NAME_LEFT_PARENTHESIS)
+        push!(parts, parse_parentheses!(parser))
+    else
+        token = take_token!(parser)
+        if token.kind == TOKEN_NAME
+            name = token.name
+        end
+    end
+    if (name != 0 || length(parts) == 1 && has_only_names(parts[1])) && is_sign(get_token(parser), NAME_IN)
         take_token!(parser)
         skip_new_lines!(parser)
         values = parse_operation!(parser, RANK_PIPE)
         if !is_sign(get_token(parser), NAME_COMMA)
             block = parse_body!(parser)
             take_end!(parser, start)
-            return finish_node(parser, start, NODE_FOR, name.name, [values, block])
+            children = [values, block]
+            if name == 0
+                push!(children, parts[1])
+            end
+            return finish_node(parser, start, NODE_FOR, name, children)
         end
     end
     if !parser.has_fault
@@ -654,19 +682,37 @@ function parse_for!(parser::Parser)::Node
     return finish_other(parser, start, LOOP_FORM)
 end
 
-# An expression, or an assignment. With `has_list`, values with a comma between them are one value.
+# The tuple of values with a comma between them and no parentheses around them, from the first `,` or `...` on.
+function parse_value_list!(parser::Parser, start::Token, first::Node)::Node
+    parts = [first]
+    has_rest = is_sign(get_token(parser), NAME_DOTS)
+    if has_rest
+        take_token!(parser)
+    end
+    while is_sign(get_token(parser), NAME_COMMA)
+        take_token!(parser)
+        skip_new_lines!(parser)
+        if !is_sign(get_token(parser), NAME_ASSIGN)
+            push!(parts, parse_operation!(parser, RANK_PAIR))
+            if is_sign(get_token(parser), NAME_DOTS)
+                take_token!(parser)
+                has_rest = true
+            end
+        end
+    end
+    if has_rest
+        return finish_other(parser, start, REST_FORM)
+    end
+    return finish_node(parser, start, NODE_TUPLE, 0, parts)
+end
+
+# An expression, or an assignment. With `has_list`, values with a comma between them are a tuple.
 function parse_expression!(parser::Parser, has_list::Bool)::Node
     provides(result -> parser.place >= 1 && parser.place <= length(parser.tokens))
     start = get_token(parser)
     left = parse_operation!(parser, RANK_PAIR)
-    if has_list && is_sign(get_token(parser), NAME_COMMA)
-        while is_sign(get_token(parser), NAME_COMMA)
-            take_token!(parser)
-            if !is_statement_end(get_token(parser)) && !is_sign(get_token(parser), NAME_ASSIGN)
-                parse_operation!(parser, RANK_PAIR)
-            end
-        end
-        left = finish_other(parser, start, NOT_IN_LANGUAGE)
+    if has_list && (is_sign(get_token(parser), NAME_COMMA) || is_sign(get_token(parser), NAME_DOTS))
+        left = parse_value_list!(parser, start, left)
     end
     token = get_token(parser)
     if get_rank(token.name) != RANK_ASSIGNMENT || token.kind != TOKEN_SIGN && token.kind != TOKEN_DOTTED_SIGN
@@ -781,15 +827,18 @@ function parse_prefix!(parser::Parser)::Node
         type = parse_type!(parser)
         return parse_arrow!(parser, start, finish_node(parser, start, NODE_TYPED_NAME, 0, [type]))
     end
-    if is_sign(next, NAME_LEFT_PARENTHESIS) && !is_adjacent(parser) && has_arrow_after_bracket(parser)
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && !is_adjacent(parser) && start.name != NAME_AMPERSAND
         # Julia reads a list after an operator as the arguments of a call, and no space stands before them. One argument is a value in parentheses.
+        is_closure = has_arrow_after_bracket(parser)
         place = parser.place
         arguments = parse_arguments!(parser)
-        has_last_comma = is_sign(parser.tokens[parser.place - 2], NAME_COMMA)
+        is_list = length(arguments) != 1 || is_sign(parser.tokens[parser.place - 2], NAME_COMMA)
         if !parser.has_fault
             parser.place = place
-            if length(arguments) != 1 || has_last_comma
+            if is_list && is_closure
                 return fail!(parser, "write a closure after an operator in parentheses, as in `!(() -> x)`")
+            elseif is_list && !has_node_of_kind(arguments, NODE_KEYWORD)
+                return fail!(parser, "no space stands between an operator and the values of its call, as in `-(a, b)`")
             end
         end
     end
@@ -1286,7 +1335,12 @@ end
 function parse_sign_value!(parser::Parser)::Node
     start = get_token(parser)
     if start.name == NAME_LEFT_PARENTHESIS && has_arrow_after_bracket(parser)
-        return finish_node(parser, start, NODE_LIST, 0, parse_arguments!(parser))
+        arguments = parse_arguments!(parser)
+        # `((x, y)) -> x` has two arguments, and `((x, y),) -> x` has one that is taken apart.
+        if length(arguments) == 1 && arguments[1].kind == NODE_TUPLE && !is_sign(parser.tokens[parser.place - 2], NAME_COMMA)
+            arguments = arguments[1].children
+        end
+        return finish_node(parser, start, NODE_LIST, 0, arguments)
     elseif start.name == NAME_LEFT_PARENTHESIS
         return parse_parentheses!(parser)
     elseif start.name == NAME_LEFT_BRACKET
@@ -1364,7 +1418,16 @@ function has_arrow_after_bracket(parser::Parser)
     return is_sign(parser.tokens[place], NAME_ARROW)
 end
 
-# One value in parentheses is the value itself. The places of the node are those of the value.
+function has_node_of_kind(nodes::Vector{Node}, kind::Int)
+    for node in nodes
+        if node.kind == kind
+            return true
+        end
+    end
+    return false
+end
+
+# One value in parentheses is the value itself, and the places of the node are those of the value. With a comma, or without a value, it is a tuple.
 function parse_parentheses!(parser::Parser)::Node
     start = take_token!(parser)
     was_in_question = parser.is_in_question
@@ -1372,20 +1435,40 @@ function parse_parentheses!(parser::Parser)::Node
     parser.is_in_question = false
     parser.is_in_brackets = false
     parser.parentheses = parser.parentheses + 1
-    node = finish_other(parser, start, NOT_IN_LANGUAGE)
-    if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) && !is_sign(get_token(parser), NAME_SEMICOLON)
-        node = parse_expression!(parser, false)
-    end
-    if is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
-        take_token!(parser)
-    else
-        token = get_token(parser)
-        if is_sign(token, NAME_COMMA) || is_sign(token, NAME_SEMICOLON) || is_sign(token, NAME_DOTS) || is_keyword(token, NAME_FOR)
-            skip_bracket!(parser)
-            node = finish_other(parser, start, NOT_IN_LANGUAGE)
-        else
-            node = fail!(parser, "`)` is missing")
+    parts = Node[]
+    is_tuple = is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+    has_next = !is_tuple && !is_sign(get_token(parser), NAME_SEMICOLON)
+    while has_next
+        push!(parts, parse_expression!(parser, false))
+        has_next = is_sign(get_token(parser), NAME_COMMA)
+        if has_next
+            take_token!(parser)
+            is_tuple = true
+            has_next = !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
         end
+    end
+    token = get_token(parser)
+    node = make_node(NODE_NONE, 0, parts)
+    if is_sign(token, NAME_RIGHT_PARENTHESIS)
+        take_token!(parser)
+        if !is_tuple
+            node = parts[1]
+        elseif has_node_of_kind(parts, NODE_ASSIGNMENT)
+            node = finish_other(parser, start, NAMED_TUPLE_FORM)
+        else
+            node = finish_node(parser, start, NODE_TUPLE, 0, parts)
+        end
+    elseif is_sign(token, NAME_SEMICOLON) || is_sign(token, NAME_DOTS) || is_keyword(token, NAME_FOR)
+        message = NOT_IN_LANGUAGE
+        if is_sign(token, NAME_DOTS)
+            message = REST_FORM
+        elseif is_sign(token, NAME_SEMICOLON) && (length(parts) == 0 || is_tuple)
+            message = NAMED_TUPLE_FORM
+        end
+        skip_bracket!(parser)
+        node = finish_other(parser, start, message)
+    else
+        node = fail!(parser, "`)` is missing")
     end
     parser.parentheses = parser.parentheses - 1
     parser.is_in_question = was_in_question

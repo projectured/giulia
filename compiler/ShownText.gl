@@ -126,11 +126,11 @@ end
 # Put names into a definition. `unfit` are the nodes with the uses of fields that do not fit their objects.
 function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{Int}, is_for_file::Bool)
     names = bound.program.names
-    variables = collect_definition_variables(definition.tree)
+    variables = collect_definition_variables(names, definition.tree)
     for name in collect_result_names(definition.tree)
         push!(variables, name)
     end
-    add_closure_variables!(variables, definition.tree)
+    add_closure_variables!(variables, names, definition.tree)
     for use in collect_uses(names, definition.tree)
         name = get_used_name(names, use)
         if is_thing_number(get_text(names, name))
