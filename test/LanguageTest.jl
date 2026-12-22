@@ -677,8 +677,10 @@ end
             return make_number_text(sum)
         end
         """)
-    calls = ["run_without_end" => "", "use_memory" => "", "use_memory_once" => "", "use_short_values" => "", "keep_some_values" => ""]
-    (endless, large, small, short, kept) = run_calls(program, calls; time_limit = 0.1, memory_limit = 2^20)
+    # Only the call without an end has a short time, because a slow machine needs more than this time for the good calls.
+    (endless,) = run_calls(program, ["run_without_end" => ""]; time_limit = 0.1, memory_limit = 2^20)
+    calls = ["use_memory" => "", "use_memory_once" => "", "use_short_values" => "", "keep_some_values" => ""]
+    (large, small, short, kept) = run_calls(program, calls; memory_limit = 2^20)
     @test endless.outcome == Giulia.time_over && endless.used_slots == Set(["run_without_end(String)"])
     @test (large.outcome, large.text) == (Giulia.stopped, "the run used 1048576 bytes of memory")
     @test (small.outcome, small.text) == (Giulia.passed, "1000")

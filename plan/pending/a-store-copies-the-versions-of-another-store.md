@@ -56,7 +56,7 @@ approved the corrections of [section 8.5](#85-the-corrections). They are in the 
 | 10 | **A copy is one request and one answer.** The request names the version of each branch and of each record of the store, and each version that the store has in common with any other store. The answer is a stream with the number of its form. It also has the origins of the versions that the request named. | A request with only the versions of the branches and of the records: 7 of 100 merges of the model then start from a wrong version. Also rejected: a request with only the newest common versions. It is equally exact, but an answer has 4.7 versions in place of 1.3. Also rejected: a talk in more rounds, as git has it. One round is exact with two stores and with three. |
 | 11 | **The stream has no version that only one store needs.** It has the version of each branch, and each version from which a merge can start. The changes of the versions between them are joined, as `collect` joins them ([store.md](../../documentation/package/server/store.md#what-collect-deletes)). | Each edit as a version of its own. One copy then brings thousands of versions that no merge needs, and all of them must stay (proposal 12). |
 | 12 | **A version that two stores have stays in both,** as the program of a commit of git stays today. Each store records which versions another store has, and `collect` keeps them. A merge whose origins are all such versions counts as one of them, because the other store can make it too. | Only a rule that `collect` keeps the version of each record. Section 3.4 shows a merge that then starts from a wrong version, and gives a conflict that no person made. Also rejected: each edit of such a version counts too. A request then names 14.1 versions in place of 6.6. |
-| 13 | **A store gives all its branches** in this plan. The branches that a person shares are a part of stage 8. | A list of shared branches now. One person with two computers shares all of them. |
+| 13 | **A store gives all its branches** in this plan. The branches that a person shares are a part of [stage 8](a-team-has-a-common-program.md#35-the-branches-that-a-store-shares). | A list of shared branches now. One person with two computers shares all of them. |
 | 14 | **A store that finds its own identifier in the answer of another store draws a new one.** The things that it made keep their numbers. | A refusal with a command for the person. The new identifier changes no version, so it needs no decision of a person. |
 | 15 | **The variable `GIULIA_REMOTE_SHELL` names the program that stands for `ssh`.** The tests use it to reach a store in another container. | Tests with a real `ssh` server in each container. |
 | 16 | **The empty program is an older version of each other version.** It is a start of a merge only when there is no other one. | The empty program as one more start. A merge then has a conflict on a part that only one side changed. |
@@ -306,7 +306,8 @@ functions where the row names none.
 
 ## 6. Not in this plan
 
-- **The branches that a store shares, and the request for a move of a branch.** They are stage 8 of the roadmap.
+- **The branches that a store shares, and the request for a move of a branch.** They are stage 8 of the roadmap, which has
+  [a plan of its own](a-team-has-a-common-program.md).
 - **A part of a program, and the results of another store.** They are stages 9 and 10. Stage 9 has
   [a plan of its own](a-merge-brings-single-definitions.md).
 - **A way to forget the versions that another store no longer builds on,** and a store that is gone. The rows of `known` only grow in this plan.
@@ -326,7 +327,8 @@ functions where the row names none.
   a version has the first ones. So a changed byte there changes no name, but measure 11 refuses each changed byte. Step 4 must decide how. My
   proposal is a hash of the whole stream at its end.
 - **With three stores, an answer has versions of the third one.** This makes the merges exact. In a team, a person can then get a version of a branch
-  that its owner did not share with them. The plan of stage 8 must decide which versions of `known` an answer can have.
+  that its owner did not share with them. Proposal 15 of [the plan of stage 8](a-team-has-a-common-program.md) says which
+  versions of `known` an answer can have with their data.
 - **The table `known` only grows.** A store with one copy for each hour keeps about 9,000 versions more for each year and each branch that
   moved, each with its changes against the one before.
 - **Another compiler.** A content that a newer compiler accepts can be an error in an older one. The store that gets the version says so at the
