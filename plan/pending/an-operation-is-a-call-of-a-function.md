@@ -450,6 +450,10 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - [x] *Part 2: `invoke`* (2026-12-22), with [decision 145](../../documentation/design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select).
   - *The tests.* Each rule has a function of [LanguageProgram.gl](../../test/LanguageProgram.gl) that stock Julia runs too, also the ones that throw. 60 rounds of the comparison `language`, with 7,200 calls of random programs
     that have both forms, gave no difference. Ten planted faults showed one missing test, which is there now.
+  - *With closures* (2026-12-22), which came to `main` at the same time. A call of a value gives no keyword, so each keyword gets its default value or the method throws an `UndefKeywordError`, as
+    in Julia; the closures had a `MethodError` there before. The type of a closure has the slot of its method in braces, with the `;` and the `::` of its keywords, so each search in a slot reads
+    outside of braces. A program can not read `expected` and `got` of a `TypeError`, also for `value::Type`, because one type of the field must hold for an `invoke` too. The function
+    `run_called_keywords` of [LanguageProgram.gl](../../test/LanguageProgram.gl) has each of these cases.
   - *The first numbers* of measures 3 and 4 of section 12, on a machine that did other work too. A loop over 1,000 values of an open type calls a method of a small body; the best of 7 runs:
 
     | Call | ns for each call |

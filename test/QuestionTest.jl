@@ -303,6 +303,339 @@ end
           [(no, 0, true, yes), (no, 0, true, no), (no, 0, true, yes)]
 end
 
+@testset "a shared variable lies in a box, which is no object of an argument, and which can hold one" begin
+    source = """
+        function count_items(values::Vector{Int})
+            count = 0
+            step = () -> begin
+                count = count + length(values)
+            end
+            step()
+            step()
+            return count
+        end
+        function count_down(values::Vector{Int})
+            count = length(values)
+            function step(limit::Int)::Int
+                count = count - 1
+                if count > limit
+                    return step(limit)
+                end
+                return count
+            end
+            return step(0)
+        end
+        function add_to_new(values::Vector{Int})
+            others = Int[]
+            add = () -> begin
+                push!(others, 1)
+                others = Int[]
+            end
+            add()
+            return length(others) + length(values)
+        end
+        function add_to_taken(values::Vector{Int})
+            others = Int[]
+            take = () -> begin
+                others = values
+            end
+            take()
+            push!(others, 1)
+            return 1
+        end
+        function add_in_closure(values::Vector{Int})
+            add = () -> begin
+                push!(values, 1)
+                values = Int[]
+            end
+            add()
+            return 1
+        end
+        function add_after(values::Vector{Int})
+            read = () -> length(values)
+            count = read()
+            push!(values, 1)
+            values = Int[]
+            return count
+        end
+        function add_in_loop(values::Vector{Int}, others::Vector{Int})
+            count = 0
+            for list in [others]
+                add = () -> begin
+                    push!(list, 1)
+                    list = Int[]
+                end
+                add()
+                count = count + 1
+            end
+            return count + length(values)
+        end
+        function give_reader(values::Vector{Int})
+            read = () -> values
+            values = Int[]
+            return read
+        end
+        function get_values(values::Vector{Int})
+            read = () -> values
+            result = read()
+            values = Int[]
+            return result
+        end
+        function add_to_result(values::Vector{Int})
+            push!(get_values(values), 1)
+            return 1
+        end
+        """
+    program = ask_about(source)
+    "The arguments whose objects a method can change, and the fields, without the boxes."
+    function list_changes(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        changes = [argument for argument in 1:2 if (summary.changed >>> (argument - 1)) & 1 == 1 || (summary.changed >>> (argument + Compiler.ARGUMENT_LIMIT - 1)) & 1 == 1]
+        @test (summary.values[Compiler.FACT_READS_ONLY] == Compiler.FACT_YES) == isempty(changes)
+        return (changes, summary.fields)
+    end
+    @test Dict(first(split(slot, '(')) => list_changes(slot) for slot in list_all_methods(program)) ==
+          Dict("count_items" => ([], []), "count_down" => ([], []), "add_to_new" => ([], []), "add_to_taken" => ([1], []), "add_in_closure" => ([1], []),
+               "add_after" => ([1], []), "add_in_loop" => ([2], []), "give_reader" => ([], []), "get_values" => ([], []), "add_to_result" => ([1], []))
+    # The summary of a closure names the box that it changes.
+    closure = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "Closure{1, count_items(Vector{Int})}()"))
+    @test (closure.changed, closure.fields, closure.values[Compiler.FACT_READS_ONLY]) == (0, ["Shared{Int}.value"], Compiler.FACT_NO)
+end
+
+@testset "the facts of a method with a closure are those of the code that its calls run" begin
+    source = """
+        const LIBC = "libc.so.6"
+        struct Cell
+            compute::Function
+        end
+        function double(value::Int)
+            return 2 * value
+        end
+        function make_cell(step::Int)
+            return Cell((item::Int) -> item + step)
+        end
+        function read_cell(cell::Cell, item::Int)
+            return cell.compute(item)
+        end
+        function read_number(cell::Cell, item::Int)
+            return cell.compute(item)::Int
+        end
+        function read_new(item::Int)
+            return Cell(double).compute(item)
+        end
+        function use_named(item::Int)
+            action = double
+            return action(item)
+        end
+        function use_known(item::Int)
+            add = (value::Int) -> value + item
+            return add(1)
+        end
+        function use_writer(values::Vector{Int})
+            add = () -> begin
+                push!(values, 1)
+            end
+            add()
+            return 1
+        end
+        function make_writer(values::Vector{Int})
+            return () -> begin
+                push!(values, 1)
+            end
+        end
+        function use_outside(item::Int)
+            ask = () -> ccall((:getppid, LIBC), Int32, ())
+            return ask()
+        end
+        function make_outside()
+            return () -> ccall((:getppid, LIBC), Int32, ())
+        end
+        function use_number(values::Vector{Int})
+            ask = () -> objectid(values)
+            return ask()
+        end
+        function get_closure_number(values::Vector{Int})
+            read = () -> values
+            return objectid(read)
+        end
+        function get_plain_number(size::Int)
+            read = () -> size
+            return objectid(read)
+        end
+        function get_box_number(size::Int)
+            read = () -> size
+            size = 2
+            return objectid(read)
+        end
+        function use_division(item::Int)
+            divide = (other::Int) -> div(other, item)
+            return divide(3)
+        end
+        function make_division(item::Int)
+            return (other::Int) -> div(other, item)
+        end
+        function get_typed(value)
+            return value::Int
+        end
+        function get_same(value::Int)
+            return value::Int
+        end
+        function use_while(count::Int)
+            wait = () -> begin
+                while count > 0
+                    count = count - 1
+                end
+                return count
+            end
+            return wait()
+        end
+        function make_while(count::Int)
+            return () -> begin
+                while count > 0
+                    count = count - 1
+                end
+                return count
+            end
+        end
+        function use_measure(count::Int)
+            wait = () -> begin
+                while count > 0
+                    declares(ends, measure = count)
+                    count = count - 1
+                end
+                return count
+            end
+            return wait()
+        end
+        function use_local(count::Int)
+            function walk(rest::Int)::Int
+                if rest == 0
+                    return 0
+                end
+                return walk(rest - 1)
+            end
+            return walk(count)
+        end
+        function walk_through(count::Int)::Int
+            next = (rest::Int) -> walk_through(rest)
+            if count == 0
+                return 0
+            end
+            return next(count - 1)
+        end
+        function walk_measured(count::Int)::Int
+            declares(ends, measure = count)
+            next = (rest::Int) -> walk_measured(rest)
+            if count == 0
+                return 0
+            end
+            return next(count - 1)
+        end
+        function grow_in_loop(values::Vector{Int})
+            add = () -> begin
+                push!(values, 1)
+            end
+            for value in values
+                add()
+            end
+            return 1
+        end
+        function grow_shared(values::Vector{Int})
+            list = Int[]
+            add = () -> begin
+                push!(list, 1)
+            end
+            list = values
+            for value in list
+                add()
+            end
+            return 1
+        end
+        function sum_in_loop(values::Vector{Int})
+            total = 0
+            add = (value::Int) -> begin
+                total = total + value
+            end
+            for value in values
+                add(value)
+            end
+            return total
+        end
+        function call_in_loop(values::Vector{Int}, action::Function)
+            for value in values
+                action(value)
+            end
+            return 1
+        end
+        function catch_all(cell::Cell)
+            try
+                return cell.compute(1)::Int
+            catch
+                return 0
+            end
+        end
+        function throw_again(item::Int)
+            read = () -> begin
+                try
+                    return div(1, item)
+                catch
+                    rethrow()
+                end
+            end
+            return read()
+        end
+        function use_in_catch(item::Int)
+            try
+                return div(1, item)
+            catch exception
+                give = () -> exception
+                throw(give())
+            end
+        end
+        """
+    program = ask_about(source)
+    for slot in list_all_methods(program)
+        @test (slot, Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).error_messages) == (slot, [])
+    end
+    words = Dict(Compiler.FACT_YES => "yes", Compiler.FACT_NO => "no", Compiler.FACT_UNKNOWN => "unknown", Compiler.FACT_DECLARED_YES => "declared")
+    "The method only reads, has no effect outside of the program, ends, and gives the same result each time; and the types of the exceptions that can leave it."
+    function list_facts(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        facts = (Compiler.FACT_READS_ONLY, Compiler.FACT_NO_OUTSIDE_EFFECT, Compiler.FACT_ENDS, Compiler.FACT_SAME_RESULT)
+        @test (summary.values[Compiler.FACT_THROWS_NOTHING] == Compiler.FACT_YES) == isempty(summary.thrown)
+        return (join((words[summary.values[fact]] for fact in facts), " "), summary.thrown)
+    end
+    known(types...) = ("yes yes yes yes", collect(types))
+    unknown(types...) = ("unknown unknown unknown unknown", collect(types))
+    @test Dict(first(split(slot, '(')) => list_facts(slot) for slot in list_all_methods(program)) == Dict(
+        # A method that only makes a closure or a cell runs none of its code.
+        "make_cell" => known(), "make_writer" => known(), "make_outside" => known(), "make_division" => known(), "make_while" => known(),
+        # Only the run knows the function in a field and in an argument, so nothing is known, also when the method made the cell itself. A `catch` takes
+        # each exception, and `value::Type` throws one of its own.
+        "read_cell" => unknown("Any"), "read_number" => unknown("Any", "TypeError"), "read_new" => unknown("Any"), "call_in_loop" => unknown("Any"), "catch_all" => unknown(),
+        # A variable with one closure or with one function: the facts are those of its code.
+        "double" => known(), "use_named" => known(), "use_known" => known(), "sum_in_loop" => known(), "use_division" => known("DivideError"), "throw_again" => known("DivideError"),
+        "use_writer" => ("no yes yes yes", []), "use_outside" => ("yes no unknown no", ["ErrorException"]), "use_number" => ("no yes yes no", []),
+        # The number of a closure comes from its contents, when they can not change.
+        "get_plain_number" => known(), "get_closure_number" => ("no yes yes no", []), "get_box_number" => ("no yes yes no", []),
+        # The type of the value of `use_in_catch` is open, and `get_same` needs no test of a type.
+        "get_typed" => known("TypeError"), "get_same" => known(), "use_in_catch" => known("Any"),
+        # A closure ends as a method does: it needs a measure for a `while`, and a cycle of calls through a closure is a cycle.
+        "use_while" => ("yes yes unknown yes", []), "use_measure" => known(), "use_local" => ("yes yes unknown yes", []), "walk_through" => ("yes yes unknown yes", []),
+        "walk_measured" => ("yes yes declared yes", []),
+        # A closure that writes the array of a loop gives it more elements, also when the array is the value of a shared variable.
+        "grow_in_loop" => ("no yes unknown yes", []), "grow_shared" => ("no yes unknown yes", []))
+    # The cause of a fact of a closure is a step of its text, which is a part of the text of its method.
+    function read_cause(slot, fact)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[fact])
+        node = Compiler.find_node(Compiler.ask_tree(program, cause.definition), cause.node)
+        return (cause.kind, program.names.texts[cause.definition], node.kind)
+    end
+    @test read_cause("Closure{1, use_measure(Int)}()", Compiler.FACT_ENDS) == (Compiler.STEP_WHILE, "use_measure(Int)", Compiler.NODE_WHILE)
+    @test read_cause("Closure{1, use_division(Int)}(Int)", Compiler.FACT_THROWS_NOTHING) == (Compiler.STEP_THROW, "use_division(Int)", Compiler.NODE_CALL)
+end
+
 @testset "each form of a write gives its argument or its field" begin
     source = """
         const LIBC = "libc.so.6"
@@ -1227,24 +1560,6 @@ end
         CompilerInJulia.sort_texts!(sorted)
         @test sorted == sort(texts; by = codeunits)
     end
-end
-
-# A small round. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
-@testset "a kept answer is the one of a new computation" begin
-    counts = compare_questions(MersenneTwister(11), 50)
-    @test counts.different == 0
-    # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
-    @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
-    @test counts.changes >= 10 && counts.effects >= 30 && counts.unknown >= 30 && counts.functions >= counts.unknown + 500
-    @test counts.declared_yes >= 8 && counts.declared_no >= 5
-    # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
-    @test counts.field_changes >= 10 && counts.declared_reads >= 5 && counts.declared_writes >= 5
-    # The fact "the same result each time" has a no without an effect outside of the program, and a yes that comes from `same_result`.
-    @test counts.other_results >= counts.effects + 10 && counts.declared_same >= 2 && counts.unordered == 0
-    # The fact "ends" has a yes, an unknown, and a yes that comes from the measures of a cycle of calls or from the measure of a loop.
-    @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 10 && counts.loop_ends >= 5
-    # The fact "throws nothing" has a yes, and a yes and a no that come from `throws_nothing` and from `throws`.
-    @test counts.throw_nothing >= 100 && counts.declared_nothing >= 10 && counts.declared_throws >= 10
 end
 
 # The kept program still has the questions about the slots that the compiler made for `Point`, and the next program has no `Point`.

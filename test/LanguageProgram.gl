@@ -1919,6 +1919,113 @@ function run_invoke_order(text::String)
     return join_texts(steps, "; ")
 end
 
+# A function as a value and a closure beside keywords. A call of a value gives no keyword, so each keyword gets its default value, or the method throws an
+# `UndefKeywordError`.
+function mark_item(item::Box; mark::String)
+    return mark
+end
+
+function count_marks(item::Box; factor::Int)
+    return factor
+end
+
+function count_marks(item::Circle; factor::Int = item.radius)
+    return factor
+end
+
+function count_marks(item::Symbol)
+    return 0
+end
+
+function apply_change(change, item; extra::Int = 2)
+    return combine_texts(["any ", describe(extra)])
+end
+
+function apply_change(change::Function, item::Circle; extra::Int = 1)
+    return describe(change(item.radius)::Int + extra)
+end
+
+function apply_change(change::Function, item::Box; second::Function = (size::Int) -> size - 1, extra = nothing)
+    text = describe(second(change(item.width)::Int)::Int)
+    if extra === nothing
+        return text
+    end
+    return combine_texts([text, " with extra"])
+end
+
+function list_changes(change::Function)
+    changes = Any[]
+    push!(changes, change)
+    push!(changes, 1)
+    push!(changes, paint)
+    return changes
+end
+
+# The type of each closure has the slot of this method with its keywords in its name.
+function apply_each(items::Vector{Any}; offset::Int = 5, extra::Int)
+    texts = String[]
+    move = (size::Int) -> size + offset
+    for item in items
+        for change in list_changes(move)
+            try
+                push!(texts, apply_change(change, item))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, apply_change(change, item; second = change, extra = extra))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+        push!(texts, apply_change(move, item; extra = extra))
+        push!(texts, apply_change((size::Int) -> size * extra, item))
+        push!(texts, invoke(apply_change, Tuple{Any, typeof(item)}, move, item; extra = 3))
+        push!(texts, invoke(apply_change, Tuple{Any, Any}, move, item))
+        try
+            push!(texts, invoke(apply_change, Tuple{Function, Circle}, move, item))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+    end
+    call_all = () -> begin
+        for item in items
+            try
+                push!(texts, apply_change(move, item; extra = offset))
+                push!(texts, describe(invoke(get_weight, Tuple{Shape, Any}, item, offset)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    call_all()
+    return texts
+end
+
+function run_called_keywords(text::String)
+    texts = apply_each(make_items(); extra = 4)
+    functions = Any[]
+    push!(functions, mark_item)
+    push!(functions, count_marks)
+    push!(functions, show_row)
+    push!(functions, stretch)
+    for called in functions
+        for item in make_items()
+            try
+                result = called(item)
+                if result isa Int
+                    push!(texts, describe(result))
+                elseif result isa String
+                    push!(texts, result)
+                end
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
 # The run ends when a value has not the written type, and when no method takes the type of a value.
 function fail_invoke(text::String)
     return describe(invoke(get_weight, Tuple{Shape, Any}, make_items()[find_digit(text)], 1))
@@ -2813,6 +2920,7 @@ function describe_exception(exception::Any)
         exception.var === :factor && push!(texts, "factor")
         exception.var === :depth && push!(texts, "depth")
         exception.var === :third && push!(texts, "third")
+        exception.var === :mark && push!(texts, "mark")
     elseif exception isa TypeError
         push!(texts, "TypeError")
         exception.func === Symbol("keyword argument") && push!(texts, "keyword")

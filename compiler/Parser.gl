@@ -19,6 +19,7 @@ const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with
 const METHOD_FORM = "write a method of a function of the language as `function Base.length(argument::Type)`, and a method of an operator as `function Base.:(==)(argument::Type, other::Type)`"
 const INDEX_FORM = "write the parts of an index with a `,` between them, as in `table[row, column]`"
 const CLOSURE_FORM = "write a function inside another one as `argument -> value`, as `function (argument)` or as `function name(argument)`, with an `end` for the last two"
+const NAMELESS_RESULT = "Julia gives a function without a name no result type; write the type behind the value, as in `return value::Type`"
 const PRODUCT_FORM = "write `*` between a number or a text and the value after it"
 const NUMBER_FORM = "write a number with decimal digits, such as `16` or `1.5`"
 
@@ -1734,6 +1735,9 @@ function parse_inner_function!(parser::Parser)::Node
         if length(children) == 2
             push!(children, parse_block!(parser))
             take_end!(parser, start)
+            if name == 0 && children[2].kind != NODE_NONE
+                return finish_other(parser, start, NAMELESS_RESULT)
+            end
             return finish_node(parser, start, NODE_CLOSURE, name, children)
         end
     end

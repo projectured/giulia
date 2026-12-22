@@ -836,7 +836,7 @@ function can_be_same(generator, type, other)
 end
 
 "Whether a struct that can not change has a field of an open type, also in a struct in it. The language compares no two values of such a struct with `===`."
-function has_open_field(generator, type)
+function has_open_field(generator::LanguageGenerator, type)
     owner = find_struct_of(generator, type)
     return owner !== nothing && !owner.is_mutable && any(field -> is_open(field) || has_open_field(generator, field), owner.field_types)
 end

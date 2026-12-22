@@ -285,6 +285,7 @@ function compare_questions(random, edit_count)
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
     programs = make_programs(random)
+    set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
     try
         for _ in 1:edit_count
             choice = rand(random)

@@ -41,13 +41,10 @@ function make_language_calls()
     return [name => argument for name in names for argument in get(LANGUAGE_ARGUMENTS, name, [""])]
 end
 
-# The language program in stock Julia, for each test that compares it.
-const LANGUAGE_MODULE = define_in_julia(LANGUAGE_PROGRAM)
-
 @testset "the language" begin
     calls = make_language_calls()
     for copy_limit in (Compiler.COPY_LIMIT, 0)
-        @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit, program_module = LANGUAGE_MODULE) == []
+        @test find_differences(LANGUAGE_PROGRAM, calls; copy_limit) == []
     end
 end
 
@@ -1188,7 +1185,7 @@ end
     calls = filter(call -> first(call) != "fail_deep_calls", make_language_calls())
     withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1") do
         @test find_differences(text, ["count_in_loops" => ""]) == []
-        @test find_differences(LANGUAGE_PROGRAM, calls; program_module = LANGUAGE_MODULE) == []
+        @test find_differences(LANGUAGE_PROGRAM, calls) == []
     end
 end
 

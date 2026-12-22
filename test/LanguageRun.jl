@@ -161,7 +161,9 @@ declares. `slots` has the slot of each number.
 function describe_fault(program::CompiledProgram, slots, kind, first, text)
     Compiler.has_fault_method(kind) || return text
     slot = slots[mod(first, Compiler.CONDITION_PLACE_UNIT)]
-    definition = get_answer(program.questions, Compiler.ASK_SOURCE, slot)
+    # The text of a closure is a part of the text of its method.
+    method = Compiler.find_code_definition(program.questions, Compiler.get_number!(program.questions.names, slot))
+    definition = get_answer(program.questions, Compiler.ASK_SOURCE, program.questions.names.texts[method])
     return Compiler.describe_method_fault(program.questions, definition, slot, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
 end
 
@@ -204,6 +206,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
     # The message reads the functions of the program, which are newer than the world of a test set.
+    exception isa TypeError && exception.func === :typeassert && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
     # The `expected` and the `got` of Julia are tuples of all values here. In the language they are the first wrong value and its type.
     exception isa TypeError && exception.func === Symbol("invoke: argument type error") && return "TypeError($(repr(exception.func)), \"\", "
@@ -224,18 +227,22 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false)
     return program_module
 end
 
+# The programs that stock Julia compiled, by their texts. A test compares one program with many settings of our compiler. Stock Julia does not know
+# them, so it compiles the program one time and runs each call each time.
+const JULIA_PROGRAMS = Dict{String,Module}()
+
 "Whether a call gives the same as in stock Julia."
 is_same((outcome, text, exception), result::CallResult) =
     outcome == result.outcome && exception == result.exception && (outcome == Giulia.passed ? text == result.text : startswith(result.text, text))
 
 """
 Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`,
-which belongs to the program. A call that reaches a limit of its run is not compared, because Julia has no such limits. `program_module` is the
-program in stock Julia. A test that compares one program more than one time gives it, because Julia then compiles the program one time.
+which belongs to the program. A call that reaches a limit of its run is not compared, because Julia has no such limits.
 """
-function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false,
-                          program_module = define_in_julia(text; known, is_interpreted), time_limit = 10.0, settings...)
+function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, settings...)
     results = run_calls(compile_program(known_text * text; settings...), calls; time_limit)
+    is_kept = known === nothing && !is_interpreted
+    program_module = is_kept ? get!(() -> define_in_julia(text), JULIA_PROGRAMS, text) : define_in_julia(text; known, is_interpreted)
     return [(call, expected, result) for (call, result) in zip(calls, results) if !has_reached_limit(result)
             for expected in (run_in_julia(program_module, call...),) if !is_same(expected, result)]
 end

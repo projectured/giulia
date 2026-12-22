@@ -879,6 +879,290 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an instance keeps a closure in a variable, and an update is refused when the method of the closure has more closures and none with its text" begin
+        text = """
+            struct Cell
+                compute::Function
+            end
+            function make_adder(limit::Int)
+                return (value::Int) -> value + limit
+            end
+            function make_cell(limit::Int)
+                return Cell(make_adder(limit))
+            end
+            function double(value::Int)
+                return 2 * value
+            end
+            function make_growing_cell(values::Vector{Int})
+                return Cell((value::Int) -> push!(values, value))
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "evaluate", "a", "add = make_adder(2)\ncell = make_cell(3)\ncount = 4\ntwice = double")["code"] == 0
+            # A call with the name of a variable calls its value, and the last call gives the value of the request.
+            @test [ask_json(send, "evaluate", "a", code)["value"] for code in ("add(1)", "cell.compute(1)", "twice(count)", "make_adder(5)(1)", "add", "twice")] ==
+                  ["3", "4", "8", "6", "closure 1 of make_adder(Int)", "typeof(double)"]
+            # Only the run finds that this function gives no value. The request then has none, except when the code needs it.
+            ask_json(send, "evaluate", "a", "values = Int[]\ngrowing = make_growing_cell(values)")
+            answer = ask_json(send, "evaluate", "a", "growing.compute(7)")
+            @test answer["outcome"] == "passed" && !haskey(answer, "value")
+            @test ask_json(send, "evaluate", "a", "values")["value"] == "[7]"
+            @test ask_json(send, "evaluate", "a", "other = growing.compute(8)")["reason"] == "the called function gives no value, and the place of its call needs one"
+            ask_json(send, "forget", "a", "growing")
+            newest = set_program!(send, replace(text, "    return (value::Int) -> value + limit" => "    show = () -> limit\n    return (value::Int) -> value + show()"))
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, newest)
+            @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
+                  [("add", "add", "closure 1 of make_adder(Int)"), ("cell", "cell.compute", "closure 1 of make_adder(Int)")]
+            @test ask_json(send, "evaluate", "a", "add(1)")["value"] == "3"
+            @test sort(ask_json(send, "forget", "a", "add", "cell")["forgotten"]) == ["add", "cell"]
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "evaluate", "a", "make_adder(5)(1) + twice(count)")["value"] == "14"
+        end
+    end
+
+    @testset "an update compares the closures of both programs" begin
+        text = """
+            struct Scale
+                factor::Int
+            end
+            struct Cell
+                compute::Function
+            end
+            function make_cells(scale::Scale, count::Int)
+                first = (value::Int) -> value * scale.factor
+                second = (value::Int) -> value + count
+                return [Cell(first), Cell(second)]
+            end
+            function make_counter()
+                count = 0
+                function next(step::Int)::Int
+                    count = count + step
+                    return count
+                end
+                return Cell(next)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "cells = make_cells(Scale(3), 10)\ncounter = make_counter()")
+            calls = ["cells[1].compute(4)", "cells[2].compute(4)", "counter.compute(1)"]
+            ask_values() = [get(ask_json(send, "evaluate", "a", code), "value", "") for code in calls]
+            # Give the program another text, and update the instance: `[]`, or what the refused update names.
+            function update_program(text)
+                newest = set_program!(send, text)
+                answer = ask_json(send, "update", "a")
+                old_values = [(value["way"], value["struct"]) for value in get(answer, "old_values", [])]
+                @test (answer["code"], answer["program"] == newest) == (isempty(old_values) ? 0 : 1, isempty(old_values))
+                return sort(old_values)
+            end
+            name_functions(types...) = sort([(way, type) for way in ("cells[...].compute", "counter.compute") for type in types])
+            @test ask_values() == ["12", "14", "1"]
+            # The code of a closure can change, and its variables keep their values, also a shared one.
+            text = replace(text, "value * scale.factor" => "value * scale.factor + 1", "value + count" => "value - count", "count + step" => "count + 10 * step")
+            @test update_program(text) == [] && ask_values() == ["13", "-6", "11"]
+            # A comment changes no closure, and a closure behind the others moves none.
+            text = replace(text, "        count = count + 10" => "        # The next number.\n        count = count + 10",
+                           "    return [Cell(first), Cell(second)]" => "    third = (value::Int) -> value\n    return [Cell(first), Cell(second), Cell(third)]")
+            @test update_program(text) == [] && ask_values() == ["13", "-6", "21"]
+            # A closure before the others moves them.
+            moved = name_functions("closure 1 of make_cells(Scale, Int)", "closure 2 of make_cells(Scale, Int)")
+            @test update_program(replace(text, "    first = " => "    zero = (value::Int) -> 0\n    first = ")) == moved
+            # Two closures that change places.
+            first, second = "    first = (value::Int) -> value * scale.factor + 1\n", "    second = (value::Int) -> value - count\n"
+            @test contains(text, first * second)
+            @test update_program(replace(text, first * second => second * first)) == moved
+            # A closure that uses another variable, and a shared variable with another type.
+            @test update_program(replace(text, "value - count" => "value - scale.factor")) == name_functions("closure 2 of make_cells(Scale, Int)")
+            @test update_program(replace(text, "count = 0\n" => "count = 0.5\n", "(step::Int)::Int" => "(step::Int)::Float64", "10 * step" => "Float64(step)")) == name_functions("closure 1 of make_counter()")
+            # A method with an error, or with a call of one, has no closures to compare.
+            for (part, wrong, reason) in (("value - count", "value - other", "make_cells(Scale, Int) has an error"),
+                                          ("value - count", "value - make_counter().other", "make_cells(Scale, Int) has an error"),
+                                          ("value - count", "value - count + length(find_broken())", "make_cells(Scale, Int) can not run, because find_broken() has an error"))
+                set_program!(send, replace(text, part => wrong) * "function find_broken()\n    return [other]\nend\n")
+                answer = ask_json(send, "update", "a")
+                @test (answer["code"], answer["error"]) == (1, "the update can not compare closure 1 of make_cells(Scale, Int), because $reason")
+            end
+            # A closure that stays holds a struct that changed.
+            @test update_program(replace(text, "    factor::Int\n" => "    factor::Int\n    place::Int\n")) ==
+                  [("cells[...].compute.scale", "Scale"), ("counter.compute.scale", "Scale")]
+            @test ask_values() == ["13", "-6", "31"]
+            # The new name of the method is not a new closure.
+            set_program!(send, text)
+            @test ask_json(send, "rename", "main", "make_cells", "make_pair")["code"] == 0
+            @test ask_json(send, "update", "a")["code"] == 0 && ask_values() == ["13", "-6", "41"]
+            @test ask_json(send, "evaluate", "a", "cells[2].compute")["value"] == "closure 2 of make_pair(Scale, Int)"
+        end
+    end
+
+    @testset "a request can have closures, and a variable keeps one over later requests and updates" begin
+        text = """
+            struct Cell
+                compute::Function
+            end
+            function double(value::Int)
+                return 2 * value
+            end
+            function keep(f::Function, values::Vector{Int})
+                kept = Int[]
+                for value in values
+                    is_kept = f(value)
+                    if is_kept isa Bool && is_kept
+                        push!(kept, value)
+                    end
+                end
+                return kept
+            end
+            function visit(f::Function, values::Vector{Int})
+                for value in values
+                    f(value)
+                end
+            end
+            function add_cell!(cells::Vector{Cell}, f::Function)
+                push!(cells, Cell(f))
+                return length(cells)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_value(code) = (answer = ask_json(send, "evaluate", "a", code); get(answer, "value", answer))
+            ask_errors(code) = [error["message"] for error in ask_json(send, "evaluate", "a", code)["errors"]]
+            ask_json(send, "start", "main", "a")
+            ask_value("values = [3, 1, 4, 1, 5]\nlimit = 2")
+            @test ask_value("keep((x::Int) -> x > limit, values)") == "[3, 4, 5]"
+            @test ask_value("keep(values) do x::Int\n    return x < limit\nend") == "[1, 1]"
+            # A variable that the request shares with a closure is one that it gives back, also when only the closure assigns it.
+            @test ask_value("total = 0\nvisit(values) do value::Int\n    total = total + value\nend\ntotal") == "14"
+            answer = ask_json(send, "evaluate", "a", "visit(values) do value::Int\n    total = total + value\nend")
+            @test (answer["outcome"], answer["changed"], ask_value("total")) == ("passed", ["total"], "28")
+            # A closure keeps the value that a variable has now.
+            @test ask_value("add = (x::Int) -> x + limit") == "closure 1 of a request"
+            @test ask_value("limit = 10\nadd(1)") == "3"
+            @test ask_value("twice = (x::Int) -> add(add(x))\ntwice(1)") == "5" && ask_value("twice(1)") == "5"
+            # The box of a shared variable stays with the closure. The variable of the instance has the value of the end of the request.
+            @test ask_value("count = 0\nstep = () -> begin\n    count = count + 1\n    return count\nend\nstep()\nstep()\ncount") == "2"
+            @test (ask_value("step()"), ask_value("step()"), ask_value("count")) == ("3", "4", "2")
+            # A local function is a variable of the instance, and a later request can define it again.
+            ask_value("function grow(x::Int)\n    return x + 1\nend")
+            @test ask_value("grow(1)") == "2"
+            @test ask_value("function grow(x::Int)::Int\n    if x > 100\n        return x\n    end\n    return grow(3 * x)\nend\ngrow(5)") == "135"
+            @test ask_value("grow(200)") == "200"
+            # A closure that uses a closure of an older request holds the text of both, so a long chain has an end, and the last good one still works.
+            ask_value("next_0 = (x::Int) -> x")
+            chain = [ask_json(send, "evaluate", "a", "next_$index = (x::Int) -> next_$(index - 1)(x) + 1") for index in 1:16]
+            last_good = findlast(answer -> answer["code"] == 0, chain)
+            @test 8 <= last_good < 16 && ask_value("next_$last_good(1)") == string(last_good + 1)
+            @test chain[last_good+1]["errors"][1]["message"] ==
+                  "the text of the request and of the older requests whose closures it uses is too long for a closure; write a function in the program"
+            # Closures of many requests in one place of an open type.
+            ask_value("cells = Cell[]")
+            @test [ask_value("add_cell!(cells, $code)") for code in ("(x::Int) -> double(x)", "(x::Int) -> x + limit", "double", "(x::Int) -> \"{(, x\"")] == ["1", "2", "3", "4"]
+            ask_cells() = [ask_value("cells[$index].compute(4)") for index in 1:4]
+            @test ask_cells() == ["8", "14", "8", "\"{(, x\""]
+            # The errors of a closure, and the fault of one.
+            @test ask_errors("keep((x::Int) -> other, values)") == ["there is no variable or constant other"]
+            @test ask_errors("count = 1\nkeep(values) do x::Int\n    count = \"a\"\n    return true\nend") ==
+                  ["count is Int, the value gives String"]
+            @test ask_json(send, "evaluate", "a", "visit((x::Int) -> error(\"no\"), values)")["reason"] == "no"
+            # An update gives each closure the code of the newer program.
+            set_program!(send, replace(text, "2 * value" => "20 * value"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_cells() == ["80", "14", "80", "\"{(, x\""] && ask_value("twice(1) + step() + grow(5)") == "145"
+            set_program!(send, replace(text, "2 * value" => "2 * other"))
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["error"]) ==
+                  (1, "the update can not compare closure 1 of a request, because the request calls double(Int), which can not run")
+            @test ask_cells() == ["80", "14", "80", "\"{(, x\""]
+            # A closure whose text has an error in the newer program is old.
+            @test ask_json(send, "delete", "main", "double(Int)")["code"] == 0
+            answer = ask_json(send, "update", "a")
+            @test sort([(value["way"], value["struct"]) for value in answer["old_values"]]) ==
+                  [("cells[...].compute", "closure 1 of a request"), ("cells[...].compute", "typeof(double)")]
+            ask_json(send, "forget", "a", "cells")
+            @test ask_json(send, "update", "a")["code"] == 0 && ask_value("twice(1) + step() + grow(5)") == "146"
+        end
+    end
+
+    @testset "a function that a value of an instance holds has the code of the program of now" begin
+        text = """
+            abstract type Holder end
+            struct Cell <: Holder
+                compute::Function
+            end
+            struct Link <: Holder
+                action::Union{Nothing, Function}
+            end
+            function double(value::Int)
+                return 2 * value
+            end
+            function triple(value::Int)
+                return 3 * value
+            end
+            function call(f::Function, value::Int)
+                return f(value)
+            end
+            function call_holder(holder::Holder, value::Int)
+                if holder isa Cell
+                    return holder.compute(value)
+                end
+                return nothing
+            end
+            function make_cell()
+                return Cell(double)
+            end
+            function make_holder(value::Int)::Holder
+                if value > 1
+                    return Cell(double)
+                end
+                return Link(double)
+            end
+            function make_link()
+                return Link(double)
+            end
+            function make_any(value::Any)
+                return value
+            end
+            function call_any(value::Any, count::Int)
+                if value isa Function
+                    return value(count)
+                end
+                return nothing
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_value(code) = (answer = ask_json(send, "evaluate", "a", code); get(answer, "value", answer))
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "cell = make_cell()\nother = Cell(triple)\nactions = Function[]\npush!(actions, double)\npush!(actions, triple)\nholder = make_holder(2)\n" *
+                                            "link = make_link()\nvalue = make_any(double)\ntwice = double\ncount = 4")
+            # The request says nothing about the function in a field, in an array, below an abstract type, in a union or in `Any`.
+            calls = ["cell.compute(4)", "other.compute(4)", "actions[1](4)", "actions[2](4)", "call(actions[2], 4)", "call_holder(holder, 4)", "call_any(value, 4)",
+                     "call_any(link.action, 4)", "twice(4)"]
+            @test ask_value.(calls) == ["8", "12", "8", "12", "12", "8", "8", "8", "8"]
+            set_program!(send, replace(text, "2 * value" => "20 * value", "3 * value" => "30 * value"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_value.(calls) == ["80", "120", "80", "120", "120", "80", "80", "80", "80"]
+            # A function with an error stops each request that can call it, and no other one.
+            set_program!(send, replace(text, "3 * value" => "3 * other"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            answer = ask_json(send, "evaluate", "a", "cell.compute(4)")
+            @test (answer["code"], answer["error"]) == (1, "a variable of the request can hold typeof(triple), and triple(Int) has an error")
+            @test ask_value("count + 1") == "5" && ask_value("twice(4)") == "8"
+            # A function that is gone refuses the update as long as a variable can hold it.
+            @test ask_json(send, "delete", "main", "triple(Int)")["code"] == 0
+            newest = set_program!(send, replace(text, "function triple(value::Int)\n    return 3 * value\nend\n" => ""))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && allunique(answer["old_values"])
+            # The answer names the first way from a variable to the function: `holder` and `value` also reach it through `Link.action`.
+            @test Set((value["way"], value["struct"]) for value in answer["old_values"]) ==
+                  Set((way, "typeof(triple)") for way in ("cell.compute", "other.compute", "actions[...]", "holder.compute", "link.action", "value"))
+            ask_json(send, "forget", "a", "cell", "other", "actions", "holder", "link", "value")
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_value("cell = Cell(twice)\ncell.compute(4)") == "8" && ask_value("cell.compute(4)") == "8"
+        end
+    end
+
     @testset "the print of an instance names each type as the program names it now" begin
         with_instance_server(; program = OPEN_PLACES_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "a")

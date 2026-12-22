@@ -3,6 +3,9 @@
 # `open f(M)` and `boxed f(M)` get each argument as a pointer, read the values, and call the method `f(M)`. `has f(T)` is the block of a
 # `hasmethod` that the run process answers.
 #
+# `called f(Any)` and `called Closure{1, f(Int)}(Any)` get the called value and then each argument as a pointer to a value of an open type, and give the
+# result in the same form, or a null address when the function gives none. They test the types of the arguments, or select the method.
+#
 # The block of `methods f(T)` is a list of numbers of 8 bytes: the number of the methods, the number of the places of the call, and the place
 # in bytes of the names from the start of the block. Then for each method: the slot of its entry, or in the block `has f(T)` the place of
 # the method in the block, counted from 1, and for each place the number of the types
@@ -19,14 +22,18 @@ function compute_selection_code(program::Program, slot::Int)
         return compute_methods_block(program, slot)
     elseif has_slot_start(names, slot, SELECT_SLOT_START)
         return compute_select_code(program, slot, false)
+    elseif has_slot_start(names, slot, CALLED_SLOT_START)
+        return compute_called_code(program, slot, false)
     end
     return compute_entry_code(program, slot, false)
 end
 
-# The code of `select f(T)`, `open f(M)` or `boxed f(M)` for a traced run.
+# The code of `select f(T)`, `open f(M)`, `boxed f(M)` or `called f(Any)` for a traced run.
 function compute_traced_selection_code(program::Program, slot::Int)
     if has_slot_start(program.names, slot, SELECT_SLOT_START)
         return compute_select_code(program, slot, true)
+    elseif has_slot_start(program.names, slot, CALLED_SLOT_START)
+        return compute_called_code(program, slot, true)
     end
     return compute_entry_code(program, slot, true)
 end
@@ -39,7 +46,7 @@ end
 # A writer of the code of a slot. Traced code tells the machine the start and the end of its call.
 function make_slot_writer(checker::FunctionChecker, is_traced::Bool)
     return LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "",
-                      false, false, "", "", make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "", "", "", "")
+                      Int[], false, "", "", make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "", "", "", "")
 end
 
 # The result type of a call or of a method, or 0 while it is not known. A method that always throws for the keywords of a call gives nothing.
@@ -135,9 +142,7 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
     for index in 1:length(selecting_types)
         type = ""
         if is_open_type(program, types[index]) && !has_number(written, index)
-            header = add_value!(writer, ["getelementptr i8, ptr %a", make_number_text(index), ", i64 -8"])
-            word = add_value!(writer, ["load i64, ptr ", header])
-            type = add_value!(writer, ["and i64 ", word, ", 4294967295"])
+            type = write_value_type_number!(writer, combine_texts(["%a", make_number_text(index)]))
         else
             type = combine_texts(["\$", make_number_text(add_slot!(checker, get_type_slot(names, types[index])))])
         end
@@ -180,8 +185,8 @@ function write_call_end!(writer::LlvmWriter)
 end
 
 # The code of `open f(M)` and of `boxed f(M)`. Each argument comes as a pointer: a value of an open type or of a pointer type is itself, and
-# each other value is in a box. The second form gives the result in a box when it is no address. The method tells the machine about its call
-# itself, so the code for a traced run differs only in that it copies no method.
+# each other value is in a box. The second form gives the result in a box when it is no address, and a null address for a method without a
+# value. The method tells the machine about its call itself, so the code for a traced run differs only in that it copies no method.
 function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     names = program.names
     method = get_inner_slot(names, slot)
@@ -221,7 +226,7 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     if method_result == "void"
         add_line!(writer, ["call void", call])
         if is_boxed
-            add_line!(writer, ["ret ptr ", write_nothing!(writer)])
+            add_line!(writer, ["ret ptr ", write_missing_box!(writer, result)])
         else
             add_line!(writer, ["ret void"])
         end
@@ -232,14 +237,170 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
         end
         add_line!(writer, ["ret ", entry_result, " ", value])
     end
+    callers = [write_method_caller(method_result, target, llvm_types)]
+    return write_slot_module(program, slot, checker, writer, entry_result, pointers, callers, is_traced)
+end
+
+# The result of a call that gives no bytes, as a pointer: a null address for a function without a value, and else a value without data.
+function write_missing_box!(writer::LlvmWriter, result::Int)
+    if result == NAME_NOTHING
+        return "null"
+    end
+    return write_empty_value!(writer, result)
+end
+
+# The code of `called f(Any)` or of `called Closure{1, f(Int)}(Any)`. A closure and the only method for this count of arguments get a test of the types of
+# the arguments. With more methods, the run process selects one, as for `select f(T)`. The code tells the machine nothing about its call, because it
+# is the same call of the program as the call of the method.
+function compute_called_code(program::Program, slot::Int, is_traced::Bool)
+    names = program.names
+    call = get_inner_slot(names, slot)
+    if is_closure_slot(names, call)
+        return compute_tested_code(program, slot, call, is_traced)
+    end
+    methods = find_possible_methods(program, call)
+    if length(methods) == 0
+        return ""
+    elseif length(methods) == 1
+        return compute_tested_code(program, slot, methods[1], is_traced)
+    end
+    result = find_known_result_type(program, make_selection_slot(names, SELECT_SLOT_START, call))
+    if program.needed != 0
+        return ""
+    end
+    checker = make_slot_checker(program, slot)
+    writer = make_slot_writer(checker, false)
+    count = length(get_slot_types(names, call))
+    write_slot_start!(writer)
+    if result == 0
+        write_wrong_methods!(writer, methods)
+        return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + 1), String[], is_traced)
+    end
+    block = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
+    keys = add_value!(writer, ["alloca [", make_number_text(count), " x i64]"])
+    pointers = UInt8[]
+    append_text!(pointers, "(ptr %table")
+    for index in 1:count
+        argument = combine_texts(["%a", make_number_text(index + 1)])
+        append_text!(pointers, combine_texts([", ptr ", argument]))
+        key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(index - 1)])
+        add_line!(writer, ["store i64 ", write_value_type_number!(writer, argument), ", ptr ", key])
+    end
+    append_text!(pointers, ")")
+    entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_SELECT_METHOD), "(ptr %table, i64 \$0, i64 \$", make_number_text(block), ", ptr ",
+        keys, ", i64 ", make_number_text(count), ")"])
+    entry_call = combine_texts([entry, make_text(pointers)])
+    result_type = get_result_type(checker, result)
+    if has_boxed_results(program, call, result)
+        add_line!(writer, ["ret ptr ", add_value!(writer, ["call ptr ", entry_call])])
+    elseif result_type == "void"
+        add_line!(writer, ["call void ", entry_call])
+        add_line!(writer, ["ret ptr ", write_missing_box!(writer, result)])
+    else
+        value = add_value!(writer, ["call ", result_type, " ", entry_call])
+        add_line!(writer, ["ret ptr ", write_box!(writer, value, result)])
+    end
+    return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + 1), String[], is_traced)
+end
+
+function make_pointer_types(count::Int)
+    pointers = String[]
+    for index in 1:count
+        push!(pointers, "ptr")
+    end
+    return pointers
+end
+
+# The end of the code of `called f(Any)` when an error hides the result type of a method. The slot needs each method with an error, so the error reaches
+# each function that can call it, and the code never runs.
+function write_wrong_methods!(writer::LlvmWriter, methods::Vector{Int})
+    for method in methods
+        if ask(writer.checker.program, ASK_RESULT_TYPE, method) == ""
+            add_slot!(writer.checker, method)
+        end
+    end
+    add_line!(writer, ["unreachable"])
+end
+
+# Stop the run at the call of a value that takes no such values.
+function write_call_stop!(writer::LlvmWriter, count::Int)
+    called = add_value!(writer, ["ptrtoint ptr %a1 to i64"])
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_STOP), "(ptr %table, i64 ", make_number_text(FAULT_CALL), ", i64 ", called, ", i64 ",
+        make_number_text(count), ")"])
+end
+
+# The code of `called …` for the code of a closure or for one method. The called value is the first pointer, and only a closure gets it.
+function compute_tested_code(program::Program, slot::Int, method::Int, is_traced::Bool)
+    names = program.names
+    result = find_known_result_type(program, method)
+    if program.needed != 0
+        return ""
+    end
+    checker = make_slot_checker(program, slot)
+    writer = make_slot_writer(checker, false)
+    written = get_slot_types(names, method)
+    count = length(written)
+    pointers = make_pointer_types(count + 1)
+    write_slot_start!(writer)
+    if result == 0
+        write_wrong_methods!(writer, [method])
+        return write_slot_module(program, slot, checker, writer, "ptr", pointers, String[], is_traced)
+    end
+    target = make_number_text(add_slot!(checker, method))
+    types = get_called_types(checker, method)
+    if !can_have_call(checker, types, result)
+        # As in `compute_entry_code`.
+        add_line!(writer, ["unreachable"])
+        return write_slot_module(program, slot, checker, writer, "ptr", pointers, [""], is_traced)
+    end
+    number = make_label_number!(writer)
+    is_good = "true"
+    for index in 1:count
+        if written[index] != NAME_ANY
+            test = write_type_test!(writer, combine_texts(["%a", make_number_text(index + 1)]), written[index])
+            is_good = add_value!(writer, ["and i1 ", is_good, ", ", test])
+        end
+    end
+    if is_good != "true"
+        add_line!(writer, ["br i1 ", is_good, ", label %fits", number, ", label %wrong", number])
+        add_label!(writer, "wrong", number)
+        write_call_stop!(writer, 0 - count)
+        add_line!(writer, ["unreachable"])
+        add_label!(writer, "fits", number)
+    end
+    llvm_types = String[]
+    arguments = UInt8[]
+    append_text!(arguments, "(ptr %table")
+    # A method gets the arguments without the called value.
+    skipped = count + 1 - length(types)
+    for index in 1:length(types)
+        llvm_type = get_llvm_type!(checker, types[index])
+        value = write_unbox!(writer, combine_texts(["%a", make_number_text(index + skipped)]), types[index])
+        push!(llvm_types, llvm_type)
+        append_text!(arguments, combine_texts([", ", llvm_type, " ", value]))
+    end
+    append_text!(arguments, ")")
+    method_result = get_result_type(checker, result)
+    call = combine_texts([method_result, " @f\$", target, make_text(arguments)])
+    if method_result == "void"
+        add_line!(writer, ["call ", call])
+        add_line!(writer, ["ret ptr ", write_missing_box!(writer, result)])
+    else
+        value = add_value!(writer, ["call ", call])
+        add_line!(writer, ["ret ptr ", write_converted!(writer, value, result, NAME_ANY)])
+    end
+    return write_slot_module(program, slot, checker, writer, "ptr", pointers, [write_method_caller(method_result, target, llvm_types)], is_traced)
+end
+
+# The code that calls a method through the program table. `target` is the number of its slot in the text.
+function write_method_caller(result::String, target::String, llvm_types::Vector{String})
     number = combine_texts(["\$", target])
     entry = combine_texts(["  %e = getelementptr ptr, ptr %table, i64 ", number, "\n  %f = load ptr, ptr %e\n"])
-    method_call = UInt8[]
-    append_text!(method_call, combine_texts([method_result, " %f(ptr %table"]))
-    append_arguments!(method_call, llvm_types)
-    append_text!(method_call, ")")
-    callers = [write_caller_function(method_result, number, llvm_types, entry, make_text(method_call))]
-    return write_slot_module(program, slot, checker, writer, entry_result, pointers, callers, is_traced)
+    call = UInt8[]
+    append_text!(call, combine_texts([result, " %f(ptr %table"]))
+    append_arguments!(call, llvm_types)
+    append_text!(call, ")")
+    return write_caller_function(result, number, llvm_types, entry, make_text(call))
 end
 
 # The text of the code of a slot, with a copy of each small function that it calls, a caller of each other one, and the helpers. `callers`
@@ -259,7 +420,7 @@ function write_slot_module(program::Program, slot::Int, checker::FunctionChecker
             push!(code.callers, "")
         end
     end
-    answer = FunctionAnswer(NAME_ANY, Int[], String[], 0, checker.called_slots, code, Int[], Int[], Int[], String[])
+    answer = FunctionAnswer(NAME_ANY, Int[], String[], 0, checker.called_slots, code, Int[], Int[], Int[], String[], String[], Int[])
     module_writer = ModuleWriter(program, [slot], [""], Int[], UInt8[], UInt8[])
     add_function!(module_writer, answer, 1, "define ", " #0 ")
     text = ""

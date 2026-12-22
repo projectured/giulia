@@ -142,7 +142,7 @@ start_summary(facts) = C.make_first_summary(facts.is_known)
 has_same_values(summary, other) = summary.is_known == other.is_known && summary.changed == other.changed && summary.given == other.given && summary.held == other.held &&
                                   summary.values == other.values && summary.thrown == other.thrown && summary.start_thrown == other.start_thrown
 
-"Solve some methods in rounds, in an order, until no summary changes. Return the count of solutions."
+"Solve some methods in rounds, in an order, until no summary changes. Return the count of solutions. The compiler has no closures."
 function solve_in_rounds!(program, summaries, solutions, all_facts, methods)
     solved, is_changed = 0, true
     while is_changed
@@ -150,7 +150,7 @@ function solve_in_rounds!(program, summaries, solutions, all_facts, methods)
         for method in methods
             C.solve_local_facts!(solutions[method], all_facts[method], summaries)
             solved += 1
-            summary = C.make_summary(program, all_facts[method], solutions[method])
+            summary = C.make_summary(program, all_facts[method], solutions[method], false)
             if !C.is_same_summary(summary, summaries[method])
                 summaries[method] = summary
                 is_changed = true
@@ -174,7 +174,7 @@ function solve_components!(program, summaries, solutions, all_facts, calls, comp
         if length(component) == 1 && !(component[1] in calls[component[1]])
             method = component[1]
             C.solve_local_facts!(solutions[method], all_facts[method], summaries)
-            summaries[method] = C.make_summary(program, all_facts[method], solutions[method])
+            summaries[method] = C.make_summary(program, all_facts[method], solutions[method], false)
             solved += 1
         else
             solved += solve_in_rounds!(program, summaries, solutions, all_facts, component)

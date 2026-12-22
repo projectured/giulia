@@ -33,7 +33,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
   block of their own. The 8 bytes before the block hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. A value that the run
   process makes outside of the pages, such as a text of the command line or the argument of `giulia run-functions`, has the same bytes before it.
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, the place of each pointer in it,
-  the abstract types above it, how `===` compares two values of the type, and the place and the size of each part of a value that is no pointer
+  the abstract types above it, how `===` compares two values of the type, the place and the size of each part of a value that is no pointer, and for the type of a function the list of its calls
   ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). A struct that can not change lies inside another value, so it adds its places and its parts to those of the value. Its own description is that
   of its box. An abstract type and `Any` have the kind 4, and no value has it. The compiler writes a description as a constant in a text for
   LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions up to the places. `isa` and a
@@ -54,6 +54,18 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **`invoke`.** `invoke(width, Tuple{Item}, label)` calls the slot `width(Item)`, as a direct call. The code computes all values, and then it tests each value of an
   open type that can have another type than the written one. `invoke(width, Tuple{typeof(item), Any}, item, 1)` calls `select width(Item, ::Any)`. The code of this
   slot gives the run process the type of the first value and the type `Any` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
+- **Closures and functions as values.** The type of a closure is `Closure{1, f(Int)}`: its number in the text of its method, and the slot of the method. An answer
+  shows it as `closure 1 of f(Int)`. It is a struct that can not change, whose fields are the variables that the closure uses. The code of the closure has the slot
+  `Closure{1, f(Int)}(Any)`, and its first argument is the value of the closure. A call of a closure that the compiler knows calls this slot, or holds a copy of its
+  code. The type of the function `width` as a value is `Typeof{width}`, a struct without fields, and a call of such a value is a call of `width` by name.
+- **A variable that a closure and its method share** lies in a box, a value of the type `Shared{Int}` with one field, `value`. The method makes the box at the
+  start of the block that the variable belongs to, and each closure holds the address of the box. Each use of the variable reads or writes the box.
+- **The call of a value whose type only the run knows.** The code reads the number of the type of the value, and its description. The description has a list of
+  calls at its end: for each number of arguments that a call can give, this number and the slot of an entry. A type that is no function has no list.
+  The entry gets the called value and each argument as a pointer to a value of an open type. It gives the result in the same form, and the address 0 when the function gives no value.
+  The entry of a closure is `called Closure{1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
+  `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. A new
+  closure adds a description, and no list of all closures changes ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
 - **The default constructor.** The slot `new Row(String, Int)` has the code of `function Row(text::String, count::Int) return new(text, count) end`,
   which the compiler makes from the fields of `Row`. When the compiler selects it for a call, the code of the caller makes the value in place
   ([decision 109](../../design/architecture-decisions.md#109-a-method-of-a-type-is-a-method-of-its-struct-and-the-default-constructor-is-one-of-them)).
@@ -272,7 +284,7 @@ machine: the frame has one number for each such loop, the largest value that its
 
 The place of the fault is that of `get_measure_place`: the number of the fact, and 2 times the place of the loop among the loops with a measure in the
 text of the method plus the kind, `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`, times `DECLARATION_ARGUMENT_UNIT`. The place 0 is the measure of the method. The reason
-reads the text of the measure at this place.
+reads the text of the measure at this place. A closure has code of its own, so its loops have places of their own, and the slot of the fault is that of the closure.
 
 ### The exceptions that leave a method
 

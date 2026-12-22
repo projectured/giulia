@@ -79,13 +79,15 @@ message and of its state, so each `evaluate` and `update` compiles at this level
 ## Where a request differs from the REPL of Julia
 
 The comparison `instances` runs each request also in Julia, with the rules of the REPL, and compares the variables and the value. The first
-four differences come from the rules of the language, and the last two from the bounds of an answer
+six differences come from the rules of the language, and the last two from the bounds of an answer
 ([decision 124](../../design/architecture-decisions.md#124-the-answer-of-a-request-shows-at-most-10000-bytes-of-the-print-of-its-value)):
 
 | Case | The REPL of Julia | An instance |
 | --- | --- | --- |
-| the last statement is a call that gives no value, as `push!(a, 1)` or a call of a function without `return` | shows the value of the call | gives no value |
+| the last statement is a call that gives no value, as `push!(a, 1)`, a call of a function without `return`, or a call `cell.compute(1)` whose function the run finds and which gives none | shows the value of the call | gives no value |
 | the request assigns a variable in a loop, and at its top level only in a branch of an `if` that did not run, before or after the loop | makes the variable of the loop local to the loop, because no global of the name exists when the loop starts, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it, as in a function of Julia |
+| a closure uses a variable of the instance, as `add = x::Int -> x + limit` | reads the variable again in each call, because it is a global | keeps the value that the variable has when the request makes the closure, as in a function of Julia |
+| a closure assigns a variable of the instance, as `total = total + value` in a `do` block | makes a variable of the closure, and stops at the read of it | changes the variable, as in a function of Julia |
 | the text of an error has bytes that start no UTF-8 character | keeps the bytes | writes U+FFFD for each such byte, because the answer is JSON |
 | the last value is `nothing`, and its type is open, such as `Union{Nothing,Mark}` | shows nothing | shows `nothing` and the type, because the agent asked which value it is |
 | the print of the value has more than 10,000 bytes | shows the whole print, and on its screen only the start and the end of a long text | shows the first 5,000 bytes of the print, ` ⋯ n bytes ⋯ ` and the last 4,950 bytes, with whole UTF-8 characters |
@@ -94,7 +96,7 @@ four differences come from the rules of the language, and the last two from the 
 The comparison prints at most 20 MB of a value in Julia, because Julia prints about 10 MB in a second and the instance about 240 MB. A longer print
 is compared by its start, and the instance can stop it with `time_over`. The comparison counts such requests as `long_prints`.
 
-The first difference changes no program: the checker refuses each use of a value of a call that gives no value. For a vector `a` of `Int`,
+The first difference changes no program: the checker refuses each use of a value of a call that gives no value, and the run stops at such a use when only the run finds the function. For a vector `a` of `Int`,
 `b = push!(a, 1)` gives the error "push!(Vector{Int}, Int) gives no value". The second difference gives the agent one more variable, which
 `forget` removes.
 
@@ -113,7 +115,15 @@ branch, and the instance belongs to this branch from then on. An update changes 
    answer has an empty list `changed`.
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
    an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. The list
-   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, and the struct.
+   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, and the struct. A variable that can hold a
+   function that the newer program does not have also refuses the update. A place can hold a function when its type is that of the function,
+   `Function` or `Any`, and the code of a request reached the type of the function before.
+   **A closure** has only its number in the text of its method, so the update compares the closures of both programs too. A closure is an old value
+   when its method is gone, when it uses other variables, or when its text now has another number, as after a new closure before
+   it. When its text is gone, the closure is still the same one as long as its method has as many closures as before: its variables stay, and it
+   runs the new code. The walk also goes into the variables of a closure, and names one as a field: `cell.compute.scale`. A method with an
+   error has no closures to compare, so the update is refused with this reason: `the update can not compare closure 1 of make_cells(Scale, Int),
+   because make_cells(Scale, Int) has an error`.
 3. The instance runs a search, so no value of a changed struct stays that no variable holds.
 4. The instance refuses the update while C keeps the address of one of its values.
 5. Else the instance takes the number of the new program and its branch, and the next request uses the new code.
@@ -121,6 +131,32 @@ branch, and the instance belongs to this branch from then on. An update changes 
    server the new branch, so the next requests go to the holder of this branch.
 
 After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
+
+**A function that a variable holds** always has the code of the program of now. The request `cell.compute(4)` does not say which function the field
+holds, so the instance keeps a list of the types of functions that the code of its requests reached, and its state has this list. A request adds its functions to
+the list only when a variable that it uses or gives back can hold a function. When a variable of a request can hold a function, the request also brings the code of
+these functions, which costs nothing for each other request. A request is refused when one of these functions has an error: `a variable of the request can hold
+typeof(triple), and triple(Int) has an error`.
+
+## A closure in a request
+
+The code of a request can have closures and local functions, as the body of a function can:
+
+```
+giulia evaluate a 'keep((x::Int) -> x > limit, values)'
+giulia evaluate a 'add = (x::Int) -> x + limit'
+giulia evaluate a 'add(1)'
+```
+
+A variable can keep such a closure. A local function, `function grow(x::Int) … end`, is a variable of the instance, and a later request can define it again. The
+type of the closure holds the text of its request and the types of the variables that the request uses, so each later request can make the code of the closure
+again, also after an update. An answer shows the type as `closure 1 of a request`.
+
+- **A closure keeps values.** It keeps the value that a variable has when the request makes the closure. The next request can change the variable, and the closure
+  still has the old value.
+- **A shared variable** is one that the closure or the request changes after the closure was made. It lies in a box, which stays with the closure. The variable of the
+  instance gets the value that is in the box at the end of the request. Later calls of the closure change the box and not the variable.
+- **An update** is refused when a variable can hold a closure of a request whose text has an error in the newer program, for example because it calls a function that is gone.
 
 ## A copy
 

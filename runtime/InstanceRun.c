@@ -50,7 +50,8 @@
 //   forget:    the process, the count of the variables that it forgot, and their names
 //   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
 //              since the start; 1 when the instance makes a copy; the safety level; the name and the branch; the name of the instance that
-//              this one is a copy of, or nothing; the count of the variables, and the name and the type of each
+//              this one is a copy of, or nothing; the count of the variables, and the name and the type of each; the count of the types of
+//              functions that the code of its requests reached, and the slot of each
 //   stop:      the process
 //   update:    0, or -1 when the instance refuses the update; the process; a text: why the instance refuses, or nothing
 //   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
@@ -394,9 +395,31 @@ static Names take_names(Reader *reader) {
     return names;
 }
 
-// Give each slot its name. The slots are in the table.
-static void set_names(Names *names) {
+// The slots of the types of functions that the code of a request reached when a variable could keep one after the request. A place of an open type in a
+// variable can hold only a function whose type is here, because the code that makes a value of an open type reaches the type of the value.
+static int64_t *function_types;
+static int64_t function_type_count;
+
+static bool is_function_type_name(const Text *name) {
+    static const char *const starts[] = {"typeof(", "closure "};
+    for (int index = 0; index < 2; index++) {
+        int64_t size = (int64_t)strlen(starts[index]);
+        if (name->count > size && memcmp(name->bytes, starts[index], size) == 0) return true;
+    }
+    return false;
+}
+
+static void add_function_type(int64_t slot) {
+    for (int64_t index = 0; index < function_type_count; index++)
+        if (function_types[index] == slot) return;
+    function_types = reallocate(function_types, (function_type_count + 1) * sizeof *function_types);
+    function_types[function_type_count++] = slot;
+}
+
+// Give each slot its name. The slots are in the table. `can_keep` says whether a variable can keep a function after the request.
+static void set_names(Names *names, bool can_keep) {
     for (int64_t index = 0; index < names->count; index++) {
+        if (can_keep && is_function_type_name(names->texts[index])) add_function_type(names->slots[index]);
         set_name(&program, names->slots[index], names->texts[index]);
         names->texts[index] = NULL;
     }
@@ -427,6 +450,7 @@ static const char *take_entries(Reader *reader) {
     const char *entries = reader->bytes + reader->place;
     reader->place += entry_count * 2 * 8;
     Names names = take_names(reader);
+    bool can_keep = take_number(reader) != 0;
     const char *refusal = NULL;
     if (!reader->is_short && slot_count > SLOT_LIMIT) refusal = "the request has too many slots";
     if (slot_count < program.slot_count) slot_count = program.slot_count;
@@ -438,7 +462,7 @@ static const char *take_entries(Reader *reader) {
             memcpy(entry, entries + index * sizeof entry, sizeof entry);
             program.table[entry[0]] = (char *)get_code(&program, entry[1]);
         }
-        set_names(&names);
+        set_names(&names, can_keep);
     }
     free_names(&names);
     return refusal;
@@ -788,6 +812,8 @@ static void answer_state(int connection) {
         add_text(&answer, variables[index].name->bytes, variables[index].name->count);
         add_text(&answer, variables[index].type->bytes, variables[index].type->count);
     }
+    add_number(&answer, function_type_count);
+    for (int64_t index = 0; index < function_type_count; index++) add_number(&answer, function_types[index]);
     send_answer(connection, &answer, 0);
 }
 

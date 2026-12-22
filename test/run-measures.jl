@@ -5,17 +5,18 @@
 #   julia --project test/run-measures.jl exact [--only <group>]...   the exact numbers, with few runs: the guard before a land
 #   julia --project test/run-measures.jl times [--only <group>]...   each number, with many runs: the run of each day
 #   julia --project test/run-measures.jl report                       each row, with its record and its newest values
-#   julia --project test/run-measures.jl record <measure>... [--reason <text>]
+#   julia --project test/run-measures.jl record <measure>... [--reason <text>] [--owner]
 #                                                                      the newest exact value of this commit becomes the record of a row; a worse
-#                                                                      value and the row of a time need the reason
+#                                                                      value and the row of a time need the reason, and a value that is worse than
+#                                                                      the record on `main` by more than 2 % needs the word of the owner: `--owner`
 #   julia --project test/run-measures.jl record --new               the same for each exact row without a record, such as a new row
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
 # `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
 # `idle-server`, `clone`, `long-chain` and `work`.
-# Run it in a job with 8 cores: `exact` gives each server 8 processors, and stops when the job has fewer. The group `work` runs all test files,
-# so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
+# Run `exact` in a job with 4 cores or more and 8 GB: it gives each server 4 processors, and stops when the job has fewer. Run `times` in a job with 8
+# cores. The group `work` runs all test files, so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
 
 include("Setup.jl")
 load_helpers("NewServerUse", "LanguageRun", "CompilerExecutable", "Example", "MeasureTable", "MeasurePrograms", "CloneUse")
@@ -43,11 +44,11 @@ const LOAD_RUNS = IS_EXACT ? (1, 2) : (5, 20)
 const PROCESS_RUNS = IS_EXACT ? 100 : 1000
 # The server splits a compile among the processors that it can use, and each more compile process counts more instructions: 8.3 million for an edit
 # of 100 functions. So an exact run gives each server the same count.
-const PROCESSOR_COUNT = IS_EXACT ? 8 : Sys.EFFECTIVE_CPU_THREADS
+const PROCESSOR_COUNT = IS_EXACT ? 4 : Sys.EFFECTIVE_CPU_THREADS
 # The name of a measure is the same in each mode, so the count of the commits that one `load` reads is too.
 const COMMIT_COUNT = 10
 # The parts that an exact run does at the same time.
-const PART_COUNT = 6
+const PART_COUNT = 5
 
 "What a measure found wrong in the work of the system, such as a rename that compiles a function."
 const CHECK_FAILURES = String[]
@@ -1039,7 +1040,7 @@ end
 function run_measures(mode, groups)
     unknown = setdiff(groups, first.(GROUPS))
     isempty(unknown) || error("no group has the name $(join(unknown, ", "))")
-    table = read_measure_table(TABLE_PATH)
+    table, main_table = read_measure_table(TABLE_PATH), read_main_table()
     configuration = find_configuration()
     is_same_configuration = configuration == table.configuration
     is_same_configuration || println("the configuration of this machine is not that of the records, so no exact value is compared:\n  here:    ",
@@ -1073,7 +1074,7 @@ function run_measures(mode, groups)
                 continue
             end
             row = table.rows[index]
-            problems = find_problems(row, result.value; mode, is_same_configuration)
+            problems = find_problems(row, result.value; mode, is_same_configuration, main_record = find_main_record(main_table, row))
             problem_count += length(problems)
             println("  ", rpad(result.name, 96), lpad(format_value(result.value), 16), " ", rpad(row.unit, 13), rpad(format_target(row), 36),
                     isempty(problems) ? (isempty(row.reason) ? "" : "reason: $(row.reason)") : join(problems, "; "))
@@ -1081,14 +1082,20 @@ function run_measures(mode, groups)
     end
     isempty(CHECK_FAILURES) || println("\nthe checks of the measures found: ", join(CHECK_FAILURES, "; "))
     isempty(missing_rows) || println("\n$(length(missing_rows)) results have no row in $TABLE_PATH")
+    worse_records = mode == "exact" ? describe_worse_records(table, main_table) : String[]
+    isempty(worse_records) || println("\nrecords that this branch makes worse than those of `main`, for the report of the land:\n  ", join(worse_records, "\n  "))
     is_good = problem_count == 0 && isempty(CHECK_FAILURES) && isempty(missing_rows)
     println(is_good ? "\neach rule holds" : "\n$problem_count problems with the rules of the table")
     return is_good ? 0 : 1
 end
 
+"The table of the measures on the branch `main` of this repository."
+read_main_table() = read_measure_table(IOBuffer(read(`git -C $PROJECT show main:measure/record.tsv`)))
+
 "Write the newest exact value of this commit as the record of each row that a name gives. A row of a time gets only its reason."
-function record_measures(names, reason)
-    table, history, commit = read_measure_table(TABLE_PATH), read_history(get_history_path()), get_commit()
+function record_measures(names, reason, has_owner_word)
+    table, main_table = read_measure_table(TABLE_PATH), read_main_table()
+    history, commit = read_history(get_history_path()), get_commit()
     for name in names
         index = find_row(table, name)
         index === nothing && error("the table has no row `$name`")
@@ -1099,7 +1106,7 @@ function record_measures(names, reason)
             line === nothing && error("the history has no exact value of `$name` for the commit $commit: run `exact` first")
             value = line.value
         end
-        table.rows[index] = make_recorded_row(row, value, reason)
+        table.rows[index] = make_recorded_row(row, value, reason; main_record = find_main_record(main_table, row), has_owner_word)
         println(name, ": ", row.kind == :time ? "the reason `$reason`" : "the record $(format_value(value))")
     end
     table.configuration = find_configuration()
@@ -1148,12 +1155,14 @@ function main(arguments)
         return run_measures(command, groups)
     elseif command == "record"
         reasons, names = read_option(arguments[2:end], "--reason")
+        has_owner_word = "--owner" in names
+        filter!(!=("--owner"), names)
         if names == ["--new"]
             names = [row.name for row in read_measure_table(TABLE_PATH).rows if row.kind == :exact && row.record === nothing]
         end
         isempty(names) && error("`record` needs the name of a measure, or `--new`")
         length(reasons) <= 1 || error("`record` needs one reason at most")
-        return record_measures(names, isempty(reasons) ? nothing : only(reasons))
+        return record_measures(names, isempty(reasons) ? nothing : only(reasons), has_owner_word)
     elseif command == "report"
         return show_report()
     end

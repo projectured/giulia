@@ -178,6 +178,48 @@ end
         end
     end
 
+    @testset "a call in a closure is a use in the method that has the closure" begin
+        with_shop() do ask
+            @test !contains(ask("set", "main", "shop.gl"; input = """
+                function Base.:(==)(a::Order, b::Order)
+                    return a.count == b.count
+                end
+
+                function compute_total(shop::Shop, action::Function)
+                    sum = 0
+                    for order in shop.orders
+                        sum = sum + action(order)::Int
+                    end
+                    return sum
+                end
+
+                function compute_all(shop::Shop)
+                    # The methods that the closures call have other places than those that the method itself calls.
+                    first = Order(1, true)
+                    sum = compute_price(first.count)
+                    return sum + compute_total(shop, order::Order -> compute_price(order))
+                end
+
+                function count_other(shop::Shop, wanted::Order)
+                    is_other(order::Order) = order != wanted
+                    return compute_total(shop, function (order::Order)
+                        add = count::Int -> compute_price(count)
+                        if is_other(order)
+                            return add(order.count)
+                        end
+                        return 0
+                    end)
+                end
+                """), "message")
+            find_lines(reference) = [match[1] => match[2] for match in eachmatch(r"""\{"slot": "([^"]*)", "lines": \[(.*?)\]\}""", ask("uses", "main", reference, "--in", "shop.gl"))]
+            @test find_lines("compute_price(Int)") == ["compute_price(Order)" => "\"return compute_price(order.count)\"", "compute_all(Shop)" => "\"sum = compute_price(first.count)\"",
+                                                       "count_other(Shop, Order)" => "\"add = (count::Int) -> compute_price(count)\""]
+            @test find_lines("compute_price(Order)") == ["compute_income(Shop)" => "\"sum = sum + compute_price(order)\"",
+                                                         "compute_all(Shop)" => "\"return sum + compute_total(shop, (order::Order) -> compute_price(order))\""]
+            @test find_lines("==(Order, Order)") == ["count_other(Shop, Order)" => "\"is_other(order::Order) = order != wanted\""]
+        end
+    end
+
     @testset "what a program holds" begin
         with_shop() do ask
             @test ask("list", "main") == """{"groups": [{"group": "shop.gl", "definitions": 7, "comment": "A shop."}, {"group": "test.gl", "definitions": 3}]}"""

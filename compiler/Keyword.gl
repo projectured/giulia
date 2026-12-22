@@ -14,15 +14,15 @@
 # result type of the body, or the error of a call that always throws, or `NO_FUNCTION` when another slot has the code of the call. The caller then
 # selects as for a call without keywords, and the selection gives the slot with the declared type of each keyword whose value fits it.
 
-# Whether a slot has keywords. No type has a `;`.
+# Whether a slot has keywords. A type has a `;` only in braces.
 function has_keyword_part(names::TextTable, slot::Int)
-    return find_byte(get_text(names, slot), 59) != 0
+    return find_slot_byte(get_text(names, slot), 59) != 0
 end
 
 # The slot without its keywords: `draw(String)` for `draw(String; size::Int)`.
 function get_positional_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)
-    place = find_byte(text, 59)
+    place = find_slot_byte(text, 59)
     if place == 0
         return slot
     end
@@ -33,7 +33,7 @@ end
 function list_keyword_names(names::TextTable, slot::Int)
     text = get_text(names, slot)
     keywords = Int[]
-    place = find_byte(text, 59)
+    place = find_slot_byte(text, 59)
     if place == 0
         return keywords
     end
@@ -146,12 +146,19 @@ function find_keyword_method(program::Program, slot::Int)
     return slot
 end
 
-# The definition whose text a slot with keywords or a method of default values is made from, or 0 for each other slot. The check of the
-# definition covers each default value and the body, so the definition is not valid when such a slot is not valid. A slot behind a call with open
-# values has made code and belongs to no single method, also when it has keywords.
-function find_made_method(program::Program, slot::Int)
+# The definition whose text a slot with keywords, a method of default values or the code of a closure is made from, or 0 for each other slot. The check
+# of the definition covers each default value and the body, so the definition is not valid when such a slot is not valid. A slot behind a call with
+# open values has made code and belongs to no single method, also when it has keywords.
+function find_made_method(program::Program, slot::Int)::Int
     names = program.names
-    if has_made_code(names, slot) || !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START)
+    if is_closure_slot(names, slot)
+        method = get_closure_method(names, find_function_name(program, slot))
+        made = find_made_method(program, method)
+        if made != 0
+            return made
+        end
+        return method
+    elseif has_made_code(names, slot) || !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START)
         return 0
     end
     return find_keyword_method(program, get_positional_slot(names, slot))
@@ -348,14 +355,14 @@ function make_keyword_tree(program::Program, slot::Int)
 end
 
 # The definition whose text has each node of the code of a slot: the slot of a method without keywords, and for the slot of the body of a method with
-# keywords, the definition of the method. It is 0 when the compiler makes the code, as for a small code.
-function find_code_definition(program::Program, slot::Int)
+# keywords, the definition of the method. A closure is in the text of its method. It is 0 when the compiler makes the code, as for a small code.
+function find_code_definition(program::Program, slot::Int)::Int
     names = program.names
-    call = get_positional_slot(names, slot)
-    if ask(program, ASK_SOURCE, call) == "" || slot != get_body_slot(names, call, list_keywords(ask_tree(program, call)))
-        return 0
+    if is_closure_slot(names, slot)
+        return find_code_definition(program, get_closure_method(names, find_function_name(program, slot)))
     end
-    if has_body_code(names, slot, ask_tree(program, call))
+    call = get_positional_slot(names, slot)
+    if ask(program, ASK_SOURCE, call) != "" && has_body_code(names, slot, ask_tree(program, call))
         return call
     end
     return 0

@@ -103,7 +103,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | Methods of a type and `new`, also inside the struct, `hasmethod`, and a warning for two methods without a winner | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | An instance with values of open types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | The report of a fault with values of open types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
-| ⬜ | Closures | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 3 |
+| ✅ | Closures, variables that closures share, local functions, functions as values, the call of a value, and `value::Type` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 3, parts 1 to 3 |
+| ⬜ | A closure in a request of an instance, and an update of an instance whose variables hold closures | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 3, parts 4 and 5 |
 | ⬜ | Type parameters: one general code for each method, and exact codes where an agent asks for them, with the command `codes` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), steps 4 and 5 |
 | ⬜ | A field that is found by its name when the program runs, `getfield`, `hasfield`, `fieldnames` and an own `getproperty`. `rename` lists each use that can mean the field | [fields by name](plan/pending/a-field-is-found-by-its-name.md) |
 | ✅ | Brackets and operations of a struct, such as `c[]` and an own `==` | [the operations](plan/pending/an-operation-is-a-call-of-a-function.md), step 2 |
