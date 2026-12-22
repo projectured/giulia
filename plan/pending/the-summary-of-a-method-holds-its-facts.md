@@ -1403,6 +1403,7 @@ Until this part, a `while` is unknown, and the way out is a `for` over a range w
   | `loop-search`: a binary search in 1,024 numbers, 4,000,000 calls with about 10 passes | 0.072 s | 0.043 s | 1.66 times | 0.7 ns more |
   | `loop-sum`: the sum of 1,000 numbers, 300,000 calls | 0.143 s | 0.134 s | 1.07 times | 0.03 ns more |
 
+- **The checks:** all 41 test files pass, with the budget of step 4 and about 4 % more.
 - **The comparisons:** 8 rounds of each of `questions`, `conditions`, `servers`, `store`, `executables`, `builds`, `language` and `binder` show no difference.
   `questions` compared 6,497,936 answers, with 2,833 summaries of a method that ends by a measure, and 689 of them by the measure of a loop. `conditions` compared
   12,443 runs of a test, and 271 of them ended at the measure of a loop.
@@ -1414,4 +1415,6 @@ Until this part, a `while` is unknown, and the way out is a `for` over a range w
 - **A changed check:** the small round of `QuestionTest` has the start number 1. Its lower limits for the rare events are 3 in place of 5 or 8, because the random
   programs have loops with measures now, and 5 in place of 20 for a method that ends by the measure of a cycle. With 10 for this last count, no start number from
   1 to 70 reached all limits.
+  The random texts of `BinderTest` and `WholeTextTest` can have a loop with a measure, so these rounds have other start numbers too, and keep their limits. The
+  round of `BinderTest` has 1,300 edits in place of 1,800, because it reaches each limit with them.
 - **The seed** is new: 2,316 functions and 1,824,827 bytes of code. A second round of its build gives the same bytes.

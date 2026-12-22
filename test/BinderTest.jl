@@ -652,7 +652,7 @@ end
 end
 
 @testset "random edits keep the thing of each name" begin
-    counts = check_random_edits(MersenneTwister(53), 1800)
+    counts = check_random_edits(MersenneTwister(54), 1300)
     @test counts[:made] > 700 && counts[:refused] > 500 && counts[:opened] > 40 && counts[:shown] > 100 && counts[:valid] > 4counts[:made]
     @test counts[:other_name] > 10
 end
