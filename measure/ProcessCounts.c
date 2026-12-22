@@ -10,9 +10,9 @@
 //   instructions 4000131650 processor_ns 174250000 time_ns 175770921
 //   instructions 4000131650 processor_ns 174250000 time_ns 175770921 largest_kB 1536 status 0
 //
-// SIGTERM ends the command with SIGKILL. `--processors` lets the command use only the first <count> of the processors of this process, because a
-// server that compiles with more processes counts more instructions. `--fixed-addresses` starts the command without the random addresses of Linux, as `setarch -R` does. The
-// largest memory is that of the process of the command and of each process that it waited for.
+// SIGTERM ends the command with SIGKILL. `--processors` lets the command use only <count> of the processors of this process, because a
+// server that compiles with more processes counts more instructions. `--fixed-addresses` starts the command without the random addresses of Linux,
+// as `setarch -R` does. The largest memory is that of the process of the command and of each process that it waited for.
 
 #define _GNU_SOURCE
 #include <errno.h>
@@ -68,13 +68,15 @@ static void write_counts(FILE *output, int instructions, int processor, long lon
     fprintf(output, "instructions %llu processor_ns %llu time_ns %lld", read_counter(instructions), read_counter(processor), get_time_ns() - start);
 }
 
-// Lets this process, and each process that it starts from now on, use only the first `count` of its processors.
+// Lets this process, and each process that it starts from now on, use only `count` of its processors. The process number says which one is the first,
+// so commands that run at the same time do not all use the same ones.
 static void keep_processors(int count) {
     cpu_set_t allowed, kept;
     if (sched_getaffinity(0, sizeof allowed, &allowed) != 0) stop_with_error("sched_getaffinity");
     CPU_ZERO(&kept);
-    for (int processor = 0; processor < CPU_SETSIZE && CPU_COUNT(&kept) < count; processor++)
-        if (CPU_ISSET(processor, &allowed)) CPU_SET(processor, &kept);
+    int allowed_count = CPU_COUNT(&allowed), first = getpid() % allowed_count;
+    for (int processor = 0, place = 0; processor < CPU_SETSIZE; processor++)
+        if (CPU_ISSET(processor, &allowed) && (place++ - first + allowed_count) % allowed_count < count) CPU_SET(processor, &kept);
     if (count < 1 || CPU_COUNT(&kept) < count) {
         fprintf(stderr, "process-counts: this process can use %d processors, and the command needs %d\n", CPU_COUNT(&allowed), count);
         exit(2);
