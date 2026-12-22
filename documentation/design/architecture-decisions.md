@@ -1382,10 +1382,10 @@ each. A search marks each fixed value, and its page does not move.
 
 ## 94. A holder keeps the newest program of a branch
 
-**Built in** [Holder.gl](../../server/Holder.gl), with each read in a copy of the holder. [The plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md)
-moves the reads into the holder itself. **The owner**, who decided that each request of a branch starts from the program of a holder, that the
+**Built in** [Holder.gl](../../server/Holder.gl), with [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
 request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read
-itself while each edit runs in a copy of it. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its
+itself while each edit runs in a copy of it. The owner also agreed that `test` and `explain` run in a copy, that an agent that leaves
+during a read ends the holder, and when a holder searches for free memory. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its
 branch in memory, as [decision 7](#7-a-holder-exists-for-what-it-prepared) says for what a holder prepared. The server reads the command and the branch of a
 request with `MSG_PEEK`, and gives the connection to the holder of the branch with `SCM_RIGHTS`. A holder makes the copy for an edit with
 `clone(CLONE_PARENT | CLONE_PIDFD)`, so the server watches each copy as each request now.
@@ -1394,6 +1394,13 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   plan measured the requests with 10,000 functions as copies of a holder: `show main` took 18.7 ms in place of 192.9 ms, and `list main` 8.6 ms in place of 90.3 ms.
 - **Why each read in the holder itself:** a copy of a process with 170 MB takes 1.6 ms. With the pages that the read writes, the copy had about 70 % of the 16.5 ms
   of `list main position`. And what a read keeps in memory, such as the printed text of each definition, stays for the next read.
+  With 10,000 functions and a machine with 55 busy tasks on 32 hardware threads, `list main` took 93.5 ms in a copy of the holder and 2.6 ms in the holder itself.
+- **Why `test` and `explain` in a copy:** they run code of the program, which can run for a long time, and all other requests of the branch would wait for it.
+- **Why a holder waits for no agent:** one agent that sends or reads slowly would stop the requests of all others. A copy of the holder answers a request
+  whose arguments are not there yet, and it sends the rest of an answer that the agent does not take.
+- **Why an agent that leaves ends the holder:** a read without an end must stop nothing else. The next request makes a new holder, which took about 340 ms
+  with 10,000 functions.
+- **Why a fault in a read drops the program of the holder:** the fault can leave the program in memory half changed.
 - **Why each edit in a copy:** a request takes effect completely or not at all. A refused edit ends its copy, and the holder does not change. An edit in the
   holder itself would have to undo what it changed in memory, and an edit with errors is common.
 - **Why the readers and the marks of the answers in memory:** as a copy of a holder that an edit made, an edit of a function that all others reach took 35.2 ms,
@@ -1412,22 +1419,26 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
 - **Why a holder keeps no connection to the store:** a copy of a process in a transaction of SQLite has the counts of its locks in memory, but not the
   locks of the system, so a new connection in the copy can read without a lock. And each connection that a copy left open stayed in each next holder.
 - **Why `run` in a copy of the server:** a run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time.
-- **Why a refused read throws:** today a refused request ends its own process. A holder must go on after a refused read, so it catches the exception of
-  [plan C](../../plan/pending/the-program-gets-its-memory-back.md).
+- **Why a refused request throws:** a holder must go on after a refused read, so `end_request` throws a `RequestRefusal` with the answer, from any depth of
+  the calls.
 - **The ends:** a holder ends after 10 minutes without a request, and the holder that waited longest ends when a new one would be one more than N. The
   variables `GIULIA_HOLDERS` (N, 8 if not set, 0 for no holders) and `GIULIA_HOLDER_PAUSE` (600 s if not set) change them.
-- **Memory:** a holder of 10,000 functions has 165 MB, and a copy for an edit shares it. Without a search for free memory, a holder had 221 MB after 100 edits.
-  The search of plan C gives back what the requests leave.
+- **Memory:** a holder of 10,000 functions has 57 MB when no request ran in it yet, 158 MB after the edit that made its program, and about 60 MB after a search for free memory. A
+  copy for an edit shares it. A holder searches when no request came for 100 ms and no copy of it runs, because a search moves no value out of a shared page
+  ([decision 97](#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). The next holder of an edit searches before its first
+  request when it has 128 MB more than after the last search, because an agent that makes one edit after the other leaves no pause. Before a search the
+  holder drops the texts of the answers that no question names: 210 edits, half of them by code, left 562 MB without this, and 65 MB with it.
 - **Rejected:** the server as the holder. Each copy for a request would copy the table of pages of all programs: 1.6 ms for 170 MB, and 40 to 59 ms for 1,320 MB,
   which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
   holder waits inside one call. **Rejected:** each read in a copy of the holder, an edit in the holder itself, a holder for each program, and a holder that reads
   the changes of each edit from the store.
 - **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
 - **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
-  edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. The kinds `servers` and `store` of
+  edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. A read after a refused read and after a fault, an
+  agent that does not take its answer or leaves, and the memory after many edits and after 1,000 reads. The kinds `servers` and `store` of
   [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
   [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and
-  [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers above.
+  [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers of steps 1 and 2, and [holder-memory.jl](../../probe/holder-memory.jl) the memory.
 
 ## 95. `GC.gc()` starts a search, and a search gives free pages back to the system
 
@@ -1479,7 +1490,9 @@ value does not move any more. It still becomes free when nothing holds it. `free
 - **Why the bit in a region too, where nothing moves:** `free_address!` of a value that C saw must give the same outcome in a traced run as in a run
   with pages.
 - **Cost:** one field of the machine, and a call of it for each text or array at each `ccall`. A page with a value that C saw does not move while the
-  value lives, so more pages can stay part empty.
+  value lives, so more pages can stay part empty. Each text of a program that the server gave to SQLite kept its page of 64 KB, and a holder grew to
+  1,055 MB after 100 edits of 100 definitions. SQLite copies the text during the call, so `bind_text!` of [Database.gl](../../server/Database.gl) ends the
+  mark after it. The holder then has 129 MB.
 - **Shown by:** the test "C functions" of [LanguageTest.jl](../../test/LanguageTest.jl). `keep_address_as_in_julia` gives C the address of 1,000 bytes
   without `fix_address!`, and the elements lie in another page than the array. Each search moves each page that can move. Without this rule, Giulia
   gave the sum 0 and stock Julia 99500. Now both give 99500. `free_after_c` gives C a constant text and an array, frees the array, and its second free
@@ -1496,7 +1509,7 @@ itself, both share each page until one of them writes it, gives it back, or ends
 its 16 pages is, and that page is not the page of zeros of the kernel. The search moves no value out of a shared page, and no value that a value in a
 shared page points to.
 
-- **Why:** a move writes into the old page, and the kernel then makes a second copy of it. A holder makes a copy of itself for each request.
+- **Why:** a move writes into the old page, and the kernel then makes a second copy of it. A holder makes a copy of itself for each edit.
 - **Why the kernel, and not the moment of the copy:** the machine does not learn that a copy was made, because the holder makes it with `clone3`
   through a `ccall`. A rule for all pages until the copy ends would stop the moves of all older pages for the whole life of a copy, such as the next
   holder. With the kernel, the rule ends for each page when it stops being shared, also in the parent.

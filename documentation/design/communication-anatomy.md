@@ -33,7 +33,7 @@ Only the server in the language has the next ways:
 | From | To | Through | What goes |
 | --- | --- | --- | --- |
 | server | holder of a branch | a pair of sockets | `MESSAGE_REQUEST` with the connection of the agent, which goes with `SCM_RIGHTS`; `MESSAGE_END` |
-| holder, or a copy of it | server | the same pair | `MESSAGE_READY`, `MESSAGE_STARTED`, `MESSAGE_TAKEOVER`, `MESSAGE_STALE`, `MESSAGE_INSTANCE`, `MESSAGE_COPY`, `MESSAGE_BRANCH` ([Holder.gl](../../server/Holder.gl)) |
+| holder, or a copy of it | server | the same pair | `MESSAGE_READY`, `MESSAGE_STARTED`, `MESSAGE_ANSWERED`, `MESSAGE_TAKEOVER`, `MESSAGE_STALE`, `MESSAGE_INSTANCE`, `MESSAGE_COPY`, `MESSAGE_BRANCH` ([Holder.gl](../../server/Holder.gl)) |
 | server | the process of a request | a file that stands for the process (`pidfd`), in `epoll` | the end of the process. A second file holds the reason of a fault. |
 | request | compile processes | `fork` | a share of the functions for each process. The blocks go into the code file. |
 | request | instance | the socket file `instances/<name>` | a request of the instance, and its answer. One connection at a time. ([InstanceRun.c](../../runtime/InstanceRun.c)) |

@@ -140,7 +140,6 @@ those of `main`.
 | `night-run` | Short tests 6 | Started: the run of each random comparison and of the faults on GitHub each night, with an issue for each difference. Steps 3 to 5 are on `main`. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The comparison in a program of about 50 times the size is in work: the limit of the answers and the generator of the program are done. |
 | `live-copy` | Live copy 2 | On `main`: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. Step 3, the change of places, is next. |
-| `holder-reads` | Holder 4 | Started: a holder answers a read itself, without a copy of its process. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 
 ## How to change the map
