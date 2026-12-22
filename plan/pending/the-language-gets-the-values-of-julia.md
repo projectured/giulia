@@ -771,6 +771,9 @@ What the last step showed:
 - **A tuple whose types the code knows makes no value in memory.** The code of three functions that make, return and take apart such tuples calls no function that gets memory.
 - **The memory does not grow with the lists of types.** After a search, the memory of an instance has 128 KB with 100 different lists, and 192 KB with 1,000, 3,000, 10,000 and 32,000 lists. The numbers are the same when all tuples
   have one list of types, so the second page of 64 KB comes from the way of the search. The test allows this one page.
+- **Each command knows tuples.** Three programs with tuples went through all commands of both servers: edits, `uses`, `compare`, `rename`, `bind`, `delete`, `merge` with a conflict and with `--only`, `explain` and its facts,
+  `test` at each level, `save`, `load`, `collect`, `build`, a new start, and an instance with `update` and a copy. Each answer that both servers give is equal. The merge with the closures needed one more rule: an instance also
+  looks for a function in a tuple, so a request gets the code of now for it.
 - **The random edits of `QuestionTest.jl` have a new seed.** With the new generator, the old seed no longer reached each kind of fact.
 
 ### Part 7: the proof of the step
