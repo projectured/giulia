@@ -205,6 +205,7 @@ const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "
     "(a + b) * c", "a + b * c", "a - (b - c)", "a - b - c", "a + b - c", "(a || b) || c", "a || b || c", "a || (b || c)" => "a || b || c", "a || (b || c) || d", "a || ((b || c) || d)" => "a || (b || c) || d",
     "a && b || c && d", "a && (b || c)", "(a == b) == c", "a == (b == c)", "a + 1 == b * 2", "a == b && !c", "!(a && b)", "!(a == b)", "!a.b", "(!a).b", "!!a", "!f(a)", "(a + b).c",
     "(a + b)[c]", "f(a).b[c].d", "A(1).b", "(-1).a", "(5).a", "(true).a", "(\"a\").b", "-1 + -2", "a - -1", "(a & 1) == 0", "a & b & c", "a & (b & c)", "(a | b) & c", "a | (b & c)", "(a << 1) + b",
+    "(!a) ^ 2", "!a ^ 2" => "!(a ^ 2)", "(!!a) ^ 2", "a ^ (!b) ^ c", "a ^ !b", "-(!a) ^ 2" => "-((!a) ^ 2)", "(-a) ^ 2", "(!a) * b" => "!a * b",
     "a << (b + 1)", "(a >>> 1) * 2", "xor(a, b) & 1", "[a, b][1]", "Int[][1]", "a[b[1] + 1]", "ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, (Int,), a)", "ccall((:f, L), Int, (Int, Ptr{UInt8}), a, b)",
     "a.b.c", "((a))" => "a", "(a * b) + c" => "a * b + c", "+(a, b, c)" => "a + b + c", "Vector{ Int }[]" => "Vector{Int}[]",
     "x -> x", "(x)->x" => "x -> x", "(x::Int) -> x", "x::Int -> x" => "(x::Int) -> x", "() -> 1", "(::Int, y) -> y", "x -> y -> x + y", "f(x -> x, 1)", "[x -> x, y -> y]", "(x -> x)(1)", "(x -> x).a", "a + (x -> x)", "!(x -> x)", "-(x -> x)", "f(1; a = x -> x)",
@@ -274,6 +275,8 @@ end
     # Type parameters stand behind the result type, and in the braces behind the name of a type.
     generic = "function find(x::T, ::Type{S}; y::Val{:a})::Union{Nothing,T} where {T, S<:Vector{<:T}} # why\n    return new{T,S}(x, Box{S}[], Val{-1}())\nend\n"
     @test print_text(generic) == generic
+    @test print_text("function Base.:(==)(x::Box{ T },y::Box{S}) where T where S<:Item\n return x.value==y.value;end") ==
+          "function Base.:(==)(x::Box{T}, y::Box{S}) where {S<:Item, T}\n    return x.value == y.value\nend\n"
     @test print_text("mutable struct Pair{K,V <: Item}<:Base{K , V}; first::K ; end; abstract type Base{K,V<:Any}end;const Cell=Box{ Any }") ==
           "mutable struct Pair{K, V<:Item} <: Base{K,V}\n    first::K\nend\n\nabstract type Base{K, V} end\n\nconst Cell = Box{Any}\n"
     # A long signature with type parameters has a place for a new line, and no line is too long.

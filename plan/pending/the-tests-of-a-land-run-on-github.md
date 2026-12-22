@@ -1,0 +1,172 @@
+# The tests of a land run on GitHub
+
+> **Status (2026-12-22):** written after a discussion with the owner. Approved by the owner on 2026-12-22 ("yes, land and push the plan, then start
+> step 1"). The decisions that section 2 marks as proposals are the assistant's, and the owner approved them with the plan. The owner decides about P10 after step 3.
+
+## 1. The goal
+
+The owner, 2026-12-22: "maybe we should set up a merge queue in the GitHub CI and use PRs to land, so the actual landing tests would be done by the
+GitHub runners and not this machine, so it would not slow down development".
+
+**The problem.** Today each land needs two things of this machine, and all lands share them:
+
+- **The cores.** A branch runs all test files here before its land. On 2026-12-22, the land of 44d33974 waited 10 minutes for free cores, and
+  then its tests took 6 minutes with 4 cores.
+- **The turn.** A land changes `main`, so the next branch merges it and tests again. One session at a time has the turn, and the others wait.
+
+The tests also find some faults too late. On 2026-12-22, GitHub ended the run of 57 pushes to `main`, and 4 of these runs were red, after the push.
+
+This plan answers one question: **how does a branch land so that GitHub runs its tests, many branches are tested at the same time, and `main`
+gets only commits that passed?**
+
+## 2. What is decided
+
+| | Decision | Source |
+|---|---|---|
+| 1 | GitHub runs the tests of a land, not this machine. | the owner, 2026-12-22, section 1 |
+| 2 | The queue is our own script. GitHub gives its merge queue for a public repository only to an organization, and `projectured` is a personal account: "hmm, can't move to an organization". Then: "yes, write the plan for the queue". | the owner, 2026-12-22 |
+
+The other decisions are proposals of the assistant.
+
+| | Proposal | Rejected |
+|---|---|---|
+| P1 | The queue is a chain of temporary branches on GitHub, `queue/<number>-<branch>`. Each one is a merge of a branch with the entry before it. Nothing else holds the state of the queue. | A file or a service with the state: it can differ from the branches. |
+| P2 | `main` moves only forward, to exactly the commit that GitHub tested. | A new merge after the tests: nobody tested that commit. |
+| P3 | An entry lands when its own run and the runs of all entries before it are green. | A green entry that also lands a red one before it: a test that fails by chance then hides. |
+| P4 | A red entry leaves the queue. The entries after it are merged and tested again without it. There is no second try by itself. | A second try for each red run: it hides the tests that fail by chance. |
+| P5 | The queue solves no conflict. The command names the files, and the session merges `main` and starts the command again. | A rule for each kind of file. |
+| P6 | The test files run in three parts on three runners. | One runner, as today: 5 to 8 minutes for each entry. |
+| P7 | The short comparison of the changed part also runs on GitHub. The session names the kinds in the command. | The comparison on this machine, as today. |
+| P8 | The budget of the test files is checked after the lands, in the run of each day. When it is over 100 %, one commit makes room before the next branch with more test work lands. | A complete run here before each land. GitHub can not count instructions. |
+| P9 | The exact measures stay on this machine and before the land, one time for a branch that changes the compiler, the server, the run process or the library. A merge of `main` needs no second run, and the run of each day looks at the sum. | The exact measures after the land only: a loss then has no branch that must explain it. |
+| P10 | GitHub refuses a push to `main` whose commit has no green run (a protected branch). | A rule only in the guide, which nothing enforces. |
+| P11 | No pull request. The word of the owner stays the condition for each land, before the command. | A pull request for each branch: one step more, and nobody reads it. |
+
+P7, P8 and P9 change [decision 146](../../documentation/design/architecture-decisions.md) and the rules of a land in
+[CLAUDE.md](../../CLAUDE.md). They also change P9 of [the plan of the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md), which
+rejected "a land that waits for GitHub". A session now waits for GitHub, but it uses no core of this machine, and it can do other work.
+
+## 3. What exists today
+
+- **The workflow** [tests.yml](../../.github/workflows/tests.yml) runs the check of the documents, and then all test files on one runner with 4 cores.
+- **The time of a run,** measured on 2026-12-22: 16 complete runs of the test job took 324 to 502 s. In one of them, the start took 15 s, the build 45 s, and the
+  test files 285 s. The longest file was `NewServerTest` with 102 s, and the times of all 45 files add up to 1,122 s.
+- **The wait for a runner:** 5 to 8 s in most runs, and up to 105 s.
+- **The limit of GitHub:** 20 jobs at the same time for the account, which all its repositories share. Standard runners cost nothing for a public repository.
+- **The run of the night** starts one job for each kind of comparison at 01:17 UTC. Each job can take 60 minutes, so they can use all 20 places.
+- **The conflicts:** 111 of the 189 merges in `main` of 2026-12-22 had a conflict, 65 of them outside the plan map, and 34 in code or tests. So many
+  branches need a merge by hand before they can enter the queue. The plan map has one writer since that day.
+- **The seed:** 10 of the 78 commits that `main` got on that day changed the seed. Its files are binary, so two new seeds always conflict.
+
+## 4. How a branch lands
+
+The command is a shell script with `git` and `gh`, because Giulia moves away from Julia:
+
+```
+.github/land.sh facts --compare conditions,proof
+```
+
+1. **The merge.** The script takes a lock, reads the branches `queue/*` of GitHub, and merges the branch with the last entry, or with `main` when the queue is empty.
+   It uses `git merge-tree` and `git commit-tree`, so it needs no checkout. A conflict ends the script with the names of the files.
+2. **The push.** It pushes the merge as `queue/<number>-<branch>` and gives the lock back. The message of the merge has the line `Comparisons: conditions proof`.
+3. **The tests.** GitHub runs the workflow for this commit. The script asks for the result each 30 s.
+4. **The land.** When the entry and all entries before it are green, the script pushes the commit to `main` without `--force`, compares `main` of GitHub with
+   the commit, and removes the temporary branch.
+5. **The failure.** When the entry is red, the script removes it, prints the tests that failed, and ends with exit code 1.
+
+An example with three branches:
+
+| Entry | Its commit has | Result | What happens |
+|---|---|---|---|
+| `queue/12-facts` | `main`, `facts` | green | lands |
+| `queue/13-values` | `main`, `facts`, `values` | red | leaves the queue |
+| `queue/14-tasks` | `main`, `facts`, `values`, `tasks` | not used | the script makes `queue/15-tasks` from `main`, `facts` and `tasks`, and GitHub tests it |
+
+**When something else happens:**
+
+- **`main` moved without the queue.** Git refuses the push, because it is not a step forward. The script then merges and tests again.
+- **A script stops before its end.** Its entry stays on GitHub. The next script in the queue lands a green entry before its own, and removes a red one.
+- **A branch changes only plans and documents.** GitHub runs only the check of the documents, and the entry still waits for the entries before it.
+- **GitHub does not answer for 30 minutes.** The script removes its entry and says so. Then a land goes as today, with a complete run on this machine.
+
+## 5. The workflow
+
+- `tests.yml` also starts for a push to `queue/**`.
+- `runtests.jl` gets the option `--part 1/3`. It takes each third file of the list, which starts with the longest files. A part builds the server first, as a run of
+  all files does, and checks no budget.
+- One more job runs the short comparisons that the message of the commit names.
+- A push to `main` starts no second run when its commit already has a green one.
+- The run of the night uses at most 12 runners at the same time, so that a land at night still gets one.
+
+An entry uses at most 5 jobs, so 4 entries can run at the same time. I expect about 3 minutes for a part: 60 s for the start and the build, and 95 to 110 s for its
+files. Step 1 measures it.
+
+## 6. What stays on this machine
+
+| Work | When | Load |
+|---|---|---|
+| the test files that a change reaches | while a session works | as today |
+| the exact measures (P9) | one time before the land of a branch with compiler work | about one minute with 8 cores |
+| a new seed, and the merge that it needs | before the land of a branch with a new seed | as today |
+| the budget of all test files (P8) | in the run of each day | one complete run |
+
+Branches with a new seed must land one after the other. The session "Giulia coordinator" can give the order of these branches. The others need no order.
+
+## 7. The measures
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | The time from the command to `main` for one branch with an empty queue, the median of 5 lands | 6 minutes |
+| 2 | Three branches that start in the same minute: the time until all three are on `main` | 10 minutes |
+| 3 | A branch with a planted fault between two good ones | only this branch leaves the queue, and `main` never has it |
+| 4 | The processor time of this machine for the command | 10 s |
+| 5 | Red runs of commits that landed through the queue, in the first three days | 0 |
+
+## 8. The steps
+
+Each push of a step, also one to a branch `queue/*`, needs the word of the owner.
+
+- [x] **Step 1: the workflow.** The start for `queue/**`, the three parts, the job for the comparisons, no second run on `main`, and the limit of the night. Proof: one push to a
+  branch `queue/0-try` shows the time of each part, and the parts together have all test files and all checks. On `main` since 2026-12-22 (56c9e782); section 11 has the results.
+- [ ] **Step 2: the command.** `.github/land.sh` and the test file `LandTest`. The test uses a git repository in a temporary folder in place of GitHub, and a file in place of
+  the results. It has one test for each row of section 4: a conflict, a red entry, a red entry before this one, a green chain, a `main` that moved, a script that stopped, and
+  a GitHub without an answer. Its limit is 0.3 % of the budget.
+- [ ] **Step 3: the proof on GitHub.** Three branches at the same time, then a planted fault between two good branches. Then the owner decides about P10, and a push
+  of a commit without a green run must be refused. This step gives the measures 1 to 4.
+- [ ] **Step 4: the rules.** `CLAUDE.md`, the testing guide, decision 146 and the requirement `GR-BOUNDED-TESTS` describe the new way. A message tells the other sessions.
+- [ ] **Step 5: three days of use.** The plan gets the results of the five measures, and then it moves to `plan/done/`.
+
+## 9. Not in this plan
+
+- A seed that GitHub makes, so that no branch carries one. It would remove the order of section 6, and it needs a plan of its own.
+- A merge that solves a conflict by itself.
+- A runner of GitHub on this machine. A pull request of a stranger can run code on it.
+- The queue for other repositories.
+
+## 10. Risks
+
+- **Tests that fail by chance** cost more, because a red entry makes each entry after it start again. On 2026-12-22, 4 of 57 runs of `main` were red: three times the test of
+  a killed holder in `HolderTest`, and one time a wrong count of the memory in `BuildTest`. Both tests are corrected. When a test fails by chance in
+  the queue, its correction comes before new branches enter.
+- **GitHub is slower than this machine.** One land takes longer than a complete run here with 8 free cores. The gain is that nobody waits for cores or for the turn.
+- **The 20 jobs are shared** with the other repositories of the account. A long run there makes the queue wait.
+- **A fault that only this machine shows** is found after the land. The sessions run the files that their change reaches here, which finds most of them.
+- **The budget goes over 100 % between two days.** P8 says who corrects it, and the number can be higher for one day.
+- **A temporary branch is public** before its tests pass. The owner approved the land before, and the repository is public.
+
+## 11. What step 1 gave
+
+The branch `queue/0-try` had the merge of step 1 with `main`, and the comparison `proof`. All jobs were green, and `main` moved to exactly this commit, 56c9e782.
+
+| Job | Files or rounds | Checks | Build | Tests | Whole job |
+|---|---|---|---|---|---|
+| `runtests.jl --part 1/3` | 15 files | 7,396 | 58 s | 144 s | 223 s |
+| `runtests.jl --part 2/3` | 15 files | 1,716 | 56 s | 140 s | 214 s |
+| `runtests.jl --part 3/3` | 15 files | 20,771 | 37 s | 101 s | 155 s |
+| `run-comparisons.jl proof` | 8 rounds | | 47 s | 201 s | 267 s |
+
+- **The parts together have all 45 files** and 29,883 checks.
+- **The time from the push to the result was 4 minutes 53 s,** and 4 minutes 9 s without the comparison. A complete run on one runner took 6 to 9 minutes on that day.
+- **A comparison is the longest job.** `proof` takes 30 s with 8 free cores here, and 201 s on a runner with 4 cores.
+- **The push of the tested commit to `main`** started only the check of the documents, and the delete of the branch started nothing.
+- **The number of an entry** is the count of the commits in its history, so no place must keep the last number.

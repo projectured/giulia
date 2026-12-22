@@ -85,7 +85,7 @@ static struct {
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: return false;
     default: return true;
     }
 }
@@ -125,6 +125,7 @@ static const char *get_exception_name(int64_t kind) {
     case FAULT_CODE_POINT: return "Base.CodePointError{UInt32}";
     case FAULT_CHARACTER: return "Base.InvalidCharError{Char}";
     case FAULT_METHOD: return "MethodError";
+    case FAULT_TYPE: return "TypeError";
     case FAULT_STACK: return "StackOverflowError";
     case FAULT_REQUIRES: case FAULT_PROVIDES: return "ConditionError";
     default: return "";
@@ -159,6 +160,28 @@ void note_full_stack(void) {
     set_fault(sprintf(fault_text, "the stack is full"));
 }
 
+// The name of the type of a value of an open type, as the program shows it.
+static const char *get_type_name(char **table, int64_t value) {
+    Text *const *names = get_machine(table)->names;
+    const Text *name = names ? names[*(const int32_t *)((const char *)value - HEADER_SIZE)] : NULL;
+    return name ? name->bytes : "of an unknown type";
+}
+
+// Writes the reason of the call of a value that takes no such values.
+static void write_call_reason(char **table, int64_t called, int64_t count) {
+    int64_t type = *(const int32_t *)((const char *)called - HEADER_SIZE);
+    int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
+    const char *name = get_type_name(table, called);
+    if (kind == VALUE_DATA_TYPE)
+        snprintf(fault_text, sizeof fault_text, "no method fits the call of a value that is a type; the language does not call a type as a value yet");
+    else if (kind != VALUE_FUNCTION)
+        snprintf(fault_text, sizeof fault_text, "no method fits the call of a value of the type %s, which is no function", name);
+    else if (count < 0)
+        snprintf(fault_text, sizeof fault_text, "no method fits the call of %s with the types of its values", name);
+    else
+        snprintf(fault_text, sizeof fault_text, "no method fits the call of %s with %" PRId64 " %s", name, count, count == 1 ? "value" : "values");
+}
+
 // Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends. The fault then keeps the numbers that
 // its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
 // the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
@@ -166,6 +189,11 @@ void note_full_stack(void) {
 // when the run changed an argument.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
+    if (kind == FAULT_CALL) {
+        write_call_reason(table, first, second);
+        kind = FAULT_METHOD;
+        first = second = 0;
+    }
     if (is_exception(kind)) leave_throws(table, kind, NULL);
     if (machine->handler && is_exception(kind)) {
         thrown.kind = kind;
@@ -234,6 +262,16 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         fault.first = 0;
         break;
     case FAULT_STACK: note_full_stack(); break;
+    case FAULT_CALL: break;             // it is a `FAULT_METHOD` now
+    case FAULT_TYPE: {
+        const Text *type = machine->names ? machine->names[second] : NULL;
+        snprintf(fault_text, sizeof fault_text, "the value has the type %s, and its place needs a value of the type %s", get_type_name(table, first),
+                 type ? type->bytes : "of an unknown type");
+        set_fault(strlen(fault_text));
+        fault.first = fault.second = 0;
+        break;
+    }
+    case FAULT_NO_VALUE: set_fault(sprintf(fault_text, "the called function gives no value, and the place of its call needs one")); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
     case FAULT_DECLARES:
@@ -373,6 +411,9 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         if (has_text((const Text *)fields[0], SYMBOL_MESSAGE)) stop(table, FAULT_SYMBOL, 0, 0);
     } else if (has_type_name(table, exception, "MethodError")) {
         stop(table, FAULT_METHOD, fields[0], 0);
+    } else if (has_type_name(table, exception, "TypeError")) {
+        if (has_text((const Text *)fields[0], "typeassert") && has_text((const Text *)fields[1], ""))
+            stop(table, FAULT_TYPE, fields[3], find_julia_part((const TypeDescription *)fields[2])->type);
     } else if (has_type_name(table, exception, "ConditionError")) {
         if (has_text((const Text *)fields[0], "requires")) stop(table, FAULT_REQUIRES, fields[2], 0);
         stop(table, FAULT_PROVIDES, fields[2], fields[1]);
@@ -585,8 +626,8 @@ static const Text *find_symbol(char **table, const Text *text) {
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
 // the values in them.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
-                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TEXT_TYPE, INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE,
-                     NOTHING_TYPE };
+                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TYPE_ERROR, TEXT_TYPE,
+                     INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE, NOTHING_TYPE };
 
 // Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
 // memory sees them in the stack.
@@ -631,6 +672,16 @@ static char *make_condition_error(char **table, const int64_t *types, const char
     return (char *)object;
 }
 
+static char *make_type_error(char **table, const int64_t *types, int64_t value, int64_t type) {
+    int64_t *object = (int64_t *)make_object(table, types[TYPE_ERROR], 4 * sizeof value);
+    // Each field has a value before the next allocation, which can start a search for free memory.
+    object[1] = object[2] = object[3] = value;
+    object[0] = find_named_symbol(table, "typeassert");
+    object[2] = (int64_t)table[type];
+    object[1] = copy_message(table, types, "");
+    return (char *)object;
+}
+
 static char *make_float(char **table, const int64_t *types, int64_t bits, bool is_single) {
     if (!is_single) return make_word(table, types[FLOAT64_TYPE], bits);
     float number = (float)read_float(bits);
@@ -667,6 +718,7 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_CODE_POINT: return make_half_word(table, types[CODE_POINT_ERROR], (uint32_t)first);
     case FAULT_CHARACTER: return make_half_word(table, types[INVALID_CHAR_ERROR], (uint32_t)first);
     case FAULT_METHOD: return make_word(table, types[METHOD_ERROR], copy_message(table, types, fault_text));
+    case FAULT_TYPE: return make_type_error(table, types, first, second);
     case FAULT_C_FUNCTION: return make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, fault_text));
     case FAULT_REQUIRES: return make_condition_error(table, types, "requires", (int64_t)make_object(table, types[NOTHING_TYPE], 0), first);
     case FAULT_PROVIDES: return make_condition_error(table, types, "provides", second, first);
@@ -989,7 +1041,8 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
     case VALUE_TEXT: return compute_text_hash(*(const Text **)value);
     case VALUE_ARRAY:
     case VALUE_MUTABLE_STRUCT: return compute_object_number(table, *(char **)value);
-    case VALUE_STRUCT: {
+    case VALUE_STRUCT:
+    case VALUE_FUNCTION: {
         uint64_t id = part->seed;
         for (int64_t field = 0; field < part->count; field++)
             id = mix_object_id(compute_value_id(table, part->fields[2 * field + 1], value + part->fields[2 * field]), id);
@@ -1233,6 +1286,7 @@ static uint64_t mix_content_value(char **table, int64_t type, const char *value,
         return mix_content(number, object ? (uint64_t)find_content_number(object, get_type(object)) : 0);
     }
     case VALUE_STRUCT:
+    case VALUE_FUNCTION:
         for (int64_t field = 0; field < part->count; field++)
             number = mix_content_value(table, part->fields[2 * field + 1], value + part->fields[2 * field], number);
         return number;

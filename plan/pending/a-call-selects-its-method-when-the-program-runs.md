@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, is done. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). A call by name gives no value when a method that can fit comes back without one (decision 131). The method that a call with open values names as its obstacle depends on the long numbers of the store, and [a plan of its own](the-compiler-names-all-and-never-picks-one.md) corrects this. The obstacle of a default constructor is its struct. Part 6 is on `main` up to here since 2026-12-22. Parts 6.3 and 6.4 are open and get a branch of their own. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, is done. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). A call by name gives no value when a method that can fit comes back without one (decision 131). The method that a call with open values names as its obstacle depends on the long numbers of the store, and [a plan of its own](the-compiler-names-all-and-never-picks-one.md) corrects this. The obstacle of a default constructor is its struct. Part 6 is on `main` up to here since 2026-12-22. Part 6.3, the rows of section 10 from the real server, is done. Part 6.4 is open. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -350,6 +350,35 @@ thing. Each cell has the functions that the compiler looks at again / that compi
 | a closure gets a new body | 2 / 1 / 1 |
 | the function that takes 200 closures gets a new body | 200 / 1 / 100 |
 
+**The real server** gives these numbers for the rows without closures ([run-selection-measures.jl](../../test/run-selection-measures.jl), 2026-12-22, part 6.3),
+with the program and the edits of the probe and 100 callers of each kind. "Other blocks" are not functions of the program: the entry of a method for a call that
+selects, the list of the methods of such a call, and the description of a type.
+
+| Edit | Probe | Checked again | Compiled functions | Other blocks | Tests that run | Tests that wait for a repair |
+|---|---|---|---|---|---|---|
+| a method gets a new body | 1 / 1 / 400 | 1 | 101 | 1 | 400 | 0 |
+| a new type, with its method and a test | 2 / 1 / 1 | 2 | 2 | 3 | 1 | 0 |
+| a new type without a method | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 |
+| a second method for a function that had one | 1 / 0 / 0 | 1 | 0 | 0 | 0 | 0 |
+| a method for a type that a general method served | 1 / 1 / 100 | 1 | 1 | 2 | 100 | 0 |
+| a new method gives another type than the others | 402 / 402 / 300 | 602 | 0 | 0 | 0 | 300 |
+| the same, when each caller tests the type of the value | not in the probe | 202 | 202 | 7 | 300 | 0 |
+| the same, when the function promises its type | 1 / 1 / 0 | 1 | 0 | 0 | 0 | 300 |
+
+The causes of the differences:
+
+- **101 compiled functions for a new body.** `width(Label)` is small, and 100 callers know the type of their value, so each of them has a copy of it
+  ([decision 18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). The probe made no copies. A
+  caller with an open value compiles nothing.
+- **2 compiled functions for a new type.** The probe counted equal texts for LLVM one time, and `width(Image)` had the text of another function. The
+  code of the server has the slot of its function, so no two functions share it.
+- **Another type is an error in each caller.** `+` and `<` of the probe took each value. In the language they take only values of an exact type, so the
+  callers of `width` have an error, and nothing compiles or runs. 602 functions get a check, because `is_wide` has an error too, and this reaches its 100 callers and their
+  tests. The next row is a program without these errors: its callers write `if value isa Int`. The type then stops at the caller, so no test function gets a new check, which makes 202 in place of
+  402.
+- **A broken promise makes tests wait.** No caller gets a check. But a call of `width` with an open value can select the wrong method, so its error blocks the 300 tests that can reach it
+  ([decision 106](../../documentation/design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). After a repair of this one method, the tests have their kept results, and none runs.
+
 This probe has no general code. With it, an edit of a method with a type parameter also compiles the general code. The exact codes from the
 tests come after the results of the tests, so they do not make the cycle longer. Step 4 adds these rows to the table.
 
@@ -386,7 +415,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   Section 17 has the design of this step and its six parts.
 - [ ] **Step 3: closures.** Section 8.
   *Done when* the rows of section 10 with closures hold, and each rule of section 8 has a test that compares with stock Julia.
-  [Section 18](#18-the-design-of-step-3) has the design of this step and its five parts.
+  [Section 18](#18-the-design-of-step-3) has the design of this step and its five parts. Parts 1 to 4 are done (2026-12-22). Part 5, the proof and the measures, comes after the
+  JSON editor.
 - [ ] **Step 4: type parameters.** The last rows of section 4, the general code, and the exact codes that the text names.
   *Done when* each test gives the same result with exact codes and with only general codes, and the report has the new rows
   of section 10.
@@ -1437,12 +1467,14 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     memory starts after each 256 MB, so this row jumps: the branch with 0.6 % more source needs 329,872 kB, and `main` with 1.9 % more source needs
     331,400 kB. The owner accepted this row too. `GrownArray` is 1.0 % better and `Shapes` 1.5 %.
 
-- [ ] **6.3: the rows of section 10 from the real server.** A test of `NewServerTest.jl` makes the seven rows without closures in the
-  server in the language, with 3 callers of each thing, and compares the names that each edit compiles and runs with the names that the rows
-  say. The measure script `test/run-selection-measures.jl` makes the same edits with 100 callers, as the probe did, and prints the table with
-  three numbers for each row: the functions that the compiler checks again, which are the new records of the question for a function in the
-  store, the functions that compile, and the tests that run. The table goes into section 10 beside the numbers of the probe, with the cause of
-  each difference.
+- [x] **6.3: the rows of section 10 from the real server.** Done on 2026-12-22. [EditCost.jl](../../test/EditCost.jl) has the program and the edits of the probe, with a count of callers, and
+  the names that each edit must check, compile and run. It reads them from the store after each edit: a function that was checked has a new record of its question, a compiled block has a new row
+  in `code`, and a test that ran has a new result. The test "an edit of a program with selections checks, compiles and runs only what it reaches" of
+  `NewServerTest.jl` compares the names with 3 callers of each kind, and `test/run-selection-measures.jl` does it with 100 and prints the table of
+  [section 10](#10-the-cost-of-an-edit), which also has the cause of each difference. Two points differ from the text of this part before the code:
+  - The table has one row more, "the same, when each caller tests the type of the value". In the row of the probe, each caller has an error in the
+    language, so this row alone does not show what the edit compiles and runs.
+  - The compiled blocks that are no functions have a column of their own, because `compiled_count` of an answer counts them.
 - [ ] **6.4: the limits of section 13 that step 2 can reach.** The same script measures:
   - measure 1, from an edit of one method to its test results, in a program with 10,000 functions where one function has 400 methods;
   - measure 2, a call that selects one of 400 methods after its first time, against the same program in stock Julia. Its result decides
@@ -1498,9 +1530,9 @@ same, so the cost of an edit decides,** and the description wins: a new closure 
 
 | Form | In the tree |
 |---|---|
-| `x -> value`, `(x, y::Int) -> value`, `() -> value` | a new kind of node, a *closure*: its arguments, its written result type, its block |
-| `function (x) ... end`, `x -> begin ... end` | the same. The printer writes a block that is not one short statement as `function (x) ... end`. |
-| `map(items) do item ... end` | the call with the closure as its first argument. The printer writes `do` for such a longer block, when the closure has no written result type. |
+| `x -> value`, `(x, y::Int) -> value`, `() -> value` | a new kind of node, a *closure*: its arguments and its block |
+| `function (x) ... end`, `x -> begin ... end` | the same, without a written result type. The printer writes a block that is not one short statement as `function (x) ... end`. |
+| `map(items) do item ... end` | the call with the closure as its first argument. The printer writes `do` for such a longer block. |
 | `function name(x) ... end` and `name(x) = value` inside a function | a *local function*: a closure with a name |
 | `f(x)` where `f` is a variable, `cell.compute(x)`, `make(1)(2)` | a new kind of node, the *call of a value*: the value, and its arguments |
 | `value::Type` | a new kind of node: the value, and the type |
@@ -1587,16 +1619,16 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 - [x] **Part 1: the text.** Done on 2026-12-22, see [what part 1 decided](#what-part-1-decided). The parser, the reader with the variables of a closure, the printer, the uses, the merge, and the messages. *Done when* each form of the table above comes back from the
   printer with the same tree, and the comparison of the readers has closures.
-- [ ] **Part 2: closures and functions as values.** `Function`, the check in place, `ASK_CLOSURES`, the slots, the descriptions, a direct call, a call of a value of an open type, and
+- [x] **Part 2: closures and functions as values.** Done on 2026-12-22, see [what part 2 decided](#what-part-2-decided). `Function`, the check in place, `ASK_CLOSURES`, the slots, the descriptions, a direct call, a call of a value of an open type, and
   `value::Type`. *Done when* each rule above without shared variables has a test that compares with stock Julia, also for the faults.
-- [ ] **Part 3: shared variables and local functions.** *Done when* closures that change one variable, closures from a loop, and a local function that calls itself give the result of stock Julia.
-- [ ] **Part 4: the servers.** The record of a test, the facts, the report of a fault, an instance with its update, a request, and an executable. *Done when* both servers give the same answers, and an
+- [x] **Part 3: shared variables and local functions.** Done on 2026-12-22, see [what part 3 decided](#what-part-3-decided). *Done when* closures that change one variable, closures from a loop, and a local function that calls itself give the result of stock Julia.
+- [x] **Part 4: the servers.** Done on 2026-12-22, see [what part 4 decided](#what-part-4-decided). The record of a test, the facts, the report of a fault, an instance with its update, a request, and an executable. *Done when* both servers give the same answers, and an
   update with a moved closure is refused.
 - [ ] **Part 5: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
 
-**The order with the other branches.** Part 2 starts when `open-types-proof` is on
-`main`, because both change the same places of `Checker.gl`, `Selection.gl` and `SelectionCode.gl`. The session that works on `open-types-proof` asked for this on 2026-12-22. In part 1,
-the checker only refuses each new kind of node with a message.
+**The order with the other branches.** Part 2 lands after `open-types-proof`, because both change the same places of `Checker.gl`, `Selection.gl` and `SelectionCode.gl`. The session
+that works on `open-types-proof` asked for this on 2026-12-22. The owner said on the same day to start part 2 on top of that branch, before its land. In part 1, the checker only refuses
+each new kind of node with a message.
 
 ### What part 1 decided
 
@@ -1636,6 +1668,168 @@ gave no answer about the program of the language, so the comparison of the print
 
 **The cost for a text without closures,** counted in instructions over the 916 KB of the compiler of `main`, by the compiled compiler of each side: the read needs 631 M against 618 M,
 and the print 115 M against 109 M. The first version of the printer looked for a closure in each value that it tried in one line. Now it looks one time for each definition.
+
+### What part 2 decided
+
+These points are decisions of the assistant. They change or complete the design above.
+
+**The types and the check**
+
+- **A closure without a name has no written result type.** Stock Julia reads `function (x)::Int … end` and then refuses it, in 1.12.7 and in 1.14. So the reader refuses it too, with a
+  message that names `return value::Type`. When the values of a closure have two types that no exact type joins, the closure gives `Any`. For a method this stays an error, because a
+  method can write its type.
+- **Two functions of different types join to `Function`**, as in `[x -> 1, x -> 2]`, whose type is `Vector{Function}`.
+- **The question is `ASK_CLOSURE`, with the type of one closure as its name,** and not one question for all closures of a method. So a change of one closure reaches no function that uses
+  another closure of the same method.
+- **`f(1)` with `f = width` is a call by name for the checker.** It selects, it reads the summary, and it gives the errors of a call of `width`.
+- **`length` as a value is an error,** and so is a type as a function, `Box`. Both messages say what to write.
+
+**The run**
+
+- **`called width(Any)` has no `select width(Any)` behind it.** It has the code of the selection in itself. For a function with one method of this number of arguments, it only tests the
+  types and calls the method.
+- **The description of a type holds the list of its calls:** the place of the list, then for each number of arguments the slot of the entry. A type that is no function has the place 0.
+  This number stands in each description, so the run process can not read the code of an older seed. The branch has a new seed, made from the seed of the build.
+- **A function that gives no value gives the address 0 to its entry.** The caller stops the run only when it uses the result. This stop is no exception, because no program of Julia has it,
+  so a `catch` does not take it.
+- **The call of a value that fits no method, or that is no function, throws a `MethodError`,** with a reason that names the function and the types.
+- **`value::Type` throws a `TypeError`** with the four fields of Julia: `func`, `context`, `expected` and `got`.
+- **A limit:** a function as a value whose method has a keyword without a default value stops with a `MethodError`. Julia throws an `UndefKeywordError`.
+- **A copy of a small closure into its caller** counts only the nodes of its text, and not the assignments that take its variables out of its value.
+
+**The answers to an agent**
+
+- **A call in a closure is a call of its method.** So `callers` names the method, and the answer about the body of a method has the slots that its closures call.
+- **A method that has a function as a value can reach all its methods.** So it can not run while one of them has an error, as it can not when it calls it.
+- **The cause of an unknown fact** ends at the step "calls a value, whose code the run finds".
+- **The facts of the plan [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md)** came to `main` before the closures: a method ends, it gives the same result
+  each time, and the types of the exceptions that can leave it. Each of them holds for closures too. [QuestionTest.jl](../../test/QuestionTest.jl) has a table with 32 methods: a method that
+  only makes a closure, one that calls it, one that calls a function in a field, a cycle of calls through a closure, and a loop whose array a closure changes.
+  [ClosureTest.jl](../../test/ClosureTest.jl) runs each declaration at the safety level 2 with closures, with stock Julia. `value::Type` adds a `TypeError` to the exceptions.
+- **The merge with these facts had five faults**, which the new tests found:
+  a closure did not take a variable that only the measure of a loop uses; the check of such a measure read the list of the calls of the method in place of that of the closure;
+  the error of a declaration could be at a wrong line in a method with a shared variable; a declaration of `throws` did not know the `TypeError`; and the reason of a broken measure in a closure
+  looked for its loop in the method.
+- **The own methods of an operation** ([the plan of the operations](an-operation-is-a-call-of-a-function.md), step 2) came to `main` before the closures too. `x -> x == wanted` in a closure
+  calls the own method of `==`, and the method that has the closure is the caller. A closure such as `() -> pop!(stack)` gives no value when the own `pop!` gives none, as `x -> show!(x)` does.
+- **`uses f(Int)` had a fault,** which the merge with the own operations showed: it read the slot of a call in a closure from the list of the calls of the method. Now the checker keeps the
+  list of each closure. [QueryTest.jl](../../test/QueryTest.jl) has the case.
+- **`explain`** compares the calls of closures too. The text of an expression in a closure is missing until part 4.
+- **`explain` follows the call of a value.** The first form followed only the calls that the text of a function names. So the callers of a closure left out a function such as `apply(cell, 2)`,
+  a write in the code of a value was no difference of the changed function that called it, and `last_calls` had no call of a value. Both servers had this fault, so their comparison did not
+  find it. Now the local facts say which functions call a value, and each of these can call each value whose code ran. The last calls also have the method of a call that selects.
+
+**A request** calls the closure or the function that a variable of the instance holds, as `add(1)`, and keeps a closure that a function made. When its last statement is
+the call of a value and the function gives none, the request gives no value. A closure in the text of a request is refused until part 4.
+
+**An instance, until part 4.** An update is refused when a variable can hold a closure: when its type is that of a closure, or `Function` or `Any` while the instance has seen a closure. So no
+old value can run the code of another closure. Part 4 compares the closures of the two programs and refuses only what the design above names.
+
+**A function that a variable of an instance holds** needs the code of the program of now. In the first form of this part, `cell.compute(4)` ran the old code of `double` after an edit and an
+update, because the request says nothing about the function in the field. No test had this case; the work on part 4 found it. Now the instance keeps the types of the functions that its code
+reached. A request whose variables can hold a function brings the code of these functions, and is refused when one of them has an error. An update is refused when a variable can hold a
+function that is gone. A program that runs has no such case: its state holds only numbers, addresses and structs of them.
+
+**The checks.** [ClosureTest.jl](../../test/ClosureTest.jl) compares each rule without shared variables with stock Julia, also the faults, with and without copies of small functions. The
+tests of the new server give the same program with closures to both servers and compare each answer. [BuildTest.jl](../../test/BuildTest.jl) has an executable with closures, and
+[InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) has the requests and the refused update. So part 4 has less to do: the facts, the record of a test, the calls of closures in
+a report, and an executable work.
+
+**Left for part 4:** the comparison of the closures of two programs in an update, a closure in the text of a request, and the text of an expression in a closure in a report. A report also
+writes a call with a `do` block of many lines in one line, which is hard to read. All of these are done, see [what part 4 decided](#what-part-4-decided).
+
+### What part 3 decided
+
+These points are decisions of the assistant. They complete the design above.
+
+- **The box.** The type `Shared{Int}` is a struct that can change, with one field, `value`. The run process, the search for free memory and the report of a fault read it as each
+  other struct, so none of them has a rule for it.
+- **The text of a method alone says which variables are shared,** as the design asks. The check of a body starts without them. When its pass finds the first shared variables, it starts
+  again with them. So a method without such a variable has no second pass.
+- **The place of the box.** The method makes it at the start of the function, of the pass of a loop, or of the block of a `try` that the variable belongs to. The box starts with
+  zeros, because a search for free memory can read it before the variable has its first value.
+- **In a method with a `try`, each shared variable has its box in memory that LLVM does not keep in a register,** because a call can throw after it changed the variable.
+- **The closure that is a local function** gets its own value as its first argument. So a call of itself needs no box, as the design says.
+- **The facts.** An assignment to a shared variable changes the box, and no object of an argument. The summary of a closure names it as the changed field `Shared{Int}.value`, and the
+  summary of a method leaves it out: only a closure can change a box that existed before the call. In the first form, `count = count + length(values)` in a closure made "changes
+  `values`" out of a method that only reads, because the closure holds both.
+- **A loop variable** can have a wider type than the elements when the loop also assigns it. The code converts the element now.
+- **A limit that the rule for a value has:** `() -> (count = count + 1)` gives no value, because a value comes only with `return`. Julia gives the number.
+
+**The checks.** [ClosureTest.jl](../../test/ClosureTest.jl) compares 15 functions with shared variables and local functions with stock Julia, with and without copies of small functions:
+each kind of value, closures of a loop, of a `try` and of a closure, calls after the end of the method, and searches for free memory between them.
+[QuestionTest.jl](../../test/QuestionTest.jl) has the facts, [CheckerTest.jl](../../test/CheckerTest.jl) the messages, and [NewServerTest.jl](../../test/NewServerTest.jl) the
+answers of both servers. This comparison found that the server in Julia told the run process that a box is an array.
+
+### What part 4 decided
+
+These points are decisions of the assistant.
+
+**The comparison of the closures** follows the design above. The text of a closure is its tree, so a comment is no change. An update also walks into the variables of a closure that stays,
+because one of them can hold a struct that changed. A method with an error in the newer program has no closures to compare. The update is then refused with this reason, and not with the
+list of the old values: the agent must correct the error, and not forget its variables.
+
+**A closure in the text of a request.** The design left open whether this works, because the closure can stay in a variable after its request. It works without a new table and without a new
+input: the closures of a request belong to a method whose name is the text of the request, with two letters for each byte. So `ASK_TREE` and `ASK_BODY` can answer for this method in each
+later request and in each newer program. Only a request with a closure gets such a name. The name has the variables that the request uses, and not the other ones of the instance. A closure whose
+variable is a closure of an older request holds the text of both, and each such level doubles the letters of the levels in it. So a name has at most 200,000 bytes, and a longer one is an
+error of the request. A chain of about ten closures, each one from a request of its own, reaches this limit.
+
+**The instance keeps fewer functions.** Each request with a closure makes a new type. When the instance keeps each one, a request with a variable of an open type brings the code of
+all of them. So a request adds its functions only when a variable that it uses or gives back can hold one. `keep((x::Int) -> x > 2, values)` adds none.
+
+**A report** names the call of a closure without the closure in its arguments: `closure 1 of make_adder(Int)(4)`. The way to a variable of a closure is the name of the variable, also for a
+shared one. The nodes of the code of a closure have other numbers than those of its method, so `find_method_node` finds the node in the text of the method. An expression that has a closure
+of many lines ends after the first line of the closure.
+
+**A fault in part 2** came up here: when a test stopped in the code of a closure, `explain` looked for a condition of the closure and gave a fault of the server. No test had this case. The
+correction is a commit of part 2.
+
+**A survey of all commands** followed, with programs that have closures, in both servers: `set` with the shown text, `rename`, `move`, `delete`, `uses`, `list`, `compare`, `merge` with a
+conflict and with `--only`, `test` with a run that stops, throws, takes too long or fills the stack, `explain`, the facts, conditions, `declares`, the safety levels, `save`, `load`,
+`collect`, `build`, `run`, an instance with a copy, and a server that starts again. It found one more fault, which is in part 2: `explain` did not follow the call of a value. All other
+answers were right. A state of `giulia run` can hold no function, and both servers refuse it with the same words. The cases without a test got one in
+[NewServerTest.jl](../../test/NewServerTest.jl).
+
+**Two differences from the REPL of Julia** come from the rule that a request is a function: a closure keeps the value of a variable, and an assignment in a closure changes the variable of the
+request. [instance.md](../../documentation/package/runtime/instance.md) names them.
+
+### What the merge with the other branches changed
+
+The three parts land together, after the own methods of the operations (decision 143) and the change of places in a live program. These points are decisions of the assistant.
+
+- **An own method of an operation in a closure** is a call as each other one: `orders -> orders[1] == wanted` calls the method `==(Order, Order)` of the program. The rule for a short closure whose last call gives no value holds
+  also for `push!` and `setindex!` of the program.
+- **`uses` finds a call in a closure** in the method that has the closure. The calls of a closure have their slots in a list of their own, so the search first puts the slot of each call at the number of
+  its node. A closure is never in the list of the callers, because no text of the program has its slot.
+- **A fault that `queries` found:** the check of a method takes the code that never runs out of the tree, and the other nodes keep their numbers. The search counted the nodes after the check, so its list
+  was too short, and `uses` of an operation stopped with an index error. It counts them before the check now. [QueryTest.jl](../../test/QueryTest.jl) has this case.
+- **The memory of the tests.** The compiler as a program holds 1.9 GB in a test process, and this grows with the compiler. `QuestionTest.jl` was 2 MB below its limit of 3,500 MB. So the comparison of the kept
+  answers has the file [KeptAnswerTest.jl](../../test/KeptAnswerTest.jl), and the edits of the compiler are in [SelfCompileTest.jl](../../test/SelfCompileTest.jl), which needs no machine code of the compiler for them. The three files pass with a
+  limit of 3,300 MB.
+
+### The land of parts 2 to 4
+
+**The owner, 2026-12-22,** approved one land for the three parts, and the records below ("yes, accept the records, land and push").
+
+**The checks,** on the branch with `live-copy` merged. All 48 test files pass, with 30,950 checks and 103.3 % of the budget; the bound of the owner for this land is 110 %. The seed has 2,688 functions, and a clone
+writes the same seed again. All 27 kinds of the short comparisons ran. `texts` (seed 1127) and `reader` (seed 1005, a `-` at the end of a line in `[ ]`) show one difference each, and `main` without this
+branch gives the same two. The other kinds have no difference.
+
+**The cost of the feature is the size of the compiler.** The source has 8.5 % more text, and a build of the compiler has 110 functions more:
+
+| The compiler as the program | More than before |
+|---|---|
+| its file | 9.9 % |
+| its first build, instructions | 10.7 % |
+| a build after an edit of one function, instructions | 9.3 % |
+| a build without an edit, instructions | 10.4 % |
+| it compiles its own source, instructions | 14.5 % |
+| the largest memory of this work | 3.0 % |
+| the seed in git | 6.4 % |
+
+A probe separated the causes of the largest row. The new compiler needs 0.9 % more instructions than the old one for the source without closures. For its own source it needs 13.5 % more than for this older one: the
+text is longer, and the work has 7 searches for free memory in place of 6. In a program of 10,000 functions, the measured requests need at most 1.8 % more.
 
 ### The type of a value
 
@@ -1896,8 +2090,19 @@ Twelve runs with 1,500 random signatures each gave no slot for two types of Juli
 - **A refused method is the obstacle of each call with as many values,** when no other method has exactly the types of the call. Else the call could run a method that Julia does not select.
   One case is not covered: a method whose argument has a name for a type, as `f(cell::Cell)`, blocks no call that another method fits. A method with a type that the program does not have is the same today.
 
+**Beside the closures and the own operations,** which came to `main` before this part
+
+- **A type that only the compiler makes has a space before its brace:** `Closure {1, f(Int)}`, `Typeof {width}`, `Shared {Int}`. Section 18 writes them without the space. The compiler knows these types by the
+  start of their text, so a struct `Shared{T}` of a program gave a type with the same start. The other way was an error for a struct with one of the three names.
+- **A type with braces belongs to the program when the name before the braces does,** and a type parameter when its limit does. The rule for an own method of an operation needs this: `Base.length(x::Box{T}) where {T}`
+  is right, and `Base.length(x::T) where {T}` is an error.
+- **A refused own method blocks each call that it can take,** as another refused method does. A call with only types of the language never runs an own method, so it has no obstacle.
+- **A type parameter with a wrong limit leaves the tree,** as each other wrong one does. Before, `where {T<:T}` stopped the reader with an index outside of an array.
+
 **For the next parts**
 
+- **A closure in a method with type parameters** needs the types of the caller in its type. The slot in `Closure {1, f(Int)}` can hold types with braces and commas, so only `split_type_list` cuts such a text.
+- **A type parameter that a call finds from a function** gets the type of this one closure or function, and not `Function`. Two different functions in an array give `Vector{Function}`.
 - **`function Box{T}(value) where {T}`,** a method of a type in braces, is not in part 1. The editor has it in `CellVector`, `PlaceBlocks`, `ImmutableTable`, `ImmutableList`, `ImmutableSet` and `UntrackedCell`.
   The reader refuses it with a message. The owner decided on 2026-12-22 that part 2 gets it. Part 2 then also needs the text of this form: the parser, the reader, the printer, the uses, the merge and its slot.
 - **`K{Int}`, where `K` is a variable,** is a type in braces for the parser, so part 4 must tell a variable from a type there.

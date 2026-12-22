@@ -169,7 +169,7 @@ The command builds each program of the measure, runs each exact measure, adds th
 |---|---|
 | within the step of the record | Nothing. The record stays, so many small changes can not add up to more than one step. |
 | better than the record by more than the step | The exit code is 1 until the branch writes the new record: `run-measures.jl record <measure>`. So the gain is kept. |
-| worse than the record by more than the step | The exit code is 1. The agent corrects the change, or asks the owner. With the word of the owner, `record <measure> --reason <text>` writes the new record and the reason. |
+| worse than the record by more than the step | The exit code is 1. The agent corrects the change, or writes the new record and the reason with `record <measure> --reason <text>`. A loss of more than 2 % against `main` needs the word of the owner first, and then `--owner` (section 19.6). |
 | over its limit, and the row has no reason | The exit code is 1. |
 
 The rule for each agent goes into [CLAUDE.md](../../CLAUDE.md): before a land, run the exact measures as you run the tests, and name each
@@ -249,7 +249,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* measures 1 to 3 hold.
   In work (section 19): the counted server of an exact run has fixed addresses, and an exact run runs three groups at a time. The rule is in
   `CLAUDE.md` and in the testing guide, with decisions 126 and 127 and the requirement `GR-KEPT-GAIN`. The proof of measures 2 and 3 is open.
-- [ ] **Step 6: the guard of each day.** The timer, the wait for a quiet machine, the finding and the report.
+- [ ] **Step 6: the guard of each day.** The timer, the wait for a quiet machine, the finding and the report. The report also names each exact row that
+  the lands made worse since the last report, with the sum of their losses, and each row that used more than half of its step.
   *Done when* measures 4 to 6 hold, and the history has five quiet runs.
 - [ ] **Step 7: the rounds to the target.** Rounds by section 9, until each limit holds or has a reason with the word of the owner, and each
   program needs at most the time and the memory of stock Julia.
@@ -695,7 +696,7 @@ One run of each program at a load of about 13, on 2026-12-22:
 - **The proposals of section 2 became two decisions:** 126 for the table, the kinds, the record, the history and the measures of each plan
   (P2, P3, P4, P7, P11), and 127 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
   their decision with steps 6 and 7, which build them.
-- **An exact run gives each server 8 processors.** The server splits a compile among the processors that it can use. In a job with 4, 6 and 8
+- **An exact run gives each server 8 processors,** and 4 since section 19.7. The server splits a compile among the processors that it can use. In a job with 4, 6 and 8
   processors, `set` with 100 texts counted 950.6, 967.5 and 984.2 million instructions, the same in two runs each: 8.3 million for each more compile
   process. A row with a step of 0.5 % then stops a land for a reason that is no change of the code. The counter has the option `--processors`, and
   an exact run in a job with fewer than 8 processors stops with an error.
@@ -946,3 +947,30 @@ processor time: 2.9 of its 8 cores. Each line of this table is one whole run, or
   only four files of a package. With 26 checkouts, the sessions deleted the files of each other: the logs of the jobs name 144 runs that compiled
   the package again, for 28 s on average and 67 minutes together. [Setup.jl](../../test/Setup.jl) now sets the limit to 40 files for the processes of the
   tests, which needs 1.5 GB. It helps when each branch has this line, because a process without it still deletes the others.
+
+### 19.6 A land can make a row 2 % worse without a question
+
+Built on 2026-12-22. The owner asked if the tests before a land can get faster, because the other agents wait for them. The tests were not the slow part. A
+complete check of the branch of the closures took about 15 minutes: the random comparisons 10 minutes, all tests 2 minutes, the new seed 2 minutes, and the
+exact run 40 s. A part of the wait came from the guard: `facts` passed its tests at 20:36 and got the word of the owner about four worse rows at about 21:09.
+
+The owner decided a limit of 2 % for one land ("yes, send both points and build the 2 % limit"):
+
+- **`exact` stops as before** at each value that is worse than its record by more than the step. So no loss passes without a line in the diff of the table.
+- **`record --reason` writes a loss of up to 2 %.** The comparison uses the record on `main`, so a branch can not add up several losses of 2 %.
+- **`--owner` is for a larger loss,** and for a loss that goes over a limit of a plan which holds on `main`. Without it, `record` refuses the value.
+- **`exact` lists the records that the branch makes worse** than those of `main`, with their share. The report of the land names them.
+- **What the limit does not see:** many lands with 1 to 2 % each. The report of each day in step 6 gets the sum of the losses for this.
+- **It does not cover each question of that evening.** The largest loss of `facts` was 10.9 %.
+
+### 19.7 The exact run needs 4 cores
+
+Built on 2026-12-22. A job that asks for 8 cores waited for minutes, because small jobs held most of the 24 cores that the jobs can use. So only the branch
+that landed made the exact run. The session that keeps the order of the lands asked if the run works with 4 cores.
+
+- **Each server gets 4 processors in place of 8.** Two of the 95 exact rows moved, and both got better, because fewer processes compile: `set` with 100
+  texts by 3.1 %, and an edit of 100 definitions by code by 2.6 %.
+- **Five parts run at a time in place of six,** so the run needed 4.5 GB in place of 7.5 GB.
+- **The time:** 70 s from its start to its end on 4 cores without a compile of the package, and 44 s on 8 cores with the form before.
+- **The counter chooses the processors by its process number.** With the first ones for each command, all servers of a job with 8 cores would use the same 4.
+- **The gain is the wait:** a session can make the exact run before its turn, beside the checks of the branch that lands.

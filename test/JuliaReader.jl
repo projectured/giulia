@@ -94,15 +94,23 @@ function describe_definition(expression)
         check(length(args) == 2)
         signature, parameters = split_where(args[1])
         signature, result_type = Meta.isexpr(signature, :(::), 2) ? signature.args : (signature, nothing)
-        check(Meta.isexpr(signature, :call) && signature.args[1] isa Symbol)
+        check(Meta.isexpr(signature, :call))
         positional, keywords = split_keywords(signature.args[2:end])
         first_default = findfirst(argument -> Meta.isexpr(argument, :kw), positional)
         first_default === nothing || check(all(argument -> Meta.isexpr(argument, :kw), positional[first_default:end]))
         arguments = join_parts(map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
-        return join_parts("function", describe_name(signature.args[1]), arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]),
+        return join_parts("function", describe_function_name(signature.args[1]), arguments, result_type === nothing ? "-" : describe_type(result_type), describe_block(args[2]),
                           describe_type_parameters(parameters)...)
     end
     reject()
+end
+
+"The name of a function in the definition of a method. A method of a function of the language has the name `Base.length` or `Base.:(==)`."
+function describe_function_name(name)
+    name isa Symbol && return describe_name(name)
+    check(Meta.isexpr(name, :., 2) && name.args[1] === :Base && is_symbol(name.args[2]))
+    text = string(name.args[2].value)
+    return Base.isidentifier(text) ? "Base.$text" : "Base.:($text)"
 end
 
 "The name of a type with its supertype, where `<: Any` says nothing, and its type parameters."
@@ -275,7 +283,7 @@ function describe_statement(statement)
     elseif is_named_function(statement)
         return describe_local_function(args[1], args[2])
     elseif head === :(=)
-        check(args[1] isa Symbol || Meta.isexpr(args[1], :., 2) || Meta.isexpr(args[1], :ref, 2))
+        check(args[1] isa Symbol || Meta.isexpr(args[1], :., 2) || Meta.isexpr(args[1], :ref))
         args[1] in (:Vector, :Type, :Val) && reject()
         return join_parts("=", describe_value(args[1]), describe_value(args[2]))
     elseif head in (:if, :elseif)
@@ -332,17 +340,18 @@ function describe_value(value)
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && Base.isidentifier(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
     elseif head === :ref
-        length(args) == 1 && return join_parts("empty", describe_type(args[1]))
-        check(length(args) == 2)
-        return join_parts("index", describe_value(args[1]), describe_value(args[2]))
+        # Only the program says whether the name in `name[]` is a type or a variable.
+        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly)) && return join_parts("empty", describe_type(args[1]))
+        return join_parts("index", map(describe_value, args)...)
     elseif head === :vect
         check(!isempty(args))
         return join_parts("array", map(describe_value, args)...)
     elseif head === :-> || head === :function
         check(length(args) == 2)
-        signature, result_type = head === :function && Meta.isexpr(args[1], :(::), 2) ? args[1].args : (args[1], nothing)
+        signature = args[1]
+        # The parser of Julia reads `function (x)::Int` too, and then Julia makes no function of it.
         check(head === :-> || Meta.isexpr(signature, :tuple))
-        return describe_closure("-", Meta.isexpr(signature, :tuple) ? signature.args : [signature], result_type, args[2])
+        return describe_closure("-", Meta.isexpr(signature, :tuple) ? signature.args : [signature], nothing, args[2])
     elseif head === :do
         # The closure of a `do` block is the first value of the call.
         call, closure = args
@@ -372,7 +381,7 @@ function describe_value(value)
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Bool, :Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :nothing, :Cvoid, :begin, :end)))
+    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Type, :Ptr, :Nothing, :DataType, :Any, :Union, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
 end
@@ -437,7 +446,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_STRUCT && return join_parts("struct", name, parts...)
     kind == Compiler.NODE_MUTABLE_STRUCT && return join_parts("mutable", name, parts...)
     kind == Compiler.NODE_CONSTANT && return join_parts("const", name, parts...)
-    kind == Compiler.NODE_FUNCTION && return join_parts("function", name, parts...)
+    kind == Compiler.NODE_FUNCTION && return join_parts("function", Compiler.get_method_name(names, node.name), parts...)
     kind == Compiler.NODE_FUNCTION_NAME && return join_parts("function", name)
     kind == Compiler.NODE_LIST && return join_parts(parts...)
     kind == Compiler.NODE_NONE && return "-"
@@ -460,7 +469,7 @@ function describe_node(names, node)
     kind == Compiler.NODE_FIELD && return join_parts(".", parts..., name)
     kind == Compiler.NODE_ARRAY && return join_parts("array", parts...)
     kind == Compiler.NODE_EMPTY_ARRAY && return join_parts("empty", parts...)
-    kind == Compiler.NODE_INDEX && return join_parts("index", parts...)
+    kind == Compiler.NODE_INDEX && return join_parts(length(parts) == 1 && only(children).kind == Compiler.NODE_NAME ? "empty" : "index", parts...)
     kind == Compiler.NODE_WHILE && return join_parts("while", parts...)
     kind == Compiler.NODE_FOR && return join_parts("for", name, parts...)
     kind == Compiler.NODE_BREAK && return "(break)"

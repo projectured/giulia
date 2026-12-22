@@ -5,7 +5,8 @@
 const VALUES_ARE = "`Val` takes a symbol, a whole number, `true`, `false` or a type parameter in its braces, as in `Val{:dark}`; no other type takes a value there"
 const WHOLE_TYPE_ONLY = "write each type in the braces here, and not a limit such as `<:Item`"
 
-# Check the type parameters of a definition, and let the types of the definition see them. A limit sees the type parameters before it.
+# Check the type parameters of a definition, and let the types of the definition see them. A limit sees the type parameters before it. A wrong type
+# parameter leaves the tree, so each limit in the tree names only type parameters before it.
 function check_type_parameters!(reading::Reading, node::Node)
     names = reading.names
     parameters = get_type_parameters(node)
@@ -36,6 +37,7 @@ function check_type_parameters!(reading::Reading, node::Node)
                 if has_number(named, parameters[place].name)
                     add_code_error!(reading, parameter, combine_texts(["the limit of ", name, " can name only the type parameters before it, and not ",
                         get_text(names, parameters[place].name)]))
+                    is_right = false
                 end
             end
             push!(reading.type_parameters, parameter.name)

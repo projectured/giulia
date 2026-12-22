@@ -88,7 +88,7 @@ this program, and reads from the store only what the holder does not have.
   answer when the agent takes no byte for 100 ms.
 - **`test` and `explain` run in a copy,** because they run code of the program, which can take long.
 - **Which commands go to a holder.** `show`, `test`, `uses`, `list`, `compare`, `explain`, `save`, each edit, `start`, `merge` for its target, and
-  `evaluate`, `copy-instance` and `update` for the branch of their instance. Each other command goes to a copy of the server: `branch`, `delete-branch`, `run`,
+  `evaluate`, `copy-instance`, `update` and `exchange-instances` for the branch of their instance, which is the copy for `exchange-instances`. Each other command goes to a copy of the server: `branch`, `delete-branch`, `run`,
   `load`, `collect`, `forget`, `stop`, `instances`, `write-seed` and `build`.
 - **After an edit.** The copy of an edit that wrote the new program of its branch makes a copy of itself as the next holder, and the server ends the
   old one. First the copy takes the written program as the one in the store (`keep_written_parts!` in
@@ -109,6 +109,10 @@ this program, and reads from the store only what the holder does not have.
 - **An edit** writes its program, the check of the program and the move of the branch in one transaction
   ([StoreWrite.gl](../../../server/StoreWrite.gl)). When another agent moved the branch first, the request merges its edit into the new program and
   writes again.
+- **The answer of an edit** is made in two parts ([EditAnswer.gl](../../../server/EditAnswer.gl)). `start_change_answer` says what changed and what is wrong now,
+  before the end of the transaction. So a fault in it changes nothing. `end_change_answer` runs the tests after the transaction, because a process of its own
+  reads the program from the store. `merge` works in the same way. `merge` and `load` make the answer before their transaction when the branch only moves
+  to a program that the store has.
 - **A check names its compiler.** A request that opens a program with another compiler checks it again
   ([decision 78](../../design/architecture-decisions.md#78-a-check-is-apart-from-its-program)). The new check has only the answers that this
   request brings into the memory. So each thing brings its inputs: its name, its source, and for a method the list of the methods of its name.

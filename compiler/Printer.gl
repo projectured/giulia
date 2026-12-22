@@ -427,7 +427,9 @@ end
 # Print the head of a method, or that of a closure, which can be without a name.
 function print_signature!(printer::Printer, node::Node)
     print!(printer, "function ")
-    if node.name != 0
+    if node.kind == NODE_FUNCTION
+        print!(printer, get_method_name(printer.names, node.name))
+    elseif node.name != 0
         print_name!(printer, node.name)
     end
     print_signature_rest!(printer, node, 0)
@@ -635,7 +637,9 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_INDEX
         # An index in one piece stays in the line of the bracket.
         size = 1
-        if length(node.children[2].children) == 0
+        if length(node.children) == 1
+            size = rest + 2
+        elseif length(node.children) == 2 && length(node.children[2].children) == 0
             size = rest + 2 + measure_value!(printer, node.children[2])
         end
         print_value!(printer, node.children[1], !can_have_suffix(node.children[1]), size)
@@ -755,9 +759,9 @@ function print_call_values!(printer::Printer, values::Vector{Node}, first::Int, 
     print_closure_block!(printer, closure, indent)
 end
 
-# Whether the closure that a call gets first is a `do` block, which can not say its result type.
+# Whether the closure that a call gets first is a `do` block.
 function is_do_block(printer::Printer, node::Node)
-    return node.kind == NODE_CLOSURE && node.children[2].kind == NODE_NONE && !is_short_closure(printer, node)
+    return node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
 end
 
 # Print a closure as `x -> value`, or as `function (x) … end` with its block in lines of its own.
@@ -989,12 +993,15 @@ function needs_parentheses(node::Node, value::Node, is_left::Bool)
     return rank == RANK_COMPARISON || is_left == (rank <= RANK_AND || rank == RANK_POWER)
 end
 
-# Whether the value before an operator is in parentheses. Julia reads `-2 ^ 2` as `-(2 ^ 2)`, so a number with a sign before `^` is in them.
+# Whether the value before an operator is in parentheses. Julia reads `-2 ^ 2` as `-(2 ^ 2)` and `!a ^ 2` as `!(a ^ 2)`, so a number with a sign and a
+# value with a `!` are in them before `^`.
 function needs_left_parentheses(printer::Printer, node::Node, value::Node)
     if needs_parentheses(node, value, true)
         return true
     elseif node.name != NAME_POWER
         return false
+    elseif value.kind == NODE_CALL && value.name == NAME_NOT
+        return true
     elseif value.kind == NODE_INTEGER
         digits = find_note(printer, value, NOTE_DIGITS)
         return value.name < 0 || digits != "" && get_byte(digits, 1) == 43
