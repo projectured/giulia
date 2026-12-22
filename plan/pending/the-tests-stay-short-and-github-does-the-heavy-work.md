@@ -316,6 +316,14 @@ of the owner.
     the new one. The next holder is a copy of the process of the request, and has the name `request` until it runs. A loop on one core for 6
     processes found the wrong holder 6 times of 80 with the wait of the test, and 0 times of 80 with a wait that also asks for no process with
     the name `request`. The test has this wait now.
+  *Part 8, the merges of `main` and the land (2026-12-22):*
+  - 10 of 10 runs beside other work passed on a428a6c, in 50.6 to 65.0 s, with 5 to 14 cores of other work. All files needed 91 to 92 %.
+  - Then `main` got the exceptions, the first part of the closures and new seeds. All files pass on the merge in 51 to 53 s, with 93 % of the
+    budget, and 96.5 % in the run that builds the server again. These runs used about 10 cores.
+  - Rejected: the level `-O1` of Julia for the test processes. All files then needed 103 % and 64.9 s, against 93 % and 52.1 s by turns.
+  - `main` moves faster than a quiet machine comes, and each merge starts the measures again. So the owner decided: "yes, land and push step 2
+    now, quiet runs tonight". **Open:** 5 quiet runs for measure 1, and the 10 quiet runs of measure 2, on `main`. Before the merges, measure 1
+    was 58.9 s at 91 % of the budget. If the median is over 60 s, a commit of its own makes room.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.

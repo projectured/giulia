@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows which step of a plan needs which other step, which steps are in work, and which steps can start now. It has the state of
-2026-12-22, 10:26. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+2026-12-22, 10:29. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 19 open plans in [plan/pending/](../../plan/pending/) have 120 steps: 31 are done and on `main`, and 89 are open. The port of the editor is a
+The 19 open plans in [plan/pending/](../../plan/pending/) have 120 steps: 32 are done and on `main`, and 88 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## What can start now
@@ -123,7 +123,8 @@ those of `main`.
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done. Two questions wait for the owner. |
 | `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits of a large program much slower. It is written, and its measures run. |
 | `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. The correction of the frame pointers is on `main`, and that of `facts-cost` is open. |
-| `short-tests` | Short tests 2 | Step 1 and seven parts of step 2 are done. The last runs of its measures are in work. |
+| `short-tests` | Short tests 2 | On `main`: the budget and the limit of a file work. The runs on a quiet machine are open. The owner approved the land before them; they run in the night of 2026-12-22. |
+| `github-probe` | Short tests 3 | The workflow that runs all test files on GitHub is in work. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks, the texts for the agents and the command that runs them are done. The run of the agents waits for the owner. |
 
 ## How to change the map

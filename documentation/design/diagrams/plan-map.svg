@@ -165,9 +165,9 @@
 <!-- Y -->
 <g id="node5" class="node">
 <title>Y</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M589.15,-49.14C589.15,-49.14 464.5,-49.14 464.5,-49.14 458.5,-49.14 452.5,-43.14 452.5,-37.14 452.5,-37.14 452.5,-12 452.5,-12 452.5,-6 458.5,0 464.5,0 464.5,0 589.15,0 589.15,0 595.15,0 601.15,-6 601.15,-12 601.15,-12 601.15,-37.14 601.15,-37.14 601.15,-43.14 595.15,-49.14 589.15,-49.14"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M554.65,-49.14C554.65,-49.14 499,-49.14 499,-49.14 493,-49.14 487,-43.14 487,-37.14 487,-37.14 487,-12 487,-12 487,-6 493,0 499,0 499,0 554.65,0 554.65,0 560.65,0 566.65,-6 566.65,-12 566.65,-12 566.65,-37.14 566.65,-37.14 566.65,-43.14 560.65,-49.14 554.65,-49.14"/>
 <text xml:space="preserve" text-anchor="middle" x="526.83" y="-34.37" font-family="Helvetica,sans-Serif" font-size="11.00">Short tests</text>
-<text xml:space="preserve" text-anchor="middle" x="526.83" y="-20.87" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 6 steps on a branch</text>
+<text xml:space="preserve" text-anchor="middle" x="526.83" y="-20.87" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 6 steps</text>
 <text xml:space="preserve" text-anchor="middle" x="526.83" y="-7.37" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- G&#45;&gt;Y -->
