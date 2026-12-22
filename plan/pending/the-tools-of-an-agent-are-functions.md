@@ -1339,6 +1339,11 @@ files (d8cb361). The merge of `origin/main` at 95e583e had conflicts in 10 files
   - The second run, 2026-12-20 with 4 processes: 200 rounds, no difference, 10,000 requests, 2,407.4 s. The counts: passed 5,200,
     stopped 2,180, crashed 941, kills 2,103 (instances 960, backups 198, others 945), gone 830, edits by code 1,218, edits of the agent
     1,170, updates 1,323, forgotten 2,643, nothing_values 341, unchecked_values 12, scope_differences 3, long_prints 0.
+- [x] The merge of `origin/main` at 87a3c8f (4441514), with steps 1 to 3 of the plan of the facts. Its decisions 117 to 123 come first, so the
+  decision of this plan is 124. Only two documents had a conflict.
+- [x] The 40 files on the merge, 2026-12-22 with 4 processes: all pass, 72,366 checks, 154.4 s. Also 6 rounds of the comparison `instances` with
+  the seeds 2000 to 2005: no difference, 300 requests.
+- [x] The land of parts 1 to 3 on `main` and the push. The owner said yes on 2026-12-22. The limits of the measures 1 and 5 and part 4 stay open.
 
 ## 11. The proof and the measures
 
