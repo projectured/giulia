@@ -2141,7 +2141,7 @@ function find_call_type!(checker::FunctionChecker, node::Node)
     is_open = !has_error && has_open_type(program, types)
     if !has_keyword && !is_open && has_layout(program, node.name) && ask(program, ASK_METHODS, node.name) == ""
         return find_struct_type!(checker, node, node.name, types)
-    elseif has_error || !check_tuple_selection!(checker, node, node.name, list_positional_types(node, types))
+    elseif has_error || has_run_tuple(program, types) && !check_tuple_selection!(checker, node, node.name, list_positional_types(node, types))
         return 0
     elseif has_keyword
         return find_keyword_call_type!(checker, node, types)

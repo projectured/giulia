@@ -52,7 +52,7 @@ end
 mutable struct LlvmWriter
     checker::FunctionChecker
     constants::Vector{UInt8}                 # the literal texts
-    bytes::Vector{UInt8}                     # the instructions of the body
+    bytes::Vector{UInt8}                     # the start of the body and its instructions
     count::Int                               # the values and the labels that have a number
     constant_count::Int
     label::String                            # the block that gets the next instruction
@@ -84,7 +84,7 @@ function make_writes_check()
 end
 
 function write_function_code(checker::FunctionChecker, is_traced::Bool)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", Int[], false, "", "",
+    writer = LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "", Int[], false, "", "",
                         make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], UInt8[])
     arguments = checker.tree.children[1].children
     if is_traced
@@ -119,9 +119,28 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     return code
 end
 
-# The body of the function. The memory of `make_memory!` lies at the start of it.
+# The first bytes of a body.
+function make_body_start()
+    bytes = UInt8[]
+    append_text!(bytes, "{\nstart:\n")
+    return bytes
+end
+
+# The body of the function. The memory of `make_memory!` lies at the start of it. Most functions have none, and their body needs no copy.
 function make_body_text(writer::LlvmWriter)
-    return combine_texts(["{\nstart:\n", make_text(writer.memories), make_text(writer.bytes), "}\n"])
+    append_text!(writer.bytes, "}\n")
+    if length(writer.memories) == 0
+        return make_text(writer.bytes)
+    end
+    bytes = make_body_start()
+    start = length(bytes) + 1
+    for byte in writer.memories
+        push!(bytes, byte)
+    end
+    for index in start:length(writer.bytes)
+        push!(bytes, writer.bytes[index])
+    end
+    return make_text(bytes)
 end
 
 # Memory for a value of a type of LLVM. It lies in the start block, so a loop does not make it again.
@@ -152,7 +171,7 @@ end
 # The text for LLVM of a request. It has the form of a caller, so the run process calls it as each caller: it reads its arguments from a block,
 # and it writes its value and the variables that it gives back into another block. A request has no slot, so it marks none.
 function write_request_code(checker::FunctionChecker, layout::RequestLayout)
-    writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", Int[], false, "", "",
+    writer = LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", Int[], false, "", "",
                         make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], UInt8[])
     write_variable_memory!(writer)
     for index in 1:length(layout.results)

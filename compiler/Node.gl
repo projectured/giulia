@@ -105,9 +105,15 @@ end
 # The names of the variables that an assignment gives a value. A name such as `_` in a tuple is no variable.
 function list_given_names(names::TextTable, node::Node)
     found = Int[]
-    is_apart = node.children[1].kind == NODE_TUPLE
-    for place in list_given_places(node)
-        if place.kind == NODE_NAME && !(is_apart && is_unused_name(names, place.name))
+    target = node.children[1]
+    if target.kind == NODE_NAME
+        push!(found, target.name)
+        return found
+    elseif target.kind != NODE_TUPLE
+        return found
+    end
+    for place in target.children
+        if place.kind == NODE_NAME && !is_unused_name(names, place.name)
             push!(found, place.name)
         end
     end
