@@ -65,6 +65,20 @@ function can_have_call(checker::FunctionChecker, types::Vector{Int}, result::Int
     return true
 end
 
+# Whether the entries of the methods that can fit a call give their results in boxes: when the result has an open type, or when the methods give
+# different results, because all entries of a block have one form.
+function has_boxed_results(program::Program, call::Int, result::Int)
+    if is_open_type(program, result)
+        return true
+    end
+    for method in find_possible_methods(program, call)
+        if find_known_result_type(program, method) != result
+            return true
+        end
+    end
+    return false
+end
+
 function write_slot_start!(writer::LlvmWriter)
     append_text!(writer.bytes, "{\nstart:\n")
     write_slot_mark!(writer)
@@ -129,12 +143,22 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
     entry = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_SELECT_METHOD), "(ptr %table, i64 \$0, i64 \$", make_number_text(methods), ", ptr ",
         keys, ", i64 ", count, ")"])
     arguments = write_pointer_arguments(length(types))
+    is_boxed = has_boxed_results(program, call, result)
     if llvm_result == "void"
-        add_line!(writer, ["call void ", entry, arguments])
+        if is_boxed
+            add_value!(writer, ["call ptr ", entry, arguments])
+        else
+            add_line!(writer, ["call void ", entry, arguments])
+        end
         write_call_end!(writer)
         add_line!(writer, ["ret void"])
     else
-        value = add_value!(writer, ["call ", llvm_result, " ", entry, arguments])
+        value = ""
+        if is_boxed && !is_open_type(program, result)
+            value = write_unbox!(writer, add_value!(writer, ["call ptr ", entry, arguments]), result)
+        else
+            value = add_value!(writer, ["call ", llvm_result, " ", entry, arguments])
+        end
         if is_traced
             add_line!(writer, ["store ", llvm_result, " ", value, ", ptr %result"])
         end
@@ -273,7 +297,7 @@ function compute_methods_block(program::Program, slot::Int)
         result = find_known_result_type(program, make_selection_slot(names, SELECT_SLOT_START, call))
         if result == 0
             return ""
-        elseif is_open_type(program, result)
+        elseif has_boxed_results(program, call, result)
             start = BOXED_SLOT_START
         end
     end

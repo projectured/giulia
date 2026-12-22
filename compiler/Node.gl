@@ -173,6 +173,21 @@ function has_break(node::Node)::Bool
     return false
 end
 
+# Whether a node has a `return` outside the closures in it.
+function has_return(node::Node)::Bool
+    if node.kind == NODE_RETURN
+        return true
+    elseif node.kind == NODE_CLOSURE
+        return false
+    end
+    for child in node.children
+        if has_return(child)
+            return true
+        end
+    end
+    return false
+end
+
 # Whether a node has a `try` outside the closures in it.
 function has_try(node::Node)::Bool
     if node.kind == NODE_TRY

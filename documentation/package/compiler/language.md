@@ -231,6 +231,7 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``the default value makes a second method f(Int)`` | a default value that gives a method with the types of another method of the function |
 | ``draw(String) has no keyword weight`` | a keyword of a call that the method does not have |
 | ``the keyword size of draw(String) needs Int, the call gives Float64`` | a value of a keyword that does not fit the type of the keyword |
+| ``visit(Vector{Int}, Shape) gives no value; a method that can fit has no `return` with a value`` | a use of the result of a call with a value of an open type, when one of the methods that can fit comes back without a value |
 | ``draw(String) needs the keyword size`` | a call that gives no value for a keyword without a default value |
 | ``the keyword size needs Int, color gives Float64`` | a default value of a keyword that does not fit the type of the keyword |
 | ``a call with keywords needs a value of an exact type, shape gives Shape; test it with `isa` first`` | a value of an open type before the `;` of a call with keywords |

@@ -502,6 +502,28 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         procedure = "function put(list::Vector{Int}, x::Int)\n if x < 1\n return\n end\n push!(list, x)\nend\n"
         @test isempty(find_check_errors(procedure * "function f()\n put([1], 2)\nend"))
         @test find_check_errors(procedure * "function f()\n x = put([1], 2)\nend") == Dict("f()" => [(2, "put(Vector{Int}, Int) gives no value")])
+        # A call with a value of an open type gives no value when one of its methods can come back without one. The call alone is a statement.
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nstruct Ring <: Shape\n size::Int\nend\n"
+        visits = shapes * "function visit(sizes::Vector{Int}, shape::Box)\n push!(sizes, shape.size)\nend\n" *
+                 "function visit(sizes::Vector{Int}, shape::Ring)\n return shape.size\nend\n"
+        @test isempty(find_check_errors(visits * "function f(sizes::Vector{Int}, shape::Shape)\n visit(sizes, shape)\n return visit(sizes, Ring(2))\nend"))
+        @test find_check_errors(visits * "function f(sizes::Vector{Int}, shape::Shape)\n return visit(sizes, shape) === nothing\nend") ==
+              Dict("f(Vector{Int}, Shape)" => [(2, "visit(Vector{Int}, Shape) gives no value; a method that can fit has no `return` with a value")])
+        # A method that never comes back to its caller adds nothing to the result type.
+        for ending in ("error(\"no area\")", "throw(shape)", "if shape isa Ring\n error(\"a ring\")\n else\n throw(shape)\n end", "while true\n end",
+                       "try\n error(\"no area\")\n finally\n push!([1], 1)\n end", "try\n push!([1], 1)\n finally\n error(\"no area\")\n end",
+                       "try\n error(\"no area\")\n catch\n throw(shape)\n end", "shape isa Any && error(\"no area\")\n return \"text\"")
+            areas = shapes * "function area(shape::Box)\n return shape.size\nend\nfunction area(shape)\n $ending\nend\n" *
+                    "function f(shape::Shape)\n return area(shape)\nend"
+            @test find_check_errors(areas) == Dict()
+            @test find_result_types(make_program(areas))["f(Shape)"] == "Int"
+        end
+        for ending in ("shape isa Ring && error(\"a ring\")", "shape isa Ring && return\n error(\"no ring\")", "try\n error(\"no area\")\n catch\n end",
+                       "while true\n break\n end", "for x in 1:2\n error(\"no area\")\n end")
+            areas = shapes * "function area(shape::Box)\n return shape.size\nend\nfunction area(shape)\n $ending\nend\n" *
+                    "function f(shape::Shape)\n return area(shape)\nend"
+            @test find_check_errors(areas) == Dict("f(Shape)" => [(2, "area(Shape) gives no value; a method that can fit has no `return` with a value")])
+        end
     end
 
     @testset "a condition is a Bool, and a `provides` names the result" begin

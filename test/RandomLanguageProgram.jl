@@ -165,6 +165,12 @@ function make_family!(generator, name)
         arguments = join((write_typed_name(generator, "a$place", type) for (place, type) in enumerate(argument_types)), ", ")
         push!(texts, "function $name($arguments)::$result_type\n$(body)end\n")
     end
+    # A method for all other values that never comes back, so it adds nothing to the result type of a call. No call of the generator names it.
+    if !any(types -> all(==("Any"), types), lists) && has_chance(generator, 0.3)
+        arguments = join(("a$place" for place in 1:argument_count), ", ")
+        ending = choose(generator, ["error(\"no $name for these values\")", "throw(a1)", "if a1 isa Int\n        throw(ErrorException(\"a number\"))\n    else\n        error(\"no number\")\n    end"])
+        push!(texts, "function $name($arguments)\n    $ending\nend\n")
+    end
     append!(generator.functions, LanguageFunction(name, argument_types, 0, LanguageKeyword[], result_type) for argument_types in lists)
     return join(texts, "\n")
 end

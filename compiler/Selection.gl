@@ -447,8 +447,8 @@ function find_lower_type(program::Program, type::Int, other::Int)
     return 0
 end
 
-# The result type of `select f(T)`: the join of the result types of the methods that can fit. Two exact types give `Any`. When no method gives a
-# value, the call gives none, and a method without a value gives `nothing` beside the others.
+# The result type of `select f(T)`: the join of the result types of the methods that can fit. Two exact types give `Any`. When a method can come
+# back without a value, the call gives none, so the checker refuses each use of its result. A method that never comes back adds nothing.
 function compute_select_result_type(program::Program, slot::Int)
     names = program.names
     methods = find_possible_methods(program, get_inner_slot(names, slot))
@@ -456,7 +456,7 @@ function compute_select_result_type(program::Program, slot::Int)
         return NO_FUNCTION
     end
     joined = 0
-    has_value = false
+    gives_value = true
     for method in methods
         text = ask(program, ASK_RESULT_TYPE, method)
         if program.needed != 0 || text == ""
@@ -466,11 +466,8 @@ function compute_select_result_type(program::Program, slot::Int)
         end
         type = get_number!(names, text)
         if type == NAME_NOTHING
-            type = NAME_NOTHING_TYPE
-        else
-            has_value = true
-        end
-        if joined == 0
+            gives_value = gives_value && never_comes_back(program, method)
+        elseif joined == 0
             joined = type
         else
             joined = join_types(program, joined, type)
@@ -479,8 +476,37 @@ function compute_select_result_type(program::Program, slot::Int)
             end
         end
     end
-    if !has_value
+    if !gives_value || joined == 0
         return get_text(names, NAME_NOTHING)
     end
     return get_text(names, joined)
+end
+
+# Whether a method without a value never comes back to its caller. A method that has a result in its text and gives no value has each result in code
+# that never runs, so each path ends with `error` or never ends. A made method calls its definition.
+function never_comes_back(program::Program, method::Int)::Bool
+    made = find_made_method(program, method)
+    if made != 0
+        method = made
+    end
+    body = ask_tree(program, method).children[3]
+    return has_result(body) || !has_return(body) && stops_run(body)
+end
+
+# Whether no path reaches the end of a block or of a statement without a `return`: each one ends with `error`, a `throw` or a loop without an end.
+function stops_run(node::Node)::Bool
+    if node.kind == NODE_BLOCK
+        for statement in node.children
+            if stops_run(statement)
+                return true
+            end
+        end
+        return false
+    elseif node.kind == NODE_IF
+        return stops_run(node.children[2]) && stops_run(node.children[3])
+    elseif node.kind == NODE_TRY
+        catch_block = node.children[2]
+        return stops_run(node.children[3]) || stops_run(node.children[1]) && (catch_block.kind != NODE_BLOCK || stops_run(catch_block))
+    end
+    return is_endless(node) || ends_path(node)
 end

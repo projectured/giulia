@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 128). Part 6.2, the programs with tests and the edits of the servers, has its generators with open types. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). Two faults on `main` wait for a rule of the owner: the method that a call with open values names as its obstacle depends on the long numbers of the store, and a method without a `return` gives `nothing` to a call with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, has its generators with open types. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). Two faults on `main` wait for a rule of the owner: the method that a call with open values names as its obstacle depends on the long numbers of the store, and a method without a `return` gives `nothing` to a call with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -672,7 +672,7 @@ Four kinds of slots without a definition stand behind it:
 - **A method can fit a call** when, at each place, an exact type is below the type of the call and below the type of the method. When no method can fit, the
   checker gives an error, as for a call with exact types.
 - **The result type of the call** is the join of the result types of the methods that can fit. Two different exact types give `Any`. When all methods give the
-  same exact type, the block of `methods` names the `open` entries, and else the `boxed` entries.
+  same exact type, the block of `methods` names the `open` entries, and else the `boxed` entries. A method without a value takes the value of the call away (decision 131).
 - **The caller gives each argument as one pointer,** as section 6 says. A value that is no address gets a box.
 - **A new method** changes the block of `methods width(Item)`, and no caller, while the result type of the call stays.
 
@@ -1075,7 +1075,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
-- [x] **6.1: the random programs of the language.** Done on 2026-12-20, with decision 128. `make_language_program` gets:
+- [x] **6.1: the random programs of the language.** Done on 2026-12-20, with decision 130. `make_language_program` gets:
   - zero to two abstract types, the second one sometimes below the first, and a supertype for some structs;
   - the types `Any`, each abstract type, `Union{Nothing,S}` and `Union{S1,S2}` for structs, and arrays of these, for fields, arguments,
     results, elements and keywords;
@@ -1135,7 +1135,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     the product the flags `nnan ninf`. This is the fault of part 5 of the plan of the values (llvm/llvm-project#246503), there with a product of
     two such quotients, here with a constant and one quotient. Stock Julia 1.14 gives `0.0` too when it compiles the function; the
     comparison runs the program of Julia in the interpreter, which gives `NaN`. No marker and no filter: the owner keeps this fault open.
-  - **The names in a selection that stops (decision 128).** A test run shows `the call h1(Any) fits h1(Any) and h1(Union{S2,S3})`, because the
+  - **The names in a selection that stops (decision 130).** A test run shows `the call h1(Any) fits h1(Any) and h1(Union{S2,S3})`, because the
     server changes each stored name with `show_names`. An executable and the run of a program write the reason themselves, from the texts of
     the block of the selection, so they showed `the call ~uq8bt2p1xw(Any) fits ~uq8bt2p1xw(Any) and ~uq8bt2p1xw(Union{~gh0hy4ltps,~rdhc61ws9j})`.
     Their files had the names of the types only (part 5.3). All 85 differences of `executables` in 20 rounds had this cause. **The owner**
@@ -1320,7 +1320,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     method with an error in the order of `ASK_METHODS`, and that is the order of the texts of the slots, which hold the long numbers of the
     types. So the store named the first method, and a new store with the same program the second. Both servers order the other obstacles
     by the names (`find_obstacles`), but the compiler does not know the names. The fault is on `main` since part 3 of step 2 (c7e34be).
-  - **A second open fault, for the owner,** which the session of the closures found. A call with open values can reach a method without a `return` and
+  - **A second fault, corrected,** which the session of the closures found. A call with open values can reach a method without a `return` and
     another one with a value:
 
     ```julia
@@ -1332,16 +1332,18 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     end
     ```
 
-    For `shape::Union{Box,Ring}` with a `Box` in it, `visit(sizes, shape) === nothing` is `true` here, because the selection gives `nothing` for the first
-    method (`compute_select_result_type`). Julia gives the value of the last statement, so it is `false` there. For `shape::Box` the checker refuses the
-    use of the result: "visit(Vector{Int}, Box) gives no value". A call whose result nobody uses is right in both cases.
+    For `shape::Union{Box,Ring}` with a `Box` in it, `visit(sizes, shape) === nothing` was `true`, because the selection gave `nothing` for the first
+    method (`compute_select_result_type`). Julia gives the value of the last statement, so it is `false` there. **The owner, 2026-12-22:** the checker refuses
+    the use of the result, as it does for `shape::Box` (section 18, "The text"). A call whose result nobody uses stays right. A method that always ends with an
+    error adds nothing to the result type now, so a call with such a method for all other values gives the type of the other methods, as in Julia.
+    Decision 131 has the rule. Tests: "a function that gives no value" of `CheckerTest.jl`, and `run_methods_without_value` of `LanguageProgram.gl`.
   - **The check before the commit of the generators.** 38 of 39 test files pass with 70,632 checks, and the documents with 167. `ProofTest.jl`
     fails with the open fault of seed 1000. Of the 20 comparisons with 4 rounds, `proof` gives a difference for seeds 1000 and 1002, the two
     open faults, and the other 19 give none; `executables` with 20 rounds gives none.
   - **The check at the end of 6.2** (2026-12-22). All 39 test files pass with 70,835 checks, and the documents with 171. All 21 comparisons give no difference, with
     2 to 20 rounds each; `proof` has seeds 1000 to 1003. `QuestionTest.jl` needs 3,200 MB, before the change too, so it ran with the limit of
     3,500 MB that `main` has.
-  - **The merge of `main` f65125c** (2026-12-22), with the exceptions and the text of the closures. Decision 124 of this branch is decision 128 now, because
+  - **The merge of `main` f65125c** (2026-12-22), with the exceptions and the text of the closures. Decision 124 of this branch is decision 130 now, because
     `main` has a decision 124 of its own and another branch uses 125 to 127. The merge joined three things:
     1. *The rule for a branch that never runs, with a `try`.* Each block of a `try` can hold such a branch, a `throw` and a `rethrow` end a path, and a
        `try` whose blocks all leave ends the path too. Tests: "a branch whose test can never hold has no check and no result" of `CheckerTest.jl`, and
@@ -1356,7 +1358,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
   - **The check of the merge.** All 41 test files pass with 28,718 checks. All 22 comparisons give no difference, with 2 to 20 rounds each. `main` made the
     rounds of three tests smaller, so two of them have other seeds: `QuestionTest.jl` 148 and `ProgramRunTest.jl` 41.
   - **The merge of `main` fd266c9** (2026-12-22), with part 2 of the exceptions: a call that no method fits, or that two fit without a winner, throws a
-    `MethodError` with the names of the methods that the process keeps (decision 128). Both branches had corrected the types of the arguments of an
+    `MethodError` with the names of the methods that the process keeps (decision 130). Both branches had corrected the types of the arguments of an
     executable, and the form of `main` stays: the build writes the numbers of the two types into the file. The seed is new, with 2,295 functions. All 41
     test files pass with 28,784 checks, and all 22 comparisons give no difference.
 

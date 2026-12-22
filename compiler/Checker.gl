@@ -1494,7 +1494,11 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         type = find_call_type!(checker, node)
     end
     if type == NAME_NOTHING
-        add_check_error!(checker, node, combine_texts([describe_value(checker, node), " gives no value"]))
+        reason = ""
+        if node.kind == NODE_CALL && node.target != 0 && has_slot_start(checker.program.names, checker.called_slots[node.target], SELECT_SLOT_START)
+            reason = "; a method that can fit has no `return` with a value"
+        end
+        add_check_error!(checker, node, combine_texts([describe_value(checker, node), " gives no value", reason]))
         type = 0
     end
     node.type = type
@@ -1884,7 +1888,7 @@ function find_keyword_call_type!(checker::FunctionChecker, node::Node, types::Ve
 end
 
 # A call with a value of an open type calls the slot `select f(T)`, which selects the method when the program runs. Its type is the join of
-# the result types of the methods that can fit.
+# the result types of the methods that can fit. It gives no value when one of them can come back without one.
 function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     select = make_selection_slot(program.names, SELECT_SLOT_START, call)

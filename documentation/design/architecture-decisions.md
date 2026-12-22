@@ -1754,7 +1754,8 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 
 - **The checker** finds the methods that can fit: at each place, a type can be below both the type of the call and the type of the method. No such
   method is an error, as for a call with exact types. The result type of the call is the join of the result types of these methods, and two exact
-  types give `Any`.
+  types give `Any`. When one of them gives no value, the call gives none
+  ([decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
 - **The code of `select`** gives the run process the type at each place of the call: the type in each open value, and the type of the call at each
   other place. The run process gives the entry of the method that wins, and the code calls it with each argument as one pointer.
 - **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the types, and
@@ -2569,7 +2570,7 @@ and its last 4,950 bytes, with whole UTF-8 characters.
 - **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
   shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
-## 128. A run process that prints for the person itself keeps the names of each block of methods beside its table
+## 130. A run process that prints for the person itself keeps the names of each block of methods beside its table
 
 **Built** in part 6.1 of the plan
 [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner** chose
@@ -2595,6 +2596,44 @@ stops shows the names of the program. The form of the names and the seed of the 
   [NewServerTest.jl](../../test/NewServerTest.jl); "a selection that stops names the call and its methods as the program shows them" of
   [ProgramRunTest.jl](../../test/ProgramRunTest.jl); and the comparison `executables` of
   [run-comparisons.jl](../../test/run-comparisons.jl), whose random programs have calls with values of open types.
+
+## 131. A call by name gives no value when a method that can fit gives none
+
+**Built** in part 6.2 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **The owner** decided on
+2026-12-22 to "keep the Giulia way": a method gives a value only with `return`, and the last statement is no value, as it is in Julia. The use of a
+missing result is an error before the run for a call by name, and stops the run for a call of a value. The rule for a method that never comes back
+and the form of the entries are **proposals** of the assistant.
+
+```julia
+function visit(sizes::Vector{Int}, shape::Box)
+    push!(sizes, shape.size)
+end
+function visit(sizes::Vector{Int}, shape::Ring)
+    return shape.size
+end
+function area(shape::Box)
+    return shape.size
+end
+function area(shape)
+    error("no area")
+end
+```
+
+- **For `shape::Shape`, the use of `visit(sizes, shape)` is an error:** "visit(Vector{Int}, Shape) gives no value; a method that can fit has no `return` with
+  a value". As a statement, the call is right, whichever method runs.
+- **`area(shape)` gives an `Int`,** because the second method never comes back: each of its paths ends with `error`, a `throw` or a loop without an end. It
+  adds nothing to the result type of the call, as in Julia. `never_comes_back` of [Selection.gl](../../compiler/Selection.gl) reads this from the tree.
+- **The entries of a block have one form.** When the methods that can fit do not all give the result of the call, each entry is a `boxed f(M)`, and the code
+  of `select` takes the value out of its box, or drops it.
+- **Why:** without the rule, the call gives `nothing` for the first method, and Julia gives the array. So the program has a wrong result and no message.
+- **Rejected:** the rule of Julia, that the last statement is the value. A method that runs only for its effect would get a result by accident.
+  **Rejected:** a stop when the program runs, for a call by name. The checker knows all methods, so it finds the error before the run.
+- **Cost:** a Julia program needs a `return` in such a method. A new method without a `return` is an error in each function that uses the result of a call
+  that it can fit. The message names no method, because the compiler knows only the long numbers, and their order changes from store to store.
+- **Shown by:** "a function that gives no value" of [CheckerTest.jl](../../test/CheckerTest.jl), `run_methods_without_value` of
+  [LanguageProgram.gl](../../test/LanguageProgram.gl), and the random programs of the language, whose functions with many methods can have a method that never
+  comes back.
 
 ## Open decisions
 
