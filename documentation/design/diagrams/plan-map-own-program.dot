@@ -15,14 +15,14 @@ digraph plan_map_own_program {
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   T7 [label="Tools 7 · the comparison\nwith agents\n(in work)", group=T];
+  H4 [label="Holder 4 · the reads\nin the holder\n(in work)", group=H];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  H4 [label="Holder 4 · the reads\nin the holder\n(can start now)", group=H];
+  K6 [label="Compiler 6 · the server\nof the agents\n(can start now)", group=K];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  K6 [label="Compiler 6 · the server\nof the agents\n(waits for the owner)", group=K];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
