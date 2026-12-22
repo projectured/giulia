@@ -153,8 +153,9 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 - An operation that makes a `NaN` can give it other bits than Julia does. LLVM gives `0.0 / 0.0` a positive `NaN` and the processor a
   negative one. So `===` of two `NaN`s can differ from Julia, and a comparison with Julia takes two `NaN`s as equal
   ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)).
-- Julia makes a new variable in each pass of a loop when the first assignment is in the loop. The compiler rejects a read of such a variable
-  after the loop.
+- A loop has its own variables, as in Julia. A name that the function or a loop around assigns outside its own loops is the variable of
+  that scope, also when a loop assigns it first. Any other name that a loop assigns is a new variable in each pass, and the variable of a
+  `for` is always a new one. The compiler rejects a read of a variable of a loop after the loop.
 - `String(bytes)` empties the array in Julia. So the language accepts only `String(copy(bytes))`.
 - A name has only ASCII letters, digits, `_` and `!`
   ([decision 30](../../design/architecture-decisions.md#30-names-have-only-ascii-letters-and-the-reader-is-our-own)).

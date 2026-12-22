@@ -1,8 +1,8 @@
 # A store copies the versions of another store
 
 > **Status (2026-12-20):** approved by the owner on 2026-12-20, with its proposals 1 to 15 (section 2). No step started. It is the plan of
-> stage 1 of [the roadmap of two stores](two-stores-share-their-programs.md), which the owner approved on the same day. Step 1 is a probe and
-> needs no other plan. Steps 2 to 6 change the form of the store, so they start after step 6 of
+> stage 7 of [the roadmap](the-roadmap.md), which the owner approved on the same day as a roadmap of two stores. Step 1 is a probe and needs
+> no other plan. Steps 2 to 6 change the form of the store, so they start after step 6 of
 > [the plan of the compiler](the-compiler-compiles-itself.md), as section 7 of the roadmap says.
 
 ## 1. The goal
@@ -16,7 +16,7 @@ This plan answers one question:
 **Can a store get the versions of another store, so that each version has the same name and the same data in both stores, the copy changes
 nothing that the store had, and each store then merges in its own way?**
 
-| What stage 1 of the roadmap asks for | What this plan gives | Step |
+| What stage 7 of the roadmap asks for | What this plan gives | Step |
 |---|---|---|
 | a probe of the name of a version, and of two stores that both merge the same two versions | the function of the name, a model of two stores with `collect`, and a count of each conflict that no person made | 1 |
 | a small number that no merge changes | A store has an identifier, and a thing has the store that made it as a part. | 2 |
@@ -31,12 +31,12 @@ The roadmap has the decisions of the owner. These bind this plan:
 
 | | Decision of the roadmap | Source |
 |---|---|---|
-| 4 | A branch is the thing, a row of `programs` is its version, and each branch has one store that moves it. | the owner, 2026-12-20: "yes, this is it" |
-| 7 | A version has a name that is equal in each store. The name comes from the data of the store. | approved with the roadmap |
-| 8 | A copy only adds. It moves no branch of the store that gets it, and it never merges. | approved with the roadmap |
-| 11 | A program has no long number. | approved with the roadmap |
-| 14 | One store reaches another one through the command `giulia` of that store. For another computer, `ssh` starts this command. | approved with the roadmap |
-| 15 | A store has an identifier, and the small number of a thing has two parts: the identifier of the store that made the thing, and a count. | the owner, 2026-12-20: "yes, add it and push" |
+| 15 | A branch is the thing, a row of `programs` is its version, and each branch has one store that moves it. | the owner, 2026-12-20: "yes, this is it" |
+| 18 | A version has a name that is equal in each store. The name comes from the data of the store. | approved with the roadmap |
+| 19 | A copy only adds. It moves no branch of the store that gets it, and it never merges. | approved with the roadmap |
+| 22 | A program has no long number. | approved with the roadmap |
+| 25 | One store reaches another one through the command `giulia` of that store. For another computer, `ssh` starts this command. | approved with the roadmap |
+| 26 | A store has an identifier, and the small number of a thing has two parts: the identifier of the store that made the thing, and a count. | the owner, 2026-12-20: "yes, add it and push" |
 
 All other choices are proposals of the assistant. The owner approved them with the plan on 2026-12-20.
 
@@ -44,17 +44,17 @@ All other choices are proposals of the assistant. The owner approved them with t
 |---|---|---|
 | 1 | **Each version gets its name when the store writes its row.** The name is the hash of three parts: the number of the form of the name, the hash of the state of the version, and the names of the versions that it was made from, in the order of their bytes. | A name only for a version that leaves the store. Its name needs the names of the versions that it was made from, and `collect` deleted some of them by then. |
 | 2 | **The state of a version is a sum.** Each part of each thing gives one term: a hash of the long number of the thing, the number of the part and the value. An edit takes the old term away and adds the new one. So the cost of a name follows the edit, and a store that gets a version checks it with the cost of what came. | A tree of hashes, with one hash for each group. Its cost follows the size of the group, and the store that gets a version must hash each changed group again. Also rejected: one hash of the whole program for each edit. |
-| 3 | **The sum is wide enough that no person can make two programs with one name.** The probe measures two forms: a sum of 32 bytes, and the published function LtHash, which is a sum of 1,024 numbers of 16 bits. My proposal is LtHash if it holds the limits of section 5. | Only the sum of 32 bytes. A person can make two sets with one such sum with moderate work. The function of a name can not change later, and the public of a later roadmap needs this protection. |
+| 3 | **The sum is wide enough that no person can make two programs with one name.** The probe measures two forms: a sum of 32 bytes, and the published function LtHash, which is a sum of 1,024 numbers of 16 bits. My proposal is LtHash if it holds the limits of section 5. | Only the sum of 32 bytes. A person can make two sets with one such sum with moderate work. The function of a name can not change later, and a later exchange with the public needs this protection. |
 | 4 | **The parent of a version is not in its name.** The parent is the program that the store counts the changes from, and `collect` gives a version another parent. The name has the origins as a set. | The origins in the order of the row. Then `merge(A1, B1)` and `merge(B1, A1)` with one result have two names. |
 | 5 | **The key of a place is in the name,** because it is in the version of the part `place` of a thing. A copy brings it as it is. | A name from the order of the things only. Then two stores have one name for two sets of keys, and the next move of a thing gives two different versions of its place. |
 | 6 | **The identifier of a store is a number below 10¹² that the store draws from chance** when it is made. | A number that the store of the first copy gives. Two stores that are not connected then give one number to two new stores. Also rejected: a longer number. Two stores with one identifier are no fault: the rule of today then holds for them (section 3.3). |
 | 7 | **A thing has a new part: the store that made it.** The store writes it one time, with the thing. A thing from a file of git that names no store does not have this part. The count stays the part that it is today. | One part with both numbers. The value of a part is one number of SQLite, and the two numbers do not fit together. |
-| 8 | **The text shows the identifier only where it must** (proposal 15 of the roadmap), and then only its first digits, below the line and between two marks: `wrap₄₁₃₍₈₀₂₎`. The reader accepts each count of first digits that fits one thing. | Letters, because a name is not allowed to look like a name with a number ([decision 44](../../documentation/design/architecture-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)), and only the digits have a complete set of signs below the line. |
+| 8 | **The text shows the identifier only where it must** (proposal 26 of the roadmap), and then only its first digits, below the line and between two marks: `wrap₄₁₃₍₈₀₂₎`. The reader accepts each count of first digits that fits one thing. | Letters, because a name is not allowed to look like a name with a number ([decision 44](../../documentation/design/architecture-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)), and only the digits have a complete set of signs below the line. |
 | 9 | **A branch of another store has the name `<store>:<branch>`,** such as `alice:main`. The person gives the name of the store with the first copy. | `alice/main`. The plan of [the macros](the-macros-are-a-program-of-their-own.md) uses `agent-a/macro` for the macro program of a branch, so `alice:agent-a/macro` must be possible. |
 | 10 | **A copy is one request and one answer.** The request names the versions that the branches and the records of the store have. The answer is a stream with the number of its form. | A talk in more rounds, as git has it. It is more exact with three stores, and one round is exact with two. |
 | 11 | **The stream has no version that only one store needs.** It has the version of each branch, and each version from which a merge can start. The changes of the versions between them are joined, as `collect` joins them ([store.md](../../documentation/package/server/store.md#what-collect-deletes)). | Each edit as a version of its own. One copy then brings thousands of versions that no merge needs, and all of them must stay (proposal 12). |
-| 12 | **A version that two stores have stays in both,** as the program of a commit of git stays today. Each store records which versions another store has, and `collect` keeps them. | Only the rule of section 5.2 of the roadmap: `collect` keeps the version of each record. Section 3.4 shows a merge that then starts from a wrong version, and gives a conflict that no person made. |
-| 13 | **A store gives all its branches** in this plan. The branches that a person shares are a part of stage 2. | A list of shared branches now. One person with two computers shares all of them. |
+| 12 | **A version that two stores have stays in both,** as the program of a commit of git stays today. Each store records which versions another store has, and `collect` keeps them. | Only a rule that `collect` keeps the version of each record. Section 3.4 shows a merge that then starts from a wrong version, and gives a conflict that no person made. |
+| 13 | **A store gives all its branches** in this plan. The branches that a person shares are a part of stage 8. | A list of shared branches now. One person with two computers shares all of them. |
 | 14 | **A store that finds its own identifier in the answer of another store draws a new one.** The things that it made keep their numbers. | A refusal with a command for the person. The new identifier changes no version, so it needs no decision of a person. |
 | 15 | **The variable `GIULIA_REMOTE_SHELL` names the program that stands for `ssh`.** The tests use it to reach a store in another container. | Tests with a real `ssh` server in each container. |
 
@@ -237,7 +237,7 @@ design stops the plan and asks the owner.
 - [ ] **Step 6: the proof and the measures.** The random comparison `copies` in the list of the random comparisons
   ([testing-guide.md](../../documentation/guide/testing-guide.md#the-random-comparisons)), the measures of section 5 with 10,000 functions,
   and the documents: a document of the copy, the store, the command reference, the decisions, and the marks in the README and in the roadmap.
-  *Done when* the sentence of stage 1 of the roadmap holds: two stores in two containers start from one program, make 100 random edits each,
+  *Done when* the sentence of stage 7 of the roadmap holds: two stores in two containers start from one program, make 100 random edits each,
   copy in both directions, and each one merges in its own way. Then each version has the same name and the same data in both stores, no copy
   changed what a store had, no merge gave a thing a new small number, each store runs a version of the other one with the same outcomes of
   the tests, the time of a copy follows what is new, and a merge finds its common versions after a `collect` in both stores.
@@ -263,8 +263,8 @@ functions where the row names none.
 
 ## 6. Not in this plan
 
-- **The branches that a store shares, and the request for a move of a branch.** They are stage 2 of the roadmap.
-- **A part of a program, and the results of another store.** They are stages 3 and 4.
+- **The branches that a store shares, and the request for a move of a branch.** They are stage 8 of the roadmap.
+- **A part of a program, and the results of another store.** They are stages 9 and 10.
 - **A way to forget the versions that another store no longer builds on,** and a store that is gone. The rows of `known` only grow in this plan.
 - **A file as the way of a copy.** The stream has a form with a number, so a file can carry it. No command of this plan reads or writes one.
 - **The name of a version as an argument of a command.** A command names a branch, or a branch of another store.
@@ -283,7 +283,7 @@ functions where the row names none.
 - **Another compiler.** A content that a newer compiler accepts can be an error in an older one. The store that gets the version says so at the
   first use.
 - **`giulia give` gives each branch to each person that can start it.** With `ssh`, this is each person with an account that reaches the
-  folder. Stage 2 limits the branches.
+  folder. Stage 8 limits the branches.
 - **The first copy of a large program is one answer in memory,** because the server reads the whole output of a program that it runs
   ([System.gl](../../server/System.gl)).
 - **Other plans change the same files.** The form of the store has one number, so each plan that changes it takes the next one.

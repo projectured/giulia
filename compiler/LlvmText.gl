@@ -1030,6 +1030,7 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
         add_line!(writer, ["store ptr ", exception, ", ptr ", caught])
         if node.target != 0
             write_store_variable!(writer, node.target, write_converted!(writer, exception, NAME_ANY, writer.checker.variable_types[node.target]))
+            set_request_flag!(writer, node.target)
         end
         push!(writer.catches, caught)
         catch_continues = write_statements!(writer, catch_block)

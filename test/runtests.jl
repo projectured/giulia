@@ -10,7 +10,7 @@
 include("Workers.jl")
 include("TestFiles.jl")
 
-const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(), limit = 60, memory = 3000))
+const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(), limit = 60, memory = 3500))
 const CHOSEN_FILES = isempty(NAMES) ? TEST_FILES : NAMES
 check_names(CHOSEN_FILES)
 const REPORT_FOLDER = mktempdir()

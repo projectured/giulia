@@ -1517,6 +1517,48 @@ function run_made_error(text::String)
     throw(ErrorException(text))
 end
 
+# The `catch` gives the argument the exception.
+function run_catch_argument(text::String)
+    try
+        throw_for_text(text)
+    catch text
+        if text isa ErrorException
+            return text.msg
+        end
+    end
+    if text isa String
+        return text
+    elseif text isa NotFound
+        return text.key
+    end
+    return "other"
+end
+
+# The function assigns `result` and `exception` after the loop, so the blocks of the `try` use the variables of the function.
+function run_catch_scopes(text::String)
+    for index in 1:2
+        try
+            result = throw_for_text(text)
+            only_here = 1
+        catch exception
+            result = "caught"
+            only_here = "a text"
+        end
+    end
+    result = "none"
+    exception = 5
+    try
+        result = join_texts([throw_for_text(text), "no exception"], ": ")
+    catch exception
+    end
+    if exception isa Int
+        return result
+    elseif exception isa ErrorException
+        return join_texts([result, exception.msg], ": ")
+    end
+    return "other"
+end
+
 function catch_deep(depth::Int, text::String)::Int
     if depth == 0
         throw_for_text(text)

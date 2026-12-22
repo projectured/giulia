@@ -20,6 +20,9 @@ const INSTANCE_QUESTION = -2                 # a message of the instance that is
 const INSTANCE_DROP = 0                      # the words at the end of a request with an edit: the edit did not take effect, or it did
 const INSTANCE_KEEP = 1
 const INSTANCE_DROP_REASON = "the edit of the request did not take effect"
+const PRINT_LIMIT = 10000                   # the bytes of a print that an answer shows whole
+const PRINT_START = 5000                    # the most bytes of the start and of the end of a longer print that an answer shows
+const PRINT_END = 4950
 const CODE_FILE_REFUSAL = "collect wrote a new code file after the start of the instance, so the instance can not take new code; start a new instance"
 const CONNECTION_RESET = 104                 # `ECONNRESET`: the instance ended before it read the whole request
 
@@ -42,6 +45,16 @@ end
 mutable struct InstanceReader
     bytes::Vector{UInt8}
     place::Int
+end
+
+# The print of the value of a request as the instance gives it, with the long numbers of things: its start and its end, the bytes of the whole print,
+# and each name of a type that it wrote, with how often it wrote it. The start and the end are the whole print when their sizes make its size.
+struct AnswerPrint
+    start::String
+    whole_size::Int
+    end_text::String
+    names::Vector{String}
+    counts::Vector{Int}
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the commands
@@ -148,7 +161,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
         close_object!(writer)
         return make_answer(false, writer)
     end
-    reader = InstanceReader(ask_instance_with_questions(store, holder, connection, make_evaluation(store, program, state, request, time_limit)), 0)
+    reader = InstanceReader(ask_instance_with_questions(store, holder, connection, make_evaluation(store, bound, state, request, time_limit)), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
     end
@@ -163,6 +176,10 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     first = take_instance_number!(reader)
     take_instance_number!(reader)
     text = take_instance_text!(reader)
+    printed = AnswerPrint(text, ncodeunits(text), "", String[], Int[])
+    if outcome == OUTCOME_PASSED
+        printed = take_answer_print!(reader, text)
+    end
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
     end
@@ -187,7 +204,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
         end
         write_text_field!(writer, "reason", show_names(bound, describe_run_fault(bound, fault)))
     elseif request.value_type != 0
-        write_text_field!(writer, "value", show_names(bound, text))
+        write_text_field!(writer, "value", show_answer_print(bound, printed))
         write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
     end
     write_texts_field!(writer, "changed", changed)
@@ -354,7 +371,7 @@ function search_instance_memory(store::Store, bound::BoundProgram, state::Instan
     if length(request.error_lines) > 0
         error(combine_texts(["the search before the update does not compile: ", request.error_messages[1]]))
     end
-    reader = InstanceReader(ask_instance(connection, make_evaluation(store, program, state, request, INSTANCE_TIME_LIMIT)), 0)
+    reader = InstanceReader(ask_instance(connection, make_evaluation(store, bound, state, request, INSTANCE_TIME_LIMIT)), 0)
     if length(reader.bytes) == 0
         refuse_request(store, combine_texts(["the instance ", name, " ended during the request, and its variables are gone"]))
     end
@@ -641,6 +658,60 @@ function find_listed_program!(store::Store, programs::Vector{BoundProgram}, numb
     return bound
 end
 
+# ---------------------------------------------------------------------------------------------------------------------- the print of a value
+
+function take_answer_print!(reader::InstanceReader, start::String)
+    whole_size = take_instance_number!(reader)
+    end_text = take_instance_text!(reader)
+    names = String[]
+    counts = Int[]
+    for index in 1:take_instance_number!(reader)
+        push!(names, take_instance_text!(reader))
+        push!(counts, take_instance_number!(reader))
+    end
+    return AnswerPrint(start, whole_size, end_text, names, counts)
+end
+
+# The text that the answer shows of a print, with the names that the program has now. A print of at most 10,000 bytes shows whole. A longer one shows its
+# first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes, with whole UTF-8 characters, as the REPL of Julia shows a long text. The size of the
+# whole print with the names comes from how often the print wrote each name, so each name is looked up once.
+function show_answer_print(bound::BoundProgram, printed::AnswerPrint)
+    if ncodeunits(printed.start) + ncodeunits(printed.end_text) == printed.whole_size
+        whole = show_names(bound, combine_texts([printed.start, printed.end_text]))
+        if ncodeunits(whole) <= PRINT_LIMIT
+            return whole
+        end
+        return cut_answer_print(whole, whole, ncodeunits(whole))
+    end
+    whole_size = printed.whole_size
+    for index in 1:length(printed.names)
+        shown_size = ncodeunits(show_names(bound, printed.names[index]))
+        whole_size = whole_size + printed.counts[index] * (shown_size - ncodeunits(printed.names[index]))
+    end
+    return cut_answer_print(show_names(bound, printed.start), show_names(bound, printed.end_text), whole_size)
+end
+
+# The first 5,000 bytes of `start`, ` ⋯ n bytes ⋯ ` and the last 4,950 bytes of `end_text`, for a print of `whole_size` bytes. The start ends before a
+# byte that continues a character, and the end starts at the first byte of a character.
+function cut_answer_print(start::String, end_text::String, whole_size::Int)
+    start_size = PRINT_START
+    while start_size > 0 && is_continuation_byte(get_byte(start, start_size + 1))
+        start_size = start_size - 1
+    end
+    first = ncodeunits(end_text) - PRINT_END + 1
+    while first <= ncodeunits(end_text) && is_continuation_byte(get_byte(end_text, first))
+        first = first + 1
+    end
+    end_size = ncodeunits(end_text) - first + 1
+    return combine_texts([get_text_part(start, 1, start_size), " ⋯ ", make_number_text(whole_size - start_size - end_size), " bytes ⋯ ",
+                          get_text_part(end_text, first, ncodeunits(end_text))])
+end
+
+# Whether a byte of UTF-8 continues a character.
+function is_continuation_byte(byte::Int)
+    return byte >= 128 && byte < 192
+end
+
 # --------------------------------------------------------------------------------------------------------------------------------- the code
 
 # The code of a request with the long number of its thing in the place of each name that means a thing, as the binder does for the text of a definition. The
@@ -691,7 +762,8 @@ end
 # The request `evaluate` for the instance: the table entries of each slot that the code reaches, the names of the types among them, and the code. The code of
 # the request is a block in the code file whose key is the number of its text for LLVM, so the same code with the same types of variables compiles one time.
 # The value has the number of the slot of its type, whose description the print reads.
-function make_evaluation(store::Store, program::Program, state::InstanceState, request::RequestAnswer, time_limit::Int)
+function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState, request::RequestAnswer, time_limit::Int)
+    program = bound.program
     code = read_code(program, request.code)
     used = Int[]
     for index in 2:length(code.slots)

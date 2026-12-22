@@ -539,8 +539,20 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function f()\n x = 1\n x = true\n return x\nend") == Dict("f()" => [(3, "x is Int, the value gives Bool")])
         @test find_check_errors("function f(x::Int)\n x = x < 1\n return x\nend") == Dict("f(Int)" => [(2, "x is Int, the value gives Bool")])
         @test find_check_errors("function f()\n v = [1]\n v = [true]\nend") == Dict("f()" => [(3, "v is Vector{Int}, the value gives Vector{Bool}")])
-        # A variable of a loop is another one than a variable after the loop.
-        @test isempty(find_check_errors("function f()\n for i in 1:2\n x = i\n end\n x = true\n for x in [\"a\"]\n y = x\n end\n return x\nend"))
+        # A variable that the function assigns outside its loops belongs to the function, also where a loop assigns it first, as in Julia.
+        @test find_check_errors("function f()\n for i in 1:2\n x = i\n end\n x = true\n return x\nend") == Dict("f()" => [(5, "x is Int, the value gives Bool")])
+        # A variable that only a loop assigns is a variable of this loop, and the variable of a `for` is a new one.
+        @test isempty(find_check_errors("function f()\n for i in 1:2\n x = i\n end\n for i in 1:2\n x = true\n end\n y = false\n for y in [\"a\"]\n z = y\n end\n return y\nend"))
+        # A loop in a loop uses the variable of the loop around it.
+        @test find_check_errors("function f()\n for a in 1:2\n for b in 1:2\n y = b\n end\n y = true\n end\nend") == Dict("f()" => [(6, "y is Int, the value gives Bool")])
+        # Each block of a `try` is a scope too. A name that only two of them assign is a variable of each one.
+        @test isempty(find_check_errors("function f()\n try\n x = 1\n catch\n x = true\n finally\n x = \"a\"\n end\nend"))
+        @test find_check_errors("function f()\n try\n x = 1\n catch\n end\n x = true\n return x\nend") == Dict("f()" => [(6, "x is Int, the value gives Bool")])
+        @test find_check_errors("function f()\n for i in 1:2\n try\n x = i\n finally\n end\n x = true\n end\nend") == Dict("f()" => [(7, "x is Int, the value gives Bool")])
+        @test find_check_errors("function f()\n try\n for i in 1:2\n x = i\n end\n x = true\n finally\n end\nend") == Dict("f()" => [(6, "x is Int, the value gives Bool")])
+        # The variable of a `catch` belongs to its block, or to the scope around it that assigns its name.
+        @test isempty(find_check_errors("function f()\n try\n x = 1\n catch y\n end\n try\n x = 2\n catch y\n z = y\n end\nend"))
+        @test isempty(find_check_errors("function f()\n try\n x = 1\n catch y\n end\n y = 2\n return y\nend"))
         @test find_check_errors("function f(x::Bool)\n if x\n y = 1\n else\n y = x\n end\n return y\nend") == Dict("f(Bool)" => [(5, "y is Int, x gives Bool")])
     end
 
