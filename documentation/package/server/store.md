@@ -141,6 +141,7 @@ different ways:
 ## Limits of today
 
 - A store has no way from one form to the next one. A new form needs a new folder, and `giulia load` brings the programs from git.
+  [A plan](../../../plan/pending/a-store-takes-a-new-version-of-giulia.md) gives it one.
 - Nobody calls `collect` but an agent. In the server in Julia, the code file does not become smaller.
 - `collect` deletes programs, so a report of a fault can find only an older program where the test passed, or none.
 - The disk space of the store of the server in the language is not measured.

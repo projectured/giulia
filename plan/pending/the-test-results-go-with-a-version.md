@@ -72,12 +72,12 @@ The design starts from the store. The text of a command comes last (section 3.6)
 
 | Thing | New field | Where it is in the store |
 |---|---|---|
-| another store | whether its results count here | a column of `stores` |
-| another store | the number of its newest result that came | a column of `stores` |
-| a branch of another store | the version whose results came | a column of its record |
+| another store | whether its results count here | a row of a new table with the settings of the other stores |
+| another store | the number of its newest result that came | a new computed table, which goes with the results ([the four rules](a-store-takes-a-new-version-of-giulia.md#2-what-is-decided)) |
+| a branch of another store | the version whose results came | the same table |
 | a result | the store that ran the test, or 0 for this store | a column of `results` |
 | a result | a number in the order in which the store got it | a column of `results` |
-| a result of another store that nobody used yet | the test, the names of the slots that ran, the hash of their code, the outcome, and the store | a new table `brought_results` |
+| a result of another store that nobody used yet | the test, the names of the slots that ran, the hash of their code, the outcome, and the store | a new computed table `brought_results` |
 | the text of a code | its hash, from its first need on | a new table |
 
 **New mechanisms** that this plan adds:

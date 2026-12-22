@@ -23,6 +23,7 @@ digraph plan_map_progress {
   T [label="Tools of an agent\n6 of 7 done", group=T];
   L [label="Update of a live program\n1 of 7 done", group=L];
   V [label="Copy of a live program\n2 of 6 done", group=V];
+  I [label="New version of\na store\n0 of 3 done", group=I];
   O [label="Copy between two stores\n1 of 6 done", group=O];
   Q [label="Small merge\n1 of 6 done", group=Q];
   U [label="Common program\nof a team\n0 of 6 done", group=U];
@@ -100,6 +101,7 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  I1 [label="1 · two kinds\nof tables\n(can start now)", group=I];
   Q2 [label="2 · origin of each\ndefinition\n(can start now)", group=Q];
   Z2 [label="2 · a test\nruns again\n(can start now)", group=Z];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
@@ -168,6 +170,8 @@ digraph plan_map_progress {
   V4 [label="4 · tasks and\nthe outside", group=V];
   V5 [label="5 · program\nof a person", group=V];
   V6 [label="6 · proof", group=V];
+  I2 [label="2 · server with\nnewer data", group=I];
+  I3 [label="3 · new server,\nway back", group=I];
   O2 [label="2 · identifier\nof a store", group=O];
   O3 [label="3 · name of\na version", group=O];
   O4 [label="4 · copy", group=O];
@@ -203,7 +207,7 @@ digraph plan_map_progress {
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> J -> E -> W -> P -> M -> X -> K -> H -> N -> T -> L -> V -> O -> Q -> U -> Z -> F -> FF -> R -> G -> Y; }
+    B -> C -> A -> D -> J -> E -> W -> P -> M -> X -> K -> H -> N -> T -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> G -> Y; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -222,6 +226,7 @@ digraph plan_map_progress {
   T -> T1 [style=invis]; T1 -> T2 -> T3 -> T4 -> T5 -> T6 -> T7;
   L -> L1 [style=invis]; L1 -> L2 -> L3 -> L4 -> L5 -> L6 -> L7;
   V -> V1 [style=invis]; V1 -> V2 -> V3 -> V4 -> V5 -> V6;
+  I -> I1 [style=invis]; I1 -> I2 -> I3;
   O -> O1 [style=invis]; O1 -> O2 -> O3 -> O4 -> O5 -> O6;
   Q -> Q1 [style=invis]; Q1 -> Q2 -> Q3 -> Q4 -> Q5 -> Q6;
   U -> U1 [style=invis]; U1 -> U2 -> U3 -> U4 -> U5 -> U6;

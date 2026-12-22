@@ -284,7 +284,8 @@ giulia run main editor 'start_editor()' --close 'close_window!(editor)' --open '
   - *An agent that wants no half change* sends the request with `--copy`, or tries it on [a copy of the program](an-agent-works-on-a-copy-of-a-live-program.md).
 - **`giulia run <branch>` without a name** stays as it is, with `make_state` and `advance`.
 - **`giulia instances`** also shows an instance of a person, with its terminal. `giulia stop` ends it.
-- **When the server stops,** the program runs on. The next server finds it by its socket file.
+- **When the server stops,** the program runs on. The next server finds it by its socket file. The next server can be one of [another version](a-store-takes-a-new-version-of-giulia.md), and
+  step 2 must say what it does with the program.
 
 The duties of an application are those of [section 5.3 of the roadmap](the-roadmap.md#53-what-a-live-application-gives). A loop that waits for
 events reads its data from a variable at each pass, and keeps no old value on its stack between two events.
