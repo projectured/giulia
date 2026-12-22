@@ -173,6 +173,11 @@ read_group(path) = parse(Int, read(path * ".group", String))
         end
     end
 
+    @testset "the parts of the files have each file one time" begin
+        @test select_part(["a", "b", "c", "d", "e"], "2/3") == ["b", "e"] && select_part(TEST_FILES, "1/1") == TEST_FILES
+        @test sort!(reduce(vcat, [select_part(TEST_FILES, "$number/3") for number in 1:3])) == sort(TEST_FILES)
+    end
+
     @testset "the budget of all files, and the limit of one file" begin
         make_result(name, instructions) = JobResult(Job(name, `true`), "", String[], "", 1.0, 0, instructions)
         make_results(shares) = [make_result("File$index", round(Int, share * BUDGET)) for (index, share) in enumerate(shares)]

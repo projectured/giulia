@@ -5,16 +5,16 @@
 #   julia --project test/runtests.jl /tmp/try.jl            a file that is not a part of the tests, with all helpers
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one file can take, and
-# `--memory <number>` how many MB of memory. Each file shows the share of the budget of `TestFiles.jl` that its instructions used, and a file
+# `--memory <number>` how many MB of memory. `--part 2/3` runs the second of three parts of the files, so that three machines can share them. Each file shows the share of the budget of `TestFiles.jl` that its instructions used, and a file
 # can use `FILE_SHARE` of it. A run of all files also shows the share of all of them. The exit code is 1 when a file did not pass, or when all
-# files are over the budget.
+# files are over the budget. A part checks no budget of all files.
 
 include("Workers.jl")
 include("TestFiles.jl")
 
-const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(), limit = 180, memory = 3500))
-const CHOSEN_FILES = isempty(NAMES) ? TEST_FILES : NAMES
-check_names(CHOSEN_FILES)
+const OPTIONS, NAMES = read_options(ARGS, (; processes = find_process_count(), limit = 180, memory = 3500, part = "1/1"))
+check_names(NAMES)
+const CHOSEN_FILES = select_part(isempty(NAMES) ? TEST_FILES : NAMES, OPTIONS.part)
 const REPORT_FOLDER = mktempdir()
 
 get_report_path(name) = joinpath(REPORT_FOLDER, replace(name, '/' => '_'))
@@ -43,14 +43,14 @@ function show_result((; job, fault, places, output, time, instructions))
 end
 
 build_package()
-# A run of all files builds the server once. A run of chosen files leaves the build to the files that need it.
+# A run of all files, or of a part of them, builds the server once. A run of chosen files leaves the build to the files that need it.
 const SERVER = isempty(NAMES) ? build_test_server() : nothing
 const TIME = @elapsed const RESULTS = run_jobs(show_result, [make_test_job(name, get_report_path(name); server = SERVER) for name in CHOSEN_FILES]; process_count = OPTIONS.processes, time_limit = OPTIONS.limit,
                                                memory_limit = OPTIONS.memory * 2^20, instruction_limit = round(Int, FILE_SHARE * BUDGET))
 const FAULT_COUNT = count(result -> !isempty(result.fault), RESULTS)
 const CHECK_COUNT = sum(result -> something(first(read_report(result.job.name)), 0), RESULTS)
 # Only a run of all files checks the budget.
-const BUDGET_STATE = isempty(NAMES) ? describe_budget(RESULTS) : (; share = nothing, lines = String[], is_over = false)
+const BUDGET_STATE = CHOSEN_FILES == TEST_FILES ? describe_budget(RESULTS) : (; share = nothing, lines = String[], is_over = false)
 println(FAULT_COUNT == 0 ? "$(length(RESULTS)) files passed" : "$FAULT_COUNT of $(length(RESULTS)) files did not pass", ", ", format_number(CHECK_COUNT), " checks, ",
         round(TIME; digits = 1), " s", BUDGET_STATE.share === nothing ? "" : ", $(BUDGET_STATE.share) of the budget")
 foreach(println, BUDGET_STATE.lines)
