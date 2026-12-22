@@ -390,7 +390,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 4: type parameters.** The last rows of section 4, the general code, and the exact codes that the text names.
   *Done when* each test gives the same result with exact codes and with only general codes, and the report has the new rows
   of section 10.
-- [ ] **Step 5: the exact codes of the tests, and the command `codes`.**
+  [Section 19](#19-the-design-of-step-4) has the design of this step and its six parts.
+- [ ] **Step 5: the exact codes of the tests, and the command `codes`.** It comes after the JSON editor, because it gives only speed (the owner, 2026-12-22).
   *Done when* a second run of each test uses no general code, the set of the exact codes does not depend on the order of the
   tests, and `codes` finds three slow methods that the test put into a program of 1,000 functions.
 - [ ] **Step 6: the proof and the measures.** Section 13, with a report in this plan.
@@ -426,7 +427,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A garbage collector, dictionaries and `try`.** [Plan C](the-program-gets-its-memory-back.md). Until then a box stays in the region of its run.
 - **Tuples, keyword arguments and a variable number of arguments.** Plan A. 1,483 methods of the editor have a variable number of
   arguments.
-- **A type parameter that is no type,** such as the names of a `NamedTuple`. It comes with plan A.
+- **The names of a `NamedTuple` as a type parameter.** They come with the tuples of plan A. A symbol or a number as a type parameter, such as `Val{:dark}`, is in step 4
+  ([section 19](#types-and-symbols-that-select-a-method)).
 - **A struct that is called as a function.** 12 methods of the editor do this, and their source can get another form.
 - **`which` and `methods`.** They read the program. The port gives the places with `which` another form. In place of `methods`,
   [an operation is a call of a function](an-operation-is-a-call-of-a-function.md#9-questions-about-types) has a function that gives the types for which a function has a method.
@@ -504,11 +506,11 @@ plans ran.
 1. **Processors.** A job for the JSON editor goes first. Each other session runs one job at a time during the day. Its large proofs run in the evening or on GitHub, and not from 02:00 to
    08:00, when the quiet measures run.
 2. **Lands.** When two branches change the same code, the one for the JSON editor lands first, and the other one merges it.
-3. **Proofs.** The last parts of the closures and of the exceptions, which are proofs and reports, come after the JSON editor: part 5 of
-   [step 3 of this plan](#the-parts), and parts 5 and 6 of [step 3 of plan C](the-program-gets-its-memory-back.md#17-the-design-of-step-3).
+3. **Proofs.** The last parts of the closures, of the type parameters and of the exceptions, which are proofs and reports, come after the JSON editor: part 5 of
+   [step 3 of this plan](#the-parts), part 6 of [step 4](#the-parts-of-step-4), and parts 5 and 6 of [step 3 of plan C](the-program-gets-its-memory-back.md#17-the-design-of-step-3).
 
 **The steps for the JSON editor** are those that lead to "Port 4" in
-[the picture of the language plans](../../documentation/requirement/plan-map.md#the-language-up-to-the-json-editor): steps 2 to 5 of this plan, steps 3 and 4 of plan C, steps 2 to 5 of
+[the picture of the language plans](../../documentation/requirement/plan-map.md#the-language-up-to-the-json-editor): steps 2 to 4 of this plan, steps 3 and 4 of plan C, steps 2 to 5 of
 [plan A](the-language-gets-the-values-of-julia.md), steps 2 to 4 of [plan D](a-field-is-found-by-its-name.md), steps 2 to 6 of
 [the operations](an-operation-is-a-call-of-a-function.md), steps 3 and 4 of [the window](a-program-opens-a-window.md), and part 2 of the converter in the repository of projectured.
 
@@ -1673,3 +1675,196 @@ These points are proposals of the assistant:
 - **A function of the language as a value,** such as `length`. The message says to write `text::String -> length(text)`.
 - **A type as a function,** as in `map(Label, texts)`. It comes with the types as values in step 4. Until then, a program writes `text -> Label(text)`.
 - **The names that Julia gives to closures.** They hold a counter, so the print and `objectid` of a closure differ from Julia.
+
+## 19. The design of step 4
+
+Written on 2026-12-22, before the code. It follows section 7 and decisions [41](../../documentation/design/architecture-decisions.md#41-one-machine-code-for-each-method-and-more-only-where-the-program-asks)
+and [42](../../documentation/design/architecture-decisions.md#42-a-type-that-the-compiler-did-not-know-runs-general-code). **The owner decided two points on 2026-12-22:**
+
+| | Decision | The words of the owner |
+|---|---|---|
+| 1 | A problem that a method with a type parameter has only for some types gives a warning at the call, and not an error. | "yes, a warning at the call, not an error" |
+| 2 | Step 5, the exact codes of the tests and the command `codes`, comes after the JSON editor. | "yes, step 5 comes after the JSON editor" |
+
+All other points are proposals of the assistant, which the owner approved with the design on the same day.
+
+**One rule follows from both: an exact code changes only the speed.** It never changes a result, and never which program is accepted.
+
+### What the editor uses in its text
+
+A count in the text of the 934 source files, on 2026-12-22, without comments and docstrings. It searches for patterns in the text, so the numbers are not exact. For example, `.parameters` can
+also be a field of another struct. The code that the macros make is not in it, so the 721 structs of section 4 are not here.
+
+| Form | Count |
+|---|---|
+| a type as an argument: `::Type{Label}` / `::Type{<:Item}` / `::Type{T}` | 209 / 152 / 36 |
+| a symbol or a number as a parameter: `::Val{:dark}` / `::Val{K}` / `Val(name)` | 293 / 11 / 65 |
+| `Vector{…}` / `Dict{…}` | 1,073 / 636 |
+| a method with `where` / with two or more names / with a limit such as `T<:Item` | 101 / 14 / 10 |
+| a struct with parameters | 34 |
+| `Box{<:Item}`, for other types than `Type` | 54 |
+| a variable that holds a type and gets a parameter, as `K{Int}` | 6 |
+| a type that is taken apart: `typename` / `unwrap_unionall` / `.parameters` | 20 / 27 / 77 |
+
+**The main result: the most frequent form is a type or a symbol that selects a method,** and not `where {T}`. No step had `Val{:dark}`: section 14 sent it to plan A, and plan A does not
+name it. So it is a part of this step.
+
+### The types
+
+```julia
+struct Box{T}
+    value::T
+end
+```
+
+| Type | What it accepts | Kind (section 17) |
+|---|---|---|
+| `Box{Int}` | the boxes that hold an `Int`. It has a layout and a number of its own. | exact |
+| `Box{Any}` | the boxes whose field can hold each value | exact |
+| `Box`, `Box{<:Item}`, `Vector`, `Vector{<:Item}` | each box; each box whose `T` is below `Item` | open, so one pointer |
+| `AbstractCell{Int}` | each type below it, such as `ReactiveCell{Int}` | open |
+
+- **The rules are those of Julia.** `Box{Int}` is not below `Box{Any}`. In `f(a::T, b::T) where {T}`, both values must have one exact type, so `f(1, "a")` finds no method. `Box(3)` makes a
+  `Box{Int}`, and `Box{Float64}(3)` converts the number.
+- **A name for a type,** `const Cell = ReactiveCell{Any}`, is a thing of the store, and its content is a type. `Cell(5)` is `ReactiveCell{Any}(5)`.
+- **A type parameter that a call can leave without a value,** as `T` in `f(x::Union{Nothing,T}) where {T}` for `f(nothing)`, is an error of the method when its body uses `T`. Julia throws an
+  `UndefVarError` in the run.
+
+### In the store
+
+- **A type parameter is a part of the content of its definition,** as an argument is, and not a thing. A method, a struct and an abstract type can have them.
+- **A field names a parameter of its struct by its place.** So another name for `T` changes only the text of the struct.
+- **Two texts define one method when they accept the same calls.** `f(a::Item)` and `f(a::A) where {A<:Item}` have one slot: a parameter that stands alone at one argument becomes its limit
+  there, a parameter that stands once in braces becomes `<:` and its limit, and the others get numbers in the order of their first use. So a new type parameter is an edit of the same
+  method, and a merge sees it so.
+
+### The two checks of a method
+
+1. **The check of the method itself** takes `T` as a type that is not known, below its limit. Its errors are errors of the method, as today. An operation that some `T` can have is no error.
+2. **The check for a list of types** gives the result type and the called slots. A caller that knows its types asks for it. So the type of `get_largest([3, 5, 4])` is `Int`.
+
+**The warning.** The second check can find a call that no method fits:
+
+```julia
+function get_largest(items::Vector{T}) where {T}
+    largest = items[1]
+    for place in 2:length(items)
+        if largest < items[place]
+            largest = items[place]
+        end
+    end
+    return largest
+end
+function find_label()
+    return get_largest([Label(5)])
+end
+```
+
+```
+"warnings": [{"slot": "find_label()", "line": 2, "message": "get_largest(Vector{T}) with T = Label, line 4: no method fits the call isless(Label, Label), so the run stops there"}]
+```
+
+- **The code for `Label` stops at this place** with the `MethodError` of Julia. For one label the loop does not run, so the call gives the label, as in Julia.
+- **It stands at the call where the types are known.** When the caller has a type parameter too, the warning goes to the caller of the caller, and it names each step of the way.
+- **It is an answer of its own,** beside the check. So a new body of `get_largest` that brings a warning compiles no caller.
+- **All that depends on the type gives a warning,** also a field that the struct does not have, and two methods without a winner. A branch whose test can never hold, such as
+  `if T === Int` for `Label`, is not checked.
+- **What stays an error:** a line that works for no `T`, and each line outside of a method with a type parameter.
+
+**Rejected, by the owner:** an error at the call. The compiler then refuses `find_label()`, which is right in Julia, and the same call runs when the type is known only in the run.
+**Rejected:** no message before the run. The compiler has this knowledge in any case.
+
+### The exact codes
+
+- **A code has a slot of its own:** the method and the list of its types. The definition is the content for each of them.
+- **The text names the lists.** A call with known types names one, and the check for this list names the lists behind it. The codes that a test reaches are compiled before it runs, as today.
+- **A list with a type that is nested too deep gets no exact code,** because a method can call itself with `Box(x)`, then with `Box(Box(x))`, without an end. The general code does the work
+  there. The limit is 5 types inside each other, and part 6 checks this number. It depends only on the type. So an edit at another place never changes it.
+- **A call that selects its method in the run** takes the exact code when the test reaches this code by its text, and else the general code. So the codes of a test never depend on what
+  ran before it.
+
+**Rejected:** a limit for a circle of calls, as Julia has one. The compiler must then know the calls of all methods in the circle, and an edit in one of them changes the codes of the others.
+
+### The general code
+
+- **It gets one more argument,** the list of the types. The row in the table of selections holds it. A value of type `T` is one pointer, as each value of an open type.
+- **A field of a `Box{T}`** has its place in the description of the type. A field that stands before the first field with a `T` has a fixed place.
+- **An array of `T`** has the size of its elements in its description. A read puts a small element into a box, and a write copies it from the box. The index of an array of unknown
+  elements, which step 5 of [the operations](an-operation-is-a-call-of-a-function.md) needs, is this code.
+- **A closure in such a method** holds the list too, as one more field.
+- **`[x]` with a value of an open type** makes an array of the type of the value, as in Julia. Section 17 refuses it until this step. `[x, y]` stays refused.
+- **An operation with a value of type `T`,** as `largest < items[place]`, selects its method in the run. This is step 5 of the operations. Before that step is on `main`, the general code stops there with the
+  message that Giulia does not have this yet, and no `catch` takes this stop. So the two steps do not wait for each other. The same holds for a field of a value of type `T`, as `item.size`, until step 2
+  of [plan D](a-field-is-found-by-its-name.md) is on `main`.
+
+**The types that only the run makes.** `Box(x)` with `x::Any` can need a type that no code has. The run process then makes its description from the description of the struct and the list of
+the types, and keeps it in a table of the process. Its number is above those of the program table, as section 5 says. The record of a test holds the text of such a type, and not its number.
+The rule for the layout is then in the compiler and in C, so a test compares the two for random types.
+
+**The selection** compares the form of a type with the type of a value: does `Vector{Label}` fit `Vector{T}` with `T<:Item`? The block of the methods holds these forms as data. The
+run process walks through the form and the description, and it finds the value of each type parameter at the same time.
+
+### Types and symbols that select a method
+
+```julia
+get_extension(::Type{Text}) = ".txt"
+get_extension(::Type{Image}) = ".png"
+get_color(::Val{:dark}) = 0
+```
+
+- **A type as an argument** has the type `Type{Text}` in the selection. So the key of the row is the type itself, and not `DataType`.
+- **`Val{:dark}`** is a struct without fields. Its parameter is a symbol, a whole number or a `Bool`. The names of a `NamedTuple` come with the tuples of plan A.
+- **`T` as a value** is the description of the type, from the exact code or from the list. `K{Int}`, where `K` is a variable, gives the type `Box{Int}` when `K` is `Box`.
+- **A type as a function,** as in `map(Label, texts)`, calls the constructor. Section 18 left this to this step.
+- **`get_type_family(Box{Int})` gives `Box`.** It takes the place of `Base.typename(T).wrapper`, and stock Julia gets a function with this name for the comparisons. The type of `Box` as a value
+  is `UnionAll`, as in Julia.
+- **`typename`, `unwrap_unionall` and `.parameters` stay out.** This answers proposal P8 of [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided). The converter lists each
+  place that has one, and the port gives it another form.
+
+### The cost of an edit with type parameters
+
+These rows go into the table of section 10. A method has 20 lists of types in the text, and 100 functions call it.
+
+| Edit | Looked at / compiled / tests that run |
+|---|---|
+| the method gets a new body, and no result type changes | 21 / 21 / those that ran the method |
+| a caller uses one more list | 2 / 2 / those that ran the caller |
+| the new body brings a warning at 5 callers | the same as the first row, and the answers of the 5 warnings |
+| `f(a::Item)` becomes `f(a::A) where {A<:Item}` | the text of the callers stays, but those with exact types compile too, because they now call an exact code |
+| `Box` gets one more field | the functions that use this field or make a `Box`, for each list |
+
+One function needs about 1 ms in LLVM, and the codes compile at the same time in all processors.
+
+### The parts of step 4
+
+The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
+
+- [ ] **Part 1: the text.** `{T}` behind the name of a struct and of an abstract type, `where`, `<:` in braces, `Type{T}`, `Val{:dark}`, `Box{Int}(3)`, `new{T}(…)`, and a name for a type. The parser, the reader, the printer, the
+  uses, the merge, and the one slot for two texts. The checker refuses each new form with a message. *Done when* each form comes back from the printer with the same tree, and the
+  comparison of the readers has them. *Needs* `open-types-proof` on `main`.
+- [ ] **Part 2: the exact types and the exact codes.** The rules of the subtypes, the layouts, the selection, the two checks, the warning, and the limit for a deep type. *Done when* each rule of
+  "The types" and "The exact codes" has a test that compares with stock Julia, and a warning compiles no caller. *Needs* part 2 of the closures on `main`, because both change the checker and the selection.
+- [ ] **Part 3: the general code,** with the types that only the run makes. *Done when* each test of part 2 gives the same result with only general codes, or stops with the message of an operation that
+  Giulia does not have yet, and the layouts of 10,000 random types are equal in the compiler and in the run process.
+- [ ] **Part 4: types and symbols that select a method.** *Done when* each rule of that section has a test that compares with stock Julia.
+- [ ] **Part 5: the servers.** The record of a test, a request, an instance with its update, the report of a fault, and an executable. *Done when* both servers give the same answers, and an update that changes the
+  layout of a `Box{Old}` that a variable can hold is refused.
+- [ ] **Part 6: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Type parameters in the random programs, each test with exact codes and with only general
+  codes, the rows above from the real server, the limit of 5, and the mark in a loop of section 15.
+
+**What the other plans can start, and when:**
+
+| Part on `main` | What can start |
+|---|---|
+| 2 | the tuples, part 6 of step 2 of [plan A](the-language-gets-the-values-of-julia.md); `Ref`, step 4 of [the window](a-program-opens-a-window.md) |
+| 3 | the dictionaries, step 4 of [plan C](the-program-gets-its-memory-back.md); the index of an array of unknown elements in step 5 of the operations |
+| 4 | `Type{T}` and `Val{key}` in step 6 of the operations |
+| 5 | the cells, step 3 of the port, when the other steps that they need are ready too |
+
+**The order with the closures.** Part 1 touches the text only, so it can go on beside part 2 of the closures.
+
+### Not in step 4
+
+- **`where` in the type of a value,** as in `Vector{Point{T}} where {T}`. `Vector{<:Point}` accepts other arrays, so the reader does not write the one for the other. The message says so.
+- **A type with a variable number of parameters,** such as `Tuple`. It comes with the tuples of plan A.
+- **The exact codes that only a test names,** and the command `codes`: step 5.

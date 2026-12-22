@@ -63,9 +63,10 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0
       - name: The build
         run: julia --project -e 'include("test/Workers.jl"); build_package()'
+      # One runner can be two times slower than another one, so a file has more time than on the machine of an agent.
       - name: All test files
         shell: bash
-        run: julia --project test/runtests.jl 2>&1 | tee tests.txt
+        run: julia --project test/runtests.jl --limit 360 2>&1 | tee tests.txt
       - name: The summary
         if: ${{ !cancelled() }}
         shell: bash

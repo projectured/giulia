@@ -24,6 +24,7 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia bind <branch> --from <program> <thing> <thing>` | lets each use of the first thing mean the second one |
 | `giulia delete-branch <branch>` | removes a branch, when no program runs with it and it is not the only branch, and stops its instances |
 | `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
+| `giulia test <branch> --again [<test>...] [--safety <level>]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
 | `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, and whether it has no effect outside of the program, each with its cause |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
@@ -66,6 +67,22 @@ $ ./share x
 share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
 share: made from program 2 of main
 ```
+
+## A test runs again
+
+`giulia test` runs only the tests without a kept result. An agent that does not believe a result asks for a new run:
+
+```
+$ giulia test main --again test_round_price
+{"passed": 0, "changed": [{"test": "test_round_price()", "before": "passed", "now": "failed"}], "problems": [...], "blocked": [], "compiled": [], "ran": ["test_round_price()"]}
+```
+
+- **`changed`** names each test whose new outcome is not the kept one. The code that ran is the same, so this is a fault: a C function has a wrong pure declaration,
+  the test gives two outcomes, or the store has a wrong row. The field is always there with `--again`, and it is empty in a good answer.
+- **The new result takes the place of the old one.** When the store does not keep the new outcome, such as `stopped`, the old result goes away too.
+- **The answer has only the tests that ran again:** all tests of the branch, or the named ones. A name is that of `giulia explain`.
+- **The exit code is 0** when each of these tests passed and `changed` is empty.
+- **It compiles only the code that is missing.**
 
 ## An edit names the program that it was made from
 
@@ -112,7 +129,8 @@ giulia compare main agent-a
 ```
 
 - **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
-  call with an error counts for each method, because the checker does not know which one it means. A method of a struct, such as `Row(String)`, counts only the calls that
+  call with an error counts for each method, because the checker does not know which one it means. A call in code that never runs calls no method, so the name of the function finds
+  it. When the function has only one method, both names mean the same. A method of a struct, such as `Row(String)`, counts only the calls that
   select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
@@ -213,6 +231,8 @@ of an agent.
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
   branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A decision about a conflict puts no constant in the place of a struct with the same name, because a name keeps its kind in an edit. An agent
+  deletes the struct in the target first, and merges again.
 - A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it.
   [Decision 9](../design/architecture-decisions.md#9-a-library-is-a-definition) plans the declaration as data of the program, which holds by
   the number of the library.

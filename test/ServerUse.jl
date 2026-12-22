@@ -107,3 +107,11 @@ is_state(line) = startswith(line, "{\"step\"") && !contains(line, "fault")
 
 "Wait until a condition holds, and return whether it holds in time."
 wait_until(condition) = timedwait(condition, 10.0; pollint = 0.005) == :ok
+
+"The text of a field in the first difference, as it stands in the answer, or `nothing`."
+function read_difference(answer, name)
+    found = match(Regex("\"first_difference\": \\{(?:(?!\"callers\").)*\"$name\": \"((?:[^\"\\\\]|\\\\.)*)\""), answer)
+    return found === nothing ? nothing : found[1]
+end
+
+read_difference(answer) = Tuple(read_difference(answer, name) for name in ("call", "place", "before", "now"))

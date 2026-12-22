@@ -12,6 +12,7 @@ digraph plan_map_after_json {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
+  B5 [label="B5 · exact codes\nof the tests"];
   B6 [label="B6 · proof"];
   C6 [label="C6 · proof"];
   A6 [label="A6 · proof"];
@@ -31,7 +32,8 @@ digraph plan_map_after_json {
   P4 [label="Port 4 · the JSON editor"];
 
   // a step -> a step that needs it
-  P4 -> B6 [style=dashed];
+  P4 -> B5 [style=dashed];
+  B5 -> B6;
   P4 -> C6 [style=dashed];
   P4 -> A6 [style=dashed];
   P4 -> D6 [style=dashed];

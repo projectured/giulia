@@ -12,10 +12,10 @@ digraph plan_map_quality {
   Y1 [label="Short tests\nstep 1", group=Y];
   Y3 [label="Short tests 3 · the probe\non GitHub", group=Y];
   Y4 [label="Short tests 4 · the run\nafter each push", group=Y];
+  Y5 [label="Short tests 5 · two counts\nof the comparisons", group=Y];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
-  Y5 [label="Short tests 5 · two counts\nof the comparisons\n(done on a branch)", group=Y];
   F4 [label="Facts 4 · it ends\n(done on a branch)", group=F];
 
   // in work on a branch

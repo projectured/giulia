@@ -341,7 +341,8 @@ end
 function describe_call_keyword_name(keyword)
     keyword isa Symbol && return describe_variable(keyword)
     check(Meta.isexpr(keyword, :kw, 2) && keyword.args[1] isa Symbol)
-    return describe_variable(keyword.args[1])
+    # The name before a `=` is no variable, so it can be `Vector`.
+    return describe_name(keyword.args[1])
 end
 
 "`hasmethod(f, Tuple{T...})` with the name of a function, and with written types or `typeof(x)` of a variable."
