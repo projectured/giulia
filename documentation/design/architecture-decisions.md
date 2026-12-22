@@ -292,15 +292,21 @@ for an `Item`". What is behind the slot is one method, or the code that selects 
 
 ## 20. A closure is named by its place
 
-**Planned** for the language of the editor, in [its plan](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md).
-**A proposal.** The type of a closure is its function and its number there,
-with the types that it captures. Its value holds the slot of its code.
+**Built** in part 2 of step 3 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **A proposal** of the assistant.
+The type of a closure is the slot of its method and its number in the text there: `Closure{1, make_adder(Int)}`. An answer shows it as
+`closure 1 of make_adder(Int)`. A value of this type holds the variables that the closure uses, in the order of their first use, and nothing else.
 
-- **Why:** a new body of a closure changes one function. The code of a function that takes closures is the same
-  for all closures that give one type.
+- **The check of the method checks each closure in place,** with the types that the variables have there. `ASK_CLOSURE` gives the slot of the code of one closure
+  and its variables, so the code of a closure reads only its own part of the tree and this answer.
+- **Why:** a new body of a closure compiles one function, the code of this closure. The code of a function that takes closures is the same
+  for all closures.
 - **Rejected:** a type that holds the text of the closure. The function that takes it was then compiled again
-  after each edit.
-- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl).
+  after each edit. **Rejected:** the check of a closure as a question of its own, which asks for the types of the variables. The method asks for the result
+  type of the closure, so the two wait for each other.
+- **Cost:** the number of a closure moves when a new closure comes before it. So an update of an instance is refused when a variable can hold a closure, until part 4
+  of the step compares the closures of the two programs.
+- **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl), and [ClosureTest.jl](../../test/ClosureTest.jl), which compares programs with closures with stock Julia.
 
 ## 21. The use of a field reads only this field
 
@@ -2843,6 +2849,34 @@ gives to others goes through the system, so an end before each system call shows
 - **Cost:** one more call of the system for each request that is no read, and one byte for a fault.
 - **Shown by:** the kind `kills` of [run-comparisons.jl](../../test/run-comparisons.jl), and two cases of it in [HolderTest.jl](../../test/HolderTest.jl): a process of a
   holder gets `SIGKILL` before each of its system calls in nine cases. The same test file has a server that closes a connection early.
+
+## 142. The call of a value finds its code in the description of the type of the value
+
+**Built** in part 2 of step 3 of the plan
+[a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md). **A proposal** of the assistant. That a
+used result needs a `return` is the decision of **the owner** of [decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none), and **the owner** added
+`value::Type` to the step on 2026-12-22.
+
+```julia
+struct Cell
+    compute::Function
+end
+function read(cell::Cell, item::Int)
+    return cell.compute(item)::Int
+end
+```
+
+- **Each value of an open type has the number of its type before it.** The description of the type has a list of calls: for each number of arguments, the slot of
+  an entry `called …`, which gets each argument as a pointer. The code of `read` is the same for each function in the field.
+- **A direct call when the compiler knows the function:** `add = x -> x + 1` and then `add(2)` calls the code of the closure, and a small closure is copied into its caller.
+- **The result has the type `Any`,** and `value::Type` makes it exact again. A value of another type throws the `TypeError` of Julia.
+- **A function without a value** gives its caller the address 0. The caller stops the run only when it uses the result. No `catch` takes this stop, because no program of Julia has it.
+- **Why:** a new closure adds one description and changes no list, so an edit of one function compiles nothing in the functions that call values.
+- **Rejected:** the table of the selections, with one row for each type of a closure. [closure-costs.c](../../probe/closure-costs.c) shows the same time for a call, 2.5 ns against
+  2.6 ns for one closure and 15.3 ns against 15.4 ns for 400 closures, and each new closure then changes the list of the methods.
+  **Rejected:** a slot of the caller for each type of a closure that it gets, as Julia makes them. One function then has more than one code.
+- **Cost:** a call of one of 2 closures in an array needs 8.4 ns, and 6.4 ns in Julia. A function as a value reaches all its methods, so all of them compile before a test that uses it runs.
+- **Shown by:** [ClosureTest.jl](../../test/ClosureTest.jl), and the three tests about closures of [CheckerTest.jl](../../test/CheckerTest.jl).
 
 ## Open decisions
 

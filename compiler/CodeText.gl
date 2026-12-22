@@ -25,7 +25,7 @@ function compute_copy(program::Program, slot::Int)
     if setting != ""
         limit = read_integer(setting, 1, ncodeunits(setting))
     end
-    if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) > limit + 1
+    if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) - count_made_nodes(program, tree) > limit + 1
         return ""
     end
     text = ask(program, ASK_FUNCTION, slot)
@@ -130,7 +130,8 @@ end
 # The code of a function for a traced run. It calls each function through the table.
 function compute_traced_code(program::Program, slot::Int)
     names = program.names
-    if has_slot_start(names, slot, SELECT_SLOT_START) || has_slot_start(names, slot, OPEN_SLOT_START) || has_slot_start(names, slot, BOXED_SLOT_START)
+    if has_slot_start(names, slot, SELECT_SLOT_START) || has_slot_start(names, slot, OPEN_SLOT_START) || has_slot_start(names, slot, BOXED_SLOT_START) ||
+       has_slot_start(names, slot, CALLED_SLOT_START)
         return compute_traced_selection_code(program, slot)
     elseif has_made_code(names, slot)
         return ask(program, ASK_CODE, slot)

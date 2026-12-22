@@ -105,6 +105,7 @@ const COMPILER_PARTS = [
     "the merge and the load" => (["Merge", "Load"], ["LoadTest", "MergeTest"]),
     "the queries and the requests" => (["Query", "Request"], ["RequestTest", "QueryTest", "InstanceTest"]),
     "the checker" => (["Type", "Subtype", "Selection", "Keyword", "Condition", "Checker", "CFunction"], ["CheckerTest", "MutationTest", "CheckedProgramTest", "LanguageTest"]),
+    "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
     "the questions and the facts" => (["Question", "Summary", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "QuestionTest", "MergeTest"]),
     "the machine code" => (["Layout", "SelectionCode", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "TestRunTest", "LanguageTest"])]
 

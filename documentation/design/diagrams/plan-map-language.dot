@@ -23,7 +23,7 @@ digraph plan_map_language {
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   C4W [label="C4 · weak references\n(in work)"];
   J2 [label="Operations 2 · brackets and\noperations of a struct\n(in work)", group=J];
-  B3 [label="B3 · closures\npart 1 of 5 is done,\npart 2 is done on a branch", group=B];
+  B3 [label="B3 · closures\nparts 1 and 2 of 5 are\ndone, part 3 is in work", group=B];
   C3 [label="C3 · exceptions\nparts 1 to 3 of 6 are\ndone, part 4 is in work", group=C];
 
   P1 [label="Port 1 · the converter\npart 1 of 3 is done,\npart 2 is in work", group=P];
@@ -38,13 +38,13 @@ digraph plan_map_language {
   D2 [label="D2 · open uses\n(can start now)", group=D];
   J4 [label="Operations 4 · two\nkinds of numbers\n(can start now)"];
   A4F [label="A4 · small forms,\ntypes above others\n(can start now)"];
+  C4S [label="C4 · scoped values\n(can start now)", group=C];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  C4S [label="C4 · scoped values", group=C];
   C4D [label="C4 · dictionaries,\niterate", group=C];
   C5 [label="C5 · check before\nan update", group=C];
   A2N [label="A2 · tuples of each\nlength, named tuples", group=A];

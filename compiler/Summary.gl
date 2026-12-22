@@ -472,8 +472,55 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return 0
     elseif kind == NODE_CALL
         return add_call_steps!(facts, checker, node)
+    elseif kind == NODE_CLOSURE
+        return add_closure_steps!(facts, checker, node)
+    elseif kind == NODE_VALUE_CALL
+        return add_value_call_steps!(facts, checker, node)
+    elseif kind == NODE_TYPED_VALUE
+        value = add_value_steps!(facts, checker, node.children[1])
+        if !can_hold_object(program, node.type)
+            return 0
+        end
+        return value
     end
     return 0
+end
+
+# A closure is a new value that holds the values of the variables that it uses. Its code does nothing here.
+function add_closure_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    if !can_hold_object(checker.program, node.type)
+        return 0
+    end
+    value = make_value!(facts)
+    add_step!(facts, STEP_NEW, value, 0, node)
+    for used in node.children[4].children
+        add_held_value!(facts, checker, used, node)
+    end
+    return value
+end
+
+# The slot of the call of a value whose code the run finds, in the steps of a method. No text can have this name, so nothing is known about it.
+const OPEN_CALL_SLOT = "the call of a value"
+
+# The call of a closure gets the closure as its first value.
+function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    if node.name != 0
+        return add_value_steps!(facts, checker, node.children[2])
+    end
+    arguments = Int[]
+    for child in node.children
+        push!(arguments, add_value_steps!(facts, checker, child))
+    end
+    slot = get_number!(checker.program.names, OPEN_CALL_SLOT)
+    if node.target != 0
+        slot = checker.called_slots[node.target]
+    end
+    value = 0
+    if can_hold_object(checker.program, node.type)
+        value = make_value!(facts)
+    end
+    add_call_step!(facts, value, slot, arguments, node.number)
+    return value
 end
 
 # A new value holds the objects of a value.
@@ -1260,6 +1307,9 @@ function check_called_summary!(checker::FunctionChecker, statement::Node, user::
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the call ",
                 get_text(program.names, get_inner_slot(program.names, facts.slots[step])),
                 " selects its method when the program runs; test each value of an open type with `isa` first"]))
+        elseif checker.obstacle == 0 && method == OPEN_CALL_SLOT
+            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say what ", method,
+                " changes; write the condition without the call"]))
         elseif checker.obstacle == 0
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say what ", method,
                 " changes; the method can declare `", READS_ONLY_WORD, "`"]))

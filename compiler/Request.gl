@@ -76,7 +76,7 @@ function compute_request(program::Program, name::Int)
             end
             writer = ModuleWriter(program, [request.tree.name], [""], Int[], UInt8[], UInt8[])
             function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[],
-                                             Int[], String[])
+                                             Int[], String[], String[], Int[])
             add_function!(writer, function_answer, 1, "define ", " #0 ")
             answer.code = write_code(program, writer.slots, finish_module!(writer))
             if program.needed != 0
@@ -214,9 +214,10 @@ function find_request_arguments(block::Node, variables::Vector{Int})
     return arguments
 end
 
-# Mark each variable of the instance that a part of the code uses before the request assigns it. A type and the name of a library are no use.
+# Mark each variable of the instance that a part of the code uses before the request assigns it. A type and the name of a library are no use. A call
+# with the name of a variable calls its value.
 function mark_used_variables!(states::Vector{Int}, node::Node, variables::Vector{Int})
-    if node.kind == NODE_NAME || node.kind == NODE_FOR || node.kind == NODE_TRY
+    if node.kind == NODE_NAME || node.kind == NODE_FOR || node.kind == NODE_TRY || node.kind == NODE_CALL
         place = find_number_place(variables, node.name)
         if place != 0 && states[place] == 0
             states[place] = 1
@@ -317,6 +318,10 @@ function check_request_once(program::Program, request::RequestReading, known_typ
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_C_CALL
         last.type = find_c_call_type!(checker, last)
+        add_last_value!(checker, last, last.type)
+    elseif last.kind == NODE_VALUE_CALL
+        # When only the run finds the function and it gives no value, the address of the value is 0.
+        last.type = find_value_call_type!(checker, last)
         add_last_value!(checker, last, last.type)
     elseif last.kind == NODE_ASSIGNMENT
         check_assignment!(checker, last)

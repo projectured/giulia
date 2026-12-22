@@ -123,7 +123,7 @@ const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3
                         "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
                         "DataType" => 21)
 const KIND_ADDRESS = 16
-const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN = 17, 18, 19, 20
+const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION = 17, 18, 19, 20, 22
 
 """
 The definitions of the types that the compiler defines, such as `ErrorException`. No program holds them. A field that no program sees has no name,
@@ -152,8 +152,39 @@ const DEFINED_TYPES = make_defined_types()
 "The definition of a type of a program or of the compiler, or `nothing` for each other type."
 find_type_definition(program::Program, type::String) = get(() -> get(DEFINED_TYPES, type, nothing), program.definitions, type)
 
+"Whether a type is that of a closure or of a function with a name."
+is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) || startswith(type, Compiler.NAMED_FUNCTION_TYPE_START)
+
+"The fields of a struct, or the variables that a closure uses, with their types. Each other type has none."
+function list_type_fields(checked::CheckedProgram, type::String)
+    definition = find_type_definition(checked.program, type)
+    definition isa StructDefinition && return definition.fields
+    startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
+    return @lock COMPILER_LOCK begin
+        (; program) = use_questions!(checked)
+        number = Compiler.get_number!(program.names, type)
+        Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_CLOSURE, number))
+        layout = Compiler.ask_function_layout(program, number)
+        [TypedName(program.names.texts[name], program.names.texts[field_type], 0) for (name, field_type) in zip(layout.field_names, layout.field_types)]
+    end
+end
+
+"The type that the code of a closure gives."
+find_closure_result_type(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    questions = use_questions!(checked)
+    return find_name(questions, read_answer(questions, slot).result_type)::String
+end
+
+"The arguments of the code of a closure. The first one is the closure."
+list_closure_arguments(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    tree = Compiler.make_closure_tree(program, Compiler.get_number!(program.names, slot))
+    [TypedName(program.names.texts[argument.name], program.names.texts[argument.children[1].name], 0) for argument in tree.children[1].children]
+end
+
 "The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
 function get_type_kind(program::Program, type::String)
+    is_function_type(type) && return KIND_FUNCTION
     definition = find_type_definition(program, type)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
@@ -291,22 +322,22 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
     foreach(slot -> write(io, get_number!(slot), get(normal_offsets, slot, -1), get(traced_offsets, slot, -1), Int(slot in changed_slots)), traced.slots)
     foreach(slot -> write(io, get_number!(slot), normal_offsets[slot], -1, 0), data_slots)
 
-    slots = filter(!is_made_slot, traced_slots)
+    slots = filter(slot -> !is_made_slot(slot) || is_closure_slot(slot), traced_slots)
     get_arguments(slot) = is_select_slot(slot) ? [TypedName("argument $index", "Any", 0) for index in 1:last(select_signatures[slot])] :
-                                                  program.definitions[slot].arguments
-    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) : checks[slot].result_type
+                          is_closure_slot(slot) ? list_closure_arguments(traced.checked, slot) : program.definitions[slot].arguments
+    get_result_type(slot) = is_select_slot(slot) ? first(select_signatures[slot]) :
+                            is_closure_slot(slot) ? find_closure_result_type(traced.checked, slot) : checks[slot].result_type
     signature_slots = [slots; sort!(collect(keys(select_signatures)))]
-    foreach(slot -> add_type!(types, program, String(chopprefix(slot, Compiler.TYPE_SLOT_START))), type_slots)
-    foreach(slot -> (add_type!(types, program, get_result_type(slot)); foreach(argument -> add_type!(types, program, argument.type), get_arguments(slot))),
+    foreach(slot -> add_type!(types, traced.checked, String(chopprefix(slot, Compiler.TYPE_SLOT_START))), type_slots)
+    foreach(slot -> (add_type!(types, traced.checked, get_result_type(slot)); foreach(argument -> add_type!(types, traced.checked, argument.type), get_arguments(slot))),
             signature_slots)
     write(io, length(types))
     for type in types
-        definition = find_type_definition(program, type)
         kind = get_type_kind(program, type)
         write(io, get_type_number!(type))
-        write_text(io, replace(type, r"~\w+" => number -> get(type_names, number, number)))
+        write_text(io, Compiler.show_function_types(replace(type, r"~\w+" => number -> get(type_names, number, number))))
         write(io, kind, kind == KIND_ARRAY ? get_type_number!(get_element_type(type)) : 0)
-        write_fields(definition isa StructDefinition ? definition.fields : [])
+        write_fields(list_type_fields(traced.checked, type))
     end
     write(io, length(signature_slots))
     for slot in signature_slots
@@ -319,12 +350,11 @@ end
 get_element_type(type::String) = type[ncodeunits("Vector{")+1:end-1]
 
 "Add a type, and each type that a value of it can hold."
-function add_type!(types::Vector{String}, program::Program, type::String)
+function add_type!(types::Vector{String}, checked::CheckedProgram, type::String)
     type in types && return
     push!(types, type)
-    startswith(type, "Vector{") && return add_type!(types, program, get_element_type(type))
-    definition = find_type_definition(program, type)
-    definition isa StructDefinition && foreach(field -> add_type!(types, program, field.type), definition.fields)
+    startswith(type, "Vector{") && return add_type!(types, checked, get_element_type(type))
+    foreach(field -> add_type!(types, checked, field.type), list_type_fields(checked, type))
     return nothing
 end
 
@@ -339,16 +369,17 @@ end
 
 "A call with the values of its arguments. A call of `select f(T)` is a call of `f`."
 function describe_call(call::TracedCall)
-    slot = chopprefix(call.slot, Compiler.SELECT_SLOT_START)
-    return string(slot[1:prevind(slot, findfirst('(', slot))], call.arguments)
+    slot = String(chopprefix(call.slot, Compiler.SELECT_SLOT_START))
+    return string(slot[1:prevind(slot, Compiler.find_slot_byte(slot, 40))], call.arguments)
 end
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
-function ended before its first call and before its first operation that can end the run.
+function ended before its first call and before its first operation that can end the run. It is `nothing` for a closure too, whose numbers of nodes
+are not those of its method.
 """
 function get_expression(program::TracedProgram, call::TracedCall)
-    call.node <= 0 && return nothing
+    (call.node <= 0 || is_closure_slot(call.slot)) && return nothing
     text = @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         Compiler.find_shown_expression(questions.bound, Compiler.find_slot_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot)), call.node)

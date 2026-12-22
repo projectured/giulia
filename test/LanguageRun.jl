@@ -184,6 +184,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "Symbol name") && return "the text of a symbol "
     exception isa ArgumentError && startswith(exception.msg, "array must be") && return "`pop!`"
     # The message reads the functions of the program, which are newer than the world of a test set.
+    exception isa TypeError && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
     # Another exception is a value of the program, and the reason is its print.
     return repr(exception; context = :module => program_module)
@@ -202,6 +203,10 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false)
     return program_module
 end
 
+# The programs that stock Julia compiled, by their texts. A test compares one program with many settings of our compiler. Stock Julia does not know
+# them, so it compiles the program one time and runs each call each time.
+const JULIA_PROGRAMS = Dict{String,Module}()
+
 "Whether a call gives the same as in stock Julia."
 is_same((outcome, text, exception), result::CallResult) =
     outcome == result.outcome && exception == result.exception && (outcome == Giulia.passed ? text == result.text : startswith(result.text, text))
@@ -212,7 +217,8 @@ which belongs to the program. A call that reaches a limit of its run is not comp
 """
 function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, settings...)
     results = run_calls(compile_program(known_text * text; settings...), calls; time_limit)
-    program_module = define_in_julia(text; known, is_interpreted)
+    is_kept = known === nothing && !is_interpreted
+    program_module = is_kept ? get!(() -> define_in_julia(text), JULIA_PROGRAMS, text) : define_in_julia(text; known, is_interpreted)
     return [(call, expected, result) for (call, result) in zip(calls, results) if !has_reached_limit(result)
             for expected in (run_in_julia(program_module, call...),) if !is_same(expected, result)]
 end

@@ -17,7 +17,9 @@ compiler/Subtype.gl
 compiler/Tuple.gl
 compiler/Selection.gl
 compiler/Keyword.gl
+compiler/Closure.gl
 compiler/Checker.gl
+compiler/ClosureCheck.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/LlvmOperation.gl

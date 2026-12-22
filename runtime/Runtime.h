@@ -42,6 +42,7 @@ enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
     int64_t size;                       // of a struct or a box, or of one element of an array
+    int64_t calls_place;                // the place in bytes of the list of calls of the type of a function, or 0; only the code reads the list
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
@@ -52,7 +53,8 @@ enum ValueKind {
     VALUE_INT = 1, VALUE_BOOL, VALUE_UINT8, VALUE_INT32, VALUE_UINT32, VALUE_UINT64, VALUE_TEXT, VALUE_POINTER, VALUE_INT8, VALUE_INT16,
     VALUE_UINT16, VALUE_FLOAT64, VALUE_FLOAT32, VALUE_CHAR, VALUE_SYMBOL, VALUE_ARRAY, VALUE_STRUCT, VALUE_MUTABLE_STRUCT, VALUE_NOTHING,
     VALUE_DATA_TYPE,                    // the address of a description
-    VALUE_OPEN                          // an abstract type, `Any` or a union: an address with the type number of the value before it
+    VALUE_OPEN,                         // an abstract type, `Any` or a union: an address with the type number of the value before it
+    VALUE_FUNCTION                      // a closure or a function with a name: as a struct, but the print shows no field
 };
 typedef struct {
     int64_t kind;
@@ -180,6 +182,9 @@ typedef struct {
 //   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character
 //   FAULT_METHOD                                       the address of the text of the reason, or 0 when the machine has it
+//   FAULT_CALL                                         the address of the called value, and the count of its arguments, below 0 when only
+//                                                      their types do not fit; the fault that a run gives is `FAULT_METHOD`
+//   FAULT_TYPE                                         the address of the value, and the number of the type that it needs
 // The fault that a run gives has the number of the elements or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
@@ -189,7 +194,7 @@ typedef struct {
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
-             FAULT_STACK };
+             FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -268,7 +273,8 @@ void run_functions(const char *code_path);
 _Noreturn void run_instance(const char *code_path);
 void print_open_value(char **table, const char *place, char **text, size_t *size);
 // The print of the value of a request, which the server cuts after it shows the names that the agent sees: the first and the last bytes of the
-// print, the bytes of the whole print, and for each slot how often the print wrote the name of its type.
+// print, the bytes of the whole print, and for each slot how often the print wrote the name of its type. It is empty when the request ends with the
+// call of a value whose function gives no value: the address of the value is then 0. The print of each value has a byte or more.
 typedef struct {
     char *start, *end;
     size_t start_size, end_size, size;

@@ -154,7 +154,7 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
                 write_number_field!(writer, "line", line)
             end
             write_text_field!(writer, "step", describe_cause_step(program, cause))
-            if cause.kind == STEP_CALL
+            if cause.kind == STEP_CALL && !is_open_call(names, cause)
                 next = cause.name
             end
         else
@@ -192,10 +192,17 @@ function find_cause_line(bound::BoundProgram, cause::CauseStep)
     return find_shown_lines(bound, thing, [cause.node])[1]
 end
 
+# Whether a step is the call of a value whose code the run finds. No method is behind it, so it is the last step of a cause.
+function is_open_call(names::TextTable, cause::CauseStep)
+    return cause.kind == STEP_CALL && get_text(names, cause.name) == OPEN_CALL_SLOT
+end
+
 # What a step that is a cause does, for a person.
 function describe_cause_step(program::Program, cause::CauseStep)
     names = program.names
-    if cause.kind == STEP_CALL
+    if is_open_call(names, cause)
+        return "calls a value, whose code the run finds"
+    elseif cause.kind == STEP_CALL
         return combine_texts(["calls ", get_text(names, cause.name)])
     elseif cause.kind == STEP_EFFECT && (cause.name == NAME_CCALL || is_c_slot(names, cause.name))
         return combine_texts(["`", get_text(names, cause.name), "` has an effect outside of the program"])

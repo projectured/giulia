@@ -325,9 +325,10 @@ function describe_value(value)
         return join_parts("tuple", map(describe_value, args)...)
     elseif head === :-> || head === :function
         check(length(args) == 2)
-        signature, result_type = head === :function && Meta.isexpr(args[1], :(::), 2) ? args[1].args : (args[1], nothing)
+        signature = args[1]
+        # The parser of Julia reads `function (x)::Int` too, and then Julia makes no function of it.
         check(head === :-> || Meta.isexpr(signature, :tuple))
-        return describe_closure("-", Meta.isexpr(signature, :tuple) ? signature.args : [signature], result_type, args[2])
+        return describe_closure("-", Meta.isexpr(signature, :tuple) ? signature.args : [signature], nothing, args[2])
     elseif head === :do
         # The closure of a `do` block is the first value of the call.
         call, closure = args

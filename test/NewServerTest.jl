@@ -881,6 +881,15 @@ end
                 first.total = describe(shape)
                 return first.total
             end
+            function apply(action::Function, size::Int)
+                return action(size)
+            end
+            function use_closure(size::Int)
+                change = (values::Vector{Int}) -> push!(values, size)
+                values = Int[]
+                change(values)
+                return apply(value -> value, size)
+            end
             """
         write_cause(steps) = string("\"cause\": [", join((string("{\"method\": \"", method, "\", ", line == 0 ? "" : "\"line\": $line, ", "\"step\": \"", step, "\"}")
                                                          for (method, line, step) in steps), ", "), "]")
@@ -955,6 +964,12 @@ end
                       write_answer(write_facts("show_shape(Shape)", unknown(selects("show_shape(Shape)")...), declared("yes", selects("show_shape(Shape)")...)))
                 @test explain("print_shape") ==
                       write_answer(write_facts("print_shape(Shape)", unknown(selects("print_shape(Shape)")...), declared("no", selects("print_shape(Shape)")...)))
+                # Only the run knows the method behind the call of a value, so this call is the last step of the cause.
+                calls_value = ("apply(Function, Int)", 2, "calls a value, whose code the run finds")
+                through_apply = ("use_closure(Int)", 5, "calls apply(Function, Int)")
+                @test explain("apply") == write_answer(write_facts("apply(Function, Int)", unknown(calls_value), unknown(calls_value)))
+                @test explain("use_closure") ==
+                      write_answer(write_facts("use_closure(Int)", unknown(through_apply, calls_value), unknown(through_apply, calls_value)))
                 # A declared yes is a yes for a caller. The cause of a no ends at the method that declares it.
                 @test explain("use_shapes") ==
                       write_answer(write_facts("use_shapes(Box)", unknown(("use_shapes(Box)", 2, "calls show_shape(Shape)"), selects("show_shape(Shape)")...),
@@ -1402,6 +1417,91 @@ end
             answer = mktempdir(folder -> with_new_server(send -> explain_case((arguments...; input = "") -> last(send(arguments...; input)), test, programs), folder))
             @test answer == julia_answer
         end
+    end
+
+    @testset "the answers about a program with closures are those of the server in Julia" begin
+        program = """
+            struct Cell
+                name::String
+                compute::Function
+            end
+            function double(value::Int)::Int
+                return 2 * value
+            end
+            function make_adder(limit::Int)
+                return (value::Int) -> value + limit
+            end
+            function each(f::Function, numbers::Vector{Int})
+                for number in numbers
+                    f(number)
+                end
+            end
+            function sum_all(numbers::Vector{Int}, limit::Int)
+                found = Int[]
+                each(numbers) do number::Int
+                    if number > limit
+                        push!(found, double(number))
+                    end
+                end
+                total = 0
+                for number in found
+                    total = total + number
+                end
+                return total
+            end
+            function apply(cell::Cell, value::Int)
+                return cell.compute(value)::Int
+            end
+            function test_sum()
+                return sum_all([1, 2, 3], 1) == 10
+            end
+            function test_adder()
+                return make_adder(3)(4) == 7
+            end
+            function test_cell()
+                return apply(Cell("a", make_adder(1)), 2) == 3 && apply(Cell("b", double), 4) == 8
+            end
+            function test_count()
+                return apply(Cell("a", () -> 1), 2) == 3
+            end
+            function test_type()
+                return apply(Cell("a", (value::Int) -> "a"), 2) == 3
+            end
+            function test_nothing()
+                return apply(Cell("a", (value::Int) -> each(double, [value])), 2) == 3
+            end
+            """
+        function drive(send)
+            answers = String[]
+            ask(arguments...; input = "") = push!(answers, send(arguments...; input))
+            ask("set", "main"; input = program)
+            foreach(slot -> ask("show", "main", slot), ("double", "sum_all"))
+            ask("uses", "main", "double")
+            # The number of the values is wrong, the result has another type, and there is no result.
+            foreach(test -> ask("explain", "main", test), ("test_count", "test_type", "test_nothing"))
+            for (edit, tests) in (("number > limit" => "number > 2") => ("test_sum",), ("value + limit" => "value - limit") => ("test_adder", "test_cell"),
+                                  ("2 * value" => "3 * value") => ("test_sum", "test_cell"),
+                                  # A method can not run when it can reach `double`: by the call in its closure, or because it has `double` as a value, also in a closure.
+                                  ("2 * value" => "2 * other") => (),
+                                  # The closure that was the first one of its method is the second one now.
+                                  ("make_adder(limit::Int)\n" => "make_adder(limit::Int)\n    show = () -> limit\n") => ())
+                ask("set", "main"; input = replace(program, edit))
+                ask("test", "main")
+                foreach(test -> ask("explain", "main", test), tests)
+            end
+            return answers
+        end
+        julia_answers = with_server(server -> drive((arguments...; input) -> chomp(ask_server(server, arguments...; input).text)))
+        answers = mktempdir(folder -> with_new_server(send -> drive((arguments...; input) -> chomp(last(send(arguments...; input)))), folder))
+        @test answers == julia_answers
+        has_answer(part) = any(answer -> contains(answer, part), answers)
+        # The method that has the closure is the caller.
+        @test has_answer(""""slot": "double(Int)", "group": "main.gl", "text": "function double(value::Int)::Int\\n    return 2 * value\\nend", "result": "Int", "callers": ["sum_all(Vector{Int}, Int)"]""")
+        @test has_answer(""""reason": "no method fits the call of closure 1 of test_count() with 1 value\"""")
+        @test has_answer(""""reason": "the value has the type String, and its place needs a value of the type Int64\"""")
+        @test has_answer(""""reason": "the called function gives no value, and the place of its call needs one\"""")
+        @test has_answer(""""first_difference": {"call": "closure 1 of make_adder(Int)(closure 1 of make_adder(Int), 4)", "place": "result", "before": "7", "now": "1", "callers": [{"call": "test_adder()", "expression": "make_adder(3)(4)"}]}""")
+        @test has_answer(""""blocked": [{"test": "test_cell()", "error_in": "double(Int)"}, {"test": "test_nothing()", "error_in": "double(Int)"}, {"test": "test_sum()", "error_in": "double(Int)"}]""")
     end
 
     @testset "a request runs at its safety level" begin
