@@ -248,7 +248,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [ ] **Step 5: the guard before each land.** The rule in `CLAUDE.md` and in the testing guide, and the proof of section 11.
   *Done when* measures 1 to 3 hold.
   In work (section 19): the counted server of an exact run has fixed addresses, and an exact run runs three groups at a time. The rule is in
-  `CLAUDE.md` and in the testing guide, with decisions 125 and 126 and the requirement `GR-KEPT-GAIN`. The proof of measures 2 and 3 is open.
+  `CLAUDE.md` and in the testing guide, with decisions 126 and 127 and the requirement `GR-KEPT-GAIN`. The proof of measures 2 and 3 is open.
 - [ ] **Step 6: the guard of each day.** The timer, the wait for a quiet machine, the finding and the report.
   *Done when* measures 4 to 6 hold, and the history has five quiet runs.
 - [ ] **Step 7: the rounds to the target.** Rounds by section 9, until each limit holds or has a reason with the word of the owner, and each
@@ -668,7 +668,7 @@ at a load of 1 to 9, on 8 cores.
 
 The owner approved a new report of the run process on 2026-12-22. With `GIULIA_SEARCH_REPORT=<path>`, an executable adds a line with the count of its
 searches and the longest one to this file at its end
-([decision 127](../../documentation/design/architecture-decisions.md#127-an-executable-reports-its-searches-for-free-memory-when-a-variable-of-the-environment-names-a-file)).
+([decision 129](../../documentation/design/architecture-decisions.md#129-an-executable-reports-its-searches-for-free-memory-when-a-variable-of-the-environment-names-a-file)).
 Each program has the row `<program>: longest search for free memory`, in ms, from the median of 3 runs with R rounds. The rows have no limit yet.
 One run of each program at a load of about 13, on 2026-12-22:
 

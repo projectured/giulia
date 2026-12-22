@@ -62,8 +62,9 @@ deterministic ([decision 61](../design/architecture-decisions.md#61-each-test-is
 
 A program that runs takes a new version of a function, and keeps its data. When the new version does not fit
 the data, the program continues with its old code and reports this. This is built for the language of today. Data
-that can change is planned. The agent brings the data of the program to a new struct, and the system refuses an update while
-a value of the old one exists ([decision 51](../design/architecture-decisions.md#51-an-update-looks-at-the-real-values)). An instance takes the
+that can change is planned: the agent asks for the update, the system copies each field that stayed, and the agent writes an expression for
+the rest. Without an expression that the update needs, it is refused, and nothing changes
+([the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md), [decision 51](../design/architecture-decisions.md#51-an-update-looks-at-the-real-values)). An instance takes the
 newest program of its branch with `update`. This is refused when the type of a variable is or holds a struct that changed
 ([instance.md](../package/runtime/instance.md#an-update)).
 
@@ -153,8 +154,8 @@ sends the command `collect`.
 
 ### GR-JULIA-SYNTAX
 
-Each program of Giulia has the syntax of Julia. Whether it also gives the same result as in stock Julia is an
-open decision; see [architecture-decisions.md](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result).
+Each program of Giulia has the syntax of Julia. A program of Julia that Giulia accepts also gives the result of stock Julia, with the exceptions of
+[decision 1](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result). When the editor runs in Giulia, the owner decides whether this stays.
 
 ### GR-JULIA-PROGRAMS
 
@@ -204,7 +205,7 @@ LLVM makes the machine code, and a program is as fast as the same program in Jul
 2026-12-16 as a condition for the compiler in Giulia. The compiler is such a program. When it compiles its own source,
 its code needs 0.6 to 0.7 times the time of Julia; see
 [architecture-decisions.md](../design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers).
-The programs of the measure ([decision 126](../design/architecture-decisions.md#126-the-programs-of-the-measure-run-in-giulia-and-in-stock-julia-and-a-round-costs-the-difference-of-two-runs))
+The programs of the measure ([decision 127](../design/architecture-decisions.md#127-the-programs-of-the-measure-run-in-giulia-and-in-stock-julia-and-a-round-costs-the-difference-of-two-runs))
 compare Giulia with stock Julia for eleven kinds of work, and the run of the times of
 [the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) gives each ratio.
 In the quiet run of 2026-12-21, the compiler needs 0.57 times the processor time of Julia, four of the ten other programs
@@ -214,7 +215,7 @@ need at most 1.01 times, and the slowest one, `Shapes.gl`, needs 3.1 times.
 
 A measured number does not get worse without a decision. The owner approved this requirement with the plan of the measures on 2026-12-20. A
 number that a change makes worse needs the word of the owner and a reason in its row of the table
-([decision 125](../design/architecture-decisions.md#125-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
+([decision 126](../design/architecture-decisions.md#126-a-measure-is-a-row-of-one-table-in-git-and-an-exact-row-keeps-its-record)).
 The exact run before each land keeps the exact numbers. The run of the times of each day, which keeps the times, is open.
 
 ### GR-C-LIBRARIES

@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 12:20. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 13:21. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 22 open plans in [plan/pending/](../../plan/pending/) have 137 steps: 42 are done and on `main`, and 95 are open. The port of the editor is a
+The 22 open plans in [plan/pending/](../../plan/pending/) have 137 steps: 44 are done and on `main`, and 93 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -17,7 +17,16 @@ picture does not show which other plan.
 
 ## What can start now
 
-No step is free now: each step that waits for no other step is in work, or it waits for a decision of the owner.
+Nobody works on these steps, and they wait for no other step:
+
+| Step | Plan |
+| --- | --- |
+| part 2 of the converter, which puts each definition of the editor that Giulia accepts into a store. Part 1, the report, is done: Giulia accepts 16.1 % of the methods of the editor today | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
+| the documents that make the server in the language the one that agents use | [the compiler](../../plan/pending/the-compiler-compiles-itself.md), item 4 of part 7 of step 6 |
+| the change of places of an instance and its copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md), step 3 |
+| the small merge: `giulia merge alice main --only wrap`, with an origin for each definition | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 2 |
+
+Each other step is in work, or it waits for another step or for a decision of the owner.
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
 
@@ -83,7 +92,7 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 | Name | Plan |
 | --- | --- |
-| Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). One point of its step 6 is open: the documents make the server in the language the one that agents use. The plan proposes that this point waits for the decision of the owner about the limits that do not hold. |
+| Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). One point of its step 6 is open: the documents make the server in the language the one that agents use. The owner decided on 2026-12-22 that it does not wait for the limits that do not hold. |
 | Holder | [a holder keeps the program of a branch](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
 | No Julia | [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) |
 | Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The first comparison is done on a branch: 60 runs of agents in a small program. The owner approved the design of the comparison in a large program, and it is in work. |
@@ -119,20 +128,18 @@ those of `main`.
 
 | Branch | Step | State |
 | --- | --- | --- |
-| `open-types-proof` | B2, part 6 | The random programs of the language and the programs with tests have open types. Two faults of calls with open types wait for the owner. The rows of the real server and the limits are open. |
+| `open-types-proof` | B2, part 6 | The random programs of the language and the programs with tests have open types. The owner decided on 2026-12-22 that the branch lands without the rows of the real server and the limits, which are parts 6.3 and 6.4. They come later, on a branch of their own. |
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, waits for `open-types-proof`. |
 | `full-stack` | C3 | Parts 1 and 2 are on `main`: `try`, `catch`, `finally` and `throw`, and an exception for each fault of Julia and for a broken condition. Part 3, in which a full stack throws a `StackOverflowError`, started. |
 | `facts` | Facts 4 | All 4 parts are built: a condition calls only methods that end, and a method in a cycle of calls declares a measure. The last checks before the land run. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is open. |
-| `short-comparisons` | Short tests 5 | Started: each random comparison has the count of a short run and the count of a night. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
+| `short-comparisons` | Short tests 5 | Built: each random comparison has the count of a short run and the count of a night. The owner approved the land, and the last tests run. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The comparison in a program of about 50 times the size is in work: the limit of the answers and the generator of the program are done. |
 | `addresses` | Window 2 | Built: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. The last tests before the land are open. |
-| `live-copy` | Live copy 2 | Started: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. |
-| no branch yet | Holder 4 | Started: a holder answers a read itself, without a copy of its process. |
-| `small-merge` | Small merge 1 | Started: the probe of the origin of each definition, and of what a definition needs from its program. |
+| `live-copy` | Live copy 2 | On `main`: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. Step 3, the change of places, is next. |
+| `holder-reads` | Holder 4 | Started: a holder answers a read itself, without a copy of its process. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 | `result-probe` | Results 1 | Started: the probe of a second kind of processor, of the size of the results, and of the tests that reach a C function. |
-| `converter-report`, in the repository of the editor | Port 1 | Started: the converter reads the sources of all packages, and its report names each definition that Giulia refuses, with all reasons. |
 
 ## How to change the map
 
