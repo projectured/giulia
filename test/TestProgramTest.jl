@@ -19,8 +19,10 @@ count_giulia_tests() = sum(count(line -> startswith(line, "function test_"), rea
         with_new_server(folder) do send
             @test first(send("branch", "tests", "main")) == 0
             code, answer = send("set", "tests", "--whole"; input = read_test_program())
-            @test code == 0
-            code == 0 || @info "the program of the tests" Text(answer)
+            # A test with an error can not run, and the answer of the edit names the error.
+            is_correct = code == 0 && occursin("\"errors\": [], ", answer)
+            @test is_correct
+            is_correct || @info "the program of the tests" Text(answer)
             code, answer = send("test", "tests")
             @test code == 0
             if code != 0

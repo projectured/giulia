@@ -451,7 +451,7 @@ The number of parts is fixed. Each part ends with its tests green, the documents
 
 1. **Done on 2026-12-22 ([section 14](#14-what-step-4-gave)). The frame:** `test/groups`, the helpers in Giulia, the Julia file that runs the branch `tests`, and `ReaderTest.gl`. `ReaderTest.jl` asks Julia
    nothing and needs only `Example.jl`.
-2. `PrinterTest`, `NamesTest`, `RequestTest`, `SelfCompileTest` and `MutationTest`.
+2. **Done on 2026-12-22 ([section 14](#part-2-the-printer-the-names-and-the-requests)).** `PrinterTest`, `NamesTest`, `RequestTest`, `SelfCompileTest` and `MutationTest`.
 3. `CheckerTest` and `CheckedProgramTest`, with the tables of types as arrays.
 4. `QuestionTest`, `BinderTest` and `CodeTest`.
 5. `LanguageTest`, with the expected results of its 24 places that ask Julia.
@@ -490,3 +490,44 @@ Part 1 ran on 2026-12-22. The design of section 13 holds.
   `are_refused`, it does not name the case. So a test that checks a list must keep its cases short enough to read in this answer.
 - **A copy:** `make_example_text` in `Reading.gl` has the text of `EXAMPLE` from `test/Example.jl`. The copy stays until `Example.jl` goes in step 5, because the tests of the server also use it.
 
+### Part 2: the printer, the names and the requests
+
+Part 2 ran on 2026-12-22. The design of section 13 holds. Each choice below is a proposal of the assistant.
+
+| File in Julia | Tests in Giulia | What goes to another part |
+|---|---|---|
+| `PrinterTest.jl` | `PrinterTest.gl`: 22 tests, and one test for each of the 35 places | the print of the files of the compiler and of `LanguageProgram.gl`, the 60 random programs with random layouts, and the check that Julia reads the same program: part 6 |
+| `NamesTest.jl` | `NamesTest.gl`: 3 tests | the comparison of the names that no function can have, and of the order of the operators, with Julia: part 6 |
+| `RequestTest.jl` | `RequestTest.gl`: 11 tests | the check that LLVM compiles the code of 25 requests: step 5 |
+| `SelfCompileTest.jl` | none | the machine code of the compiler against Julia, which runs the source: part 6. The faults of the machine code as errors in Julia test `src/`, so they go with `src/` in step 5. |
+| `MutationTest.jl` | none | 4,000 random changes of the example, whose types only Julia knows: part 6 |
+
+- **A program can not read a file.** The print of the files of the compiler needs their texts, so it goes to part 6, with the check that Julia
+  reads the printed program. The check of the comment words `cN` only finds a fault in the random layouts, so it goes with them. The four texts
+  of `PrinterTest.jl` get the other checks of the print in Giulia: the reader accepts the printed text, gives the same trees and notes, and the
+  printer then gives the same bytes.
+- **One test for each place.** The check of each piece in each place reads 17,850 texts, and a test has 1 s of processor time. So each of the 35
+  places has its own test. In place of "more than 1,000 texts" for all places, each test checks that the reader accepts at least as many texts of
+  its place as on 2026-12-22: 3,445 in all. One place accepts none.
+- **The lines that are too long** come from the tokenizer of the compiler, in place of the tokenizer of JuliaSyntax. A comment is no part of a
+  line, and a break sign with one space after it is a place for a new line.
+- **The trees of two readings** are equal when their descriptions are equal. `describe_tree` in `Printing.gl` writes a tree as `describe_node` in
+  `JuliaReader.jl` does. A float is its bits, so the digits of a number do not count, and a closure with one `return` is its value.
+- **A fixed list of the fixed names.** The test in Julia found each constant `NAME_…` of the compiler, and a program can not search its
+  constants. So `NamesTest.gl` names each of the 146 constants with its text, and a new constant needs a new line in this list.
+- **The names that no function can have.** A copy of the list of Julia in a test only repeats the constant. The test checks that the 238 words
+  are in the order of their bytes, each one time, and hold `eval` and `include`. Part 6 compares the list with Julia.
+- **LLVM goes to step 5.** The program of the tests is the compiler without a store, and it has no LLVM. An instance of step 5 compiles each
+  request with LLVM.
+- **The checks for step 5 stay in Julia after part 7:** the print of a `ReadException`, the faults of the machine code as errors in Julia, and
+  the check of LLVM. When part 7 removes the 12 files, these checks stay in their files. Step 5 moves the check of LLVM into the tests of the
+  instance, and removes the other two with `src/`.
+- **The expected values** came from a script that asked the compiler and stock Julia one time: the texts of the names, the ranks of 53
+  operators in Julia, the types of 25 requests, and the count of texts in each place. For each request, Julia gave the types of the compiler.
+- **A copy:** `LanguageText.gl` has the texts `CLOSURE_PROGRAM`, `PIECES` and `PLACES` of `LanguageText.jl`, until this file goes in step 5.
+- **The check of the edit:** a test with an error can not run, and the answer of `giulia test` only names it in `blocked`. So
+  `TestProgramTest.jl` now checks that the field `errors` of the answer of the edit is empty, and prints this answer when it is not.
+- **The time:** `TestProgramTest.jl` needs 24.1 s for the 163 tests.
+- **A test can fail:** with a wrong text of a name, a wrong answer of a request and a count of 75 for a place with 74, these three tests failed
+  and 160 passed. A test that checks a list compares the text of the first wrong case with `""`, so `giulia explain` showed the wrong case:
+  `"wherex is where"`, `"point gives arguments: point; value: Point; results: -"` and `PlaceCheck(74, "")`.

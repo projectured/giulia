@@ -1,0 +1,302 @@
+# The texts of the fixed names of the compiler, the names that no function can have, and the order of the operators, which is the one of Julia.
+# `NamesTest.jl` asks Julia again for the names and for the order.
+
+# A fixed name of the compiler and its text.
+struct NamedText
+    number::Int
+    text::String
+end
+
+# An operator and its rank in Julia, as `Base.operator_precedence` gives it.
+struct RankedSign
+    sign::String
+    rank::Int
+end
+
+# The first fixed name whose text is not the expected one, with the text that it has, or "".
+function find_wrong_name_text(cases::Vector{NamedText})::String
+    names = make_names()
+    for case in cases
+        if get_text(names, case.number) != case.text
+            return combine_texts([case.text, " is ", get_text(names, case.number)])
+        end
+    end
+    return ""
+end
+
+# -1, 0 or 1 when the first number is smaller, equal or larger.
+function compare_numbers(left::Int, right::Int)::Int
+    if left < right
+        return -1
+    elseif left > right
+        return 1
+    end
+    return 0
+end
+
+# The first two operators whose ranks in the compiler have another order than in Julia, or an operator without a rank, or "".
+function find_wrong_rank(signs::Vector{RankedSign})::String
+    names = make_names()
+    for left in signs
+        if get_rank(find_number(names, left.sign)) <= 0
+            return combine_texts([left.sign, " has no rank"])
+        end
+        for right in signs
+            order = compare_numbers(get_rank(find_number(names, left.sign)), get_rank(find_number(names, right.sign)))
+            if order != compare_numbers(left.rank, right.rank)
+                return combine_texts([left.sign, " and ", right.sign])
+            end
+        end
+    end
+    return ""
+end
+
+# The words of a text between its spaces.
+function split_words(text::String)::Vector{String}
+    words = String[]
+    first = 1
+    for index in 1:(ncodeunits(text) + 1)
+        if index > ncodeunits(text) || get_byte(text, index) == 32
+            if index > first
+                push!(words, get_text_part(text, first, index - 1))
+            end
+            first = index + 1
+        end
+    end
+    return words
+end
+
+# A text that comes before another one when their bytes are compared one after the other.
+function is_text_before(left::String, right::String)::Bool
+    index = 1
+    while index <= ncodeunits(left) && index <= ncodeunits(right)
+        if get_byte(left, index) != get_byte(right, index)
+            return get_byte(left, index) < get_byte(right, index)
+        end
+        index = index + 1
+    end
+    return ncodeunits(left) < ncodeunits(right)
+end
+
+function test_names_have_their_texts()
+    return find_wrong_name_text([
+        NamedText(NAME_BAREMODULE, "baremodule"),
+        NamedText(NAME_BEGIN, "begin"),
+        NamedText(NAME_BREAK, "break"),
+        NamedText(NAME_CATCH, "catch"),
+        NamedText(NAME_CONST, "const"),
+        NamedText(NAME_CONTINUE, "continue"),
+        NamedText(NAME_DO, "do"),
+        NamedText(NAME_ELSE, "else"),
+        NamedText(NAME_ELSEIF, "elseif"),
+        NamedText(NAME_END, "end"),
+        NamedText(NAME_EXPORT, "export"),
+        NamedText(NAME_FALSE, "false"),
+        NamedText(NAME_FINALLY, "finally"),
+        NamedText(NAME_FOR, "for"),
+        NamedText(NAME_FUNCTION, "function"),
+        NamedText(NAME_GLOBAL, "global"),
+        NamedText(NAME_IF, "if"),
+        NamedText(NAME_IMPORT, "import"),
+        NamedText(NAME_LET, "let"),
+        NamedText(NAME_LOCAL, "local"),
+        NamedText(NAME_MACRO, "macro"),
+        NamedText(NAME_MODULE, "module"),
+        NamedText(NAME_QUOTE, "quote"),
+        NamedText(NAME_RETURN, "return"),
+        NamedText(NAME_STRUCT, "struct"),
+        NamedText(NAME_TRUE, "true"),
+        NamedText(NAME_TRY, "try"),
+        NamedText(NAME_USING, "using"),
+        NamedText(NAME_WHILE, "while"),
+        NamedText(NAME_INT, "Int"),
+        NamedText(NAME_UINT8, "UInt8"),
+        NamedText(NAME_INT32, "Int32"),
+        NamedText(NAME_UINT32, "UInt32"),
+        NamedText(NAME_UINT64, "UInt64"),
+        NamedText(NAME_INT8, "Int8"),
+        NamedText(NAME_INT16, "Int16"),
+        NamedText(NAME_UINT16, "UInt16"),
+        NamedText(NAME_FLOAT64, "Float64"),
+        NamedText(NAME_FLOAT32, "Float32"),
+        NamedText(NAME_CHAR, "Char"),
+        NamedText(NAME_SYMBOL, "Symbol"),
+        NamedText(NAME_BOOL, "Bool"),
+        NamedText(NAME_STRING, "String"),
+        NamedText(NAME_POINTER, "Ptr{UInt8}"),
+        NamedText(NAME_NOTHING_TYPE, "Nothing"),
+        NamedText(NAME_DATA_TYPE, "DataType"),
+        NamedText(NAME_ANY, "Any"),
+        NamedText(NAME_VECTOR, "Vector"),
+        NamedText(NAME_PTR, "Ptr"),
+        NamedText(NAME_UNION, "Union"),
+        NamedText(NAME_NOTHING, "nothing"),
+        NamedText(NAME_CVOID, "Cvoid"),
+        NamedText(NAME_EXCEPTION, "Exception"),
+        NamedText(NAME_ERROR_EXCEPTION, "ErrorException"),
+        NamedText(NAME_BOUNDS_ERROR, "BoundsError"),
+        NamedText(NAME_STRING_INDEX_ERROR, "StringIndexError"),
+        NamedText(NAME_DIVIDE_ERROR, "DivideError"),
+        NamedText(NAME_INEXACT_ERROR, "InexactError"),
+        NamedText(NAME_DOMAIN_ERROR, "DomainError"),
+        NamedText(NAME_ARGUMENT_ERROR, "ArgumentError"),
+        NamedText(NAME_METHOD_ERROR, "MethodError"),
+        NamedText(NAME_UNDEF_KEYWORD_ERROR, "UndefKeywordError"),
+        NamedText(NAME_CODE_POINT_ERROR, "Base.CodePointError{UInt32}"),
+        NamedText(NAME_INVALID_CHAR_ERROR, "Base.InvalidCharError{Char}"),
+        NamedText(NAME_CONDITION_ERROR, "ConditionError"),
+        NamedText(NAME_INF, "Inf"),
+        NamedText(NAME_NAN, "NaN"),
+        NamedText(NAME_INF32, "Inf32"),
+        NamedText(NAME_NAN32, "NaN32"),
+        NamedText(NAME_C_NULL, "C_NULL"),
+        NamedText(NAME_LENGTH, "length"),
+        NamedText(NAME_PUSH, "push!"),
+        NamedText(NAME_POP, "pop!"),
+        NamedText(NAME_COPY, "copy"),
+        NamedText(NAME_CODEUNIT, "codeunit"),
+        NamedText(NAME_NCODEUNITS, "ncodeunits"),
+        NamedText(NAME_DIV, "div"),
+        NamedText(NAME_REM, "rem"),
+        NamedText(NAME_XOR, "xor"),
+        NamedText(NAME_TYPEOF, "typeof"),
+        NamedText(NAME_ERROR, "error"),
+        NamedText(NAME_FIX_ADDRESS, "fix_address!"),
+        NamedText(NAME_FREE_ADDRESS, "free_address!"),
+        NamedText(NAME_GC, "GC.gc"),
+        NamedText(NAME_OBJECTID, "objectid"),
+        NamedText(NAME_HASMETHOD, "hasmethod"),
+        NamedText(NAME_REINTERPRET, "reinterpret"),
+        NamedText(NAME_SQRT, "sqrt"),
+        NamedText(NAME_ROUND, "round"),
+        NamedText(NAME_NEW, "new"),
+        NamedText(NAME_CCALL, "ccall"),
+        NamedText(NAME_THROW, "throw"),
+        NamedText(NAME_RETHROW, "rethrow"),
+        NamedText(NAME_MUTABLE, "mutable"),
+        NamedText(NAME_ABSTRACT, "abstract"),
+        NamedText(NAME_PRIMITIVE, "primitive"),
+        NamedText(NAME_TYPE, "type"),
+        NamedText(NAME_REQUIRES, "requires"),
+        NamedText(NAME_PROVIDES, "provides"),
+        NamedText(NAME_DECLARES, "declares"),
+        NamedText(NAME_ASSIGN, "="),
+        NamedText(NAME_TILDE, "~"),
+        NamedText(NAME_PAIR, "=>"),
+        NamedText(NAME_QUESTION, "?"),
+        NamedText(NAME_OR, "||"),
+        NamedText(NAME_AND, "&&"),
+        NamedText(NAME_LESS, "<"),
+        NamedText(NAME_GREATER, ">"),
+        NamedText(NAME_LESS_EQUAL, "<="),
+        NamedText(NAME_GREATER_EQUAL, ">="),
+        NamedText(NAME_EQUAL, "=="),
+        NamedText(NAME_NOT_EQUAL, "!="),
+        NamedText(NAME_IDENTICAL, "==="),
+        NamedText(NAME_NOT_IDENTICAL, "!=="),
+        NamedText(NAME_SUBTYPE, "<:"),
+        NamedText(NAME_SUPERTYPE, ">:"),
+        NamedText(NAME_IN, "in"),
+        NamedText(NAME_ISA, "isa"),
+        NamedText(NAME_COLON, ":"),
+        NamedText(NAME_PLUS, "+"),
+        NamedText(NAME_MINUS, "-"),
+        NamedText(NAME_BAR, "|"),
+        NamedText(NAME_TIMES, "*"),
+        NamedText(NAME_DIVIDE, "/"),
+        NamedText(NAME_AMPERSAND, "&"),
+        NamedText(NAME_RATIONAL, "//"),
+        NamedText(NAME_SHIFT_LEFT, "<<"),
+        NamedText(NAME_SHIFT_RIGHT, ">>>"),
+        NamedText(NAME_POWER, "^"),
+        NamedText(NAME_DECLARE, "::"),
+        NamedText(NAME_ARROW, "->"),
+        NamedText(NAME_DOTS, "..."),
+        NamedText(NAME_DOT, "."),
+        NamedText(NAME_NOT, "!"),
+        NamedText(NAME_QUOTE_SIGN, "'"),
+        NamedText(NAME_DOLLAR, "\$"),
+        NamedText(NAME_AT, "@"),
+        NamedText(NAME_LEFT_PARENTHESIS, "("),
+        NamedText(NAME_RIGHT_PARENTHESIS, ")"),
+        NamedText(NAME_LEFT_BRACKET, "["),
+        NamedText(NAME_RIGHT_BRACKET, "]"),
+        NamedText(NAME_LEFT_BRACE, "{"),
+        NamedText(NAME_RIGHT_BRACE, "}"),
+        NamedText(NAME_COMMA, ","),
+        NamedText(NAME_SEMICOLON, ";"),
+        NamedText(NAME_WHERE, "where")]) == ""
+end
+
+# The names that no function can have are in the order of their bytes, each one time, and hold the two functions of each module of Julia.
+function test_names_that_no_function_can_have_are_in_order()
+    words = split_words(JULIA_NAMES)
+    has_eval = false
+    has_include = false
+    for index in 1:length(words)
+        if index > 1 && !is_text_before(words[index - 1], words[index])
+            return false
+        end
+        has_eval = has_eval || words[index] == "eval"
+        has_include = has_include || words[index] == "include"
+    end
+    return has_eval && has_include && length(words) > 200
+end
+
+# Two operators have the same order as in Julia. `<|` is not in the language, so it is not in this list.
+function test_names_give_the_operators_the_order_of_julia()
+    return find_wrong_rank([
+        RankedSign("=", 1),
+        RankedSign("+=", 1),
+        RankedSign("-=", 1),
+        RankedSign("*=", 1),
+        RankedSign("/=", 1),
+        RankedSign("//=", 1),
+        RankedSign("\\=", 1),
+        RankedSign("^=", 1),
+        RankedSign("%=", 1),
+        RankedSign("|=", 1),
+        RankedSign("&=", 1),
+        RankedSign("\$=", 1),
+        RankedSign("<<=", 1),
+        RankedSign(">>=", 1),
+        RankedSign(">>>=", 1),
+        RankedSign(":=", 1),
+        RankedSign("~", 1),
+        RankedSign("=>", 2),
+        RankedSign("?", 3),
+        RankedSign("-->", 4),
+        RankedSign("<--", 4),
+        RankedSign("<-->", 4),
+        RankedSign("||", 5),
+        RankedSign("&&", 6),
+        RankedSign("<", 7),
+        RankedSign(">", 7),
+        RankedSign("<=", 7),
+        RankedSign(">=", 7),
+        RankedSign("==", 7),
+        RankedSign("!=", 7),
+        RankedSign("===", 7),
+        RankedSign("!==", 7),
+        RankedSign("<:", 7),
+        RankedSign(">:", 7),
+        RankedSign("in", 7),
+        RankedSign("isa", 7),
+        RankedSign("|>", 9),
+        RankedSign(":", 10),
+        RankedSign("..", 10),
+        RankedSign("+", 11),
+        RankedSign("-", 11),
+        RankedSign("|", 11),
+        RankedSign("++", 11),
+        RankedSign("*", 12),
+        RankedSign("/", 12),
+        RankedSign("%", 12),
+        RankedSign("&", 12),
+        RankedSign("\\", 12),
+        RankedSign("//", 13),
+        RankedSign("<<", 14),
+        RankedSign(">>", 14),
+        RankedSign(">>>", 14),
+        RankedSign("^", 15)]) == ""
+end

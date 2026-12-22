@@ -43,3 +43,8 @@ compiler/WholeText.gl
 compiler/Merge.gl
 test/Reading.gl
 test/ReaderTest.gl
+test/Printing.gl
+test/LanguageText.gl
+test/PrinterTest.gl
+test/NamesTest.gl
+test/RequestTest.gl

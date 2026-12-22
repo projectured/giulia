@@ -113,6 +113,7 @@ A test file starts with the names of the helper files that it uses, for example
 | `Setup.jl` | what each process loads first: the packages and `load_helpers`. It sets `GIULIA_CHECK_MEMORY=1`, `GIULIA_SEARCH_EACH=100` and `GIULIA_MOVE_ALL=1` for each run process ([memory.md](../package/runtime/memory.md#the-settings-of-the-tests)). |
 | `Example.jl`, `LanguageText.jl`, `LanguageProgram.gl` | the texts of programs, and pieces of text for each place of a definition |
 | `Reading.gl` | the helpers of the tests of the reader in Giulia: each one reads a text with the reader of the compiler ([below](#the-tests-in-giulia)) |
+| `Printing.gl`, `LanguageText.gl` | the helpers of the tests of the printer in Giulia: the print of a text, the check that a printed text reads as the same definitions, the lines that are too long; and copies of the texts of `LanguageText.jl` |
 | `WindowProgram.gl` | a program that draws into a window of SDL2. Its function `show_window` opens the window on the screen. |
 | `AddressState.jl`, `OpenValueProgram.jl` | programs for the tests of both servers: a state with a symbol and addresses of C, and edits of values of open types and of addresses for a report |
 | `NamedProgram.jl` | a program with the names that an agent sees, and a command to a server in this process |
@@ -142,8 +143,17 @@ The tests of the compiler move from Julia into Giulia, one file after the other,
 - A file `<Name>Test.gl` holds the tests that take the place of `<Name>Test.jl`. A helper file has no `Test` in its name, such as `Reading.gl`.
 - [TestProgramTest.jl](../../test/TestProgramTest.jl) starts a server with an empty store, gives its branch `tests` this program, runs
   `giulia test tests`, and checks that each test passed. For each test that does not pass, it prints the answer of `giulia explain`.
+- The program must have no error: `TestProgramTest.jl` checks that the field `errors` of the answer of the edit is empty, and prints the answer
+  when it is not. A test with an error can not run.
 - A new test goes into the file of its subject. A new file also needs its line in `groups`.
-- The language has no closures, dictionaries, tuples and macros yet, so a test uses arrays, structs and loops.
+- The language has no closures, dictionaries, tuples and macros yet, so a test uses arrays, structs and loops. A list of cases is an array of
+  a struct, such as `RequestCase(code, answer)`.
+- A test that checks a list of cases calls a helper that gives the first wrong case as a text, or `""`, and compares this text with `""`, as
+  `find_wrong_request(cases) == ""`. Then `giulia explain` shows the wrong case in the result of this call.
+- Each test has 1 s of processor time, and the run process of the tests searches its memory often. A test with many texts gets split, as the
+  test of the printer for each place of `make_places`.
+- A place that asked stock Julia holds the answer that Julia gave on the day of the move. The test in Julia beside it still asks Julia, until
+  `comparison/` takes this check.
 
 ## What the tests prove
 
