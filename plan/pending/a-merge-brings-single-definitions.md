@@ -556,7 +556,7 @@ whole history, and a second server that collects before 30 % of the commands. St
 | Check | Result |
 |---|---|
 | `SmallMergeTest` | 195 checks pass. It uses 1.1 % of the budget of all test files. |
-| `small-merges`, 58 rounds with 60 steps | no difference: 1,209 small merges, 393 full ones, and 2,234 times a `collect` in the second server |
+| `small-merges`, 58 rounds with 60 steps, and 48 rounds on the merged code | no difference: 2,193 small merges, 757 full ones, and 4,105 times a `collect` in the second server |
 | `merges` 4 rounds, `proof` 2, and `servers`, `store`, `collect`, `exchange` and `loads` 3 each | no difference |
 | 12 faults, one after the other in the server | `SmallMergeTest` finds each one. At first it missed three. |
 
@@ -566,9 +566,14 @@ finds only 8 of the 12 faults in 4 rounds, so step 5 must run many more of them.
 
 **The budget of all test files.** With the first form of `SmallMergeTest`, which needed 2.8 %, all files were over the budget. So the test of each kind of
 definition runs only with a `collect` before each command that writes, and no longer a second time without one. The comparison `small-merges` runs with both,
-but only for functions. The branch `short-comparisons` then made room. With it, the 44 files pass and need 95.1 % of the budget.
+but only for functions. The branch `short-comparisons` then made room. On
+the merged code, all 44 files pass and need 96.3 % of the budget.
 
-**The two counts of `small-merges`:** 48 rounds before a land, and 1,100 in a night. 8 rounds needed 12 s with 2 processes, so 48 rounds need about 20 s with 8
-free cores. The count of the night is a guess from `exchange`, whose rounds need about the same time.
+**The two counts of `small-merges`:** 40 rounds before a land, and 1,100 in a night. 48 rounds needed 32 s on 8 cores beside much other work, and the limit is
+30 s. The count of the night is a guess from `exchange`, whose rounds need about the same time.
+
+**The measures before the land:** the exact run has one row that is worse. The seed in git has 2,047,738 bytes, 2.5 % more than its record. The new functions
+of the server are the larger part of this, and the reads in the holder the rest. **The owner** accepted it on 2026-12-22: "yes, I accept the larger seed, land
+and push it".
 
 **Not measured in this step:** the time of a small merge and of the sweep. These are the measures 2 and 5 of section 5, and they need a quiet machine.
