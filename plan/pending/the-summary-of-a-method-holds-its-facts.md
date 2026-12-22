@@ -1422,3 +1422,58 @@ Without a measure, a `while` is unknown. A `for` over a range with a `break` end
   more start numbers. The round now has the start number 1. The random texts of `BinderTest` and `WholeTextTest` can have a loop with a measure, so these rounds
   have other start numbers too, and keep their limits. The round of `BinderTest` has 1,300 edits in place of 1,800, because it reaches each limit with them.
 - **The seed** is new: 2,387 functions and 1,876,987 bytes of code, on the merge with `main` 82d7cc2. A second round of its build gives the same bytes.
+
+## 19. Step 5: the design in the work
+
+Fact 4 says that the result of a method, and what it changes in its arguments, depend only on the values of the arguments. The design below is **a proposal** of
+the assistant, inside section 8. One point changes the text of section 8 and waits for the owner: the check at level 2 in part 3. Step 5 has four parts.
+
+```julia
+function get_label(shape::Shape)                     # fact 4: unknown by the compiler, because the call selects its method when the program runs
+    declares(same_result)                            # yes by the declaration
+    return describe(shape)
+end
+
+function describe(box::Box)                          # fact 4: no, because `objectid` of a value that can change gives a number of the run
+    return string("box ", string(objectid(box)))     # at level 2, `get_label(Box())` ends the run here
+end
+```
+
+**Part 1: the data of fact 4.**
+
+- **Two steps make the fact a no:** a C function without the pure declaration, and `objectid` of a value that can change, because its number comes from the run
+  at the first ask. The other functions of the memory of the run make no other result: `GC.gc()`, `fix_address!` and `free_address!` give no value.
+- **The fact is `FACT_SAME_RESULT`, with a question `ASK_SAME_RESULT` and an unknown of its own,** as fact 5 has. A step that shows a no is stronger than a call
+  about which nothing is known. `explain --facts` shows the step.
+- **Fact 4 is stronger than fact 5:** each method with the same result each time has no effect outside of the program, and `objectid` shows that the other
+  way does not hold. When step 3 of [plan E](a-program-has-tasks-files-and-processes.md) gives the language files and a clock whose values the system records, they
+  make fact 4 a no and not fact 5, and the rule above stays.
+
+**Part 2: the declaration.**
+
+- **One word,** `declares(same_result)`, without a value. It says a yes. No use needs a declared no.
+- **The word gives fact 5 a yes too,** because fact 4 is stronger. So a method does not write both words. `same_result` beside `outside_effect` is an error.
+- **The rule of a declaration is that of fact 5:** a computed no against the word is an error at the step that is the cause, and a computed yes gives the warning
+  that the compiler does not need the word.
+- **A test declares nothing about fact 4 without a statement.** Each run of a test starts with the same memory, so `objectid` gives a test the same numbers.
+
+**Part 3: the check at level 2, which waits for the owner.**
+
+- **The problem:** section 8 checks the declaration with a second call: in a test, level 2 calls the method again with copies of the arguments, and compares
+  both results and both changes. This check has three faults:
+  - It misses a source that gives the same value two times in one run, such as the C function `getppid`, or a clock with seconds.
+  - Declared methods that call each other double the time at each level: 10 of them in one chain make 1,024 calls of the last one.
+  - It needs a copy and a comparison of each value with all that it holds, which the language does not have.
+- **The proposal: the word `active_declaration` of the machine, as for fact 5.** While a method that declares `same_result` runs, each step that makes the fact
+  a no ends the run: a C function without the pure declaration, and `objectid` of a value that can change. The reason names the declaration and the step. So the
+  check finds each source at its first use, and not only a value that differed.
+- **One word is enough for both facts.** A method that declares `no_outside_effect` keeps the word of an active `same_result`, because this one is stronger. A
+  method that declares `same_result` always writes its own. `objectid` reads the number of the fact in the word.
+- **The cost** is that of fact 5, 1.02 times for a call of a declared method, and one load for an `objectid` of a value that can change. The levels 1 and 0 have
+  no code for it.
+- **What the proposal gives up:** the run also ends when a method uses a source and its result does not depend on it. The compiler gives such a method a no in the
+  same way, so the check and the compiler have one rule.
+
+**Part 4: the proof of step 5.** The comparison `questions` compares the fact and its declaration; `conditions` has a method that declares `same_result` and
+reaches `getppid` and `objectid` through a call that selects its method, against stock Julia at level 2; measure 1 and measure 3; a new seed; the documents with
+one decision; and a test that the rule for a kept result did not change.
