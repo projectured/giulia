@@ -247,11 +247,15 @@ function find_method_tree(program::Program, slot::Int)
     if has_made_code(names, slot) || has_slot_start(names, slot, DEFAULT_SLOT_START)
         return make_node(NODE_NONE, 0, Node[])
     end
-    definition = find_code_definition(program, slot)
-    if definition == 0
+    method = get_positional_slot(names, slot)
+    if ask(program, ASK_SOURCE, method) == ""
         return make_node(NODE_NONE, 0, Node[])
     end
-    return ask_tree(program, definition)
+    tree = ask_tree(program, method)
+    if !has_body_code(names, slot, tree)
+        return make_node(NODE_NONE, 0, Node[])
+    end
+    return tree
 end
 
 function round_to_page(size::Int)

@@ -1512,4 +1512,8 @@ one decision; and a test that the rule for a kept result did not change.
   tests of a measure of a method and of a loop share one server and one executable, and the test with 70 methods needs no server. The random round of
   `QuestionTest` has 50 edits in place of 100. For this, each random program of `questions` has the functions of the ring from its start, so also a short round
   has declarations of each kind.
+- **The exact measures** compare the branch with the records of `main`. The compiler has 4 % more source with the steps 4 and 5 and the measure of a `while`, so
+  each row about the compiler as a program is 4 to 7 % worse: its first build, its file, and the compile of its own source. The row with the fixed source of
+  2bb1785 shows no change, so the compiler does not work more for the same program. One row had another cause: a build without an edit needed 14.5 % more,
+  because the table of the conditions parsed the text of each method two times. It parses it one time now.
 - **Open:** a new seed, all test files and the exact measures. They come after the merge with `main`, because each merge needs a new seed.
