@@ -61,23 +61,38 @@ memory, and not in the store.
 
 ## The store of the server in the language
 
-The form has the number 106, and 22 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The form has the number 107, and 23 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
 Each text of this store has a number, and equal texts have the same one: names, contents, places and answers. A name in a row is the number of
 its text. A thing is the number of its long number. The number of a question is the number of its name, times 64, plus its kind.
 
+**Somebody made the data of 8 tables.** Their form only grows: a new version of Giulia can add a table or a part of a thing, and it never changes
+or removes one.
+
 | Table | What a row is |
 | --- | --- |
 | `texts` | each text, with its number |
-| `slots` | the number in the program table for a slot |
-| `programs` | a program; `parent` is the program that its changes count from |
-| `origins` | each program that a program was made from: its parent, and for a merge also the other one. `definition` is the one thing for which the entry counts, or 0 for all of them ([The graph of each definition](#the-graph-of-each-definition)). |
-| `branches` | the program of each branch |
+| `programs` | a program; `parent` is the program that its changes count from, and it has a smaller number |
+| `origins` | each program that a program was made from: its parent, and for a merge also the other one. `definition` is the one thing for which the entry counts, or 0 for all of them ([The graph of each definition](#the-graph-of-each-definition)). An origin can have a larger number than its program, because a copy from another store can say later what a program was made from. |
+| `branches` | the program of each branch. The number of a branch is never used for another one, also when it goes away. |
+| `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away |
 | `saves` | the hash of the files of each program that `save` wrote or that `load` read |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
-| `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away |
+| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. No command of today writes a row. A new table that names a program also gives it a row here, so an older server keeps the program too. |
+
+- **A new table never names a text by its number.** It holds the text, because most rows of `texts` are answers of the compiler, which the store can
+  throw away.
+- **A part has a number from 1 to 255.** `collect` keeps also a part that this server does not know.
+- **Three values are computed and stay for ever:** the hash of a text, the line of a program, and the long number of a group, which comes from its name.
+  [StoreFormTest.jl](../../../test/StoreFormTest.jl) has some of them, so their functions can not change.
+
+**The system computed the data of the other 15 tables,** and it can compute them again. So a new version can change their form.
+
+| Table | What a row is |
+| --- | --- |
+| `slots` | the number in the program table for a slot |
 | `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and whether it has a use of a field without a number |
 | `users` | which thing used another one, or a name, in any program |
 | `places` | the key that a thing had in a group in any program |
@@ -119,7 +134,7 @@ origins:   program | origin | definition
 - **The programs make a graph for each definition:** it has each entry for all definitions, and the entries for this one.
 - **Each question about all edits of a program reads only the entries for all definitions:** whether a merge has nothing to bring, whether an edit
   names a program of its branch, and where `explain` looks for a test that passed.
-- **One loop finds the start of a merge in each graph.** It goes over the programs behind both sides, from the newest one to the oldest one, and has one bit
+- **One loop finds the start of a merge in each graph.** It goes over the programs behind both sides, each one before its origins, and has one bit
   for each of 64 graphs ([OriginGraph.gl](../../../server/OriginGraph.gl)). A definition that no entry names has the graph with the entries for all.
 - **`collect` changes no start of a merge.** It keeps each program from which the merge of a definition can start. When the program of an entry goes away, the
   entry names the nearest programs behind it that stay, in the graph of its definition.
@@ -128,7 +143,7 @@ origins:   program | origin | definition
 
 | What | What stays |
 | --- | --- |
-| programs | the program of each branch, the program of each instance, each program that git has, and each program from which a merge of two of these can start, in the graph of each definition. The changes of a program that goes are joined with those of the next one. |
+| programs | the program of each branch, the program of each instance, each program that git has, each program in the table `kept`, and each program from which a merge of two of these can start, in the graph of each definition. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
 | machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
 | results | each result that holds for a test of a branch |

@@ -1,6 +1,6 @@
 # The server that is written in the language, and its commands.
 
-using Giulia: build_server
+using Giulia: build_server, run_query!
 
 load_helpers("ServerUse")
 
@@ -27,6 +27,18 @@ function with_new_server(action, folder; seed = 0)
     finally
         kill(process, Base.SIGKILL)
         wait(process)
+    end
+end
+
+"The rows of a query on the store of a server in the language, or no rows for a command that writes."
+function run_store_query(folder, query, values...)
+    database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+    try
+        # The processes of the server can hold a lock of the store.
+        run_query!(database, "PRAGMA busy_timeout = 60000")
+        return run_query!(database, query, values...)
+    finally
+        Giulia.close_database!(database)
     end
 end
 

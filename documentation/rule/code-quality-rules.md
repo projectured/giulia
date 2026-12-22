@@ -21,7 +21,7 @@ A message for an agent or a person names the problem in the words of the user, a
 | Do not write | Write |
 | --- | --- |
 | `invalid input` | ``write a loop as `for name in first:last`, as `for name in values`, or with `while` `` |
-| `version mismatch` | `the store has the form 5, and this version of Giulia needs the form 106; use the version that made it, or a new folder` |
+| `version mismatch` | `the store has the form 5, and this version of Giulia needs the form 107; use the version that made it, or a new folder` |
 
 A message that many places use is a constant, so a test can compare it.
 

@@ -273,9 +273,16 @@ program is also in `kept`.
 
 The code starts on the branch `two-kinds-of-tables` when the small merge is on `main`. These points are choices of the assistant. The step has three parts, and each one ends with its tests and one commit.
 
-- [ ] **Part 1: the last form of the tables.** `STORE_TABLES` becomes `MADE_TABLES` and `COMPUTED_TABLES`, and the indexes of the first kind go into the second text. `branches` gets its number,
+- [x] **Part 1: the last form of the tables** (2026-12-22). `STORE_TABLES` became `MADE_TABLES` and `COMPUTED_TABLES`, and the indexes of the first kind are in the second text. `branches` has its number,
   and `kept` is new. `collect` keeps the programs in `kept`, has room for 256 parts, and relies on no order of the numbers in `origins`, and `is_ancestor` does the same (proposal 10).
-  A test has the values that `compute_stored_hash`, `make_group_number!` and the rule of the lines must always give (proposal 12).
+  [StoreFormTest.jl](../../test/StoreFormTest.jl) has the values that `compute_stored_hash`, `make_group_number!` and the rule of the lines must always give (proposal 12).
+  - **`read_origin_graph!` puts each program after its origins,** also when an origin has a larger number. So the loops over the graph did not change. When no origin has a larger number, the order is
+    that of the numbers, as before.
+  - **The parent of a program always has a smaller number,** because the newest row of a part is the one with the largest number. When `collect` finds only origins with larger numbers, the program
+    gets the parent 0 and all its changes.
+  - **`is_ancestor` can not stop at the number of the program that it looks for.** It looks at the programs with the largest numbers first, so it finds a program of the branch as fast as before. Only an answer
+    "no" reads the whole history, as the search for the start of a merge does.
+  - **The comparison `small-merges` also gives a program an origin with a larger number.** 24 rounds with 35 of these had no difference.
 - [ ] **Part 2: the computed tables come again.** When the number of the computed tables is another one, the start of the server does this in one transaction:
   1. It drops each table that `COMPUTED_TABLES` names, and makes them new.
   2. It deletes the texts that no row of `changes` and `origins` names (proposal 9).

@@ -6,7 +6,7 @@ const WORD_SIZE = 64                         # the bits of an Int
 const ALL_BITS = -1                          # an Int with a 1 in each bit
 const ORIGIN_ROOM = 4294967296               # the key of an entry is `graph * ORIGIN_ROOM + program`
 
-# Some programs with their entries, from the oldest program to the newest one. So the origins of a program stand before it.
+# Some programs with their entries, in an order in which the origins of each program stand before it. An origin can have a larger number than its program.
 struct OriginGraph
     numbers::Vector{Int}                     # the programs
     places::NumberMap                        # the place of each program in `numbers`
@@ -16,36 +16,91 @@ struct OriginGraph
     definitions::Vector{Int}                 # each thing that an entry names, by its number in the store
 end
 
-# Read a graph. The rows of the statement have a program, an origin and the definition of the entry, and the programs rise. A program without an origin has a
-# row with the origin 0.
+# The entries of some programs as a statement gives them. `starts` is as in `OriginGraph`, and the origins and the definitions are numbers of the store.
+struct OriginRows
+    numbers::Vector{Int}
+    places::NumberMap
+    starts::Vector{Int}
+    origins::Vector{Int}
+    definitions::Vector{Int}
+end
+
+# Read a graph. The rows of the statement have a program, an origin and the definition of the entry, and those of one program follow each other. A program
+# without an origin has a row with the origin 0.
 function read_origin_graph!(statement::Int)
+    rows = read_origin_rows!(statement)
     graph = OriginGraph(Int[], make_number_map(), Int[], Int[], Int[], Int[])
     definition_places = make_number_map()
-    while next_row!(statement)
-        number = read_number_column(statement, 1)
-        origin = read_number_column(statement, 2)
-        definition = read_number_column(statement, 3)
-        if find_value(graph.places, number) == 0
-            push!(graph.numbers, number)
-            push!(graph.starts, length(graph.origins) + 1)
-            set_value!(graph.places, number, length(graph.numbers))
-        end
-        if origin != 0
-            place = 0
+    for place in order_by_origins(rows)
+        push!(graph.numbers, rows.numbers[place])
+        push!(graph.starts, length(graph.origins) + 1)
+        set_value!(graph.places, rows.numbers[place], length(graph.numbers))
+        for entry in rows.starts[place]:(rows.starts[place + 1] - 1)
+            definition = rows.definitions[entry]
+            definition_place = 0
             if definition != 0
-                place = find_value(definition_places, definition)
-                if place == 0
+                definition_place = find_value(definition_places, definition)
+                if definition_place == 0
                     push!(graph.definitions, definition)
-                    place = length(graph.definitions)
-                    set_value!(definition_places, definition, place)
+                    definition_place = length(graph.definitions)
+                    set_value!(definition_places, definition, definition_place)
                 end
             end
-            push!(graph.origins, find_value(graph.places, origin))
-            push!(graph.graphs, place)
+            push!(graph.origins, find_value(graph.places, rows.origins[entry]))
+            push!(graph.graphs, definition_place)
         end
     end
     push!(graph.starts, length(graph.origins) + 1)
     return graph
+end
+
+function read_origin_rows!(statement::Int)
+    rows = OriginRows(Int[], make_number_map(), Int[], Int[], Int[])
+    while next_row!(statement)
+        number = read_number_column(statement, 1)
+        if find_value(rows.places, number) == 0
+            push!(rows.numbers, number)
+            push!(rows.starts, length(rows.origins) + 1)
+            set_value!(rows.places, number, length(rows.numbers))
+        end
+        origin = read_number_column(statement, 2)
+        if origin != 0
+            push!(rows.origins, origin)
+            push!(rows.definitions, read_number_column(statement, 3))
+        end
+    end
+    push!(rows.starts, length(rows.origins) + 1)
+    return rows
+end
+
+# The places of the programs in an order in which the origins of each one stand before it. Programs whose origins stand before them already keep their order.
+function order_by_origins(rows::OriginRows)
+    order = Int[]
+    is_open = make_zeros(length(rows.numbers))       # 1 when the origins of a program are on the path
+    is_placed = make_zeros(length(rows.numbers))     # 1 when a program is in the order
+    path = Int[]
+    for start in 1:length(rows.numbers)
+        push!(path, start)
+        while length(path) > 0
+            place = path[length(path)]
+            if is_open[place] == 0
+                is_open[place] = 1
+                for entry in rows.starts[place]:(rows.starts[place + 1] - 1)
+                    origin = find_value(rows.places, rows.origins[entry])
+                    if is_open[origin] == 0
+                        push!(path, origin)
+                    end
+                end
+            else
+                pop!(path)
+                if is_placed[place] == 0
+                    is_placed[place] = 1
+                    push!(order, place)
+                end
+            end
+        end
+    end
+    return order
 end
 
 # Add an entry to the table: a program was made from another one, for one definition, or with the definition 0 for all of them.
@@ -75,7 +130,7 @@ end
 # The programs that both programs were made from, without those that another one of them was made from. After merges in both directions there can be more
 # than one. Two programs from two git repositories were made from no common one, and then it is the program 0, which is empty.
 #
-# One loop goes over the programs, from the newest one to the oldest one. It has a bit for each of 64 graphs, and the graph 0 has only the entries for
+# One loop goes over the programs, and each one comes before its origins. It has a bit for each of 64 graphs, and the graph 0 has only the entries for
 # all definitions.
 function find_merge_bases(store::Store, source::Int, target::Int)
     statement = prepare_query!(store, QUERY_MERGE_BASES, "WITH RECURSIVE ancestors(number) AS (

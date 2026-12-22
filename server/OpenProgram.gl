@@ -39,7 +39,7 @@ function prepare_store(output::Int)
     end
     run_commands!(database, "PRAGMA journal_mode = WAL")
     if is_new
-        run_commands!(database, combine_texts(["BEGIN;", STORE_TABLES, "COMMIT"]))
+        run_commands!(database, combine_texts(["BEGIN;", MADE_TABLES, COMPUTED_TABLES, "COMMIT"]))
     end
     store = connect_to_store()
     start_reading!(store)
@@ -118,7 +118,7 @@ end
 
 function add_branch!(store::Store, branch::String, program::Int)
     store.has_news = true
-    statement = prepare_query!(store, QUERY_ADD_BRANCH, "INSERT INTO branches VALUES (?, ?)")
+    statement = prepare_query!(store, QUERY_ADD_BRANCH, "INSERT INTO branches (name, program) VALUES (?, ?)")
     bind_text!(statement, 1, branch)
     bind_number!(statement, 2, program)
     run_statement!(statement)
