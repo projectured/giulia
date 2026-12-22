@@ -113,6 +113,22 @@ const LOOP_DECLARATIONS = ("", "", "        declares(ends, measure = 20 - count)
 const STEP_NUMBERS = (3, 3, 4, 5, 0, -1)
 const STEP_SIZES = (1, 1, 1, 2, 0, -1)
 
+"A test of each method that an edit gives another declaration, so each declaration is right for some tests and wrong for others from the first edit."
+make_outside_tests(random) = """
+    function test_read()
+        return read_first($(rand(random, (1, 1, 2)))) >= 0
+    end
+    function test_tally()
+        return use_tally($(rand(random, (1, 2, 3, 4))), Tally(0, 0)) >= 0
+    end
+    function test_step_down()
+        return step_down($(rand(random, STEP_NUMBERS)), $(rand(random, STEP_SIZES))) >= 0
+    end
+    function test_step_loop()
+        return step_loop($(rand(random, STEP_NUMBERS)), $(rand(random, STEP_SIZES))) >= 0
+    end
+    """
+
 "Whether a definition is one of the part that no edit changes."
 is_fixed(definition) = definition.name in OUTSIDE_NAMES
 
@@ -145,7 +161,7 @@ function compare_conditions(random, edit_count)
         return false
     end
     try
-        first(send("set", "main"; input = make_tested_program(random; condition_chance = 0.5) * "\n" * OUTSIDE_PROGRAM)) == 0 || error("the first program was refused")
+        first(send("set", "main"; input = make_tested_program(random; condition_chance = 0.5) * "\n" * OUTSIDE_PROGRAM * make_outside_tests(random))) == 0 || error("the first program was refused")
         # The first program has no declaration and reaches no C function, so some edits of the declarations come first.
         for _ in 1:12
             input, arguments = make_declaration_edit(random, "main", read_shown_program(last(send("show", "main"))))
