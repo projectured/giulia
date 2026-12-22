@@ -808,3 +808,27 @@ walks through the calls yet.
 
 **The owner decided on 2026-12-22:** "wait for the correction, then measure again and land". After the exact run with the exceptions:
 "wait for both corrections, then measure again and land". The two corrections are that of the facts and that of the frame pointer.
+
+### 19.4 The land
+
+Both corrections were on `main` at f65125c, also with part 1 of the closures and step 2 of the short tests. The exact run of the merge (cbc2cd7) gave
+37 rows that are worse than the code before the facts, 11 that are better, 5 new rows, and 41 within their step. No row is many times worse. The
+records are the values of this run, and each worse row has its reason in the table.
+
+| Measure, in instructions unless the row says another unit | Before the facts | cbc2cd7 | Move |
+|---|---|---|---|
+| from an edit of an older program to its results | 761 million | 431 million | −43 % |
+| from the edit to its results, all others reach `wrap` | 89.3 million | 63.1 million | −29 % |
+| from the edit to its results, no other reaches `wrap` | 98.3 million | 73.6 million | −25 % |
+| a round of each of the ten programs | | | none |
+| the compiler as a file compiles the source of 2bb1785 | 5,221 million | 5,343 million | +2.3 % |
+| the compiler as a file compiles its own source, which grew by 21 % | 5,221 million | 7,093 million | +36 % |
+| `load` into an empty store | 28,102 million | 34,497 million | +23 % |
+| a build without an edit | 465 million | 553 million | +19 % |
+| a store after an edit of 10,000 functions and 20 edits, in bytes | 47,570,837 | 55,960,853 | +18 % |
+| `save` after an edit | 3,516 million | 4,041 million | +15 % |
+| the seed in git, in bytes | 1,745,467 | 1,964,017 | +13 % |
+| an edit that no test reaches | 32.2 million | 34.5 million | +7 % |
+| the size of the file of a small program, in bytes | 121,121 | 125,601 | +4 % |
+
+The loss of `save` came with the closures: a trial without them gave 3,517 million. It is a line for a round.

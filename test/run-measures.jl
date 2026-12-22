@@ -978,8 +978,8 @@ const TIME_GROUPS = ["idle-server", "clone", "long-chain", "work"]
 
 read_git(arguments...) = String(strip(read(`git -C $PROJECT $(collect(String, arguments))`, String)))
 
-"The commit of the checkout, with `+` when its files differ from it."
-get_commit() = read_git("rev-parse", "--short", "HEAD") * (isempty(read_git("status", "--porcelain", "--untracked-files=no")) ? "" : "+")
+"The commit of the checkout, with `+` when its files differ from it. The table does not count, so one `record` can follow another one."
+get_commit() = read_git("rev-parse", "--short", "HEAD") * (isempty(read_git("status", "--porcelain", "--untracked-files=no", "--", ".", ":!measure/record.tsv")) ? "" : "+")
 
 "The processor and the versions of the programs that a count of instructions depends on."
 function find_configuration()
