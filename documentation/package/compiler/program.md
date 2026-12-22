@@ -138,16 +138,50 @@ the full merge, and so are the answer and the decision of a conflict.
   source deleted the thing itself, the name means the thing of the target, and the merge deletes it there. The command is refused when the source never had it.
 - **The function, the struct and the group of a definition come too** when the target does not have them. The function brings no other method, and the
   group nothing else.
-- **What a definition uses does not come.** A name that means nothing in the target gives an error in the definition, as after a delete. The error has the name
-  that the thing has in the source.
+- **What a definition uses does not come,** but the answer names it. A name that means nothing in the target gives an error in the definition, as after a delete.
+  The error has the name that the thing has in the source. `--with-used` brings these things too.
 - **A later merge starts from what came.** The new program notes that `wrap` was made from the program of `alice`. So the next merge of the two, or
   of another branch that took the same version, asks no question about `wrap` that an agent decided already.
 - **Small merges and then a full merge** give the program that one full merge gives with the same decisions, in any order.
-- **A definition that already has all edits of the source** changes nothing. When this is so for each named one, the program stays. Otherwise the server
-  writes a program also when no part changed, because it notes the new start of the next merge.
+- **A definition that already has all edits of the source** changes nothing. The program stays when the source has no version of a named definition that is
+  new since the start of its merge. Otherwise the server writes a program also when no part changed, because it notes the new start of the next merge.
 
-[MergeAnswer.gl](../../../server/MergeAnswer.gl) finds the things of a name, and [Merge.gl](../../../compiler/Merge.gl) merges them. Only the server in the
-language has this command.
+**The options:**
+
+| Option | What it does |
+| --- | --- |
+| `--with-used` | The merge also takes each definition that the merged ones use and that the target does not have, what these use, and so on. It takes such a definition also when the target deleted it. |
+| `--replace` | The version of the source holds for each named definition, also when the target changed it, so there is no question about it. A definition that the source never had stays. |
+| `--known` | It stands in place of `--only`. The merge brings the edits of each definition that both programs have, and no new definition. When both sides changed one, it asks. |
+
+So a program takes a function of a library with `--only`, and later the newer versions of all that it has with `--known`. A fix goes back in the same way:
+`giulia merge main library --known`. An agent that changed a function only for this program names the fixes with `--only`.
+
+**The answer** has these fields before `changes`:
+
+```
+$ giulia merge alice main --only wrap scale
+{"program": 9, "only": [{"definition": "scale(Int)", "result": "main has a newer version"}, {"definition": "wrap(Int)", "result": "from alice"}],
+ "missing": [{"definition": "clamp_low(Int)", "used_by": ["wrap(Int)"]}], "with_used": 2, "differ": [{"definition": "LIMIT", "used_by": ["wrap(Int)"]}],
+ "source_tests": ["test_wrap_at_zero()"], "still_open": 14, "changes": …}
+```
+
+| Field | What it says |
+| --- | --- |
+| `only` | what occurred to each named definition: `from alice`, `main has a newer version`, `the same in both`, `from both` for a definition with parts of each side, `from the text` of the request, `alice deleted it`, `main deleted it`, or `removed` by the request. With `--known`, the field is not there. |
+| `missing` | what a merged definition uses, and the source has, and the target does not. For a call, it is the method that the source selects. It is the whole function when no method fits the call, or when the target has another version of the definition with the call. |
+| `with_used` | the number of definitions that `--with-used` would bring |
+| `differ` | what a merged definition uses, and both programs have in two versions |
+| `source_tests` | the tests of the source that call a merged definition, also through others, and that the target does not have |
+| `new_methods`, `deleted` | only with `--known`: the new methods of functions that both programs have, and the definitions of the target that the source deleted. They did not come, and `--only` brings them. |
+| `still_open` | the number of definitions that a full merge would still change or ask about. A group or a field with a new name counts too. |
+| `left_out` | the number of entries that did not fit, when these lists have more than 10,000 characters |
+
+A field such as `State.speed` can be in `missing`, when the struct of the target does not have it. `--with-used` does not bring it, because both programs have
+the struct. `--only State` does. An answer with conflicts has none of these fields, because nothing changed.
+
+[MergeAnswer.gl](../../../server/MergeAnswer.gl) finds the things of a small merge, [Merge.gl](../../../compiler/Merge.gl) merges them, and
+[MergeReport.gl](../../../server/MergeReport.gl) writes these fields. Only the server in the language has this command.
 
 ## Limits of today
 

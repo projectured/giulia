@@ -385,6 +385,11 @@ end
 # Say what changed from the first program to the bound one, and what is wrong now. A request that changes a branch calls this function before the end of its
 # transaction, and `end_change_answer` after it.
 function start_change_answer(bound::BoundProgram, number::Int, changed::ChangedThings)
+    return start_reported_answer(bound, number, make_json_writer(), changed)
+end
+
+# The same with the fields that `report` has, such as what a small merge left out. They come before the changes.
+function start_reported_answer(bound::BoundProgram, number::Int, report::JsonWriter, changed::ChangedThings)
     kinds = find_change_kinds(bound, changed)
     slots = String[]
     keys = String[]
@@ -396,6 +401,7 @@ function start_change_answer(bound::BoundProgram, number::Int, changed::ChangedT
     writer = make_json_writer()
     open_object!(writer)
     write_number_field!(writer, "program", number)
+    write_made_fields!(writer, report)
     write_key!(writer, "changes")
     open_list!(writer)
     for index in compute_text_order(keys)

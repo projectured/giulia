@@ -968,13 +968,11 @@ call that it leaves. An exception that only one of the two runs has is a differe
     - **A limit until part 5:** a full stack ends a traced run also when a `try` waits. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
 - [x] **Part 4: the list of the calls that waited, on 2026-12-22.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
   *Done when* the list names the function and the expression of each call, in both servers.
-  - **The merge with the closures, the operations of a struct, the tuples and the weak references, on 2026-12-23** (0f1e215d and df01ecf9):
+  - **The merge with the closures, the operations of a struct, the tuples and the weak references, on 2026-12-23** (0f1e215d and 09f4f803):
     - The three entries of the machine for the lists come after the words of the measures, of the declared exceptions and of the tuples: 103 to 105. A throw first takes away the records of the calls that it leaves,
       and then writes its list. A `rethrow()` and the end of a `finally` take the records away too, and a test shows it.
     - The list names the call in a closure, in an operator of the program and in a function as a value, in both servers. A call that gives or takes a tuple has its place in the list too.
     - A request that ends with a function without a value gives the address 0, and the search for a `Base.Backtrace` in the value checks this.
-    - `FaultsTest` puts the faults of six fixed seeds into the reader. After the merge, one of them made an endless loop until its limit of 14 s, and the file needed 13.8 % of the
-      budget in place of 2.6 %. The test starts at the seed 7 now, whose six faults end.
     - **A fault of `main`, corrected here:** a `return`, `break` or `continue` out of a `try` made no boxes for the shared variables of its `finally` block, so the run crashed. `ClosureTest` has a test.
   - **What the probe found on 2026-12-22,** with [frame-table.jl](../../probe/frame-table.jl): 1,328 functions of the compiler, 193 of the language test and 20 of the
     measures.
@@ -1243,6 +1241,9 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
     - **The store keeps no result** when a search of the test made a `WeakRef` empty. The sign goes with the answer of `run-tests`, and both servers read it.
     - **The report of a broken condition skips the value of a `WeakRef`.** The number that says whether a value changed follows it only for an argument that a `declares` names. So a search in a method that declares
       `reads_only` gives no false report.
+    - **A read of the value makes the fact "the same result each time" a no,** because the place of a search in the run decides what the read gives. The facts of a method came to `main` during this
+      part. The step has a kind of its own, `STEP_RUN_READ`, and the read of a scoped value can use it too. At the safety level 2, the run ends at such a read in a method that declares `same_result`, and the
+      reason names the read as Julia does: `getproperty(WeakRef, :value)`. Stock Julia has the same check from `read_value` of `ConditionChecks.jl`. A method that reads no `WeakRef` has no new instruction.
     - **Refused, with a message:** `WeakRef()` without a value, and `==` of two `WeakRef`. `===`, `objectid`, `typeof`, `isa` and the print give what stock Julia gives.
     - **The tests.** Lists, rings, kinds of values, changes of the field and random graphs of 400 values, against stock Julia, with a search at each place. Four rules were broken by hand in the C code, one at a time:
       the number of the content, the search that empties, the sign for the store, and the correction. The tests found each of them. A fifth rule, the one for a shared page, breaks no result. It costs memory,

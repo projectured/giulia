@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-23, 00:14. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 00:20. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 26 open plans in [plan/pending/](../../plan/pending/) have 151 steps: 54 are done and on `main`, and 97 are open. The port of the editor is a
+The 26 open plans in [plan/pending/](../../plan/pending/) have 151 steps: 55 are done and on `main`, and 96 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -17,11 +17,13 @@ picture does not show which other plan.
 
 ## What can start now
 
-Nobody works on this step, and it waits for no other step:
+Nobody works on these steps, and they wait for no other step:
 
 | Step | Plan |
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
+| the named tuples, such as `(name = "a", count = 1)` | [the values](../../plan/pending/the-language-gets-the-values-of-julia.md), step 2, part 6.3 |
+| the file `origins` in git, so that a clone knows from where each definition came | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -132,13 +134,13 @@ those of `main`.
 | on `main` | B2, part 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. Part 6.4, the limits of the selection, needs a quiet machine and is planned for 2026-12-23. |
 | `type-parameters` | B4, part 1 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. It lands after `keyword-calls`. Part 2, the exact types and their code, is next. |
 | on `main` | B3, part 5 of 5 | Parts 1 to 4 are done: the text and the code of closures, the variables that they share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
-| `plain-tuples` | A2, part 6.1 | Done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. It lands next. |
+| on `main` | A2, part 6.3 | Part 6.1 is done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. Part 6.3, the named tuples, can start. Part 6.2, the tuples of each length, waits for part 3 of the type parameters. |
 | `first-item` | First item 1 | In work: `popfirst!` takes the first item out of a list, in the same time for each length. |
 | on `main`, in the folder `probe/` | A5, part 2 of 3 | The first half is done: 40 functions for arrays, for functions that take a function, and for the order. They give the same results as those of Julia, in Julia itself. The second half, the same comparison in Giulia, waits for the closures, the type parameters and the ranges. |
 | `open-fields` | D2 | In work: `x.a` where only the run knows the type of `x`. |
 | `small-forms` | A4, part 1 of 5 | Done: the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. It lands after the type parameters. |
 | in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-29 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 3,657 of the 15,812 methods of the editor, which is 23.1 %. |
-| `weak-references` | C4 | Part 1 of 5 is done: `WeakRef(x)` and `@noinline`. It lands after `plain-tuples`. |
+| `weak-references` | C4 | Part 1 of 5 is done: `WeakRef(x)` and `@noinline`. It lands next. |
 | `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is done on the branch. |
 | `scoped-values` | C4 | In work: part 2 of 5, a value that holds inside one call and in all calls below it. |
 | `keyword-calls` | Operations 3 | Done: calls with keywords that select their method when the program runs, and `invoke`. |
@@ -150,7 +152,6 @@ those of `main`.
 | `text-with-values` | Print 2 | In work: texts with values in them, such as `"$name"`. |
 | `two-kinds-of-tables` | New version 1 | Done: the tables that never change, and the tables that the system computes again. |
 | `git-branch-follows` | Team 2 | In work: a git branch follows a branch of the store, so a person can read each state of the program as files. It is built on `two-kinds-of-tables` and lands after it. |
-| `small-merge-answer` | Small merge 3 | Done: the answer names what is missing, and the options `--with-used`, `--replace` and `--known`. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
 
 ## How to change the map

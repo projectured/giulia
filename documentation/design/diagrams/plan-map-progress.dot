@@ -26,7 +26,7 @@ digraph plan_map_progress {
   V [label="Copy of a live program\n3 of 6 done", group=V];
   I [label="New version of\na store\n0 of 3 done", group=I];
   O [label="Copy between two stores\n1 of 6 done", group=O];
-  Q [label="Small merge\n2 of 6 done", group=Q];
+  Q [label="Small merge\n3 of 6 done", group=Q];
   U [label="Common program\nof a team\n1 of 6 done", group=U];
   Z [label="Test results between\ntwo stores\n3 of 5 done", group=Z];
   F [label="Facts of a method\n6 of 12 done", group=F];
@@ -61,6 +61,7 @@ digraph plan_map_progress {
   O1 [label="1 · probe", group=O];
   Q1 [label="1 · probe", group=Q];
   Q2 [label="2 · origin of each\ndefinition", group=Q];
+  Q3 [label="3 · what is\nmissing, a library", group=Q];
   Z1 [label="1 · probe", group=Z];
   Z2 [label="2 · a test\nruns again", group=Z];
   V1 [label="1 · probe", group=V];
@@ -97,7 +98,6 @@ digraph plan_map_progress {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   J3 [label="3 · keywords,\ninvoke\n(done on a branch)", group=J];
   I1 [label="1 · two kinds\nof tables\n(done on a branch)", group=I];
-  Q3 [label="3 · what is\nmissing, a library\n(done on a branch)", group=Q];
   W3 [label="3 · memory of C\n(done on a branch)", group=W];
 
   // in work on a branch
@@ -120,10 +120,11 @@ digraph plan_map_progress {
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
 
   B4 [label="4 · type\nparameters\n(part 1 on a branch)", group=B];
-  A2 [label="2 · values\n5 of 7 parts done\n(6.1 on a branch)", group=A];
+  A2 [label="2 · values\n5 of 7 parts done, 6.1\n(6.3 can start)", group=A];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  Q4 [label="4 · git\n(can start now)", group=Q];
   S1 [label="1 · probe\n(can start now)", group=S];
 
   // waits for a decision of the owner
@@ -188,7 +189,6 @@ digraph plan_map_progress {
   O4 [label="4 · copy", group=O];
   O5 [label="5 · what stays,\nand ssh", group=O];
   O6 [label="6 · proof", group=O];
-  Q4 [label="4 · git", group=Q];
   Q5 [label="5 · proof", group=Q];
   Q6 [label="6 · another store", group=Q];
   U3 [label="3 · what the tests\nmust show", group=U];
