@@ -19,14 +19,13 @@ digraph plan_map_progress {
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
   K [label="Compiler\n6 of 8 done", group=K];
-  H [label="Holder\n4 of 5 done", group=H];
   N [label="No Julia\n3 of 6 done", group=N];
   T [label="Tools of an agent\n6 of 7 done", group=T];
   L [label="Update of a live program\n1 of 7 done", group=L];
   V [label="Copy of a live program\n2 of 6 done", group=V];
   I [label="New version of\na store\n0 of 3 done", group=I];
   O [label="Copy between two stores\n1 of 6 done", group=O];
-  Q [label="Small merge\n1 of 6 done", group=Q];
+  Q [label="Small merge\n2 of 6 done", group=Q];
   U [label="Common program\nof a team\n0 of 6 done", group=U];
   Z [label="Test results between\ntwo stores\n2 of 5 done", group=Z];
   F [label="Facts of a method\n3 of 12 done", group=F];
@@ -50,6 +49,7 @@ digraph plan_map_progress {
   M1 [label="1 · probe", group=M];
   O1 [label="1 · probe", group=O];
   Q1 [label="1 · probe", group=Q];
+  Q2 [label="2 · origin of each\ndefinition", group=Q];
   Z1 [label="1 · probe", group=Z];
   Z2 [label="2 · a test\nruns again", group=Z];
   V1 [label="1 · probe", group=V];
@@ -64,10 +64,6 @@ digraph plan_map_progress {
   K4 [label="4 · it compiles\nitself", group=K];
   K5 [label="5 · report\nof a fault", group=K];
   K6 [label="6 · server\nof the agents", group=K];
-  H1 [label="1 · probe", group=H];
-  H2 [label="2 · edit\nin a copy", group=H];
-  H3 [label="3 · holders", group=H];
-  H4 [label="4 · reads in\nthe holder", group=H];
   N1 [label="1 · names", group=N];
   N2 [label="2 · libraries of\nthe system", group=N];
   N3 [label="3 · seed", group=N];
@@ -92,18 +88,24 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  Q2 [label="2 · origin of each\ndefinition\n(done on a branch)", group=Q];
+  Z3 [label="3 · key of\na result\n(done on a branch)", group=Z];
+  PR1 [label="1 · output\nin a test\n(done on a branch)", group=PR];
+  W3 [label="3 · memory of C\n(done on a branch)", group=W];
   V3 [label="3 · change\nof places\n(done on a branch)", group=V];
   F4 [label="4 · it ends\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  Q3 [label="3 · what is\nmissing, a library\n(in work)", group=Q];
+  C4 [label="4 · scoped values,\ndictionaries\n(part 1 in work)", group=C];
+  T7 [label="7 · comparison\nwith agents\n(100 runs at 20:00)", group=T];
+  F5 [label="5 · same result\neach time\n(in work)", group=F];
+  N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
+  J2 [label="2 · brackets and\noperations\n(in work)", group=J];
+  I1 [label="1 · two kinds\nof tables\n(in work)", group=I];
   Y6 [label="6 · night run\n(in work)", group=Y];
-  H5 [label="5 · proof\n(in work)", group=H];
-  W3 [label="3 · memory of C\n(in work)", group=W];
-  PR1 [label="1 · output\nin a test\n(in work)", group=PR];
-  B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
-  C3 [label="3 · exceptions\n2 of 6 parts done\n(part 3 is built)", group=C];
+  B3 [label="3 · closures\n1 of 5 parts done\n(part 2 on a branch)", group=B];
+  C3 [label="3 · exceptions\n3 of 6 parts done\n(in work)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
   U1 [label="1 · probe\n(in work)", group=U];
@@ -111,32 +113,27 @@ digraph plan_map_progress {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   B2 [label="2 · abstract types\nparts 6.3, 6.4 open\n(can start now)", group=B];
-  I1 [label="1 · two kinds\nof tables\n(can start now)", group=I];
-  Z3 [label="3 · key of\na result\n(can start now)", group=Z];
   S1 [label="1 · probe\n(can start now)", group=S];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
-  J2 [label="2 · brackets and\noperations\n(can start now)", group=J];
+  B4 [label="4 · type\nparameters\n(part 1 can start)", group=B];
+  A2 [label="2 · values\n5 of 7 parts done\n(part 6.1 can start)", group=A];
+  D2 [label="2 · open uses\n(can start now)", group=D];
   J3 [label="3 · keywords,\ninvoke\n(can start now)", group=J];
   J4 [label="4 · two kinds\nof numbers\n(can start now)", group=J];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  T7 [label="7 · comparison\nwith agents\n(100 runs: owner)", group=T];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  B4 [label="4 · type\nparameters", group=B];
   B5 [label="5 · exact codes", group=B];
   B6 [label="6 · proof", group=B];
-  C4 [label="4 · scoped values,\ndictionaries", group=C];
   C5 [label="5 · check before\nan update", group=C];
   C6 [label="6 · proof", group=C];
-  A2 [label="2 · values\n5 of 7 parts done", group=A];
   A3 [label="3 · arguments\nparts 1 to 4 done", group=A];
   A4 [label="4 · texts, print", group=A];
   A5 [label="5 · library", group=A];
   A6 [label="6 · proof", group=A];
-  D2 [label="2 · open uses", group=D];
   D3 [label="3 · names\nas values", group=D];
   D4 [label="4 · own\ngetproperty", group=D];
   D5 [label="5 · lists for\nrename and merge", group=D];
@@ -167,7 +164,6 @@ digraph plan_map_progress {
   X5 [label="5 · parts of\nplans B to E", group=X];
   K7 [label="7 · its own\ncycle", group=K];
   K8 [label="8 · proof", group=K];
-  N4 [label="4 · tests of\nthe compiler", group=N];
   N5 [label="5 · tests of\nthe server", group=N];
   N6 [label="6 · proof", group=N];
   L2 [label="2 · program that\na person starts", group=L];
@@ -186,7 +182,6 @@ digraph plan_map_progress {
   O4 [label="4 · copy", group=O];
   O5 [label="5 · what stays,\nand ssh", group=O];
   O6 [label="6 · proof", group=O];
-  Q3 [label="3 · what is\nmissing, a library", group=Q];
   Q4 [label="4 · git", group=Q];
   Q5 [label="5 · proof", group=Q];
   Q6 [label="6 · another store", group=Q];
@@ -197,7 +192,6 @@ digraph plan_map_progress {
   U6 [label="6 · proof", group=U];
   Z4 [label="4 · results\nin a copy", group=Z];
   Z5 [label="5 · proof", group=Z];
-  F5 [label="5 · same result\neach time", group=F];
   F6 [label="6 · faults", group=F];
   F7 [label="7 · allocation", group=F];
   F8 [label="8 · fresh result", group=F];
@@ -216,7 +210,7 @@ digraph plan_map_progress {
 
   // the order of the rows
   { rank=same; edge [style=invis];
-    B -> C -> A -> D -> J -> E -> W -> PR -> P -> M -> X -> K -> H -> N -> T -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> S -> G -> Y; }
+    B -> C -> A -> D -> J -> E -> W -> PR -> P -> M -> X -> K -> N -> T -> L -> V -> I -> O -> Q -> U -> Z -> F -> FF -> R -> S -> G -> Y; }
 
   // the steps of each plan, in their order
   B -> B1 [style=invis]; B1 -> B2 -> B3 -> B4 -> B5 -> B6;
@@ -231,7 +225,6 @@ digraph plan_map_progress {
   M -> M1 [style=invis]; M1 -> M2 -> M3 -> M4 -> M5 -> M6;
   X -> X1 [style=invis]; X1 -> X2 -> X3 -> X4 -> X5;
   K -> K1 [style=invis]; K1 -> K2 -> K3 -> K4 -> K5 -> K6 -> K7 -> K8;
-  H -> H1 [style=invis]; H1 -> H2 -> H3 -> H4 -> H5;
   N -> N1 [style=invis]; N1 -> N2 -> N3 -> N4 -> N5 -> N6;
   T -> T1 [style=invis]; T1 -> T2 -> T3 -> T4 -> T5 -> T6 -> T7;
   L -> L1 [style=invis]; L1 -> L2 -> L3 -> L4 -> L5 -> L6 -> L7;

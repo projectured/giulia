@@ -2072,6 +2072,8 @@ function describe_exception(exception::Any)
         push!(texts, describe(exception.index))
     elseif exception isa DivideError
         push!(texts, "DivideError")
+    elseif exception isa StackOverflowError
+        push!(texts, "StackOverflowError")
     elseif exception isa InexactError
         push!(texts, "InexactError")
         exception.func === :trunc && push!(texts, "trunc")
@@ -2168,6 +2170,8 @@ function make_exception(text::String)::Any
         return StringIndexError(text, 3)
     elseif text == "divide"
         return DivideError()
+    elseif text == "stack"
+        return StackOverflowError()
     elseif text == "domain"
         return DomainError(ncodeunits(text), "the domain")
     elseif text == "argument"
