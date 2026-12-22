@@ -38,7 +38,8 @@ a test. When the system uses a kept one, a new computation must give the same.
 
 - **Stands on:** [GR-CORRECT-REUSE](../requirement/accepted-requirements.md#gr-correct-reuse), which no other requirement is traded against.
 - **A change that keeps a new kind of answer** needs a test with random edits, against an empty store or stock Julia.
-- **Kept by:** [ProofTest.jl](../../test/ProofTest.jl), [QuestionTest.jl](../../test/QuestionTest.jl), and the random comparisons `proof`,
+- **Kept by:** [ProofTest.jl](../../test/ProofTest.jl), [KeptAnswerTest.jl](../../test/KeptAnswerTest.jl),
+  [QuestionTest.jl](../../test/QuestionTest.jl), and the random comparisons `proof`,
   `questions`, `store` and `builds` ([testing-guide.md](../guide/testing-guide.md#the-random-comparisons)).
 
 ### GAR-READ-THROUGH-A-QUESTION
@@ -174,7 +175,8 @@ program of Julia. It can not accept one and give another result. The only except
 ### GAR-RESULT-DEPENDS-ON-CODE
 
 **The result of a test depends only on the code.** The stack always has the same size, the time limit counts processor time, and the memory is
-one region of a fixed size. A result that the machine can change is not kept. Planned: a file that a test reads is an input of its result, and the record holds its hash
+one region of a fixed size. A result that the machine can change is not kept. A result that the kind of the processor can change holds only for this kind
+([decision 141](../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). Planned: a file that a test reads is an input of its result, and the record holds its hash
 ([decision 62](../design/architecture-decisions.md#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
 
 - **Stands on:** [decision 14](../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code),

@@ -49,7 +49,8 @@ function get_shown_name(bound::BoundProgram, index::Int)
     return get_exact_name(bound, index)
 end
 
-# Put names into a text with the long numbers of things, such as a message or a slot. Two `~` ask for the name with its number.
+# Put names into a text with the long numbers of things, such as a message or a slot. Two `~` ask for the name with its number. The types of functions
+# get the text that a person reads.
 function write_names(bound::BoundProgram, text::String)::String
     bytes = UInt8[]
     index = 1
@@ -75,7 +76,7 @@ function write_names(bound::BoundProgram, text::String)::String
             index = first + THING_NUMBER_SIZE
         end
     end
-    return make_text(bytes)
+    return show_function_types(make_text(bytes))
 end
 
 # The definition of a thing with names in the place of numbers. The numbers of its nodes are those of the content. In a file of git, what the text
@@ -160,11 +161,43 @@ function find_shown_lines(bound::BoundProgram, index::Int, nodes::Vector{Int})
     return lines
 end
 
-# The text of the expression at a node.
-function find_shown_expression(bound::BoundProgram, index::Int, node::Int)
-    text = show_definition(bound, index)
-    found = find_node(read_shown_tree(bound, text), node)
+# The text of the expression at a node of the code in a slot, or "". The code of a closure is a part of the text of its method. An expression with a closure of
+# many lines, such as a call with a `do` block, ends after the first line of the closure with ` …`.
+function find_shown_expression(bound::BoundProgram, slot::Int, node::Int)
+    program = bound.program
+    number = node
+    if is_closure_slot(program.names, slot)
+        number = find_method_node(program, slot, node)
+        if number == 0
+            return ""
+        end
+    end
+    text = show_definition(bound, find_code_thing(bound, slot))
+    found = find_node(read_shown_tree(bound, text), number)
+    line_end = find_closure_line_end(text, found)
+    if line_end != 0
+        return combine_texts([get_text_part(text, found.first, line_end - 1), " …"])
+    end
     return get_text_part(text, found.first, found.last)
+end
+
+# The place of the first end of a line in a closure of an expression, or 0.
+function find_closure_line_end(text::String, node::Node)::Int
+    if node.kind == NODE_CLOSURE
+        for place in node.first:node.last
+            if get_byte(text, place) == 10
+                return place
+            end
+        end
+        return 0
+    end
+    for child in node.children
+        place = find_closure_line_end(text, child)
+        if place != 0
+            return place
+        end
+    end
+    return 0
 end
 
 # The tree of the shown text of a thing. The text of a struct has its inner methods after the struct.
@@ -179,9 +212,9 @@ function read_shown_tree(bound::BoundProgram, text::String)
 end
 
 # The name of the function that a call of a slot means for an agent. A slot that the compiler makes, such as `select f(T)`, `default f(Int)` and
-# `language ==(Color, Color)`, stands for a call of the function behind it.
+# `language ==(Color, Color)`, stands for a call of the function behind it. The name of a closure is its type.
 function get_called_name(slot::String)
-    name = get_text_part(slot, 1, find_byte(slot, 40) - 1)
+    name = get_text_part(slot, 1, find_slot_byte(slot, 40) - 1)
     for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, LANGUAGE_SLOT_START]
         if starts_with(name, start)
             return get_text_part(name, ncodeunits(start) + 1, ncodeunits(name))

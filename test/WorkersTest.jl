@@ -100,7 +100,9 @@ const EXPECTED_ANSWERS = Dict(
             in give_error(x::Int64) at Failing.jl:3""",
     "Ending.jl" => "failed\n  in the test: an end\n  the test file ended its process",
     "Endless.jl" => "over the limit of 8 s\n  in the test: a loop\n  at: Endless.jl:3",
-    "Waiting.jl" => "over the limit of 8 s\n  in the test: a wait\n  at: Waiting.jl:3\nbefore the wait",
+    # A thread that has nothing to do can stay on the calls of the task that waits. Then the signal shows only the line that waits, and else the list of the
+    # tasks also shows the lines of the calls around it.
+    "Waiting.jl" => r"over the limit of 8 s\n  in the test: a wait\n  at: Waiting\.jl:3(, Waiting\.jl:6, Waiting\.jl:4)?\nbefore the wait",
     "Crashing.jl" => "ended with the signal 11\n  in the test: a crash\n  at: Crashing.jl:3",
     "Filling.jl" => "over the limit of 700 MB of memory\n  in the test: memory",
     "Copying.jl" => "2 checks")

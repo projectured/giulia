@@ -60,7 +60,7 @@ A function whose name starts with `test_` and that has no argument is a test. A 
 | `DataType` | the type of a type, such as the value of `typeof(value)` |
 | `Exception` | an abstract type, above each exception. A program can define its own, such as `struct NotFound <: Exception`. |
 | `ErrorException` | the exception of `error(text)`, with the field `msg::String`, and of a C function that the system does not have |
-| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `UndefKeywordError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
+| `BoundsError`, `StringIndexError`, `DivideError`, `InexactError`, `DomainError`, `ArgumentError`, `MethodError`, `TypeError`, `UndefKeywordError` | the exceptions of Julia, with their fields ([below](#the-exceptions-of-the-faults)) |
 | the name of an abstract type | each value of a struct below it |
 | `Any` | each value |
 | `Union{A,B}` | each value of one of the types |
@@ -94,7 +94,7 @@ place of an open type is an address also, and a number there gets a box
 | an assignment | `name = value`, `value.field = other`, `values[index] = other` |
 | a condition | `if` … `elseif` … `else` … `end`. An `if` is a statement and gives no value. |
 | a loop | `for name in first:last`, `for name in values`, `for character in text`, `while condition` |
-| the measure of a `while` | `declares(ends, measure = high - low)` as the first statement of its body: an expression of the variables that have a value there, which gives an `Int` and follows the rule of a condition. The method then ends by this measure, as far as this loop goes. At the safety level 2, the run ends when the measure at the start of a pass is not smaller than at the start of the pass before, with the reason ``… declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before``, and when it is below 0, with ``… is less than 0``. The statement is a part of the content of the method. A request has no facts, so its run does not check the measure of a loop in its own text ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). |
+| the measure of a `while` | `declares(ends, measure = high - low)` as the first statement of its body: an expression of the variables that have a value there, which gives an `Int` and follows the rule of a condition. The method then ends by this measure, as far as this loop goes. A `while` in a closure takes a measure too. At the safety level 2, the run ends when the measure at the start of a pass is not smaller than at the start of the pass before, with the reason ``… declares `ends` for a `while`, and its measure `high - low` is not smaller than at the pass before``, and when it is below 0, with ``… is less than 0``. The statement is a part of the content of the method. A request has no facts, so its run does not check the measure of a loop in its own text ([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). |
 | the end of a pass or of a loop | `continue`, `break` |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value |
 | an exception | `try` … `catch exception` … `finally` … `end`, with `catch` or `finally` or both. The name after `catch` is optional, and its type is `Any`. A `try` is a statement and gives no value. |
@@ -193,31 +193,60 @@ end
   without a winner.
 - `===`, `!==`, `isa`, `&&` and `||` are no functions, as in Julia. The functions of the language that are not in the table take no method of a program.
 
-## Closures: the text has them, and the checker refuses them
-
-The reader, the printer, the edits and the merge know the forms of this table. The checker refuses each one with a message, so no program
-runs them today. Step 3 of
-[a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#18-the-design-of-step-3)
-gives them their code.
+## Closures and functions as values
 
 | Construct | Form |
 | --- | --- |
-| a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end`, with an optional `::Type` after the arguments |
+| a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end` |
 | a closure as the first value of a call | `each(items) do item` … `end` |
-| a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
+| a function as a value | `width`, where no variable has this name |
 | a call of a value | `action(x)` where `action` is a variable, `cell.compute(x)`, `make(1)(2)` |
 | the type of a value | `value::Type` |
+| a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
 
 - **The value.** The value after `->` is the value of the closure. A block gives a value only with `return`, as a method does.
 - **What stands after `->`.** An assignment, an `if`, a loop, a `try` and a call of a function without a value, such as `push!(values, x)`,
-  are statements. A closure with such a statement gives no value.
+  are statements. A closure with such a statement gives no value. So does `x -> show!(x)` when no method of `show!` gives a value.
 - **The variables.** A name that has a value around the closure is that variable. Each other name that the closure assigns is a variable of the
   closure. A closure reads only variables that have a value on each path to it.
-- **A local function** has one method, and its name gets no other value. A use of it stands after its definition.
-- **An argument** is `name`, `name::Type` or `::Type`. It is no keyword, and it has no default value.
+- **The result type** is the type of all values that the closure gives, and `Any` when no exact type joins them. As in Julia, a closure can not write it:
+  `function (x)::Int` is an error. `return value::Type` gives one value a type.
+- **A closure and the function around it share a variable** that can get another value after the closure is made: behind the closure, in it, or in
+  the next pass of a loop around both. Each of them sees the new value, as in Julia. A closure copies each other variable when it is made.
+- **A variable that belongs to a pass of a loop** is a new one in each pass, and so is the variable of the loop. The closures of one pass share it.
+- **A shared variable keeps the type of all its values**, also behind a test with `isa`, because each call can change it. Copy it into another
+  variable and test this one: `found = box`, then `if found !== nothing`. A shared variable has a value on each path to the closure. Julia also takes
+  a closure whose variable gets its first value later.
+- **A local function** is a closure with a name. It has one method, and its uses stand after it. When it calls itself, it needs a written result
+  type, as each method does: `function walk(part::Part)::Int`.
+- **An argument** is `name`, `name::Type` or `::Type`. It is no keyword, and it has no default value. Without a type it is `Any`.
 - **One closure has one printed form.** It is `x -> value` when the block is one short statement without a comment. A longer block is `do` when
-  the closure is the first value of a call and has no written result type, and else it is `function (x)` … `end`. A local function is
+  the closure is the first value of a call, and else it is `function (x)` … `end`. A local function is
   `name(x) = value` or `function name(x)` … `end` by the same rule.
+
+**The types.** Each closure and each function has a type of its own below `Function`, and `Function` is below `Any`. A field, an argument or an
+array takes any function with `Function`, `Vector{Function}` or `Union{Nothing, Function}`. A message names the type of a closure as
+`closure 1 of make_adder(Int)`, and that of a function as `typeof(width)`. A program can not write these two types. Two closures are the same for `===`
+when they are one closure of the text with the same values of its variables.
+
+**The result of a call of a value:**
+
+- **When the compiler knows the function,** the result has its type. This is so for `add = x -> x + 1` and then `add(1)`, or for `measure = width` and then `measure(box)`.
+- **For each other value,** the run finds the code, and the result has the type `Any`. `value::Type` makes it exact again: `if is_match(item)::Bool`.
+- **`value::Type`** gives the value the type `Type`. The run stops with a `TypeError` when the value has another type. The checker refuses a type that the
+  value can never have.
+
+**A call of a value stops the run** in these cases. Each one but the last throws the exception of Julia:
+
+| Cause | Exception |
+| --- | --- |
+| the value is no function | `MethodError` |
+| the function takes another number of values, or values of other types | `MethodError` |
+| the value is a function of a method with a keyword that has no default value | `MethodError` here, `UndefKeywordError` in Julia |
+| the program uses the result, and the function gave none | none: the run ends, and no `catch` takes it. In Julia the result is `nothing` or the value of the last statement |
+
+**Not in the language yet:** a function of the language as a value, such as `length`, for which a program writes `text::String -> length(text)`; a type as a function,
+as in `map(Label, texts)`, for which it writes `text -> Label(text)`; and keywords in a call of a value.
 
 ## The cases where the result of Julia needs care
 
@@ -273,15 +302,18 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
 | `Char(n)` of a number that is no code point | `Base.CodePointError{UInt32}` | a program can not name this type |
 | `Int(c)` of a character whose bytes are not UTF-8 | `Base.InvalidCharError{Char}` | a program can not name this type |
 | a call that selects its method and finds none, or two without a winner | `MethodError` | |
+| a call of a value that is no function, or of a function that does not take these values | `MethodError` | |
+| `value::Type` with a value of another type | `TypeError` | `func`, `context`, `expected`, `got` |
 | a C function or its library that the system does not have | `ErrorException` | `msg` |
 | a call that needs more than the stack of 8 MB | `StackOverflowError` | |
 | a broken `requires` or `provides` | `ConditionError`, a type of the language that stock Julia does not have | `kind`: `:requires` when the caller is wrong, `:provides` when the method is wrong; `value`: what the method gave when the condition names it, else `nothing` |
 
 - **Three fields are not in the language yet:** `i` of a `BoundsError` and `args` of an `InexactError` or a `MethodError` are tuples, and `f` of a
-  `MethodError` is a function as a value. The compiler refuses to read them and names the plan that gives them. A program can not make a value of these three
+  `MethodError` can be a type, which is no value of its own yet. The compiler refuses to read them and names the plan that gives them. A program can not make a value of these three
   types itself. The print of such an exception shows what the field holds now: `BoundsError([5, 2, 3], 6)`, where Julia prints `BoundsError([5, 2, 3], (6,))`.
 - **`UndefKeywordError`** is only for a `throw` of the program. The compiler finds each call that does not give a keyword without a default value.
-- **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, and the exponent of a float outside of -4096 to 24576. A broken
+- **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, the exponent of a float outside of -4096 to 24576, and a use
+  of the result of a called value that gave none. A broken
   declaration ends the run too, because the program then states a wrong fact about itself. A full stack inside a function of a C library ends the run
   ([runtime.md](../runtime/runtime.md#a-full-stack)).
 - **A `try` always takes a full stack of its body.** Stock Julia does not count a full stack as a throw of a function. So it removes the `catch` of a call
@@ -384,9 +416,13 @@ default constructor of a struct with an error is blocked by the struct.
 | ``` `typeof` takes no keyword``` | a keyword in a call of a function of the language that takes no own method |
 | ``the call gives the keyword b two times`` | the same keyword two times in one call |
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
-| ``a function inside another one is not in the language yet`` | a closure or a local function |
-| ``the call of a value is not in the language yet`` | a call of a variable, a field or another value |
-| ``the type of a value, as `value::Type`, is not in the language yet`` | `value::Type` |
+| ``g calls itself and has no written result type`` | a local function that uses its own name, such as `g(n) = g(n - 1)` |
+| ``…; a closure can change it at each call, so copy it into another variable, …`` | a use of a shared variable of an open type, also behind a test with `isa` |
+| ``length is a function of the language, which is no value; …`` | a function of the language in the place of a value |
+| ``a call needs a function, size gives Int`` | a call of a value that is never a function |
+| ``closure 1 of f(Int) takes 1 values, the call gives 2`` | a call of a closure that the compiler knows, with another number of values. A value of a type that never fits gets ``the value 1 of closure 1 of f(Int) is Int, x gives String`` |
+| ``x gives Int, which is never a String`` | `x::String` for a value that never has this type |
+| ``Julia gives a function without a name no result type; …`` | `function (x)::Int` … `end` |
 | ``write a function inside another one as `argument -> value`, …`` | another form of closure or local function, such as one with `where` |
 | ``a function with a name is a statement; …`` | a local function in the place of a value |
 | ``a path through the closure ends without `return` `` | a block of a closure that gives a value on another path |
@@ -410,15 +446,15 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state, no closures that run, no type parameters of the program, no tasks and no `Dict`.
+The language has no macros, no global state, no type parameters of the program, no tasks and no `Dict`.
 Each of them has a plan:
 
 | Not in the language | Plan |
 | --- | --- |
-| closures, type parameters, a function as a value | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
+| type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) |
 | a field by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../../plan/pending/a-field-is-found-by-its-name.md) |
 | macros | [the-macros-are-a-program-of-their-own.md](../../../plan/pending/the-macros-are-a-program-of-their-own.md) |
-| tuples, dictionaries, closures, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
+| tuples, dictionaries, `...` in a call or a method, and the other values of Julia | [the-language-gets-the-values-of-julia.md](../../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | a read and a write of the memory of C, `Ref` | [a-program-opens-a-window.md](../../../plan/pending/a-program-opens-a-window.md) |
 | tasks, files and processes | [a-program-has-tasks-files-and-processes.md](../../../plan/pending/a-program-has-tasks-files-and-processes.md) |
 | weak references, the text of an exception (`showerror`), `catch_backtrace()` | [the-program-gets-its-memory-back.md](../../../plan/pending/the-program-gets-its-memory-back.md) |

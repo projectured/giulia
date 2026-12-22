@@ -351,7 +351,7 @@ function find_smallest_members(generator, members)
 end
 
 "Whether a struct has a field of an open type, also in a struct in it. The language compares no two values of such a struct with `===`."
-function has_open_field(generator, type)
+function has_open_field(generator::ProgramGenerator, type)
     position = findfirst(==(type) ∘ first, generator.structs)
     position === nothing && return false
     return any(((_, field_type),) -> is_open_type(generator, field_type) || has_open_field(generator, field_type), last(generator.structs[position]))

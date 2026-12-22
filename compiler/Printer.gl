@@ -724,9 +724,9 @@ function print_call_values!(printer::Printer, values::Vector{Node}, first::Int, 
     print_closure_block!(printer, closure, indent)
 end
 
-# Whether the closure that a call gets first is a `do` block, which can not say its result type.
+# Whether the closure that a call gets first is a `do` block.
 function is_do_block(printer::Printer, node::Node)
-    return node.kind == NODE_CLOSURE && node.children[2].kind == NODE_NONE && !is_short_closure(printer, node)
+    return node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
 end
 
 # Print a closure as `x -> value`, or as `function (x) … end` with its block in lines of its own.

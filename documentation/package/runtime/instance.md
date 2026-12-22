@@ -24,7 +24,8 @@ uses it. Only the server in the language has instances.
 | --- | --- |
 | the instance: its variables, its requests, its backup | [InstanceRun.c](../../../runtime/InstanceRun.c) |
 | a request as a function: its reader, its check, its blocks in memory | [Request.gl](../../../compiler/Request.gl) |
-| the commands `start`, `evaluate`, `copy-instance`, `update`, `forget`, `stop` and `instances` | [Instance.gl](../../../server/Instance.gl) |
+| the commands `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop` and `instances` | [Instance.gl](../../../server/Instance.gl) |
+| the names of the instances, their socket files and their rows, and the change of places | [Holder.gl](../../../server/Holder.gl) |
 | the answers to the questions of the code, and the edits of a request | [Tools.gl](../../../server/Tools.gl) |
 | the tools of an agent, which the code calls | [Program.gl](../../../tools/Program.gl) |
 | the print of a value as `repr` of Julia does, from the descriptions of the types in the program table and their names beside it | [Print.c](../../../runtime/Print.c), [Printable.h](../../../runtime/Printable.h) |
@@ -79,13 +80,15 @@ message and of its state, so each `evaluate` and `update` compiles at this level
 ## Where a request differs from the REPL of Julia
 
 The comparison `instances` runs each request also in Julia, with the rules of the REPL, and compares the variables and the value. The first
-four differences come from the rules of the language, and the last two from the bounds of an answer
+six differences come from the rules of the language, and the last two from the bounds of an answer
 ([decision 124](../../design/architecture-decisions.md#124-the-answer-of-a-request-shows-at-most-10000-bytes-of-the-print-of-its-value)):
 
 | Case | The REPL of Julia | An instance |
 | --- | --- | --- |
-| the last statement is a call that gives no value, as `push!(a, 1)` or a call of a function without `return` | shows the value of the call | gives no value |
+| the last statement is a call that gives no value, as `push!(a, 1)`, a call of a function without `return`, or a call `cell.compute(1)` whose function the run finds and which gives none | shows the value of the call | gives no value |
 | the request assigns a variable in a loop, and at its top level only in a branch of an `if` that did not run, before or after the loop | makes the variable of the loop local to the loop, because no global of the name exists when the loop starts, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it, as in a function of Julia |
+| a closure uses a variable of the instance, as `add = x::Int -> x + limit` | reads the variable again in each call, because it is a global | keeps the value that the variable has when the request makes the closure, as in a function of Julia |
+| a closure assigns a variable of the instance, as `total = total + value` in a `do` block | makes a variable of the closure, and stops at the read of it | changes the variable, as in a function of Julia |
 | the text of an error has bytes that start no UTF-8 character | keeps the bytes | writes U+FFFD for each such byte, because the answer is JSON |
 | the last value is `nothing`, and its type is open, such as `Union{Nothing,Mark}` | shows nothing | shows `nothing` and the type, because the agent asked which value it is |
 | the print of the value has more than 10,000 bytes | shows the whole print, and on its screen only the start and the end of a long text | shows the first 5,000 bytes of the print, ` ⋯ n bytes ⋯ ` and the last 4,950 bytes, with whole UTF-8 characters |
@@ -94,7 +97,7 @@ four differences come from the rules of the language, and the last two from the 
 The comparison prints at most 20 MB of a value in Julia, because Julia prints about 10 MB in a second and the instance about 240 MB. A longer print
 is compared by its start, and the instance can stop it with `time_over`. The comparison counts such requests as `long_prints`.
 
-The first difference changes no program: the checker refuses each use of a value of a call that gives no value. For a vector `a` of `Int`,
+The first difference changes no program: the checker refuses each use of a value of a call that gives no value, and the run stops at such a use when only the run finds the function. For a vector `a` of `Int`,
 `b = push!(a, 1)` gives the error "push!(Vector{Int}, Int) gives no value". The second difference gives the agent one more variable, which
 `forget` removes.
 
@@ -113,14 +116,48 @@ branch, and the instance belongs to this branch from then on. An update changes 
    answer has an empty list `changed`.
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
    an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. The list
-   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, and the struct.
+   `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, and the struct. A variable that can hold a
+   function that the newer program does not have also refuses the update. A place can hold a function when its type is that of the function,
+   `Function` or `Any`, and the code of a request reached the type of the function before.
+   **A closure** has only its number in the text of its method, so the update compares the closures of both programs too. A closure is an old value
+   when its method is gone, when it uses other variables, or when its text now has another number, as after a new closure before
+   it. When its text is gone, the closure is still the same one as long as its method has as many closures as before: its variables stay, and it
+   runs the new code. The walk also goes into the variables of a closure, and names one as a field: `cell.compute.scale`. A method with an
+   error has no closures to compare, so the update is refused with this reason: `the update can not compare closure 1 of make_cells(Scale, Int),
+   because make_cells(Scale, Int) has an error`.
 3. The instance runs a search, so no value of a changed struct stays that no variable holds.
 4. The instance refuses the update while C keeps the address of one of its values.
 5. Else the instance takes the number of the new program and its branch, and the next request uses the new code.
-6. When the branch is another one, the variable `program` gets the new branch, in a request on the same connection. The copy of the holder also tells the
-   server the new branch, so the next requests go to the holder of this branch.
+6. When the branch is another one, the variable `program` gets the new branch, in a request on the same connection. The instance also tells the server the
+   new branch on its control socket, so the next requests go to the holder of this branch.
 
 After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it changed.
+
+**A function that a variable holds** always has the code of the program of now. The request `cell.compute(4)` does not say which function the field
+holds, so the instance keeps a list of the types of functions that the code of its requests reached, and its state has this list. A request adds its functions to
+the list only when a variable that it uses or gives back can hold a function. When a variable of a request can hold a function, the request also brings the code of
+these functions, which costs nothing for each other request. A request is refused when one of these functions has an error: `a variable of the request can hold
+typeof(triple), and triple(Int) has an error`.
+
+## A closure in a request
+
+The code of a request can have closures and local functions, as the body of a function can:
+
+```
+giulia evaluate a 'keep((x::Int) -> x > limit, values)'
+giulia evaluate a 'add = (x::Int) -> x + limit'
+giulia evaluate a 'add(1)'
+```
+
+A variable can keep such a closure. A local function, `function grow(x::Int) … end`, is a variable of the instance, and a later request can define it again. The
+type of the closure holds the text of its request and the types of the variables that the request uses, so each later request can make the code of the closure
+again, also after an update. An answer shows the type as `closure 1 of a request`.
+
+- **A closure keeps values.** It keeps the value that a variable has when the request makes the closure. The next request can change the variable, and the closure
+  still has the old value.
+- **A shared variable** is one that the closure or the request changes after the closure was made. It lies in a box, which stays with the closure. The variable of the
+  instance gets the value that is in the box at the end of the request. Later calls of the closure change the box and not the variable.
+- **An update** is refused when a variable can hold a closure of a request whose text has an error in the newer program, for example because it calls a function that is gone.
 
 ## A copy
 
@@ -152,19 +189,60 @@ giulia stop try
 - **The copy searches its memory first,** and gives back each page without a live value. The instance writes into its own pages from then on, so
   each page that the copy keeps can cost the machine a page. A search moves no value out of a page, so a page with one live value stays.
 - **The server knows the copy by its pair of sockets,** and not by its process, because the instance is the parent of the copy. When each process with the
-  other end closed it, the server deletes the socket file. The server also makes this file, together with its row. So a copy that never started, or an agent
-  that left, leaves nothing behind.
+  other end closed it, the server deletes the socket file. So a copy that never started, or an agent that left, leaves nothing behind.
 - **A copy lives until `giulia stop`,** and has no pause of one hour. It also ends with its branch and with the server. The end of the instance does not
   reach it.
 - **A copy is refused** when the machine has less free memory (`MemAvailable`) than the process of the instance uses (`Rss`), because the copy can need
   this much in time. The variable `GIULIA_COPY_RESERVE` of the server names megabytes that must stay free besides.
-- **`giulia instances`** shows for a copy `copy_of`, the name that the first instance had, and `own_memory`, the bytes that the copy does not share.
+- **`giulia instances`** shows for a copy `copy_of`, the name of the instance that it is a copy of, and `own_memory`, the bytes that the copy does not share.
 
 | Who dies | What is left |
 | --- | --- |
 | the copy, before it takes requests | the instance as it was. The answer says that there is no copy |
 | the instance, before the `fork` | nothing, as at each death of an instance between two requests |
 | the instance, after the `fork` | a whole copy, with all variables |
+
+## A change of places
+
+`giulia exchange-instances <name> <copy>` lets an instance and a copy of it change places
+([decision 132](../../design/architecture-decisions.md#132-the-server-changes-the-places-of-two-instances-in-one-step)). Each process keeps its variables, its
+program and its branch, and gets the name of the other one. So an agent can go back to the state from before an update, and the newer state stays as the
+copy:
+
+```
+giulia copy-instance work before                         the way back
+giulia update work                                       … and the result is wrong
+giulia exchange-instances work before                    in 1 ms: `work` has the values from before the update
+giulia evaluate before 'table.rows'                      the newer values, which the agent can bring over as text
+giulia stop before
+```
+
+`--before <code>` runs code in the instance, and then `--then <code>` runs code in the copy. The answer has the answer of each code, as `evaluate` gives it.
+
+1. The request takes both instances, in the order of their names. So other requests wait, and two changes of places never wait for each other.
+2. It asks the server whether the two can change places. One of them must be a copy of the other one, directly or through other copies.
+3. The code of `--before` runs, and then the code of `--then`. A code that fails ends the command, and no name changed. The code can not change the program.
+4. The request asks the server to change the places. The server does it in one step, before it reads another message: it exchanges the names of the two socket
+   files with one operation of the system (`renameat2` with `RENAME_EXCHANGE`), tells each instance its new place on the control socket, and changes the
+   two rows. An instance reads such a message before its next request.
+
+- **A place** is a name, the instance that it is a copy of, and the pause of one hour, which a copy does not have. The row of the server is the place, and the
+  process goes from one row to the other one. So the process that was the copy has the pause after the change, and `copy_of` stays right for each
+  other copy.
+- **A request that waits** for an instance during the change goes to the process that has the name after it. The state of an instance has its name, and a request
+  that finds another name connects again.
+- **An instance that ended** can also give its place: `exchange-instances work before` gives the copy the name `work`, and no instance has the name `before`
+  then. For this, the row of an instance that ended stays while a copy of it lives. A new instance with the same name is another one, and the copy can not
+  take its place.
+- **The branch does not change.** When the branch has a newer program than the process that has the name now, the next answer says so in the field `newer`.
+
+| What happens | What is left |
+| --- | --- |
+| the code of `--before` or of `--then` fails | the names as they were, and no change of the code that failed. What the code of `--before` did before a fault in `--then` stays |
+| the code of `--then` fails, and the instance ended | the copy has the place of the instance, and the answer has the fault, so a request can correct the values |
+| the agent leaves before the server reads the request to change | the names as they were. The code that ran before stays, so an agent looks at the values before it gives the command again |
+| the agent leaves after it | the change |
+| one of the two processes dies | the other one, with the name that it has in the row of the server. The copy can then take the place of the instance |
 
 ## Code that reads and changes the program
 
@@ -211,8 +289,9 @@ An instance with `--no-backup` answers `0` to `DROP`, and keeps the variables th
 | the memory for a copy | the free memory of the machine is at least the memory of the process of the instance, with `GIULIA_COPY_RESERVE` megabytes besides |
 | the answer of `instances` | waits 200 ms for each instance; one that runs a request shows `"busy": true` |
 
-The store keeps nothing of an instance. Its socket file is `instances/<name>` in the folder of the store, and the server deletes these files when
-it starts.
+The store keeps nothing of an instance. Its socket file is `instances/<name>` in the folder of the store. The server makes this file in one step with the row of
+the instance in its table, and the instance gets the open socket. The server deletes the file when the last process of the instance ended, and it deletes all
+of these files when it starts. So each file has a row at each time, also when the agent of a `start` or of a copy leaves in the middle.
 
 ## The tests
 
@@ -229,10 +308,9 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
 
 - The code of a request can send only the commands that read or change the program of a branch, and it changes only the branch of its instance.
 - After `collect` wrote a new code file, an instance takes no new code. The answer says so, and the agent starts a new instance.
-- When the agent of a `start` leaves right after the instance made its socket file, the instance ends and the file stays. Its name is then taken until the
-  server starts again. A copy does not have this fault, because the server makes its file.
 - An update looks at the types of the structs, and not at the real values
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
+- The server keeps a row of 344 bytes for each instance that ended while a copy of it lives, or a copy of this copy.
 - An instance has one thread and no background tasks
   ([decision 60](../../design/architecture-decisions.md#60-an-instance-keeps-its-background-tasks) is planned).
 - When the copy of the holder dies after its word `KEEP`, the edit is in the branch, but the answer of the request is lost. The agent gets "a

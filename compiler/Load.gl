@@ -290,16 +290,7 @@ function is_part_end(text::String, first::Int, last::Int)
 end
 
 function is_constant_at(text::String, first::Int)
-    return has_text_at(text, "const ", first)
-end
-
-function has_text_at(text::String, word::String, first::Int)
-    for index in 1:ncodeunits(word)
-        if peek_byte(text, first + index - 1) != get_byte(word, index)
-            return false
-        end
-    end
-    return true
+    return has_text_at(text, first, "const ")
 end
 
 # Whether each line of a part is a comment.
@@ -348,11 +339,11 @@ end
 # The function of the language whose method a text defines at a place, as in `function Base.:(==)(a::Color₁₂, b::Color₁₂)`. Otherwise 0.
 function find_language_function!(bound::BoundProgram, text::String, first::Int)
     start = "function Base."
-    if !has_text_at(text, start, first)
+    if !has_text_at(text, first, start)
         return 0
     end
     place = first + ncodeunits(start)
-    if has_text_at(text, ":(", place)
+    if has_text_at(text, place, ":(")
         place = place + 2
     end
     last = place

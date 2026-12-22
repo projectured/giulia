@@ -1,7 +1,7 @@
 # The test results go with a version
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 11 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its
-> results. The owner approved six corrections on the same day ([section 9.4](#94-what-the-results-mean-for-the-next-steps)), and sections 2 to 7 have them. Step 2 is done on the same day too ([section 10](#10-what-step-2-gave)). It is the plan of stage 10 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store alone. Step 4 waits for
+> results. The owner approved six corrections on the same day ([section 9.4](#94-what-the-results-mean-for-the-next-steps)), and sections 2 to 7 have them. Steps 2 and 3 are done on the same day too ([section 10](#10-what-step-2-gave), [section 11](#11-what-step-3-gave)). It is the plan of stage 10 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store alone. Step 4 waits for
 > step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
 
 ## 1. The goal
@@ -217,7 +217,7 @@ and asks the owner.
 - [x] **Step 2: a test runs again.** Done on 2026-12-22 ([section 10](#10-what-step-2-gave)). Section 3.5: `--again`, and `changed` in the answer.
   *Done when* a store in which a test writes a wrong outcome into the table `results` finds it with `--again`, names it, and has the right one after it. Without a wrong row, 10,000
   random edits with `--again` after each one give no `changed`.
-- [ ] **Step 3: the key of a result.** Section 3.2: the processor, the C functions with a float, and the version of the run process in `compile.sh`.
+- [x] **Step 3: the key of a result.** Done on 2026-12-22 ([section 11](#11-what-step-3-gave)). Section 3.2: the processor, the C functions with a float, and the version of the run process in `compile.sh`.
   *Done when* a store that moves to a computer with another processor compiles for this processor, and runs only the tests that reach a C function with a float. One
   test reaches a float in the signature, and one a float in a struct. Both functions have the pure declaration, because no program of today has such a function. Two run processes of
   two C compilers have one version, and a change of one source file gives another version.
@@ -439,3 +439,38 @@ A test in `test/NewServerTest.jl` has the first sentence of "Done when": the pur
 | 3 | The answer has only the tests that ran again. | With names, the other tests are not a part of the request. |
 | 4 | All kept results of the test that hold in this program go away, and not only the one that `giulia test` gave. | A test with two outcomes can take two ways through the program, and then it has two rows with other names that ran. The second row could answer the next `giulia test`. |
 | 5 | The field `from` is not in the answer yet. | It names the store of the old result. The column with the store comes with step 4. |
+
+## 11. What step 3 gave
+
+A store that moves to a computer with another kind of processor compiles for this processor, and keeps the results of its tests. Only a test that gave a float to a C function, or took one from it,
+runs again. [Decision 141](../../documentation/design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float) has the design.
+
+**The tests.** Each part of "Done when" has a test:
+
+| Part | Test | What it shows |
+|---|---|---|
+| another processor | [NewServerTest.jl](../../test/NewServerTest.jl), "on another processor, only the tests that give C a float or take one run again" | A program has four tests: one without C, one with `strlen`, one with `fabs`, and one that gives `memcmp` the address of a struct whose field is a struct with two floats. All three C functions have the pure declaration. After the move, the last two tests run again and compile. The others keep their results and compile nothing. |
+| a float in the signature, and one in a struct | [LanguageTest.jl](../../test/LanguageTest.jl), "the code of a function says that C gets or gives a float" | The rule gives the right answer for 11 types of an argument and for 3 types of a result, and for a function that holds a copy of the one with the call. |
+| two C compilers | [TestRunTest.jl](../../test/TestRunTest.jl), "two C compilers give one version, and a change of a source gives another one" | The second compiler is a script that calls `cc` with another optimization. The two files `giulia` differ, and their versions are equal. |
+
+The first test does not run on a second processor. It changes the text of the machine in the store, so the server finds no code and no result of its own processor. Section 9.1 has the runs on
+four kinds of processors.
+
+**Facts that the step found:**
+
+- **The slot of a C function has no signature.** Each `ccall` has its own one, so two calls of one C function can differ. The key can not come from the slot. So the compiler writes the line
+  `; C gets or gives a float` before such a call into the text for LLVM, and the server reads it there.
+- **`cc` got the version from the server in Julia before.** A person who compiled a clone gave none, and the version was then the hash of the file. Now `compile.sh` computes it in both cases.
+
+**Choices of the assistant in this step.** The plan did not say them:
+
+| | Choice | Reason |
+|---|---|---|
+| 1 | The line stands in the text for LLVM. | The store has this text for each function, and a copy of a small function in its caller has the line too. Rejected: a new answer of the compiler for each function, which costs a row for each of them. |
+| 2 | A test that ran a function with such a call has the processor in its key, also when this run did not reach the call. | The store knows the functions that ran, and not the calls. The test only runs one time too often. |
+| 3 | The options that a person gives to `compile.sh` are a part of the version. | `-DTEST_POINTS` changes what the run process does. |
+| 4 | An array that a call gives for an address counts too. | C can read the floats of a `Vector{Float64}` that goes to a `Ptr{Nothing}`. |
+
+**What it does not find:** a float that C reaches through a number or through an address with another type. The declaration that the function is pure is then the word of the person or agent who wrote it.
+
+**The cost.** The first request after this change runs each test one time, because no old result has the new key. `giulia collect` deletes the old rows.

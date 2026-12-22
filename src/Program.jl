@@ -161,7 +161,8 @@ end
 
 """
 What the compiler knows about a function. `result_type` is `nothing` when the function has an error or is blocked. A warning names a call that can
-stop the run, and it blocks nothing.
+stop the run, and it blocks nothing. `value_slots` holds the slots that the
+closures of the function call, and the slot `type Typeof{f}` of each function `f` that it has as a value.
 """
 struct FunctionCheck <: Check
     result_type::Union{String,Nothing}
@@ -169,6 +170,7 @@ struct FunctionCheck <: Check
     errors::Vector{CodeError}
     blocked_by::Union{String,Nothing}
     warnings::Vector{CodeError}
+    value_slots::Vector{String}
 end
 
 """
@@ -179,7 +181,7 @@ is_valid(check::Check) = isempty(check.errors) && check.blocked_by === nothing
 """
 The functions that can not run, each with the definition whose error stops it. A function can not run
 when a run of it can reach a function that is not valid. When it can reach more than one, the first one in the
-order of `sort_slots!` counts, so the answer does not depend on the edits before.
+order of `sort_slots!` counts, so the answer does not depend on the edits before. A function that has `f` as a value can reach each method of `f`.
 """
 function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     obstacles = Dict{String,String}()
@@ -188,12 +190,13 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     for (slot, check) in checks
         check isa FunctionCheck || continue
         is_valid(check) || (obstacles[slot] = find_error_slot(checks, slot))
-        foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), check.called_slots)
+        foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), [check.called_slots; check.value_slots])
     end
+    get_callers(slot) = [get(callers, slot, String[]); get(callers, make_function_type_slot(slot), String[])]
     for invalid_slot in sort_slots!(collect(keys(obstacles)))
         waiting = [invalid_slot]
         while !isempty(waiting)
-            for caller in get(callers, pop!(waiting), String[])
+            for caller in get_callers(pop!(waiting))
                 haskey(obstacles, caller) && continue
                 obstacles[caller] = obstacles[invalid_slot]
                 push!(waiting, caller)
@@ -203,6 +206,9 @@ function find_obstacles(checks::Dict{String,Check}, sort_slots! = sort!)
     return obstacles
 end
 
+"The slot of the type of the function that a slot calls."
+make_function_type_slot(slot::String) = string(Compiler.TYPE_SLOT_START, Compiler.NAMED_FUNCTION_TYPE_START, first(split(slot, '('; limit = 2)), '}')
+
 function find_error_slot(checks::Dict{String,Check}, slot::String)
     while isempty(checks[slot].errors)
         slot = checks[slot].blocked_by::String
@@ -211,15 +217,15 @@ function find_error_slot(checks::Dict{String,Check}, slot::String)
 end
 
 """
-For each of some slots, the definitions that call the function in it, also through a method that the compiler makes. For example, `a != b` calls the method
-of `==`. A function that selects the function only when it runs is no caller.
+For each of some slots, the definitions that call the function in it, also in a closure, and also through a method that the compiler makes. For example, `a != b`
+calls the method of `==`. A function that selects the function only when it runs is no caller.
 """
 function find_callers(checks::Dict{String,Check}, slots::Vector{String})
     direct_callers = Dict(slot => Set{String}() for slot in slots)
     isempty(direct_callers) && return direct_callers
     for (caller, check) in checks
-        check isa FunctionCheck || continue
-        foreach(slot -> (haskey(direct_callers, slot) || has_made_tree(slot)) && push!(get!(Set{String}, direct_callers, slot), caller), check.called_slots)
+        check isa FunctionCheck && !is_closure_slot(caller) || continue
+        foreach(slot -> (haskey(direct_callers, slot) || has_made_tree(slot)) && push!(get!(Set{String}, direct_callers, slot), caller), [check.called_slots; check.value_slots])
     end
     return Dict(slot => find_defined_callers(direct_callers, slot) for slot in slots)
 end
