@@ -15,13 +15,14 @@ digraph plan_map_quality {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
+  Y5 [label="Short tests 5 · two counts\nof the comparisons\n(done on a branch)", group=Y];
+  F4 [label="Facts 4 · it ends\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  F4 [label="Facts 4 · it ends\nall 4 parts are built\non a branch\n(in work)", group=F];
+  Y6 [label="Short tests 6 · the\nnight run\n(in work)", group=Y];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
   Y2 [label="Short tests 2 · the budget\non main; the quiet runs\nare open\n(in work)", group=Y];
-  Y5 [label="Short tests 5 · two counts\nof the comparisons\n(in work)", group=Y];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
@@ -45,7 +46,6 @@ digraph plan_map_quality {
   S3 [label="Same answers 3 · the guard", group=S];
   G6 [label="Measures 6 · the guard\nof each day", group=G];
   G7 [label="Measures 7 · the rounds\nto the target", group=G];
-  Y6 [label="Short tests 6 · the\nnight run", group=Y];
 
   // a step that another picture shows
   node [style="filled", fillcolor="#ffffff", color="#bbbbbb", fontcolor="#666666"];
