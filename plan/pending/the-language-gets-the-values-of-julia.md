@@ -697,6 +697,40 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
   selects a method by the form of a type.
 - [ ] **Part 6.3: named tuples.** *Done when* each rule above has a test that compares with stock Julia. *Needs* part 6.1.
 
+#### How part 6.1 is built
+
+Written on 2026-12-22 by the assistant, inside the approved design. Each point is a decision of the assistant.
+
+- **The rules of the types** are in [Tuple.gl](../../compiler/Tuple.gl). A tuple type is its text, as each other type, so no store and no question holds a new kind of data. Its layout comes from the text, without a
+  question, as that of a closure. 20,000 random tuple types gave the parts, the name, the subtype rule and the size of stock Julia.
+- **A tuple type with an open part is neither open nor exact.** `Tuple{Int,Any}` has a layout, but its value `(1, "a")` has the type `Tuple{Int,String}`. So a function for a constant `typeof` asks whether the type is exact, and
+  not whether it is open.
+- **One slot, `type Tuple`, is the type number before each form in a place of an open type.** The description of this slot has a kind of its own, because the size and the pointers are in the value and not in the
+  description. No type of a program has this name, so a process has one such description for all lists of types.
+- **The run process makes the form and reads it.** The code gives it the parts and the number of the tuple type. The run process walks the part for Julia of this description, takes the value of each open part out of its box, and
+  writes the types of the values. So `(1, x)` with an `x::Any` that holds 5 has the same form as `(1, 5)`. The way back tests the count and each part, and it makes a box for a part that is a number in the form and a pointer
+  in the type.
+- **Two tuple types join and meet part by part.** `Tuple{Int,Nothing}` and `Tuple{Int,String}` join to `Tuple{Int,Union{Nothing,String}}`. Two counts do not join.
+- **Refused until part 6.2, with a message:** a call with a value of an open type when a method that can fit has a tuple type at this place. `typeof` of a value of an open type stops the run when the value is a
+  tuple.
+- **`a, b = "xy"`** is refused with a message, because the design takes a tuple or an array. Julia gives the two characters.
+- **One limit against Julia:** `Tuple{Union{Int,Nothing}}` is below `Union{Tuple{Int},Tuple{Nothing}}` in Julia, and here it is not.
+
+What stock Julia does, from a run on 2026-12-22, and what the tests compare:
+
+- `x[i], y[j] = v, w` computes `v` and `w` first, and then each place from left to right. So `i, x[i] = 2, 9` writes `x[2]`.
+- An array of tuples gives its type to the print of each part: `[(true, 1)]` prints `Tuple{Bool, Int64}[(1, 1)]`, and `[(1, "a")]` prints without a type.
+- More than three equal types at the end of a tuple type print as one: `NTuple{4, Int64}` and `Tuple{String, Vararg{Int64, 4}}`.
+
+The steps of part 6.1:
+
+- [x] The rules of the types, compared with stock Julia. The list of the files of the compiler gets the file with the next step.
+- [ ] The text: the parser, the reader, the printer, and the uses of a type.
+- [ ] The checker.
+- [ ] The code for a tuple with a known number of parts.
+- [ ] The form in a place of an open type: the search, `===`, `objectid`, `isa`, the print, and the comparison of two runs.
+- [ ] Both servers, the random programs, and the measure of the memory with 100 and with 10,000 lists of types.
+
 ### Part 7: the proof of the step
 
 3,000 random programs with all values of this step give the result of stock Julia, with equal bits for floats. The decisions of the parts go into
