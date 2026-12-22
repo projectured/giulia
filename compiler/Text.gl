@@ -86,8 +86,17 @@ function get_text_part(text::String, first::Int, last::Int)
     return make_text(bytes)
 end
 
+# The same as `has_text_at` for the first byte. Most questions about a slot or a type call it, so it has a loop of its own.
 function starts_with(text::String, start::String)
-    return has_text_at(text, 1, start)
+    if ncodeunits(text) < ncodeunits(start)
+        return false
+    end
+    for index in 1:ncodeunits(start)
+        if codeunit(text, index) != codeunit(start, index)
+            return false
+        end
+    end
+    return true
 end
 
 # Whether a text has another one at a place.

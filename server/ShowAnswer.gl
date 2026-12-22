@@ -142,8 +142,7 @@ function is_calling(program::Program, answer::Int, slot::Int)
     if text == ""
         return false
     end
-    function_answer = read_function_answer(program, text)
-    return has_number(function_answer.called_slots, slot) || has_number(function_answer.value_slots, slot)
+    return has_number(read_reached_slots(program, text), slot)
 end
 
 # The slots of the functions that can reach the method in a slot when they run: each caller, each function that calls `select f(T)` for a call
@@ -152,11 +151,12 @@ end
 function list_reaching_callers(bound::BoundProgram, slot::Int)
     program = bound.program
     callers = list_callers(bound, slot)
+    value_slot = get_type_slot(program.names, make_named_function_type(program.names, find_function_name(program, slot)))
     for read in list_call_questions!(program, slot)
         for reader in load_readers!(program, read)
             question = program.questions[reader]
             if question.kind == ASK_BODY && get_question_state(program, reader) == STATE_VALID && !has_number(callers, question.name) &&
-               !is_closure_slot(program.names, question.name) && is_selecting(program, question.answer, slot)
+               !is_closure_slot(program.names, question.name) && is_selecting(program, question.answer, slot, value_slot)
                 push!(callers, question.name)
             end
         end
@@ -164,20 +164,15 @@ function list_reaching_callers(bound::BoundProgram, slot::Int)
     return callers
 end
 
-# Whether a function calls `select f(T)` for a call that the method in a slot can fit, or has the function of the method as a value.
-function is_selecting(program::Program, answer::Int, slot::Int)
+# Whether a function calls `select f(T)` for a call that the method in a slot can fit, or has the function of the method as a value, whose slot is
+# `value_slot`.
+function is_selecting(program::Program, answer::Int, slot::Int, value_slot::Int)
     text = get_answer_text!(program, answer)
     if text == ""
         return false
     end
-    function_answer = read_function_answer(program, text)
-    return is_one_selecting(program, function_answer.called_slots, slot) || is_one_selecting(program, function_answer.value_slots, slot)
-end
-
-function is_one_selecting(program::Program, called_slots::Vector{Int}, slot::Int)
     names = program.names
-    value_slot = get_type_slot(names, make_named_function_type(names, find_function_name(program, slot)))
-    for called in called_slots
+    for called in read_reached_slots(program, text)
         if called == value_slot || has_slot_start(names, called, SELECT_SLOT_START) && has_number(find_possible_methods(program, get_inner_slot(names, called)), slot)
             return true
         end

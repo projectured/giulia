@@ -277,10 +277,8 @@ function write_function_answer(program::Program, answer::FunctionAnswer)
     append_name_field!(bytes, program, answer.result_type)
     append_errors!(bytes, answer.error_nodes, answer.error_messages)
     append_name_field!(bytes, program, answer.obstacle)
-    append_number_field!(bytes, length(answer.called_slots))
-    for slot in answer.called_slots
-        append_name_field!(bytes, program, slot)
-    end
+    append_name_fields!(bytes, program, answer.called_slots)
+    append_name_fields!(bytes, program, answer.value_slots)
     append_field!(bytes, answer.code.constants)
     append_field!(bytes, answer.code.signature)
     append_field!(bytes, answer.code.body)
@@ -302,11 +300,21 @@ function write_function_answer(program::Program, answer::FunctionAnswer)
     for closure in answer.closures
         append_field!(bytes, closure)
     end
-    append_number_field!(bytes, length(answer.value_slots))
-    for slot in answer.value_slots
-        append_name_field!(bytes, program, slot)
-    end
     return make_text(bytes)
+end
+
+function append_name_fields!(bytes::Vector{UInt8}, program::Program, names::Vector{Int})
+    append_number_field!(bytes, length(names))
+    for name in names
+        append_name_field!(bytes, program, name)
+    end
+end
+
+function read_name_fields!(reader::TextReader, program::Program, names::Vector{Int})
+    count = read_number_field!(reader)
+    for index in 1:count
+        push!(names, read_name_field!(reader, program))
+    end
 end
 
 function read_function_answer(program::Program, text::String)
@@ -314,10 +322,8 @@ function read_function_answer(program::Program, text::String)
     answer = FunctionAnswer(read_name_field!(reader, program), Int[], String[], 0, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[])
     read_errors!(reader, answer.error_nodes, answer.error_messages)
     answer.obstacle = read_name_field!(reader, program)
-    count = read_number_field!(reader)
-    for index in 1:count
-        push!(answer.called_slots, read_name_field!(reader, program))
-    end
+    read_name_fields!(reader, program, answer.called_slots)
+    read_name_fields!(reader, program, answer.value_slots)
     answer.code.constants = read_field!(reader)
     answer.code.signature = read_field!(reader)
     answer.code.body = read_field!(reader)
@@ -339,15 +345,12 @@ function read_function_answer(program::Program, text::String)
     for index in 1:count
         push!(answer.closures, read_field!(reader))
     end
-    count = read_number_field!(reader)
-    for index in 1:count
-        push!(answer.value_slots, read_name_field!(reader, program))
-    end
     return answer
 end
 
-# The texts of the slots that the function of an answer calls. Only the start of the answer is read, without its code.
-function read_called_texts(text::String)
+# A reader of the answer about a function at the slots that the function calls. What stands before them is skipped, and their readers leave out the
+# code after them.
+function make_call_reader(text::String)
     reader = TextReader(text, 1)
     skip_field!(reader)
     count = read_number_field!(reader)
@@ -356,6 +359,21 @@ function read_called_texts(text::String)
         skip_field!(reader)
     end
     skip_field!(reader)
+    return reader
+end
+
+# The slots that the function of an answer calls, and those that its values reach.
+function read_reached_slots(program::Program, text::String)
+    reader = make_call_reader(text)
+    slots = Int[]
+    read_name_fields!(reader, program, slots)
+    read_name_fields!(reader, program, slots)
+    return slots
+end
+
+# The texts of the slots that the function of an answer calls.
+function read_called_texts(text::String)
+    reader = make_call_reader(text)
     texts = String[]
     count = read_number_field!(reader)
     for index in 1:count
