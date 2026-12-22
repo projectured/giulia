@@ -59,6 +59,7 @@ function make_random_text(random, checked)
         kind == "provides" && return "$note provides($result -> $result == $(make_value(1))$level)\n"
         return "$note requires($(make_value(1)) == $(make_value(1))$level)\n"
     end
+    make_word(word) = rand(random) < 0.8 ? word : choose_name(random, "constant")
     # A declaration names a fact and can give values, which read the values of the call. The name of a fact or of a value can be the name of a
     # thing. A comment belongs to the declaration below it. The words of the fact "no effect outside of the program" and `reads_only` take no
     # value, and `writes` takes values without a name: the argument, a field of a struct, or a name that is none of the two. Each other
@@ -66,7 +67,6 @@ function make_random_text(random, checked)
     function make_declaration()
         rand(random) < 0.75 && return ""
         note = rand(random) < 0.2 ? " # Reason $(rand(random, 1:3)).\n" : ""
-        make_word(word) = rand(random) < 0.8 ? word : choose_name(random, "constant")
         fact = rand(random, ["ends", "no_outside_effect", "outside_effect", "reads_only", "writes"])
         make_place() = (choice = rand(random); choice < 0.4 ? "x" : choice < 0.9 ? "$(make_name("struct")).$(choose_name(random, "field"))" : make_name("constant"))
         places = join(", $(make_place())" for _ in 1:rand(random, fact == "writes" ? (1, 1, 2, 0) : (0, 0, 0, 0, 1)))
