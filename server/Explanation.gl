@@ -837,10 +837,10 @@ function write_difference!(writer::JsonWriter, program::TracedProgram, report::R
     write_text_field!(writer, "note", combine_texts(parts))
 end
 
-# The reason of the end of a run at a call. A fault in a condition names this condition.
+# The reason of the end of a run at a call. A fault in a condition names this condition. A closure has no conditions.
 function describe_end_of_run(bound::BoundProgram, fault::RunFault, call::TracedCall)
     reason = describe_run_fault(bound, fault)
-    if is_condition_fault(fault.kind) || call.node <= 0
+    if is_condition_fault(fault.kind) || call.node <= 0 || is_closure_slot(bound.program.names, call.slot)
         return reason
     end
     definition = show_definition(bound, find_slot_thing(bound, call.slot))

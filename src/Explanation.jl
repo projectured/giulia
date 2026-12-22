@@ -420,10 +420,10 @@ end
 "What the call that differs gave in the new program. It is empty when the run ended there at a broken condition."
 describe_new_value(report::RunReport) = isempty(report.new_value) ? describe_run_fault(report.new_program.checked, report.fault) : report.new_value
 
-"The reason of the end of a run at a call. A fault in a condition names this condition."
+"The reason of the end of a run at a call. A fault in a condition names this condition. A closure has no conditions."
 function describe_end_of_run(program::TracedProgram, fault::RunFault, call::TracedCall)
     reason = describe_run_fault(program.checked, fault)
-    (Compiler.is_condition_fault(fault.kind) || call.node <= 0) && return reason
+    (Compiler.is_condition_fault(fault.kind) || call.node <= 0 || is_closure_slot(call.slot)) && return reason
     return @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         (; bound) = questions

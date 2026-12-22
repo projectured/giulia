@@ -1470,6 +1470,9 @@ end
             function test_nothing()
                 return apply(Cell("a", (value::Int) -> each(double, [value])), 2) == 3
             end
+            function test_index()
+                return apply(Cell("a", (value::Int) -> [1, 2][value]), 3) == 3
+            end
             """
         function drive(send)
             answers = String[]
@@ -1477,8 +1480,8 @@ end
             ask("set", "main"; input = program)
             foreach(slot -> ask("show", "main", slot), ("double", "sum_all"))
             ask("uses", "main", "double")
-            # The number of the values is wrong, the result has another type, and there is no result.
-            foreach(test -> ask("explain", "main", test), ("test_count", "test_type", "test_nothing"))
+            # The number of the values is wrong, the result has another type, there is no result, and the run ends in the code of a closure.
+            foreach(test -> ask("explain", "main", test), ("test_count", "test_type", "test_nothing", "test_index"))
             for (edit, tests) in (("number > limit" => "number > 2") => ("test_sum",), ("value + limit" => "value - limit") => ("test_adder", "test_cell"),
                                   ("2 * value" => "3 * value") => ("test_sum", "test_cell"),
                                   # A method can not run when it can reach `double`: by the call in its closure, or because it has `double` as a value, also in a closure.
@@ -1500,6 +1503,7 @@ end
         @test has_answer(""""reason": "no method fits the call of closure 1 of test_count() with 1 value\"""")
         @test has_answer(""""reason": "the value has the type String, and its place needs a value of the type Int64\"""")
         @test has_answer(""""reason": "the called function gives no value, and the place of its call needs one\"""")
+        @test has_answer(""""reason": "the index 3 is outside, the number of elements is 2", "call": "closure 1 of test_index()(closure 1 of test_index(), 3)", "expression": null""")
         @test has_answer(""""first_difference": {"call": "closure 1 of make_adder(Int)(closure 1 of make_adder(Int), 4)", "place": "result", "before": "7", "now": "1", "callers": [{"call": "test_adder()", "expression": "make_adder(3)(4)"}]}""")
         @test has_answer(""""blocked": [{"test": "test_cell()", "error_in": "double(Int)"}, {"test": "test_nothing()", "error_in": "double(Int)"}, {"test": "test_sum()", "error_in": "double(Int)"}]""")
     end
