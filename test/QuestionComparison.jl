@@ -91,7 +91,7 @@ function collect_answers(questions)
     end
     get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
-    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS, Compiler.ASK_SAME_RESULT)))
+    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS, Compiler.ASK_SAME_RESULT, Compiler.ASK_THROWS_NOTHING)))
     foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)
@@ -124,7 +124,7 @@ function read_facts(questions)
     read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
     return (; cycles = get_answer(program, Compiler.ASK_CYCLES, "module"), reads_only = read_values(Compiler.ASK_READS_ONLY),
             no_outside_effect = read_values(Compiler.ASK_NO_OUTSIDE_EFFECT), ends = read_values(Compiler.ASK_ENDS),
-            same_result = read_values(Compiler.ASK_SAME_RESULT),
+            same_result = read_values(Compiler.ASK_SAME_RESULT), throws_nothing = read_values(Compiler.ASK_THROWS_NOTHING),
             fields = [Compiler.read_fact_fields(get_answer(program, Compiler.ASK_READS_ONLY, slot)) for slot in slots],
             by_loop = [ends_by_loop(program, slot) for slot in slots])
 end
@@ -165,6 +165,9 @@ const OPEN_PROGRAM = """
         total::Int
         calls::Int
     end
+    struct Refused <: Exception
+        count::Int
+    end
     function read_source(source::Fixed)
         return source.number
     end
@@ -182,7 +185,8 @@ it has none, or that it gives the same result each time, and it can declare what
 finds. The function can have a loop: a `for` over its array, with a body that changes the array or not, or a `while` with a measure or without
 one. So a function in no cycle of calls ends, ends by the measure of its loop, or is not known to end. The function can declare that it ends, with
 a measure, so the measures cut a cycle of calls or not, and the declaration counts, is not needed, or does not show that the function ends. And it
-can have a `requires` that calls a plain function.
+can have a `requires` that calls a plain function. The function can throw exceptions of the language or one of the program, it can take, throw again or let through
+those of its calls with a `try`, and it can declare that it throws nothing or which types it throws.
 """
 function make_ring_definition(random, name)
     callees = ["r$(rand(random, 1:RING_SIZE))" for _ in 1:rand(random, 0:2)]
@@ -212,8 +216,15 @@ function make_ring_definition(random, name)
            chance < 0.45 ? make_count_loop(random) : ""
     measure = rand(random) < 0.25 ? " declares(ends, measure = count)\n" : ""
     condition = rand(random) < 0.15 ? " requires($(make_plain_call(random, "0")) >= 0)\n" : ""
-    return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure if count <= 0\n" *
-           "  return 0\n end\n$loop$write$field_write$effect$selection return $value\nend"
+    chance = rand(random)
+    fault = chance < 0.15 ? " count = values[count]\n" : chance < 0.3 ? " count = div(count, tally.calls)\n" : chance < 0.4 ? " if count == 7\n  throw(Refused(count))\n end\n" : ""
+    chance = rand(random)
+    throws = chance < 0.15 ? " declares(throws_nothing)\n" : chance < 0.3 ? " declares(throws, $(rand(random, ("BoundsError", "Refused, DivideError", "Exception"))))\n" : ""
+    chance = rand(random)
+    ending = chance < 0.2 ? " try\n  return $value\n catch\n  return 0\n end" : chance < 0.3 ? " try\n  return $value\n catch\n  rethrow()\n end" :
+             chance < 0.4 ? " try\n  return $value\n finally\n  count = div(count, 2)\n end" : " return $value"
+    return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure$throws if count <= 0\n" *
+           "  return 0\n end\n$loop$write$field_write$effect$selection$fault$ending\nend"
 end
 
 "A `while` that counts down. It can have a measure, which can call a plain function: this call can make a cycle of calls."
@@ -266,13 +277,13 @@ outside of the program" its value, a yes or a no. For the fact "reads only", ret
 declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For the fact "ends", return the functions that end, those that
 are not known to end, those that end by a measure, and those of them that end by the measure of a loop. For the fact "the same result each time",
 return the functions that can give another result, those whose declaration gives a yes, and those whose value does not follow from the fact "no effect
-outside of the program", which is 0.
+outside of the program", which is 0. For the fact "throws nothing", return the functions that throw nothing, and those whose declaration gives a yes and a no.
 """
 function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
-    other_results, declared_same, unordered = 0, 0, 0
+    other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
     programs = make_programs(random)
     try
         for _ in 1:edit_count
@@ -330,13 +341,17 @@ function compare_questions(random, edit_count)
             not_ended += count(==(Compiler.FACT_UNKNOWN), facts.ends)
             declared_ends += count(==(Compiler.FACT_DECLARED_YES), facts.ends)
             loop_ends += count(facts.by_loop)
+            throw_nothing += count(==(Compiler.FACT_YES), facts.throws_nothing)
+            declared_nothing += count(==(Compiler.FACT_DECLARED_YES), facts.throws_nothing)
+            declared_throws += count(==(Compiler.FACT_DECLARED_NO), facts.throws_nothing)
         end
     finally
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
         foreach(index -> switch_compiler!(Giulia.Questions(), index), findall(IS_CHANGED))
     end
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
-            declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered)
+            declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
+            throw_nothing, declared_nothing, declared_throws)
 end
 
 set_copy_limit!((; program), limit) =

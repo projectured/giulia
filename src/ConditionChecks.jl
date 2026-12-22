@@ -150,9 +150,12 @@ function add_throws_check(head, side_statements, body::Expr)
     return Expr(:block, Expr(:try, body, exception, Expr(:block, :($check($exception, ($(types...),), $start, @__MODULE__)), :(rethrow()))))
 end
 
+"Whether an exception of stock Julia says that a run reached a limit, such as a full stack. A declaration says nothing about it."
+is_run_limit(exception) = exception isa StackOverflowError
+
 "End the run when an exception leaves a method whose declaration does not name its type. `start` is the start of the reason of the language."
 function check_thrown_type(exception, types::Tuple, start::String, program_module::Module)
-    exception isa Union{DeclarationError,StackOverflowError} && return nothing
+    (exception isa DeclarationError || is_run_limit(exception)) && return nothing
     any(type -> exception isa type, types) && return nothing
     throw(DeclarationError("$start `$(repr(typeof(exception); context = :module => program_module))`"))
 end
