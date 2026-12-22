@@ -1,0 +1,42 @@
+# Part 1 of step 1 of plan/pending/the-test-results-go-with-a-version.md: the calls of probe/calls-on-two-processors.jl on the processors of
+# GitHub. It runs only on the branch of the probe. GitHub gives each job another machine, so some jobs show more than one kind of a processor.
+name: result-probe
+
+on:
+  push:
+    branches: [result-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  calls:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '~1.14.0-rc1'
+      - name: The libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22
+          lscpu | head -20
+      - name: The build
+        run: julia --project -e 'include("test/Workers.jl"); build_package()'
+      - name: The calls
+        env:
+          GIULIA_LLVM: libLLVM.so.22.1
+        run: julia --startup-file=no --project probe/calls-on-two-processors.jl run calls-${{ matrix.machine }}.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: calls-${{ matrix.machine }}
+          path: calls-${{ matrix.machine }}.txt
+          retention-days: 3
