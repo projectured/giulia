@@ -198,6 +198,12 @@ const LETTER_PROGRAM = """
         @test contains(answer, "\"callers\": [{\"call\": \"shrink(9)\", \"expression\": null}, ")
     end
 
+    @testset "an invoke is a call of the method that its types select" begin
+        answer = explain_edits("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)")...)
+        @test contains(answer, "\"callers\": [{\"call\": \"add_area(Ring(1), 1)\", \"expression\": \"invoke(add_area, Tuple{Shape, Any}, ring, item)\"}, " *
+                               "{\"call\": \"test_next()\", \"expression\": \"add_area(shape, 1)\"}]")
+    end
+
     @testset "an exception of the language as an argument" begin
         program = """
             function get_code(exception::Any)

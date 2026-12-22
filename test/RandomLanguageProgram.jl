@@ -216,7 +216,25 @@ function make_selecting_call(generator, variables, method, depth)
         end
     end
     given = make_given_keywords(generator, variables, method, depth)
+    own_random = MersenneTwister(hash(given, hash(values)) % UInt32)
+    rand(own_random) < 0.3 && return make_invoke(own_random, generator, variables, method, values, given)
     return "$(method.name)($(join(values, ", "))$(isempty(given) ? "" : "; ")$given)"
+end
+
+"""
+An `invoke` of a method with some values, of which a few do not fit. The written types are those of the method, which then wins. At some places the
+type of a variable with an open type stands for the written type, and then the program selects the method when it runs. The random numbers come from
+a generator of the call, so the rest of the program is the same with an `invoke` and without it.
+"""
+function make_invoke(random, generator, variables, method, values, given)
+    types = copy(method.argument_types)
+    for (place, type) in enumerate(types)
+        names = filter(name -> is_below(generator, variables[name], type), list_open_variables(variables))
+        !isempty(names) && rand(random) < 0.5 && !any(is_union, types[1:end .!= place]) || continue
+        values[place] = rand(random, names)
+        types[place] = "typeof($(values[place]))"
+    end
+    return "invoke($(method.name), Tuple{$(join(types, ", "))}, $(join(values, ", "))$(isempty(given) ? "" : "; ")$given)"
 end
 
 "A value of an open type: a value of a type below it, sometimes through the function of the type that gives it the open type."

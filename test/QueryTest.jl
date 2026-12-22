@@ -120,6 +120,13 @@ end
             ask("set", "main"; input = "function Order(text::String)\n return Order(ncodeunits(text), false)\nend\nfunction make_order()\n return Order(\"ab\")\nend")
             @test find_users("Order(String)") == ["make_order()"]
             ask("delete", "main", "Order(String)"), ask("delete", "main", "make_order")
+            # An `invoke` uses the method that its types select, and a new name of the function changes it.
+            ask("set", "main"; input = "function guess()\n return invoke(compute_price, Tuple{Int}, 3)\nend")
+            @test find_users("compute_price(Int)") == ["guess()", "compute_price(Order)", "test_income()"]
+            @test find_users("compute_price(Order)") == ["compute_income(Shop)"]
+            ask("rename", "main", "compute_price", "find_price")
+            @test contains(ask("uses", "main", "find_price(Int)"), "return invoke(find_price, Tuple{Int}, 3)")
+            ask("rename", "main", "find_price", "compute_price")
             # A deleted thing has uses, and more than one thing can have a name.
             number = match(r"PRICE[₀-₉]+", ask("delete", "main", "PRICE")).match
             @test hide_numbers(ask("uses", "main", number)) == """{"uses": [{"thing": "PRICEₙ", "definitions": [{"slot": "compute_price(Int)", "lines": ["return count * PRICEₙ"]}]}]}"""

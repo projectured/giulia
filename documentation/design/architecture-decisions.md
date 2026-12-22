@@ -2819,6 +2819,37 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
   [CheckerTest.jl](../../test/CheckerTest.jl), and the random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl), whose functions and families have
   keywords of open types and get values that do not fit.
 
+## 145. `invoke` calls the method that the written types select
+
+**Built in [Checker.gl](../../compiler/Checker.gl) and [LlvmText.gl](../../compiler/LlvmText.gl)** by step 3 of
+[an-operation-is-a-call-of-a-function.md](../../plan/pending/an-operation-is-a-call-of-a-function.md). **The owner, 2026-12-22:** the language has
+`invoke` as in Julia. The rest is **a proposal** of the assistant.
+
+- **The form** is `invoke(f, Tuple{T1, ..., Tn}, values...; keywords...)`, with the function and the types of
+  [`hasmethod`](#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft). The reader makes one node with two parts from it: the call
+  `f(values...)` and the `Tuple`.
+- **The types select, and not the values.** For written types, and for `typeof(x)` of a value of an exact type, the compiler selects as for a call with these
+  types. The call is then direct, its result type is that of this one method, and a new method that wins for these types compiles the caller again.
+- **With `typeof(x)` of a value of an open type,** the run process selects. The call goes to a slot such as `select f(Shape, ::Any)`. A `::` before an open type
+  says that this type selects itself: the code of the slot gives the run process the type `Any`, and not the type of the value. At this place only a
+  method fits that accepts each value of the type.
+- **Why the sign:** the methods that can fit are then exactly those that Julia can select. Without it, a method `f(::Shape, ::Int)` that calls
+  `invoke(f, Tuple{typeof(shape), Any}, shape, number)` calls itself for the compiler. It then needs a written result type, and the result type has the types of
+  methods that the call never runs.
+- **Each value must have its type.** The compiler refuses an exact type that never fits. The code tests each other value after it computed all values, as Julia does, and
+  throws a `TypeError` with the `func` of Julia. Its `expected` and `got` hold the first type and value that do not fit, where Julia has the tuples of
+  all types and all values, so a program can not read them.
+- **A keyword** selects nothing, and goes to the method that the types select, as [decision 144](#144-a-call-with-keywords-selects-its-method-when-the-program-runs) says.
+- **Rejected:** the last argument types of `select` in memory, as for `hasmethod`. The slot of a call has the values already, so a second way for the types gives
+  nothing more.
+- **Cost:** an `invoke` with written types costs what a direct call costs, and a test for each value of an open type whose type can be another one.
+- **Limits:** the value at the place of `typeof(x)` is `x` itself when `x` has an open type, because the slot reads the type from the value. Beside it, a union has no place,
+  as for a `hasmethod`. An `invoke` of a struct with the default constructor and of a function of the language is refused.
+- **Shown by:** the functions after `run_invoke` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which `LanguageTest` compares with stock Julia, also the order of the values and
+  each exception, the test "invoke calls the method that the written types select" of [CheckerTest.jl](../../test/CheckerTest.jl), the test "a new method runs again only the tests whose
+  invoke it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl), and the random programs of
+  [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl), whose calls of families have both forms.
+
 ## Open decisions
 
 | Question | Used now |

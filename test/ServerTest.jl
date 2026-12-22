@@ -155,6 +155,62 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "RandomProgram", "Ser
         end
     end
 
+    # The run process selects the method of the `invoke` of both tests for the type of the shape and for `Any`. A new method for a `Box` and an `Int`
+    # changes nothing, and one for a `Box` and `Any` changes one test.
+    @testset "a new method runs again only the tests whose invoke it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function corner(circle::Shape, scale::Any)
+                return 0
+            end
+            function corner(circle::Circle, scale::Any)
+                return 1
+            end
+            function count_corners(shapes::Vector{Shape})
+                count = 0
+                for shape in shapes
+                    count = count + invoke(corner, Tuple{typeof(shape), Any}, shape, 2)
+                end
+                return count
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return count_corners(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return count_corners(shapes) == 1
+            end
+            """
+        mktempdir() do folder
+            with_open_server(folder) do server, send
+                @test set_without_tests(server, "main", program)
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && read_list(answer, "ran") == Set(["test_boxes()", "test_circles()"])
+                # The call selects for `Any` at the second place, so a method for an `Int` there does not take part.
+                @test set_without_tests(server, "main", "function corner(box::Box, scale::Int)\n    return 4\nend\n")
+                exit_code, answer = send("test", "main")
+                @test exit_code == 0 && isempty(read_list(answer, "ran"))
+                @test set_without_tests(server, "main", "function corner(box::Box, scale::Any)\n    return 4\nend\n")
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set(["test_boxes()"])
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+            end
+            with_server_process(folder) do send
+                exit_code, answer = send("test", "main")
+                @test exit_code == 1 && read_list(answer, "ran") == Set()
+            end
+        end
+    end
+
     @testset "an edit gives a warning for a call that fits two methods without a winner, and the program runs" begin
         program = """
             abstract type Shape end

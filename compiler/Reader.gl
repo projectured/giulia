@@ -1119,6 +1119,9 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.name == NAME_HASMETHOD
         check_question!(reader, node, assigned)
         return
+    elseif node.name == NAME_INVOKE
+        check_invoke!(reader, node, assigned)
+        return
     elseif node.name == NAME_RETHROW
         if length(node.children) > 0
             add_code_error!(reader.reading, node, "`rethrow` takes no value; write `throw(exception)` for a new exception")
@@ -1201,21 +1204,49 @@ end
 const QUESTION_FORM = "write `hasmethod(f, Tuple{T...})` with the name of a function and with types or `typeof(x)` of a variable"
 
 function check_question!(reader::PathReader, node::Node, assigned::Vector{Bool})
-    names = reader.reading.names
-    if length(node.children) != 2 || node.children[1].kind != NODE_NAME || node.children[2].kind != NODE_PARAMETERS ||
-       get_text(names, node.children[2].name) != "Tuple"
+    if length(node.children) != 2
         add_code_error!(reader.reading, node, QUESTION_FORM)
-        return
+    else
+        check_question_types!(reader, node, QUESTION_FORM, assigned)
+    end
+end
+
+# `invoke(f, Tuple{T...}, values...)`: the same two parts, and then the values and the keywords of the call `f(values...)`. The node becomes a
+# `NODE_INVOKE`, which holds this call as a node of its own.
+const INVOKE_FORM = "write `invoke(f, Tuple{T...}, values...)` with the name of a function and with types or `typeof(x)` of a variable"
+
+function check_invoke!(reader::PathReader, node::Node, assigned::Vector{Bool})
+    if length(node.children) < 2
+        add_code_error!(reader.reading, node, INVOKE_FORM)
+    elseif check_question_types!(reader, node, INVOKE_FORM, assigned)
+        values = Node[]
+        for index in 3:length(node.children)
+            push!(values, node.children[index])
+        end
+        call = Node(NODE_CALL, node.children[1].name, values, node.first, node.last, node.line, 0, 0, 0)
+        check_call!(reader, call, assigned)
+        node.kind = NODE_INVOKE
+        node.children = [call, node.children[2]]
+    end
+end
+
+# Check the function and the `Tuple{T...}` at the start of a `hasmethod` or an `invoke`. Return whether they name a function and a `Tuple`.
+function check_question_types!(reader::PathReader, node::Node, form::String, assigned::Vector{Bool})
+    names = reader.reading.names
+    if node.children[1].kind != NODE_NAME || node.children[2].kind != NODE_PARAMETERS || get_text(names, node.children[2].name) != "Tuple"
+        add_code_error!(reader.reading, node, form)
+        return false
     end
     function_name = node.children[1]
     check_name!(reader.reading, function_name.name, function_name.line)
     if find_variable(reader, function_name.name) != 0 || is_language_name(function_name.name)
-        add_code_error!(reader.reading, function_name, combine_texts([QUESTION_FORM, "; a function as a value is not in the language"]))
+        add_code_error!(reader.reading, function_name, combine_texts([form, "; a function as a value is not in the language"]))
+        return false
     end
     for member in node.children[2].children
         if member.kind == NODE_CALL && member.name == NAME_TYPEOF
             if length(member.children) != 1 || member.children[1].kind != NODE_NAME || find_variable(reader, member.children[1].name) == 0
-                add_code_error!(reader.reading, member, QUESTION_FORM)
+                add_code_error!(reader.reading, member, form)
             else
                 check_expression!(reader, member.children[1], assigned)
             end
@@ -1223,6 +1254,7 @@ function check_question!(reader::PathReader, node::Node, assigned::Vector{Bool})
             check_inner_type!(reader, member)
         end
     end
+    return true
 end
 
 # Whether a sign is an operator between two values in the language.

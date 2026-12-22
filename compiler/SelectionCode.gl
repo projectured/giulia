@@ -102,7 +102,7 @@ function write_pointer_arguments(count::Int)
 end
 
 # The code of `select f(T)`. The run process gives the entry of the method that wins for the types of the values: the type in a value of an
-# open type, and the type of the call at each other place. It gets no type of a keyword, because a keyword selects no method.
+# open type, and the type of the call at each other place and for a written type. It gets no type of a keyword, because a keyword selects no method.
 function compute_select_code(program::Program, slot::Int, is_traced::Bool)
     names = program.names
     result = find_known_result_type(program, slot)
@@ -129,11 +129,12 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
     end
     write_slot_mark!(writer)
     selecting_types = get_selecting_types(names, call)
+    written = list_written_places(names, call)
     count = make_number_text(length(selecting_types))
     keys = add_value!(writer, ["alloca [", count, " x i64]"])
     for index in 1:length(selecting_types)
         type = ""
-        if is_open_type(program, types[index])
+        if is_open_type(program, types[index]) && !has_number(written, index)
             header = add_value!(writer, ["getelementptr i8, ptr %a", make_number_text(index), ", i64 -8"])
             word = add_value!(writer, ["load i64, ptr ", header])
             type = add_value!(writer, ["and i64 ", word, ", 4294967295"])
@@ -275,7 +276,7 @@ end
 
 # The names of a block of methods: those of the call and of each method, with a line end between two. A method has its name without the keywords.
 function join_selection_names(names::TextTable, call::Int, methods::Vector{Int})
-    texts = [get_text(names, call)]
+    texts = [get_text(names, get_shown_call(names, call))]
     for method in methods
         push!(texts, get_text(names, get_shown_method(names, get_positional_slot(names, method))))
     end

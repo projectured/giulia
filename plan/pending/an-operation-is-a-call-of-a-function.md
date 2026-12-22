@@ -368,6 +368,15 @@ end
 - **Each value must have the written type.** An exact type that does not fit is an error in the edit. A value of an open type is tested, and the run throws the `TypeError` of Julia.
 - **Keywords** come after the `;`, as in each other call.
 
+**What step 3 found and decided** ([decision 145](../../documentation/design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select), proposals of the assistant):
+
+- *A written type beside `typeof(x)`.* The slot of such a call is `select read_gesture(Editor, ::Any)`. The `::` says that this type selects itself. At this place a method fits only when it accepts
+  each value of the type. So the default method that `invoke` calls is not in a cycle with the method that calls it, and it needs no written result type for this.
+- *The order* of Julia: all values run first, and then the types of the values are tested. The `TypeError` has the `func` of Julia. Its `expected` and `got` hold the first wrong type and value, where
+  Julia has two tuples, so a program can not read them.
+- *Limits:* at the place of `typeof(x)` of an open value stands `x` itself, a union has no place beside it, and `invoke` calls no default constructor and no function of the language. `@invoke f(x::T, y)`
+  of the editor always gives this form, because Julia writes `typeof(y)` for `y` itself.
+
 The plan of the calls left `invoke` out, because the method that runs is not the one that wins for the values. But one rule still selects it: the written types take the place of the
 types of the values.
 
@@ -438,7 +447,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     The tests found a fault of `main` in `giulia explain`: a call with keywords that differs ended the server in the language with an index of 0, and the server in Julia named no function. Step 2
     found the same fault for the calls of the language and corrected it in the branch `own-operations`. This branch has the same lines, and three things more: the server in Julia takes a keyword with a
     default value, an expression in the body of a function with keywords has its text, and a run can end there.
-  - [ ] *Part 2: `invoke`.*
+  - [x] *Part 2: `invoke`* (2026-12-22), with [decision 145](../../documentation/design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select).
   *Done when* each rule of the two sections has a test that compares with stock Julia, also the ones that throw. *Needs* no more than `main` has.
 - [ ] **Step 4: two kinds of numbers, with exact types.** Section 5: the operations, the places with a type, the index, and `==` of two arrays with
   different numbers, such as `[1] == [1.0]`.

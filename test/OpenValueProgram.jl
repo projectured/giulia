@@ -95,6 +95,16 @@ const SHAPE_PROGRAM = """
         shapes = make_shapes()
         return grow(shapes[1]; by = 4) + grow(shapes[2]; by = 5) == 12
     end
+    function add_area(shape::Shape, item::Any)
+        return area(shape)
+    end
+    function add_area(ring::Ring, item::Int)
+        return item + invoke(add_area, Tuple{Shape, Any}, ring, item)
+    end
+    function test_next()
+        shape = make_shapes()[2]
+        return add_area(shape, 1) + invoke(add_area, Tuple{typeof(shape), Any}, shape, 1) == 7
+    end
     function make_items()
         items = Any[]
         push!(items, 1)
@@ -179,6 +189,9 @@ const OPEN_VALUE_CASES = [
     ("test_grow()", (KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "div(size, 2)" => "div(size + 4, 2)")), ("halve(1)", "result", "0", "2")),
     ("test_grow()", (KEYWORD_PROGRAM, replace(KEYWORD_PROGRAM, "sizes[2]" => "sizes[3]")),
      ("grow(1, 5, 0)", nothing, "8", "the index 3 is outside, the number of elements is 2")),
+    # A method that an `invoke` names, and a new method that an `invoke` with `typeof` of a value of an open type selects.
+    ("test_next()", change_shapes("return area(shape)" => "return 2 * area(shape)"), ("add_area(Ring(1), 1)", "result", "3", "6")),
+    ("test_next()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function add_area(ring::Ring, item::Any)\n    return 9\nend\n"), ("add_area(Ring(1), 1)", "result", "3", "9")),
     # A new method that changes the answer of `hasmethod` in the run.
     ("test_corners()", (SHAPE_PROGRAM, SHAPE_PROGRAM * "function corner(box::Box)\n    return 4\nend\n"),
      ("count_corners([Box(2), Ring(1)])", "result", "1", "2")),

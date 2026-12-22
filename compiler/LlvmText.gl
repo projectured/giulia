@@ -1373,6 +1373,8 @@ function write_value!(writer::LlvmWriter, node::Node)::String
         return write_array!(writer, node)
     elseif node.kind == NODE_C_CALL
         return write_c_call!(writer, node)
+    elseif node.kind == NODE_INVOKE
+        return write_invoke!(writer, node)
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         return write_operator!(writer, node)
     elseif node.name == NAME_NEW
@@ -1535,6 +1537,12 @@ function write_call!(writer::LlvmWriter, node::Node)
     if node.target == 0
         return write_struct!(writer, node, arguments)
     end
+    note_node!(writer, node)
+    return write_called!(writer, node, arguments)
+end
+
+# The call of the slot of a node with the texts of its arguments.
+function write_called!(writer::LlvmWriter, node::Node, arguments::Vector{String})
     call = UInt8[]
     append_text!(call, combine_texts([" @f\$", make_number_text(node.target), "(ptr %table"]))
     for argument in arguments
@@ -1542,8 +1550,48 @@ function write_call!(writer::LlvmWriter, node::Node)
         append_text!(call, argument)
     end
     append_text!(call, ")")
-    note_node!(writer, node)
     return add_call_line!(writer, node, make_text(call))
+end
+
+# `invoke(f, Tuple{T...}, values...)`. As in Julia, the code computes all values and then looks at their types. A value whose type can be another one
+# than its written type gets a test.
+function write_invoke!(writer::LlvmWriter, node::Node)
+    checker = writer.checker
+    call = node.children[1]
+    values = String[]
+    for argument in call.children
+        push!(values, write_value!(writer, get_argument(argument)))
+    end
+    note_node!(writer, node)
+    written_types = list_question_types(node)
+    for index in 1:length(written_types)
+        if !is_subtype(checker.program, call.children[index].type, written_types[index])
+            write_argument_test!(writer, values[index], written_types[index])
+        end
+    end
+    types = get_called_types(checker, checker.called_slots[call.target])
+    arguments = String[]
+    for index in 1:length(values)
+        value = write_converted!(writer, values[index], get_argument(call.children[index]).type, types[index])
+        push!(arguments, combine_texts([get_llvm_type!(checker, types[index]), " ", value]))
+    end
+    return write_called!(writer, call, arguments)
+end
+
+# Throw the exception of Julia when a value of an open type has not the written type of an `invoke`: a `TypeError`, whose last two fields hold this
+# type and this value.
+function write_argument_test!(writer::LlvmWriter, value::String, type::Int)
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", write_type_test!(writer, value, type), ", label %fits", number, ", label %fits_not", number])
+    add_label!(writer, "fits_not", number)
+    func = write_value!(writer, make_node(NODE_SYMBOL, get_number!(writer.checker.program.names, "invoke: argument type error"), Node[]))
+    context = write_constant_text!(writer, "")
+    expected = write_type_value!(writer, type)
+    exception = make_node(NODE_CALL, NAME_TYPE_ERROR, Node[])
+    exception.type = NAME_TYPE_ERROR
+    fields = [combine_texts(["i64 ", func]), combine_texts(["ptr ", context]), combine_texts(["ptr ", expected]), combine_texts(["ptr ", value])]
+    write_throw!(writer, write_box!(writer, write_struct!(writer, exception, fields), NAME_TYPE_ERROR))
+    add_label!(writer, "fits", number)
 end
 
 # Write a call. A function that gives no bytes has the type `void` in LLVM.

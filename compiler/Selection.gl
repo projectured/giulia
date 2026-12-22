@@ -363,18 +363,59 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
         return slots
     end
     types = get_slot_types(names, call)
+    written = list_written_places(names, call)
     possible = Int[]
     for method in list_call_methods(program, find_function_name(program, call), length(types))
         method_types = get_slot_types(names, method)
         can_fit = length(method_types) == length(types)
         for index in 1:length(types)
-            can_fit = can_fit && can_meet(program, types[index], method_types[index])
+            if can_fit && has_number(written, index)
+                can_fit = is_subtype(program, types[index], method_types[index])
+            else
+                can_fit = can_fit && can_meet(program, types[index], method_types[index])
+            end
         end
         if can_fit
             push!(possible, method)
         end
     end
     return possible
+end
+
+# In the slot of an `invoke` whose method the run process selects, a type after `::` selects itself, as the `Any` of `f(Shape, ::Any)`. At each other
+# place, the type of the value selects.
+const WRITTEN_TYPE_START = "::"
+
+# The places of the written types before the `;` of a call.
+function list_written_places(names::TextTable, call::Int)
+    text = get_text(names, call)
+    places = Int[]
+    place = 1
+    depth = 0
+    for index in (find_byte(text, 40) + 1):ncodeunits(text)
+        byte = get_byte(text, index)
+        if byte == 59
+            return places
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        elseif byte == 44 && depth == 0
+            place = place + 1
+        elseif byte == 58 && !has_number(places, place)
+            push!(places, place)
+        end
+    end
+    return places
+end
+
+# The slot of a call as a person sees it, without the sign of a written type.
+function get_shown_call(names::TextTable, call::Int)
+    if length(list_written_places(names, call)) == 0
+        return call
+    end
+    name = get_number!(names, get_text_part(get_text(names, call), 1, find_byte(get_text(names, call), 40) - 1))
+    return copy_keywords(names, call, get_slot!(names, name, get_selecting_types(names, call)))
 end
 
 # At most this many lists of types for each call, so that the search for a list without a winner has a bound.

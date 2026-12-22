@@ -472,6 +472,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return 0
     elseif kind == NODE_CALL
         return add_call_steps!(facts, checker, node)
+    elseif kind == NODE_INVOKE
+        return add_call_steps!(facts, checker, node.children[1])
     end
     return 0
 end

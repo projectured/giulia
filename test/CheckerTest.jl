@@ -695,6 +695,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 ("reads_only", "counter.total = 1", "this assignment changes counter" * reads),
                 ("reads_only", "push!(values, 1)", "`push!` changes values" * reads),
                 ("reads_only", "add_zero!(values)", "add_zero!(Vector{Int}) can change values" * reads),
+                ("reads_only", "invoke(add_zero!, Tuple{Vector{Int}}, values)", "add_zero!(Vector{Int}) can change values" * reads),
                 ("reads_only", "GC.gc()", "`GC.gc` changes the memory of the run" * reads),
                 ("reads_only", "clean()", "clean() can change the memory of the run" * reads),
                 ("writes, counter", "values[1] = 2", "this assignment changes values" * other),
@@ -711,7 +712,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @testset "declares($declaration), $line" for (declaration, line) in [
                 ("writes, counter", "counter.count = 1"), ("writes, counter", "set_total!(counter)"), ("writes, values", "push!(values, 1)"),
                 ("writes, values", "add_zero!(values)"), ("writes, Counter.total", "counter.total = 1"), ("writes, Counter.total", "set_total!(counter)"),
-                ("writes, Counter.total, values", "add_zero!(values)"), ("reads_only", "add_zero!(copy(values))"), ("reads_only", "set_total!(Counter(1, 2))")]
+                ("writes, Counter.total, values", "add_zero!(values)"), ("reads_only", "add_zero!(copy(values))"),
+                ("reads_only", "invoke(add_zero!, Tuple{Vector{Int}}, copy(values))"), ("reads_only", "set_total!(Counter(1, 2))")]
             @test find_messages([declaration], [unknown, line]; methods) == NO_MESSAGES
         end
         # A method that declares is known to a caller that gives it values of exact types: the caller has its declared changes.
@@ -1043,6 +1045,45 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test "has g(Shape, Box)" in check_program(program)["f(Shape)"].called_slots
         @test !any(slot -> startswith(slot, "has "), check_program(program)["e(Box)"].called_slots)
         @test find_result_types(program)["f(Shape)"] == "Bool"
+    end
+
+    @testset "invoke calls the method that the written types select" begin
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction g(a::Box, b::Shape)\n return 1\nend\nfunction g(a::Shape, b::Box)\n return 2\nend\n" *
+                 "function h(a::Shape)\n return 1\nend\nfunction h(a::Box)\n return \"box\"\nend\nfunction h(a::Any)\n return 1.5\nend\n" *
+                 "function open_value(value::Any)::Any\n return value\nend\n"
+        # The method of the written types gives the result type.
+        for (types, value, result) in (("Shape", "x", "Int"), ("Box", "x", "String"), ("Any", "x", "Float64"), ("typeof(x)", "x", "String"), ("Union{Box,Shape}", "x", "Int"),
+                                       ("Any", "1", "Float64"), ("Box", "open_value(x)", "String"), ("Shape", "open_value(x)", "Int"))
+            program = make_program(shapes * "function f(x::Box)\n return invoke(h, Tuple{$types}, $value)\nend")
+            @test find_result_types(program)["f(Box)"] == result
+        end
+        # The call is direct, and `typeof` of a value of an open type selects when the program runs, with a written type beside it that selects itself.
+        slots(text, name) = check_program(make_program(shapes * text))[name].called_slots
+        @test "h(Shape)" in slots("function f(x::Shape)\n return invoke(h, Tuple{Shape}, x)\nend", "f(Shape)")
+        @test "select h(Shape)" in slots("function f(x::Shape)\n return invoke(h, Tuple{typeof(x)}, x)\nend", "f(Shape)")
+        @test "select g(Shape, ::Shape)" in slots("function f(x::Shape)\n return invoke(g, Tuple{typeof(x), Shape}, x, x)\nend", "f(Shape)")
+        @test "select g(Shape, Box)" in slots("function f(x::Shape)\n return invoke(g, Tuple{typeof(x), Box}, x, Box(1))\nend", "f(Shape)")
+        # A method that calls the next one with `typeof` of its own argument beside a written type is no circle.
+        @test isempty(find_check_errors(shapes * "function k(a::Shape, b::Any)\n return 1\nend\nfunction k(a::Shape, b::Int)\n return invoke(k, Tuple{typeof(a), Any}, a, b)\nend"))
+        errors(text) = find_check_errors(shapes * "function f(x::Shape)\n return $text\nend")
+        expect(message) = Dict("f(Shape)" => [(2, message)])
+        @test errors("invoke(m, Tuple{Shape}, x)") == expect("there is no function or struct m")
+        @test errors("invoke(Box, Tuple{Int}, 1)") == expect("invoke of a struct with the default constructor is not in the language, because Julia converts each value " *
+                                                             "for it; invoke a function that makes a Box")
+        @test errors("invoke(h, Tuple{Shape, Int}, x)") == expect("the `Tuple` of `invoke` has 2 types, and the call has another number of values: 1")
+        @test errors("invoke(h, Tuple{Box}, 1)") == expect("the `invoke` needs Box here, the value gives Int")
+        @test errors("invoke(h, Tuple{typeof(x)}, Box(1))") ==
+              expect("the value for `typeof(x)` of a value of an open type is `x` itself in an `invoke`")
+        @test errors("invoke(g, Tuple{typeof(x), Union{Nothing,Box}}, x, nothing)") ==
+              expect("an invoke with typeof of a value of an open type takes no union at another place; write one member of Union{Nothing,Box}")
+        @test errors("invoke(g, Tuple{Box, Int}, Box(1), 1)") == expect("there is no g(Box, Int); g exists as g(Box, Shape), g(Shape, Box)")
+        # The written types can fit two methods without a winner, where the values fit one.
+        @test errors("invoke(g, Tuple{Box, Box}, Box(1), Box(2))") ==
+              expect("the call g(Box, Box) fits g(Box, Shape) and g(Shape, Box), and none of them accepts fewer types; write a method for g(Box, Box), or make one of them narrower")
+        # The keywords go to the method that the types select.
+        keywords = "function m(a::Shape; by::Int = 1)\n return by\nend\nfunction m(a::Box; more::Int = 1)\n return more\nend\n"
+        @test isempty(find_check_errors(shapes * keywords * "function f()\n return invoke(m, Tuple{Shape}, Box(1); by = 2)\nend"))
+        @test find_check_errors(shapes * keywords * "function f()\n return invoke(m, Tuple{Shape}, Box(1); more = 2)\nend") == Dict("f()" => [(2, "m(Shape) has no keyword more")])
     end
 
     @testset "a warning names the types for which a call with open values fits two methods without a winner" begin
