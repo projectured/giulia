@@ -177,16 +177,16 @@
 <!-- H -->
 <g id="node15" class="node">
 <title>H</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M807.78,-116.14C807.78,-116.14 676.38,-116.14 676.38,-116.14 670.38,-116.14 664.38,-110.14 664.38,-104.14 664.38,-104.14 664.38,-79 664.38,-79 664.38,-73 670.38,-67 676.38,-67 676.38,-67 807.78,-67 807.78,-67 813.78,-67 819.78,-73 819.78,-79 819.78,-79 819.78,-104.14 819.78,-104.14 819.78,-110.14 813.78,-116.14 807.78,-116.14"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M815.28,-116.14C815.28,-116.14 668.88,-116.14 668.88,-116.14 662.88,-116.14 656.88,-110.14 656.88,-104.14 656.88,-104.14 656.88,-79 656.88,-79 656.88,-73 662.88,-67 668.88,-67 668.88,-67 815.28,-67 815.28,-67 821.28,-67 827.28,-73 827.28,-79 827.28,-79 827.28,-104.14 827.28,-104.14 827.28,-110.14 821.28,-116.14 815.28,-116.14"/>
 <text xml:space="preserve" text-anchor="middle" x="742.08" y="-101.37" font-family="Helvetica,sans-Serif" font-size="11.00">Memory without a search</text>
 <text xml:space="preserve" text-anchor="middle" x="742.08" y="-87.87" font-family="Helvetica,sans-Serif" font-size="11.00">0 of 6 steps</text>
-<text xml:space="preserve" text-anchor="middle" x="742.08" y="-74.37" font-family="Helvetica,sans-Serif" font-size="11.00">(step 1 is in work)</text>
+<text xml:space="preserve" text-anchor="middle" x="742.08" y="-74.37" font-family="Helvetica,sans-Serif" font-size="11.00">(step 1 is done on a branch)</text>
 </g>
 <!-- B&#45;&gt;H -->
 <g id="edge34" class="edge">
 <title>B&#45;&gt;H</title>
-<path fill="none" stroke="#555555" d="M555.55,-654.9C709.24,-645 1076.08,-615.89 1076.08,-563.66 1076.08,-563.66 1076.08,-563.66 1076.08,-232.35 1076.08,-125.05 927.57,-98.69 828.61,-93.05"/>
-<polygon fill="#555555" stroke="#555555" points="829.01,-90.61 821.89,-92.7 828.76,-95.51 829.01,-90.61"/>
+<path fill="none" stroke="#555555" d="M555.55,-654.9C709.24,-645 1076.08,-615.89 1076.08,-563.66 1076.08,-563.66 1076.08,-563.66 1076.08,-232.35 1076.08,-127.65 934.68,-100.02 835.88,-93.49"/>
+<polygon fill="#555555" stroke="#555555" points="836.3,-91.06 829.17,-93.08 836,-95.96 836.3,-91.06"/>
 <text xml:space="preserve" text-anchor="middle" x="1098.58" y="-366.01" font-family="Helvetica,sans-Serif" font-size="9.00">steps 3, 4</text>
 </g>
 <!-- N -->
@@ -253,8 +253,8 @@
 <!-- C&#45;&gt;H -->
 <g id="edge35" class="edge">
 <title>C&#45;&gt;H</title>
-<path fill="none" stroke="#555555" d="M605.47,-537.41C541.49,-508.6 447.08,-459.68 447.08,-421.88 447.08,-421.88 447.08,-421.88 447.08,-232.35 447.08,-139.29 568.44,-108.1 655.48,-97.7"/>
-<polygon fill="#555555" stroke="#555555" points="655.61,-100.15 662.29,-96.93 655.06,-95.28 655.61,-100.15"/>
+<path fill="none" stroke="#555555" d="M605.47,-537.41C541.49,-508.6 447.08,-459.68 447.08,-421.88 447.08,-421.88 447.08,-421.88 447.08,-232.35 447.08,-141.9 561.74,-109.9 648.09,-98.63"/>
+<polygon fill="#555555" stroke="#555555" points="648.21,-101.08 654.85,-97.79 647.6,-96.22 648.21,-101.08"/>
 <text xml:space="preserve" text-anchor="middle" x="461.33" y="-320.81" font-family="Helvetica,sans-Serif" font-size="9.00">step 3</text>
 </g>
 <!-- C&#45;&gt;A -->

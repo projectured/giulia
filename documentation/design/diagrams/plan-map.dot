@@ -21,7 +21,7 @@ digraph plan_map {
   Y [label="Short tests\n4 of 6 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(in work)"];
   S8 [label="Stage 8 · the common\nprogram of a team\n0 of 6 steps\n(in work)"];
-  H [label="Memory without a search\n0 of 6 steps\n(step 1 is in work)"];
+  H [label="Memory without a search\n0 of 6 steps\n(step 1 is done on a branch)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];

@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 18:06. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 18:36. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 26 open plans in [plan/pending/](../../plan/pending/) have 155 steps: 48 are done and on `main`, and 107 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 9 plans in [plan/done/](../../plan/done/) are not in the pictures.
@@ -149,7 +149,7 @@ those of `main`.
 | `output-of-a-test` | Print 1 | Done: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |
 | `result-key` | Results 3 | Done: the key of a test result holds no processor, and a rule covers the C functions that take or give a float. |
 | `two-kinds-of-tables` | New version 1 | In work: the tables that never change, and the tables that the system computes again. The plan says how the step is built, in three parts. |
-| `memory-without-a-search` | Without a search 1 | In work: the probe, which measures what an early release at the end of a call can free. |
+| `memory-without-a-search` | Without a search 1 | Done: the probe, which measured what an early release at the end of a call can free. Its proposal waits for the owner. |
 | `small-merge-answer` | Small merge 3 | Started: the answer names what is missing, and the options `--with-used`, `--replace` and `--known`. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
 | `night-run` | Short tests 6 | Built: GitHub runs the random comparisons and the faults each night. Its proof, a planted fault that the run must find, is open. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |

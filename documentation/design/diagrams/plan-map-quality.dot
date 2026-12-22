@@ -17,12 +17,12 @@ digraph plan_map_quality {
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
   F4 [label="Facts 4 · it ends\n(done on a branch)", group=F];
+  H1 [label="Without a search 1 ·\nthe probe\n(done on a branch)", group=H];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   F5 [label="Facts 5 · the same\nresult each time\n(in work)", group=F];
   Y6 [label="Short tests 6 · the\nnight run\n(in work)", group=Y];
-  H1 [label="Without a search 1 ·\nthe probe\n(in work)", group=H];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
   Y2 [label="Short tests 2 · the budget\non main; the quiet runs\nare open\n(in work)", group=Y];
 

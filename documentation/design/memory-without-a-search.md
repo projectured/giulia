@@ -84,7 +84,8 @@ memory](../../plan/pending/the-program-gets-its-memory-back.md#3-what-the-measur
 | 90 % of the bytes become free early, same limit | 256 MB | 540 |
 | 90 % of the bytes become free early, lower limit | 26 MB | 54 |
 
-The 90 % is an assumption. Nobody measured this share.
+The 90 % is an assumption for the editor. [The probe](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#9-the-results-of-the-probe) measured the
+compiler: 90 to 95 % of its bytes die early, and with one object for each place that makes a value, the compiler can show it for 56 to 73 %.
 
 - **A short run gains at once.** A run that makes less than 256 MB has no search, so it holds all its dead values until its end.
 - **Large arrays are a simple first case.** When an array outgrows its room, its elements move to a new block, and the old block waits for a search.
@@ -298,9 +299,10 @@ pages of a region never go back to the system.
 ## Open questions
 
 [The plan](../../plan/pending/a-part-of-a-program-runs-without-a-search.md#2-what-is-decided) answers each question that the discussion left open. Two
-questions need a measurement first, which is step 1 of the plan:
+questions needed a measurement, which was step 1 of the plan. The owner did not decide about its proposal yet:
 
 1. **How much dies early?** The share of the bytes that die before the call that made them returns, and the part of this share that the compiler can
-   show, decide the value of the early release.
+   show, decide the value of the early release. In the compiler, the proof reaches
+   more than one half of the bytes with a release of each value on its own, and almost none with a release of the whole memory of a call.
 2. **Two kinds of values in one call.** Values that end with the call and values that stay need different pages, or a copy of the values that stay.
-   Which way is better?
+   Which way is better? The probe proposes different pages. A copy of the result reaches 33 to 35 % of the bytes.
