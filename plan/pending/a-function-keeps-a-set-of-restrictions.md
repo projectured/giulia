@@ -1,0 +1,268 @@
+# A function keeps a set of restrictions
+
+> **Status (2026-12-22):** written after a discussion with the owner on the same day, who decided its main points (section 2) and asked for this plan.
+> No step is started. The work waits for the word of the owner, and step 1 also waits for step 4 of
+> [the summary of a method holds its facts](the-summary-of-a-method-holds-its-facts.md), because both change the same files.
+
+## 1. The goal
+
+An agent that writes a function often knows which part of the language is enough for it. A sort needs no file, no process and no call that selects
+its method when the program runs. Today the agent can not say this in a form that the compiler holds:
+
+- **The compiler computes a fact, and nothing keeps it.** A later edit makes the fact a no, and no error says so.
+- **A `declares` is a promise.** It counts only where the compiler gives `unknown`. The levels 0 and 1 trust it, and a `declares` that the compiler
+  does not need gets a warning.
+- **A call that selects its method when the program runs is `unknown`** for each fact, whatever its methods do.
+
+The idea of the owner: a program defines sets of restrictions, and each function says which set it uses. Each set is a smaller language. The compiler
+refuses a function that leaves it, so nobody must find out later what the function can do.
+
+This plan answers one question:
+
+**Can a function name the part of the language that is enough for it, so that the compiler refuses each edit that leaves this part, and each caller
+can rely on it without the body?**
+
+## 2. What is decided
+
+| Decision | Source |
+|---|---|
+| A program defines named sets of restrictions, and a function says which sets it keeps | the owner, 2026-12-22 |
+| A violation is always an error. This includes a restriction that the compiler can not show | the owner, 2026-12-22 |
+| A function has a set, and a method can have a larger one | the owner, 2026-12-22 |
+| A function that comes in as an argument must keep the set too | the owner, 2026-12-22 |
+| `exact_types` is a restriction. It is the one fact of this plan that is not among the eleven facts of the owner | the owner, 2026-12-22 |
+| **P1.** A restriction only forbids. The same text gives the same result with and without its set, and the same machine code (section 4) | proposal |
+| **P2.** One rule checks all restrictions, and it reads the facts of the summary. No other part of the compiler asks for a set (section 5) | proposal |
+| **P3.** A fact that rests on a promise does not count for a set. So the summary says whether a yes rests on a `declares` in its reach (section 5) | proposal |
+| **P4.** A callee without a set is accepted when the compiler shows the fact. So an agent writes a set where it wants a limit, and not on each function (section 5) | proposal |
+| **P5.** A set is a constant, `const Algorithm = restrictions(...)`. The set of a method and of a function is a part `keeps` of its thing (section 6) | proposal |
+| **P6.** A call that selects its method when the program runs has the facts of the set of the function, and no other facts (section 7) | proposal |
+| **P7.** The rules for a condition and for a test become two sets of the language. These two accept a promise, as they do now (section 9) | proposal |
+
+## 3. An example
+
+```julia
+const Algorithm = restrictions(no_outside_effect, ends, exact_types)
+const Query = restrictions(Algorithm, reads_only)      # a set can hold another one
+
+function find_largest(items::Vector{Int})::Int
+    keeps(Query)
+    largest = items[1]
+    for item in items
+        if item > largest
+            largest = item
+        end
+    end
+    return largest
+end
+```
+
+An agent then adds the line `write_line("a new largest item")` to the loop. The edit gives an error at this line: "`find_largest(Vector{Int})` keeps
+`no_outside_effect` of `Query`, and this call has an effect outside of the program: `write_line(String)` calls the C function `write`".
+
+A function with more than one method:
+
+```julia
+keeps(area, Algorithm)                                 # each method of `area`, also one that comes later
+
+function area(shape::Circle)::Int
+    return 3 * shape.radius * shape.radius
+end
+function area(shape::Square)::Int
+    keeps(reads_only)                                  # this method keeps `Algorithm` and `reads_only`
+    return shape.size * shape.size
+end
+```
+
+## 4. The restrictions
+
+A restriction is a fact of a method that must be a yes. Its word is the word that `declares` uses for the fact.
+
+| Word | The method and all that it calls | From |
+|---|---|---|
+| `no_outside_effect` | reach no C function without the pure declaration | fact 5, on `main` |
+| `reads_only` | change no object of the arguments, and not the memory of the run. A write to a value that the method made is allowed. | fact 2, on `main` |
+| `ends` | end: each loop has a last pass, and no cycle of calls is left | fact 1, step 4 of the facts, on a branch |
+| `exact_types` | have no step whose cost depends on a type that only the run knows | this plan |
+
+**`exact_types`** is a no for a method with one of these steps, or with a call of a method that has one:
+
+- a call that selects its method when the program runs
+  ([decision 106](../../documentation/design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs));
+- a value that gets a box, such as a number in a place of an open type
+  ([decision 100](../../documentation/design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box));
+- a `hasmethod` that asks the run process.
+
+A method that keeps it can still have a value of an open type, test it with `isa` and use it after the test. The compiler sees each of these steps, so
+the fact is `unknown` only for a method with an error, and no `declares` exists for it. Three plans add a step to the list: a call of a function value
+([plan of the calls](a-call-selects-its-method-when-the-program-runs.md), step 3), general code for a type parameter (its step 4), and a field that is
+found by its name ([fields by name](a-field-is-found-by-its-name.md)).
+
+**The other facts.** Each later step of the plan of the facts brings its fact with a word: the same result, faults, allocation, bounds, shared state.
+A word without a value is then a restriction too, with no more work than its line in the table of words. This plan waits for none of them.
+
+**What is no restriction (P1).** A setting that changes what the same text does, such as an overflow with another result, an index without its check,
+or a fault that ends the process. The same function then has two meanings, and a copy of a small function into its caller mixes them. The checks of a run
+have their safety level ([decision 113](../../documentation/design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
+
+## 5. The rule
+
+**The set of a method** has each word of its own `keeps` and each word of the `keeps` of its function. For each word, the summary of the method must have
+a yes that rests on no promise. The rule is one of the rules that need facts, so it runs in `ASK_FUNCTION`, after the check of the body
+([decision 117](../../documentation/design/architecture-decisions.md#117-the-answer-about-a-method-has-two-layers-the-check-of-its-body-and-the-rules-that-need-facts)).
+
+- **The error** stands at the step that is the cause. It names the word, the set that brought it, and the way to the last cause, as
+  `explain --facts` shows it.
+- **A caller reads the set of its callee.** For a word in the set of the callee, the caller has a yes. When the callee breaks its set, the error stands
+  at the callee one time, and not at each caller too. A program with this error runs no test that reaches the callee.
+- **A callee without the word** gives its own fact, as today (P4).
+- **`ends` is different in a cycle of calls.** With the other words, a method can rely on each callee, because each step of a run belongs to one method that
+  the rule checked. With `ends`, two methods that call each other could rely on each other and never end. So a call inside a cycle does not read
+  the set of its callee for `ends`.
+- **A promise does not count (P3).** Today a method that calls a method with `declares(no_outside_effect)` has a plain yes, and nothing says that it
+  rests on a promise. The summary gets this mark for each fact. The mark goes up through the calls, and `explain --facts` shows it.
+- **A measure is a promise too,** until stage 4 of the conditions proves it. So `declares(ends, measure = ...)` does not help a method that keeps `ends`.
+  Its way out is a `for` over a range with a `break`.
+
+**The reach of an edit.** A new body of a callee can change the summary of each caller, and the compiler computes these summaries again, as today. But a word
+in the set of the callee stays a yes, so the rule of no caller runs again for it. An edit of a set runs the rule again for each method that keeps it.
+
+**The cost of a program without a set.** The set of a method is a part of its local facts, and the summary holds it, as it holds a `declares`. So a caller asks no new
+question for a callee. Only a method asks for the set of its function.
+
+**Rejected:**
+
+- **A compiler with parameters,** whose parts each ask whether a construct is allowed. One forgotten place makes a proof wrong, and each combination needs
+  its tests. The rule over the facts sees the steps of the body after the compiler added its own, such as a box or the code for a keyword.
+- **A set that each callee must name.** One set then spreads over each function that it reaches, as `const` does in C++.
+- **`unknown` is a warning.** The owner decided that it is an error.
+
+## 6. The text and the store
+
+| Form | What it is |
+|---|---|
+| `const Algorithm = restrictions(no_outside_effect, ends)` | a set. Each value is a word of the language or the name of another set. A circle of sets is an error. |
+| `keeps(Algorithm)`, `keeps(Algorithm, reads_only)` | a statement at the start of a body, after each `declares`. It is a side part of the method, as `requires` and `declares` are. |
+| `keeps(area, Algorithm)` outside of a function | the part `keeps` of the thing of the function `area`. The text of a group shows it before the first method of `area` in this group. |
+
+- **A set is a constant,** so its name, its place, a rename, `uses` and a merge need no new code. It has no value in the program, so an expression that
+  reads it is an error.
+- **A part of its own** means that a merge takes a new body from one branch and a new `keeps` from the other one, and that `compare` shows each change of
+  a set. So a person sees when an agent took a restriction away.
+- **A merge can break a set.** One branch adds a word, and the other one adds a method that breaks it. The check of the merged program gives the error at the
+  method.
+- **Stock Julia** runs a program without its sets. The three forms are correct Julia, and
+  [ConditionChecks.jl](../../src/ConditionChecks.jl) takes them away, as it does with `declares`.
+- **The words `keeps` and `restrictions`** can then be the name of no variable and no function, as `declares`.
+- **The store** gets the part `keeps` and a new form, and the seed is made again.
+- **Limits:** a method with keywords has no `keeps` of its own, as it has no `declares`, but the set of its function covers it. A struct has no set for its
+  methods, and each of these methods can have one.
+
+## 7. A call that selects its method when the program runs
+
+The call `area(shape)` with `shape::Shape` has the facts of the set of `area`, and `unknown` for each other fact (P6). A new method of `area` must keep the
+set, so its error stands at the new method. The callers stay as they are.
+
+- **Why not from the methods of today:** the compiler knows which methods can fit. But a new method then gives an error to a caller far away, and each caller
+  is computed again.
+- **`exact_types`** gets no yes from such a call, because the call itself is the step that breaks it.
+- **The cycles of calls get an edge** from such a call to the function, and one from the function to each of its methods. Without them, a method of `area` that
+  calls its own caller makes a cycle that `ends` does not see. The node of the function keeps the answer of each caller when a method comes.
+- **The open question of step 4 of the facts** asks how a condition can call a method that makes such a call. The set of a function answers it for each function
+  whose methods all keep one. Way C of that question, a declaration of a method that binds each more exact method, also covers a function such as `show`, whose
+  methods have little in common. The owner decides that question there, and this plan does not need the answer.
+
+## 8. A function as an argument
+
+This step needs functions as values, which part 2 of
+[the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts) brings.
+
+```julia
+function sort_names(items::Vector{Item}, by::Function)
+    return sort(items, by)                             # error when `sort` keeps `Algorithm`: nothing says that `by` keeps it
+end
+function sort_names(items::Vector{Item}, by::Function)
+    keeps(by, Algorithm)                               # the argument keeps it, and the callers of `sort_names` must show it
+    return sort(items, by)
+end
+```
+
+- **In the method that gets the function:** a call of an argument with the type `Function` has the facts of the set of the method, and of the set that `keeps(by, ...)`
+  gives to the argument.
+- **At the call:** each function that goes into such an argument must keep these words. A closure has no `keeps`: the compiler shows its facts from its body. The
+  name of a function has the facts of the set of the function, as in section 7. An argument of the caller has those of the first rule.
+- **A function from a field, an array or an open type** is `unknown`, so it is an error in a method that keeps a set.
+- **`ends`** needs one more edge in the cycles: from a method that gives a function away to this function. And a call of an argument that itself gets a function is
+  `unknown` for `ends`. The two cases that this must refuse are a function that gives itself to `sort`, and `f(f)`.
+- **`exact_types` and a function argument do not go together yet.** The call `by(item)` runs through the description of the closure, and a number in it gets a
+  box. So a `sort` with `by::Function` can not keep `exact_types`. With a type parameter, `by::F` and `where {F}`, its exact code calls the closure directly.
+  Step 4 of the plan of the calls brings this. Until then, the set of such a function leaves `exact_types` out.
+
+## 9. The rules for a condition and for a test
+
+The compiler has two such rules today. A condition only reads, has no effect outside, and after step 4 of the facts it ends. A test has no effect outside.
+They become the words `condition` and `test`: sets of the language, which stand for these restrictions, and which the one rule checks.
+
+- **They accept a promise,** as they do now
+  ([decision 123](../../documentation/design/architecture-decisions.md#123-a-method-declares-what-it-changes-and-the-declaration-counts-where-the-compiler-can-not-say)), because level 2 checks it. So each
+  program that is correct today stays correct.
+- **`keeps(condition)`** in a method shows without a promise that each condition can call it, and an edit that breaks this gets its error at this method.
+- **`declares(outside_effect)`** stays the way out for a test.
+
+## 10. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and its commits.
+
+- [ ] **Step 1: a set on a method.** It needs step 4 of the facts. Four parts:
+  1. *The probe,* before any other code. The assistant writes a set for 50 methods of the compiler, at random with a fixed seed, from their names, arguments and
+     comments, without their bodies. The probe then compares each set with the facts, for each word: right, broken by the method, or true but not shown by the
+     compiler. This measures the assumption that an agent knows which set is enough.
+  2. *The text and the store:* the three forms, the part `keeps`, its merge, and the new form of the store.
+  3. *The rule:* the mark of a promise in the summary, the fact `exact_types`, the rule with its errors, and `explain --facts`.
+  4. *The proof,* the measures and the seed.
+
+  *Done when* each word has a test with an edit that breaks it, in the method itself and in a callee, a promise in the reach gives an error, and two methods that
+  call each other can not keep `ends`.
+- [ ] **Step 2: a set on a function.** It needs step 1. The part `keeps` of a function, the facts of a call that selects its method, and the edges of the cycles.
+  *Done when* a new method that breaks the set of its function gets the error and no caller is checked again, and a cycle through such a call does not keep `ends`.
+- [ ] **Step 3: a function as an argument.** It needs step 2 and part 2 of the closures.
+  *Done when* each rule of section 8 has a test, and the two cases for `ends` are refused.
+- [ ] **Step 4: the sets `condition` and `test`.** It needs step 1, and it can come before step 3.
+  *Done when* the two old rules are gone from the compiler, and each program of the tests has the errors that it had before.
+
+## 11. The proof and the measures
+
+**The proof.** The random comparison `questions` gets sets, with edits that add and take away words, and compares each answer with an empty store. The comparison
+`conditions` runs programs that the compiler accepted: for each word with a check at level 2, the method also gets this check. A run that ends there shows a wrong
+proof. For `exact_types`, the run counts its selections and its boxes, and both must be 0.
+
+**The measures.** The limits are proposals of the assistant.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | the 50 methods of the probe: the words other than `ends` that are true for the method, and that the compiler does not show | at most one third. With more, the plan stops for the owner. |
+| 2 | the machine code of a program with sets, against the same program without them | equal |
+| 3 | an edit of a program of 10,000 functions without a set, in instructions | no more than the step of [the guard](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
+| 4 | an edit of the body of a method that keeps a set: the callers whose rule runs again for a word of this set | 0 |
+
+Measure 1 counts `ends` apart, because its answer is partly known. Of the 1,212 methods of the compiler, 354 are known to end. A `while` is the last cause for
+515 of the others, a cycle of calls for 270, and a `for` over an array that its body can change for 73.
+
+## 12. Not in this plan
+
+- **A use for faster machine code,** such as one call in place of many, or a value that stays in a register. A set gives such a use a fact that rests on no
+  promise. Each use gets a plan of its own, as P7 of the plan of the facts says.
+- **A permission,** which is off until a function asks for it. Stage 3 of [the roadmap](the-roadmap.md) needs reads and writes of raw memory in a few functions, and
+  its plan decides the form.
+- **A word with values,** such as "it writes only `counter`". A named set can not name the argument of a method.
+- **A set for a group or for a whole program.** The text of a method would then not show what holds for it.
+- **The proof of a measure,** and of an index. This is stage 4 of the conditions.
+
+## 13. Risks
+
+- **The compiler refuses a correct method.** This is the price of the rule "not shown is an error", and `ends` has it most. Measure 1 counts it before the rest
+  of step 1.
+- **An agent takes the word away in place of the fault.** The part `keeps` is in `compare`, so a person sees it. Nothing prevents it.
+- **A function with methods that have little in common** gets a small set or none, because one method decides for all.
+- **The facts already made edits slower.** An edit in a program of 10,000 functions needs 1,666 million instructions on `main`, against 32 million before the
+  facts, and the branch `facts-cost` corrects this. Step 1 starts after this correction is on `main`, so that measure 3 has a good reference.

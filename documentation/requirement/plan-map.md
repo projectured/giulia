@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows which step of a plan needs which other step, which steps are in work, and which steps can start now. It has the state of
-2026-12-22, 10:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+2026-12-22, 10:02. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 16 open plans in [plan/pending/](../../plan/pending/) have 106 steps: 31 are done and on `main`, and 75 are open. The port of the editor is a
+The 17 open plans in [plan/pending/](../../plan/pending/) have 110 steps: 31 are done and on `main`, and 79 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## What can start now
@@ -95,13 +95,14 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 ## Facts, measures and tests
 
-![The facts of a method, the measures, and the short tests](../design/diagrams/plan-map-quality.svg)
+![The facts of a method, the restrictions, the measures, and the short tests](../design/diagrams/plan-map-quality.svg)
 
 These plans are outside of the roadmap.
 
 | Name | Plan |
 | --- | --- |
 | Facts | [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) |
+| Restrictions | [a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). It has no approval of the owner yet. |
 | Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
 | Short tests | [the tests stay short, and GitHub does the heavy work](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) |
 
