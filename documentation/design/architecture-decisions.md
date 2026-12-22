@@ -195,7 +195,8 @@ from that program, and reads only what agents wrote in the main program.
 ## 12. A merge uses each last common program
 
 **Built in [Merge.gl](../../compiler/Merge.gl). A proposal.** Two programs can have more than one last common program, after merges in both
-directions. A side did not change a part of a thing only when the part is equal in all of them.
+directions. A side did not change a part of a thing only when the part is equal in all of them. After a small merge, a definition can have other
+last common programs than the rest ([decision 134](#134-a-small-merge-notes-an-origin-for-each-definition)).
 
 - **Why:** with only one common program, a merge dropped a resolution without a message. A test shows this
   case.
@@ -2685,6 +2686,28 @@ file at its end ([memory.md](../package/runtime/memory.md#the-report-about-the-s
 - **Cost:** without the variable, one comparison for each search. The code and its four C functions need about 1,100 bytes in each executable.
 - **Shown by:** "each end of a run has its exit code and its lines" in [BuildTest.jl](../../test/BuildTest.jl), with a run that ends well, a run that
   breaks, and a file that the process can not write.
+
+## 134. A small merge notes an origin for each definition
+
+**Built** in step 2 of [the plan of the small merge](../../plan/pending/a-merge-brings-single-definitions.md) ([MergeAnswer.gl](../../server/MergeAnswer.gl),
+[OriginGraph.gl](../../server/OriginGraph.gl), [program.md](../package/compiler/program.md#a-merge-of-single-definitions)). **The owner**, on 2026-12-22, on
+proposals of the assistant. `giulia merge <from> <into> --only <definition>...` brings only the named definitions. The new program notes for each of
+them that it was made from the program of the source. A later merge of this definition starts from there.
+
+- **How:** the table `origins` has a column `definition`, which is 0 for all definitions. So the programs make a graph for each definition, and the
+  rule of [decision 12](#12-a-merge-uses-each-last-common-program) holds in each graph. Each question about all edits of a program reads only the
+  entries for all definitions.
+- **Why:** without the note, the next full merge sees two changes of one definition, although one came from the other. In a model with 10,000 histories,
+  28 % of the conflicts were then no question for an agent, and 5.5 % with the note.
+- **`collect`** keeps each program from which the merge of a definition can start, and moves an entry to the nearest programs that stay. A `collect` changes no
+  answer.
+- **Rejected:** a command `take` that always gives the version of the source, because it deletes a change of the target without a word. Also
+  rejected: a second table for these notes, because two tables then say the same thing. Also rejected: `collect` keeps the programs that an entry
+  names. A merge could then start from a version that is too old.
+- **Cost:** a merge looks at the graph of each definition that an entry behind one of the two branches names. One loop does this for 64 definitions at the
+  same time. A small merge writes a row for each of its definitions.
+- **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, where a plain model with a slow search says what
+  each merge gives, and a second server collects between the commands.
 
 ## 136. An agent can run a test again although a result is there
 
