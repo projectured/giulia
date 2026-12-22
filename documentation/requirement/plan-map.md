@@ -23,7 +23,6 @@ Nobody works on these steps, and they wait for no other step:
 | --- | --- |
 | part 2 of the converter, which puts each definition of the editor that Giulia accepts into a store. Part 1, the report, is done: Giulia accepts 16.1 % of the methods of the editor today | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
 | the documents that make the server in the language the one that agents use | [the compiler](../../plan/pending/the-compiler-compiles-itself.md), item 4 of part 7 of step 6 |
-| the change of places of an instance and its copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md), step 3 |
 | the small merge: `giulia merge alice main --only wrap`, with an origin for each definition | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 2 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
@@ -136,7 +135,7 @@ those of `main`.
 | `short-comparisons` | Short tests 5 | Built: each random comparison has the count of a short run and the count of a night. The owner approved the land, and the last tests run. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The comparison in a program of about 50 times the size is in work: the limit of the answers and the generator of the program are done. |
 | `addresses` | Window 2 | Built: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. The last tests before the land are open. |
-| `live-copy` | Live copy 2 | On `main`: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. Step 3, the change of places, is next. |
+| `live-copy` | Live copy 3 | Built: the command `exchange-instances`, and the socket file of `start` that the server makes. Four proposals and the land wait for the owner. |
 | `holder-reads` | Holder 4 | Started: a holder answers a read itself, without a copy of its process. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 | `result-probe` | Results 1 | Started: the probe of a second kind of processor, of the size of the results, and of the tests that reach a C function. |

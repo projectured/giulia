@@ -102,10 +102,10 @@ digraph plan_map_progress {
   Q2 [label="2 · origin of each\ndefinition\n(can start now)", group=Q];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
   K6 [label="6 · server\nof the agents\n(can start now)", group=K];
-  V3 [label="3 · change\nof places\n(can start now)", group=V];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  V3 [label="3 · change\nof places\n(waits for the owner)", group=V];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];

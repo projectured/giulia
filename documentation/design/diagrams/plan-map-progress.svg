@@ -527,10 +527,10 @@
 <!-- V3 -->
 <g id="node84" class="node">
 <title>V3</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M488.4,-511.2C488.4,-511.2 408,-511.2 408,-511.2 402,-511.2 396,-505.2 396,-499.2 396,-499.2 396,-480 396,-480 396,-474 402,-468 408,-468 408,-468 488.4,-468 488.4,-468 494.4,-468 500.4,-474 500.4,-480 500.4,-480 500.4,-499.2 500.4,-499.2 500.4,-505.2 494.4,-511.2 488.4,-511.2"/>
+<path fill="#f7d3e3" stroke="#a83f6f" stroke-width="1.6" d="M488.4,-511.2C488.4,-511.2 408,-511.2 408,-511.2 402,-511.2 396,-505.2 396,-499.2 396,-499.2 396,-480 396,-480 396,-474 402,-468 408,-468 408,-468 488.4,-468 488.4,-468 494.4,-468 500.4,-474 500.4,-480 500.4,-480 500.4,-499.2 500.4,-499.2 500.4,-505.2 494.4,-511.2 488.4,-511.2"/>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-499.23" font-family="Helvetica,sans-Serif" font-size="10.00">3 · change</text>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-486.48" font-family="Helvetica,sans-Serif" font-size="10.00">of places</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-473.73" font-family="Helvetica,sans-Serif" font-size="10.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-473.73" font-family="Helvetica,sans-Serif" font-size="10.00">(waits for the owner)</text>
 </g>
 <!-- V2&#45;&gt;V3 -->
 <g id="edge111" class="edge">

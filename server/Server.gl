@@ -240,6 +240,9 @@ function route_request(state::ServerState, connection::Int, flags::Int)
     branch = find_request_branch(arguments)
     if branch == "" && length(arguments) >= 2
         branch = use_instance_row!(state, arguments[1], arguments[2])
+        if arguments[1] == "exchange-instances" && length(arguments) >= 3
+            branch = use_instance_row!(state, arguments[1], arguments[3])
+        end
     end
     if branch == "" || state.holder_count == 0
         start_request(state, connection)

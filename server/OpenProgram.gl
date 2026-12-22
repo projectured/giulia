@@ -238,7 +238,7 @@ mutable struct RequestEdit
     programs::Vector{BoundProgram}           # the base with the edits of the request, or none before its first edit
     chance::UInt64                           # of the long numbers of the new things of the edits
     last_number::Int                         # the last short number of the store at the first edit
-    fault::String                            # the answer that refused an edit of the request, or an empty text
+    fault::String                            # the answer that refused an edit of the request, or why a request without a base can make none, or an empty text
 end
 
 function make_request_edit()

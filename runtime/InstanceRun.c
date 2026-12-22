@@ -19,8 +19,9 @@
 // and answers, the copy of the holder says `KEEP` or `DROP`, and only then the copy of the instance ends or takes its place. From `w` on, the edit can
 // be stored, so a death of the instance or of the copy of the holder before the word ends the instance with its copy.
 //
-// An optional control socket ends the instance: when it has a message or closes, the instance ends before its next request. The copy holds it
-// too, so its other end sees the instance until the last process of the instance ended.
+// An optional control socket leads to the server. When it closes, or has a message to end, the instance ends before its next request. The copy holds it too, so
+// its other end sees the instance until the last process of the instance ended. Another message gives the instance the place of another one: its name, and the
+// name of the instance that it is a copy of. The instance reads each message before its next request. After an update, it tells the server its branch.
 //
 // A request can also make a copy that lives on as an instance with a name of its own. The client makes the socket of the copy and its control socket, and
 // gives them to the instance. The copy takes them, searches its memory, and answers the request. The instance does not wait for it.
@@ -42,6 +43,10 @@
 //   stop:      4
 //   update:    5; the number of the newer program, and its branch, which is the branch of the instance from then on
 //   copy:      6; the name of the copy. After the request comes one number, with the control socket and the listening socket of the copy as files
+// A message on the control socket is five numbers and a text. The first number is the kind:
+//   end:       2, from the server
+//   branch:    8, to the server; the branch of the instance from now on
+//   place:     10, from the server; the name of the instance from now on, a line end, and the name of the instance that it is a copy of, or nothing
 // An answer is the number of its bytes and then the bytes:
 //   evaluate:  the outcome, or -1 when the request does not fit the instance; the process; the microseconds of the code; the count of the
 //              changed variables and their names; the kind of the fault and its two numbers, which are 0 when the run did not stop; a text:
@@ -75,6 +80,7 @@
 
 enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5, REQUEST_COPY = 6 };
 enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
+enum { MESSAGE_BRANCH = 8, MESSAGE_PLACE = 10 };        // the messages of `server/Holder.gl` that an instance sends and takes; each other one ends it
 #define REQUEST_LIMIT ((int64_t)1 << 30)        // bytes
 #define SLOT_LIMIT ((int64_t)1 << 24)
 
@@ -740,6 +746,18 @@ static bool forget(int connection, Reader *reader) {
     return is_connected;
 }
 
+// Tell the server the branch of the instance, so that the holder of this branch gets its next requests. The instance sends it, and not the copy of the holder,
+// because the server knows an instance by its control socket, also when the instance has another name at the time when the server reads the message.
+static void tell_branch(void) {
+    if (control < 0) return;
+    Writer message = {0};
+    add_number(&message, MESSAGE_BRANCH);
+    for (int index = 0; index < 4; index++) add_number(&message, 0);
+    add_bytes(&message, branch->bytes, branch->count);
+    send(control, message.bytes, message.size, MSG_DONTWAIT | MSG_NOSIGNAL);
+    free(message.bytes);
+}
+
 // Take the number of another program, and its branch. The copy of the holder checked the types of the variables, and the code of each later request comes from
 // this program. A value whose address C keeps lives without a variable, and nobody checked its type, so the instance then refuses the update.
 // Return false when the connection closed.
@@ -760,6 +778,7 @@ static bool update(int connection, Reader *reader) {
         Text *old_branch = branch;
         branch = new_branch;
         new_branch = old_branch;
+        tell_branch();
     }
     free(new_branch);
     add_number(&answer, fixed > 0 ? REFUSED : 0);
@@ -885,12 +904,43 @@ static bool copy_instance(int connection, Reader *reader) {
 
 // ---------------------------------------------------------------------------------------------------------------------------------- connections
 
-// Wait until a file can be read or the control socket ends the instance. Return false for the end.
+static Text *make_text(const char *bytes, int64_t count) {
+    Text *text = allocate(1, sizeof *text + count + 1);
+    text->count = count;
+    memcpy(text->bytes, bytes, count);
+    return text;
+}
+
+// Take a message of the server. Return false when the instance must end.
+static bool take_control_message(void) {
+    struct {
+        int64_t words[5];
+        char text[256];
+    } message;
+    ssize_t size;
+    while ((size = recv(control, &message, sizeof message, 0)) < 0 && errno == EINTR) {}
+    if (size < (ssize_t)sizeof message.words || message.words[0] != MESSAGE_PLACE) return false;
+    size -= sizeof message.words;
+    const char *end = memchr(message.text, '\n', size);
+    if (!end) return false;
+    int64_t count = end - message.text;
+    free(instance_name);
+    free(origin);
+    instance_name = make_text(message.text, count);
+    origin = size - count > 1 ? make_text(end + 1, size - count - 1) : NULL;
+    return true;
+}
+
+// Wait until a file can be read, and take each message of the server that came before. Return false when the instance must end. The server sends the place
+// of the instance before an agent learns of it, and `poll` looks at the file first, so a request never sees the old place.
 static bool wait_for(int file) {
-    struct pollfd sources[2] = {{.fd = file, .events = POLLIN}, {.fd = control, .events = POLLIN}};
-    while (poll(sources, control >= 0 ? 2 : 1, -1) < 0)
-        if (errno != EINTR) fail("cannot wait for a request");
-    return control < 0 || sources[1].revents == 0;
+    while (true) {
+        struct pollfd sources[2] = {{.fd = file, .events = POLLIN}, {.fd = control, .events = POLLIN}};
+        if (poll(sources, control >= 0 ? 2 : 1, -1) < 0) {
+            if (errno != EINTR) fail("cannot wait for a request");
+        } else if (control < 0 || sources[1].revents == 0) return true;
+        else if (!take_control_message()) return false;
+    }
 }
 
 // Answer the requests of a connection until it closes. Return false when the instance must end.

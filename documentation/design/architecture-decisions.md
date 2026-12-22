@@ -2566,6 +2566,28 @@ of its own, and each command of an instance works on it. `giulia update <name> -
 - **Shown by:** the tests of [InstanceTest.jl](../../test/InstanceTest.jl) with a copy, one of them with a kill at each point, and the test "five copies of an
   instance run the programs of five branches, and the instance stays as it was" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
+## 132. The server changes the places of two instances in one step
+
+**Built** in step 3 of [the plan of the copy](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md)
+([Holder.gl](../../server/Holder.gl), [Instance.gl](../../server/Instance.gl), [instance.md](../package/runtime/instance.md#a-change-of-places)). **The owner**, on
+2026-12-22: the way back is a change of places. How it works is a choice of the assistant. `giulia exchange-instances <name> <copy>` gives an instance and a copy
+of it the name of each other. The code of `--before` runs in the instance, and the code of `--then` in the copy.
+
+- **How:** the names change last, after the code of both options. The server exchanges the names of the socket files, tells both processes and changes both
+  rows, before it reads another message. The row is the place, with the name, the origin and the pause, and the process moves between the rows.
+- **Why the server:** it deletes the socket file of a process that ended, by the name in its row. When the request changes the names of the files and then tells
+  the server, an agent that leaves between these two steps lets the server delete the file of the wrong process.
+- **Why the names change last:** a fault of the code or an agent that leaves then changes no name, and no name has to go back. When the names change before the code
+  of `--then`, an agent that leaves in between lets the program continue without this code, such as the one that removes a letter that is already sent.
+- **Why the process hears its name from the server:** a request that waited during the change reaches the wrong process. It finds this by the name in the state of
+  the process. The number of the socket file can not say it, because the names can change two times while the request waits.
+- **Rejected:** a command that only changes a name, because the way back needs two of them, and between them the name leads to nobody. Also rejected: a process that
+  looks which socket file has its name, as the probe did it. The server can change the names after the process looked.
+- **Cost:** the row of an instance that ended stays while a copy of it lives. A code of `--then` that ran stays when the agent leaves right before the change,
+  in about 0.2 ms.
+- **Shown by:** the tests "an agent goes back to the copy from before an update, and reads the newer values from the other process" and "a fault in a change of
+  places changes no name, and a copy can take the place of an instance that ended" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+
 ## Open decisions
 
 | Question | Used now |

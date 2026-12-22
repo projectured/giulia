@@ -875,6 +875,30 @@ end
         end
     end
 
+    @testset "the server gives an instance another place on the control socket, and the instance tells the server its branch there" begin
+        ends = make_control_pair()
+        instance = start_instance(compiled; control = ends[2], name = "first")
+        close_descriptor(ends[2])
+        evaluate!(instance, "table = make_table(2)")
+        get_place() = (state = get_state(instance); (state.name, state.origin))
+        send_place(text) = (message = [collect(reinterpret(UInt8, Int64[10, 0, 0, 0, 0])); codeunits(text)];
+                            @test ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], message, length(message)) == length(message))
+        # The instance reads the message before its next request on the same connection, and before each request that waits for it.
+        send_place("second\nfirst")
+        @test get_place() == ("second", "first")
+        # The backup that takes the place of the instance has the last of two messages.
+        foreach(send_place, ("third\nsecond", "fourth\n"))
+        @test evaluate!(instance, "push!(table.rows, 3)\nerror(\"no\")").outcome == Giulia.stopped
+        @test get_place() == ("fourth", "")
+        @test first(update!(instance, 5; branch = "work")) == 0
+        message = zeros(UInt8, 100)
+        @test ccall(:read, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], message, length(message)) == 44
+        @test (reinterpret(Int64, message[1:8])[1], String(message[41:44])) == (8, "work")
+        @test evaluate!(instance, "table.rows").text == "[1, 2]"
+        stop_instance(instance)
+        close_descriptor(ends[1])
+    end
+
     @testset "the print is the one of Julia" begin
         instance = start_instance(compiled)
         codes = ["5", "Int32(-5)", "UInt8(7)", "UInt32(9)", "UInt64(11)", "Int8(-5)", "Int16(-300)", "UInt16(7)", "[Int8(1), Int8(-128)]",
