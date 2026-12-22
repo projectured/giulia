@@ -2608,6 +2608,29 @@ the plan, which the owner approved on 2026-12-22. The other points are proposals
   [CheckerTest.jl](../../test/CheckerTest.jl), the test "a struct behind an address of C" of [BinderTest.jl](../../test/BinderTest.jl), and
   [WindowTest.jl](../../test/WindowTest.jl).
 
+## 137. A process of a holder can end at each place
+
+**Built in [server/Holder.gl](../../server/Holder.gl), [server/Server.gl](../../server/Server.gl) and [runtime/Client.c](../../runtime/Client.c). A proposal of the
+assistant from 2026-12-22.** The system can end a process with `SIGKILL` between two of its calls, for example when the machine has no memory. What a process
+gives to others goes through the system, so an end before each system call shows each state that an end can leave.
+
+- **A fault after a zero byte.** The server can not know how much of an answer a process sent before its end. So it sends a zero byte and then the fault as a
+  whole answer, and the command `giulia` takes what follows the zero byte. A comment of a program can have a zero byte too, so the command looks for one with
+  the start of the error after it.
+- **An answer ends with a line end.** The server never waits for an agent, so it can not give the fault to an agent that takes no bytes. The command then
+  finds no line end, prints nothing of the part, and ends with the exit code 100.
+- **The word before the copy.** A holder sends `MESSAGE_STARTED` with the process -1 before it makes the copy for a request, and again with the number of the
+  copy after it. The server answers a request in a copy of its own only when the holder ended before the first word.
+- **Why no second try after the word:** the copy can live without its holder, and nobody knows its number. A second try would do an edit two times. The agent
+  gets the fault, as for each other end of a process, and looks with `show` whether the store has the edit.
+- **What stays:** a copy without a holder ends its work without a watch, so the server does not end it when its agent leaves. After its end the system keeps its number until the
+  server ends, because the server does not know that it must ask for it.
+- **Rejected:** a pipe through which the holder lets the copy start: each edit would wait for one more change of the process. Also rejected: an answer in a file in memory
+  that the process and the server share, with its offset as the count of the bytes that went out: each request would pay for a second file.
+- **Cost:** one more message of 296 bytes for each request that is no read, and one byte for a fault.
+- **Shown by:** the kind `kills` of [run-comparisons.jl](../../test/run-comparisons.jl), and two cases of it in [HolderTest.jl](../../test/HolderTest.jl): a process of a
+  holder gets `SIGKILL` before each of its system calls in nine cases. The same test file has a server that closes a connection early.
+
 ## Open decisions
 
 | Question | Used now |

@@ -24,7 +24,8 @@ This guide says where to look when something does not work. Each section starts 
 | You see | Cause | Do |
 | --- | --- | --- |
 | `the server gave no answer`, exit code 100 | no server has the store open, or the server ended | start the server ([setup-guide.md](setup-guide.md)) |
-| an answer that names a signal, such as `a fault in the server: the process of the request ended with the signal 9` | the process of this request ended. The server in the language goes on, and the store has the state before the request or after it. | send the request again. For the signal 9, look at the memory of the machine. |
+| an answer that names a signal, such as `a fault in the server: the process of the request ended with the signal 9` | the process of this request ended. The server in the language goes on, and the store has the state before the request or after it. | look with `show` whether the store has the edit, and else send the request again. For the signal 9, look at the memory of the machine. |
+| `the server gave only a part of the answer`, with the exit code 100 | the process of this request, or the server, ended while it sent the answer | the same as for a signal. |
 | `another server has this store open` | a second server for one store | use the first one |
 | `the store has the form …` | the store is of another version | [setup-guide.md](setup-guide.md#a-store-of-another-version) |
 | `the system has no library of LLVM …` | no LLVM from 20 to 23 | install one, or set `GIULIA_LLVM` |

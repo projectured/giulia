@@ -374,13 +374,22 @@ function finish_request(connection::Int, fault::Int, process::Int)
         if status != FIRST_SIGNAL_CODE + 9
             write_text(2, combine_texts(["a fault in the server: ", text, "\n"]))
         end
-        send_answer(connection, make_error_answer(combine_texts(["a fault in the server: ", text])))
+        send_fault(connection, text)
     end
     # A later request got a copy of this connection, so a close alone does not tell the agent that the answer ended.
     ccall((:shutdown, LIBC), Int32, (Int32, Int32), Int32(connection), Int32(2))
     close_file(connection)
     close_file(fault)
     close_file(process)
+end
+
+# Give an agent the fault of the process of its request. The process can have sent a part of its answer, or all of it. So a zero byte comes first, and the
+# answer after it takes the place of all before it. The server does not wait for an agent, so an agent that takes no bytes gets an answer without an end.
+function send_fault(connection::Int, text::String)
+    bytes = UInt8[]
+    append_byte!(bytes, 0)
+    append_bytes!(bytes, make_answer_bytes(make_error_answer(combine_texts(["a fault in the server: ", text]))))
+    ccall((:send, LIBC), Int, (Int32, Ptr{UInt8}, Int, Int32), Int32(connection), bytes, length(bytes), Int32(SEND_NO_WAIT))
 end
 
 # The arguments and the input of a request.
@@ -410,7 +419,8 @@ function read_request(connection::Int)::Request
     return Request(arguments, read_memory(get_address(request) + place - 1, length(request) - place + 1))
 end
 
-# Answer the request of a connection in a copy of the server. An answer is one byte, `0` when the request was good, and then the text.
+# Answer the request of a connection in a copy of the server. An answer is one byte, `0` when the request was good, and then the text, which ends with a line
+# end.
 function answer_connection(connection::Int, compiler::Int)
     request = read_request(connection)
     store = connect_to_store()

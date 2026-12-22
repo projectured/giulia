@@ -9,7 +9,7 @@
 const MESSAGE_REQUEST = 1                    # to a holder: the numbers of the connection, of the file of the fault and of the watch in the server, and 1 for a read that the holder answers itself; with the connection and the file
 const MESSAGE_END = 2                        # to a holder: end after the requests before this message
 const MESSAGE_READY = 3                      # from a holder: its program, or 0 when the branch has none, and its process
-const MESSAGE_STARTED = 4                    # from a holder: the three numbers of a request, and the process of its copy, or 0 when the holder answers it itself
+const MESSAGE_STARTED = 4                    # from a holder: the three numbers of a request, and its process: 0 is the holder itself, and -1 a copy that the holder makes now
 const MESSAGE_ANSWERED = 10                  # from a holder: the three numbers of a read whose answer went out
 const MESSAGE_TAKEOVER = 5                   # from a copy: the program of the next holder and its process, with the branch, and with the end of its pair for the server
 const MESSAGE_STALE = 6                      # from a copy: the branch has another program than the holder whose process this is
@@ -362,10 +362,12 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ a copy of the holder
 
-# Make the copy for a request, and tell the server its process. Return in the holder, and in a next holder that the copy made.
+# Make the copy for a request, and tell the server its process. Return in the holder, and in a next holder that the copy made. The server gets a message before
+# the copy too: when the holder ends between the two, the copy goes on without a watch, so no other process must answer the request again.
 function start_request_copy!(holder::Holder, message::HolderMessage, compiler::Int)
     connection = message.files[1]
     fault = message.files[2]
+    send_message(holder.socket, [MESSAGE_STARTED, message.words[2], message.words[3], message.words[4], -1], "", Int[], 0)
     process = copy_beside_parent()
     if process == 0
         name_process("request")
@@ -698,10 +700,12 @@ function take_holder_message!(state::ServerState, socket::Int, message::HolderMe
         connection = message.words[2]
         fault = message.words[3]
         waiting = message.words[4]
-        if kind == MESSAGE_STARTED && message.words[5] == 0
-            # The watch of the holder is the watch of the process of the request until the holder answered it.
+        if kind == MESSAGE_STARTED && message.words[5] <= 0
+            # The watch of the holder is the watch of the process of the request until the holder answered it or told the process of the copy.
             change_event!(state.events, waiting, EVENT_READ, join_files(EVENT_END, connection, fault, waiting, socket))
-            add_event!(state.events, connection, EVENT_HANG_UP, join_files(EVENT_LEFT, connection, fault, waiting, socket))
+            if message.words[5] == 0
+                add_event!(state.events, connection, EVENT_HANG_UP, join_files(EVENT_LEFT, connection, fault, waiting, socket))
+            end
             return waiting
         end
         remove_event!(state.events, waiting)
