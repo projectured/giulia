@@ -126,7 +126,11 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected("function f", 1, "an `end` is missing")
         @test only(read_definitions("function f\nend")) isa Giulia.FunctionName                 # a function without a method
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")
-        @test is_rejected("function f()::Ptr{Int}\n return 1\nend", 1, "a type is")
+        for target in ("String", "Bool", "Any", "Vector{Int}", "Union{Nothing,Int}")
+            @test is_rejected("function f(x::Ptr{$target})\n return 1\nend", 1, "`Ptr{T}` is the address of a value of C")
+        end
+        @test is_rejected("function f()::Ptr\n return 1\nend", 1, "a type is")
+        @test is_rejected("function f(C_NULL::Int)\n return 1\nend", 1, "`C_NULL` is a value of the language")
         @test is_rejected("function f(State::State)::State\n return State\nend", 1, "is a variable here")
     end
 

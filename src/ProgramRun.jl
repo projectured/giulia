@@ -102,12 +102,12 @@ function find_result_type(checked::CheckedProgram, slot::String)
     refuse_run(checked, error_slot == slot ? "$slot has an error" : "$slot can not run, because $error_slot has an error")
 end
 
-# The memory of a call is free after the call, so a state holds only numbers and `Bool` values.
+# The memory of a call is free after the call, so a state holds only numbers, `Bool` values and addresses of C.
 function check_state_type(checked::CheckedProgram, type::String)
-    type in STATE_TYPES && return
+    find_state_type(type) === nothing || return
     definition = get(checked.program.definitions, type, nothing)
     definition isa StructDefinition && !definition.is_mutable ||
-        refuse_run(checked, "a state holds only numbers, Bool values and structs of them that can not change, so it can not hold $type")
+        refuse_run(checked, "a state holds only numbers, Bool values, addresses of C and structs of them that can not change, so it can not hold $type")
     foreach(field -> check_state_type(checked, field.type), definition.fields)
 end
 
@@ -174,16 +174,20 @@ function listen_to_run(run::ProgramRun, connection::IO)
     end
 end
 
-# The types in a state, and their sizes in memory.
-const STATE_TYPES = ("Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol")
-const STATE_SIZES = (8, 1, 1, 4, 4, 8, 1, 2, 2, 8, 4, 4, 8)
+# The types in a state, and their sizes in memory. `Ptr` stands for the addresses of C.
+const STATE_TYPES = ("Int", "Bool", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Float64", "Float32", "Char", "Symbol", "Ptr")
+const STATE_SIZES = (8, 1, 1, 4, 4, 8, 1, 2, 2, 8, 4, 4, 8, 8)
+const STATE_ADDRESS = length(STATE_TYPES)
+
+"The place of a type in `STATE_TYPES`, or `nothing` for a struct."
+find_state_type(type::String) = startswith(type, "Ptr{") ? STATE_ADDRESS : findfirst(==(type), STATE_TYPES)
 
 """
 The size and the alignment of a type in memory, and the offset of each field, in bytes. LLVM puts a struct into
 memory in the same way.
 """
 function compute_layout(structs::Vector{StructDefinition}, type::String)
-    index = findfirst(==(type), STATE_TYPES)
+    index = find_state_type(type)
     index === nothing || return (; size = STATE_SIZES[index], alignment = STATE_SIZES[index], offsets = Int[])
     size, alignment, offsets = 0, 1, Int[]
     for field in find_struct(structs, type).fields
@@ -195,12 +199,16 @@ function compute_layout(structs::Vector{StructDefinition}, type::String)
     return (; size = cld(size, alignment) * alignment, alignment, offsets)
 end
 
-# The text is JSON, with a byte from 1 to 12 in the place of each value: the place of its type in `STATE_TYPES`.
+# The text is JSON, with a byte from 1 to 14 in the place of each value: the place of its type in `STATE_TYPES`.
 # JSON has no such bytes. `places` gets the place of each of these values in memory.
 function write_state_text!(io::IO, places::Vector{Int}, program::Program, structs::Vector{StructDefinition}, type::String, place::Int)
-    if type in STATE_TYPES
+    index = find_state_type(type)
+    if index !== nothing
         push!(places, place)
-        write(io, UInt8(findfirst(==(type), STATE_TYPES)))
+        # An address has the text of `show`, and the run process writes the number.
+        index == STATE_ADDRESS && print(io, '"', replace(type, r"\bInt\b" => "Int64", r"~\w+" => number -> get(program.names, number, number)), '(')
+        write(io, UInt8(index))
+        index == STATE_ADDRESS && print(io, ")\"")
         return
     end
     print(io, '{')

@@ -135,27 +135,30 @@ function find_c_call_type!(checker::FunctionChecker, node::Node)
     return node.children[2].name
 end
 
-# A text, and an array of numbers or of addresses, go to C as the address of their first byte.
+# The address of C can have another type, as in Julia. A text, and an array of values that C can have, go to C as the address of their first byte.
 function check_c_argument!(checker::FunctionChecker, node::Node, type::Int)
     found = find_value_type!(checker, node)
-    if found == 0 || found == type || type == NAME_POINTER && is_c_memory(checker.program.names, found)
+    if found == 0 || found == type || is_address_type(checker.program.names, type) && gives_address(checker.program, found, type)
         return
     end
     add_check_error!(checker, node, combine_texts(["C needs ", get_text(checker.program.names, type), ", ", describe_value(checker, node), " gives ",
         get_text(checker.program.names, found)]))
 end
 
-function is_c_memory(names::TextTable, type::Int)
+# Whether a value of the type `type` goes to C where C needs an address of the type `address_type`. A text is an address of bytes only.
+function gives_address(program::Program, type::Int, address_type::Int)
+    names = program.names
     if type == NAME_STRING
-        return true
-    elseif !is_vector_type(names, type)
-        return false
+        target = get_address_target(names, address_type)
+        return target == NAME_UINT8 || target == NAME_INT8
+    elseif is_vector_type(names, type)
+        return is_memory_type(program, get_element_type(names, type), Int[])
     end
-    element_type = get_element_type(names, type)
-    return is_number_type(element_type) || element_type == NAME_POINTER
+    return is_address_type(names, type)
 end
 
 function write_c_call!(writer::LlvmWriter, node::Node)
+    names = writer.checker.program.names
     types = node.children[3].children
     arrays = String[]                        # that C can change, and the types of these arrays
     array_types = Int[]
@@ -164,13 +167,13 @@ function write_c_call!(writer::LlvmWriter, node::Node)
     for index in 1:length(types)
         argument = node.children[index + 3]
         value = write_value!(writer, argument)
-        if types[index].name == NAME_POINTER
-            if is_vector_type(writer.checker.program.names, argument.type)
+        if is_address_type(names, types[index].name)
+            if is_vector_type(names, argument.type)
                 push!(arrays, value)
                 push!(array_types, argument.type)
             end
             # C can keep the address, as in Julia, so the value does not move any more.
-            if argument.type != NAME_POINTER
+            if !is_address_type(names, argument.type)
                 add_line!(writer, ["call void ", use_helper!(writer, HELPER_NOTE_C_ADDRESS), "(ptr %table, ptr ", value, ")"])
             end
             value = write_c_address!(writer, argument, value)
@@ -190,7 +193,7 @@ end
 function write_c_address!(writer::LlvmWriter, node::Node, value::String)
     if node.type == NAME_STRING
         return add_value!(writer, ["getelementptr i8, ptr ", value, ", i64 8"])
-    elseif node.type == NAME_POINTER
+    elseif is_address_type(writer.checker.program.names, node.type)
         return value
     end
     return add_value!(writer, ["load ptr, ptr ", value])

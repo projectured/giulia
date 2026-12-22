@@ -120,8 +120,9 @@ end
 
 # The kinds of types in `runtime/TracedRun.h`.
 const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3, "Int32" => 4, "UInt32" => 5, "UInt64" => 6, "Int8" => 7, "Int16" => 8,
-                        "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15, "Ptr{UInt8}" => 16,
+                        "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
                         "DataType" => 21)
+const KIND_ADDRESS = 16
 const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN = 17, 18, 19, 20
 
 "The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
@@ -129,6 +130,7 @@ function get_type_kind(program::Program, type::String)
     definition = get(program.definitions, type, nothing)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
+    startswith(type, "Ptr{") && return KIND_ADDRESS
     return get(TYPE_KINDS, type, KIND_ARRAY)
 end
 

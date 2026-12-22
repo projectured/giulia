@@ -43,6 +43,9 @@ function write_operator!(writer::LlvmWriter, node::Node)
 end
 
 function write_plus!(writer::LlvmWriter, node::Node)
+    if is_address_type(writer.checker.program.names, node.type)
+        return write_moved_address!(writer, node)
+    end
     return write_operation!(writer, node, choose_instruction(node, "add ", "fadd "))
 end
 
@@ -54,8 +57,22 @@ function write_minus!(writer::LlvmWriter, node::Node)
             return add_value!(writer, ["fneg ", get_value_type(writer, node), " ", value])
         end
         return add_value!(writer, ["sub ", get_value_type(writer, node.children[1]), " 0, ", value])
+    elseif is_address_type(writer.checker.program.names, node.type)
+        return write_moved_address!(writer, node)
     end
     return write_operation!(writer, node, choose_instruction(node, "sub ", "fsub "))
+end
+
+# `address + n` and `address - n`: the address `n` bytes after or before another one.
+function write_moved_address!(writer::LlvmWriter, node::Node)
+    address = write_value!(writer, node.children[1])
+    count = write_value!(writer, node.children[2])
+    type = node.children[2].type
+    distance = write_wide!(writer, type, count, is_signed(type))
+    if node.name == NAME_MINUS
+        distance = add_value!(writer, ["sub i64 0, ", distance])
+    end
+    return add_value!(writer, ["getelementptr i8, ptr ", address, ", i64 ", distance])
 end
 
 function write_times!(writer::LlvmWriter, node::Node)
@@ -215,7 +232,7 @@ function write_exact_identity!(writer::LlvmWriter, left::String, right::String, 
         left_bits = write_float_bits!(writer, left, type)
         right_bits = write_float_bits!(writer, right, type)
         return add_value!(writer, ["icmp eq i", make_number_text(count_number_bits(type)), " ", left_bits, ", ", right_bits])
-    elseif is_plain_type(type) || is_pointer_type(checker.program, type)
+    elseif is_plain_or_address(checker.program.names, type) || is_pointer_type(checker.program, type)
         return add_value!(writer, ["icmp eq ", get_llvm_type!(checker, type), " ", left, ", ", right])
     end
     layout = get_layout!(checker, type)
@@ -272,7 +289,7 @@ end
 
 # A number with 64 bits. With `is_signed`, the highest bit of a smaller number fills the new bits.
 function write_wide!(writer::LlvmWriter, type::Int, value::String, is_signed::Bool)
-    if type == NAME_POINTER
+    if is_address_type(writer.checker.program.names, type)
         return add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
     elseif type == NAME_INT || type == NAME_UINT64
         return value
@@ -516,6 +533,13 @@ function write_object_id!(writer::LlvmWriter, value::String, type::Int)::String
     checker = writer.checker
     if type == NAME_STRING
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_TEXT_HASH), "(ptr ", value, ")"])
+    elseif is_address_type(checker.program.names, type)
+        bits = add_value!(writer, ["ptrtoint ptr ", value, " to i64"])
+        seed = make_number_text(type)
+        if type != NAME_POINTER
+            seed = get_type_number!(writer, type)
+        end
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MIX_OBJECT_ID), "(i64 ", bits, ", i64 ", seed, ")"])
     elseif is_open_type(checker.program, type)
         return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_COMPUTE_OPEN_OBJECT_ID), "(ptr %table, ptr ", value, ")"])
     elseif is_vector_type(checker.program.names, type) || (!is_plain_type(type) && get_layout!(checker, type).is_mutable)

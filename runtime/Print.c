@@ -522,7 +522,8 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
         break;
     }
     case VALUE_POINTER:
-        put_format(printer, "Ptr{UInt8}(0x%0*" PRIx64, (uint64_t)read_address(value), 16);
+        put_name(printer, type);
+        put_format(printer, "(0x%0*" PRIx64, (uint64_t)read_address(value), 16);
         put(printer, ")");
         break;
     case VALUE_CHAR: {
