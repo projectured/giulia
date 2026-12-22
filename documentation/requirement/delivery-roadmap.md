@@ -48,8 +48,9 @@ checks. An executable keeps the checks of its level, and the compiler checks the
 of its own ([the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md), step 6;
 [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md), steps 1 to 3).
 
-**The holders.** A process keeps the newest program of a branch in memory. It answers the reads of the branch itself, and each edit is a copy of it
-([a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md), steps 1 to 4).
+**The holders.** A process keeps the newest program of a branch in memory. It answers the reads of the branch itself, and each edit is a copy of it.
+A process of a holder can end at each place: the agent gets one answer, and the store has the whole edit or nothing of it
+([a-holder-keeps-the-program-of-a-branch.md](../../plan/done/a-holder-keeps-the-program-of-a-branch.md)).
 
 **The memory of a run.** A run frees each page without a live value, moves the values of nearly empty pages, and gives pages back to the system
 ([the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md), steps 1 and 2).
@@ -74,7 +75,6 @@ Each line names the plan that carries it, and how far the plan is.
 | --- | --- | --- |
 | An agent changes the compiler with `giulia set`, and the server takes it | [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md) | 6 steps of 8. Step 7, the cycle of the compiler, waits for the plan without Julia and for the comparison of the tools. Step 8 is the proof. |
 | The proof, the measures and the comparison of the tools of an agent | [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md) | 6 steps of 7. The proof and the measures of step 7 are done. The comparison with agents is open. |
-| The proof of the holders with faults | [a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) | 4 steps of 5. Step 5 kills holders at each moment, and measures all limits. |
 | The tests and the server without Julia | [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md) | 3 steps of 6 |
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6; parts 1 to 3 of the 6 parts of step 3: `try`, `catch`, `finally`, `throw` and `rethrow()`, an exception for each fault of Julia, and one for a full stack |
 | A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 to 5 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, the calls that select when the program runs, the methods of a type, also inside their struct, `hasmethod`, the warning for two methods without a winner, an instance with open values, and the report of a fault with open values. Part 6, the random programs and the comparisons with stock Julia, is next. Part 1 of the five parts of step 3 gives the text of closures; the checker refuses them until part 2. |

@@ -357,7 +357,7 @@ functions where the row names none.
 - **The first copy of a large program is one answer in memory,** because the server reads the whole output of a program that it runs
   ([System.gl](../../server/System.gl)).
 - **Other plans change the same files.**
-  [The plan of the holder](a-holder-keeps-the-program-of-a-branch.md) gives each branch a process: step 4 must say what a record of another
+  [The plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md) gives each branch a process: step 4 must say what a record of another
   store gets.
 
 ## 8. The results of the probe
