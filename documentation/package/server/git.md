@@ -31,6 +31,10 @@ end
 412(Int) p8w4c6t1xz
 ```
 
+- **An own method of a function of the language** has a line that starts with the name of this function, such as `==(12, 12) v5t8q1x4zn` for
+  `function Base.:(==)(a::Color₁₂, b::Color₁₂)`. The function has no number, because it is no thing of the program. These lines stand before all others,
+  in the order of their texts.
+
 - **The files say all about a program** but the keys of the places.
 - **The line `function wrap₄₁₂ end`** is in a file only when the function has a comment or no method, or when it does not stand directly before its first method in the
   order of the files. Otherwise its place is there.

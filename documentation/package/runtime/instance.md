@@ -190,6 +190,7 @@ of the holder:
 | the code ends well | writes `w` into the pipe, answers, and waits for the word | waits for `d` or `f` |
 | the copy stored the edit, and says `KEEP` | writes `d` into the pipe, waits for the end of the backup, and answers `1` | ends |
 | the edit is refused, and the copy says `DROP` | writes `f` with the reason `the edit of the request did not take effect`, and ends | is the instance now, with the variables from before the request, and answers that the request failed |
+| the copy has a fault before the edit is stored, and says `DROP` | as for an edit that is refused | as for an edit that is refused |
 | the copy of the holder dies before its word | ends | sees that the connection closed, and ends |
 | the instance dies after `w` | nothing | sees that the pipe closed, and ends |
 

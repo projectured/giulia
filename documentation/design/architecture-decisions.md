@@ -857,6 +857,9 @@ Julia with many random arguments.
   definition covers each default value and the body, so the definition is not valid when such a slot is not valid. Both servers take such a
   slot whose answer is not valid as blocked by the definition, also when its caller has a type from a written result type. Its errors are those
   of the definition, and it does not count as a blocked function.
+  A default constructor `new Row(Int)` is made from its struct, so the struct is its definition (`find_made_definition`). Its check finds no error that the
+  struct does not have. Without this rule, the walk asked for the answer about the slot of the constructor. No other question asks for it when no valid
+  function calls the constructor, so the answer of the edit stopped with a fault.
 - **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets, the tests "a default value gives a method of default
   values" and "a call with keywords calls the slot of the keywords that it gives" of [CheckerTest.jl](../../test/CheckerTest.jl), and
   `run_default_values` and `run_keywords` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which `LanguageTest` compares with stock
@@ -866,6 +869,8 @@ Julia with many random arguments.
   `printer` and `executables` run them. The test "a slot with keywords or of default values that is not valid is blocked by the definition of
   its method" of [CheckedProgramTest.jl](../../test/CheckedProgramTest.jl) and the test "a test that calls a slot with keywords or of default
   values is blocked by the definition of its method" of [NewServerTest.jl](../../test/NewServerTest.jl) show the walk in both servers.
+  For a default constructor, the test "a call that can select the default constructor of a struct with an error is blocked by the struct" of
+  the same two files shows it.
 
 ## 58. A float has the bits that it has in Julia
 
@@ -1111,6 +1116,14 @@ reaches, and put their results into the answer.
 makes a copy of itself for each request. The copy opens the store, reads only what the compiler asks for, and writes its edit in one transaction, which also moves the branch.
 
 - **Why:** a request that ends in the middle wrote nothing, so the rule "completely, or not at all" needs no code. Requests work at the same time, and a server without requests has almost no memory.
+- **The answer comes before the end of the transaction** (the owner, 2026-12-22): what an edit changed, the errors and the warnings. So a fault of the compiler in this answer changes nothing. The
+  tests run after it, because their process reads the program from the store. The server in Julia makes this answer before it takes the lock of the store.
+  - **Why:** each answer about the errors reads all errors of the program. After an answer that came behind the transaction, one fault left its edit in the store, and each later answer of the
+    branch had the same fault.
+  - **Cost:** the transaction holds the lock of the writes longer. In a program with 10,000 functions this is 0.02 ms for a usual edit, 194 ms while 10,000 functions are blocked, and
+    248 ms for the first `set` of all functions.
+  - **Rejected:** an answer that says that the edit is in the store and its report has a fault. The later answers still stop.
+  - **Rejected:** a move of the branch back after a fault. Another agent can have made an edit in between.
 - **Why the store gives the questions one at a time:** an edit of one definition reaches about 50 questions of a program with 10,000 functions. To read the 120,000 questions of such a program needs much more time and memory.
 - **When another agent was faster:** the transaction sees that the branch has another program. The request cancels the transaction, opens the new program, merges its edit into it, and writes again.
 - **The keeper** is the one process that stays: a copy of the server that holds the store open and brings the log of SQLite into the database after each pause of 10 s.
@@ -1122,7 +1135,8 @@ makes a copy of itself for each request. The copy opens the store, reads only wh
   plans a holder for each branch, which keeps this program in memory.
 - **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which compares the answers and the stores of the two servers, the probe [store-requests.c](../../probe/store-requests.c), and the
   testsets "a process of the server that gets SIGKILL stops only its own work" and "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" of
-  [NewServerTest.jl](../../test/NewServerTest.jl). They kill each kind of process, and a process that holds the lock of SQLite for a write.
+  [NewServerTest.jl](../../test/NewServerTest.jl). They kill each kind of process, and a process that holds the lock of SQLite for a write. The test "a fault in the answer of a request changes no branch" of
+  the same file and of [ServerTest.jl](../../test/ServerTest.jl) puts a fault into the answers of `set`, `merge` and `load`, and in the server in the language into that of `evaluate` too.
 
 ## 78. A check is apart from its program
 
@@ -3012,6 +3026,32 @@ end
   each time unless it reaches a C function or the number of a value that can change" in [QuestionTest.jl](../../test/QuestionTest.jl), "a run at level 2 ends
   when a method that declares `same_result` reaches a C function or the number of a value that can change" in [LanguageTest.jl](../../test/LanguageTest.jl),
   with stock Julia, and the tests of decision 122 in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl).
+
+## 143. An operation is a call of a function, and a program writes methods of it for its structs
+
+**Built** in step 2 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md) ([LanguageMethod.gl](../../compiler/LanguageMethod.gl),
+[Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [Thing.gl](../../compiler/Thing.gl), [Edit.gl](../../compiler/Edit.gl)). **The owner**, on
+2026-12-22: brackets on a struct call `getindex` and `setindex!`, and the operations of the language are functions with methods. The owner approved the rules P1 and P3 of the
+plan with it. The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#the-own-methods-of-an-operation) has the forms.
+
+- **A call whose values have only types of the language** has the instructions that it had before. The rule P1 makes this sure: an own method takes at one place or more only
+  structs and abstract types of the program. The compiler asks no question for such a call, so no answer, no code and no record of a test gets a new part.
+- **A call with a value of a struct** selects from the own methods. When none fits, it takes the method of the language: `a === b` for `==`, and the fallbacks of Julia for the other
+  comparisons. Such a method has a tree and a made slot, such as `language !=(Color, Color)`. So the first own `==` compiles the callers of `!=` again, as each new method that wins does.
+- **The function belongs to the language, and its methods to the program.** The thing of `length` has its name as its number, and it is in no store. A method names it as its owner. So
+  `rename` and `move` of `length` have nothing to change, and two branches that add methods of it have no conflict.
+- **A name such as `length` in a command** means the own methods of the program, because the function has no definition that a command could show.
+- **In git**, the line of such a method in the file `numbers` starts with the name of the function: `==(12, 12) v5t8q1x4zn`. A small number for `length` would be a number that
+  no thing of the program has, and another one in each store.
+- **The callers** of an own method come from the answers of the checker, also through made slots, because a content has only the operator `+`. For the same reason, `uses` of
+  `==(Color, Color)` finds `a != b`.
+- **Rejected:** a method with an argument `Any`, as in Julia. One edit could then change what `values[1]` means in the whole program. **Rejected:** a call `getindex(values, 1)` by its
+  name. One form for one meaning keeps the text of a program equal to its tree, and the editor has only one such call. **Rejected:** `Base.:==` without parentheses, which Julia does not read.
+- **Cost:** an operation whose values have an open type stays an error until step 5 of the plan, also when the struct has an own method for it. `a ^ -1` is an error for a struct, because Julia calls `inv` there.
+- **Shown by:** the functions `run_own_operators`, `run_equal_fallbacks` and `run_order_fallbacks` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the results of stock Julia; the random programs of
+  [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) and [RandomOperation.jl](../../test/RandomOperation.jl); the tests of the rules in [CheckerTest.jl](../../test/CheckerTest.jl) and
+  [ReaderTest.jl](../../test/ReaderTest.jl); [OperationServerTest.jl](../../test/OperationServerTest.jl) for the edits, the counts and the commands in both servers; [LoadTest.jl](../../test/LoadTest.jl) and
+  [MergeTest.jl](../../test/MergeTest.jl) for git and two branches. The plan has the comparison of the machine code of 18,793 functions with that of the compiler before this decision.
 
 ## 146. The tests before a land have a budget, and GitHub does the heavy work
 

@@ -445,6 +445,76 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               Set(["f()", "area(Box)"])
     end
 
+    @testset "a program writes methods of the functions of the language for its structs" begin
+        stack = """
+            struct Color
+                red::Int
+            end
+            mutable struct Stack
+                items::Vector{Int}
+            end
+            """
+        methods = """
+            function Base.length(stack::Stack; is_deep::Bool = false)
+                return length(stack.items)
+            end
+            function Base.getindex(stack::Stack, place::Int)
+                return stack.items[place]
+            end
+            function Base.setindex!(stack::Stack, item::Int, place::Int)
+                stack.items[place] = item
+            end
+            function Base.push!(stack::Stack, item::Int)
+                push!(stack.items, item)
+                return stack
+            end
+            function Base.:(==)(a::Color, b::Color)
+                return a.red == b.red
+            end
+            function Base.isless(a::Color, b::Color)
+                return a.red < b.red
+            end
+            """
+        find_called_slots(statement, methods = methods) =
+            sort!(collect(values(check_program(make_program(stack * methods * "function f(s::Stack, c::Color, v::Vector{Int})\n $statement\nend"))["f(Stack, Color, Vector{Int})"].called_slots)))
+        for (statement, slots) in (
+                "return length(s)" => ["length(Stack)"], "return length(s; is_deep = true)" => ["length(Stack; is_deep::Bool)"], "return s[1]" => ["getindex(Stack, Int)"],
+                "s[1] = 2" => ["setindex!(Stack, Int, Int)"], "return push!(s, 1)" => ["push!(Stack, Int)"], "return c == c" => ["==(Color, Color)"],
+                "return isless(c, c)" => ["isless(Color, Color)"], "return s == s" => ["language ==(Stack, Stack)"], "return c != c" => ["language !=(Color, Color)"],
+                "return c < c" => ["language <(Color, Color)"], "return c == s" => ["language ==(Color, Stack)"], "return v == 1" => ["language ==(Vector{Int}, Int)"], "return [c] == [c]" => ["language ==(Vector{Color}, Vector{Color})", "type Vector{Color}"],
+                "return v == v" => ["language ==(Vector{Int}, Vector{Int})"], "return isless(1, 2)" => ["language isless(Int, Int)"],
+                # The instructions of the language call nothing.
+                "return length(v) + v[1] == 1" => [], "v[1] = 2" => [], "push!(v, 1)" => [])
+            @test find_called_slots(statement) == slots
+        end
+        # An edit of a method that no call of the language reaches changes nothing, and a struct without a method has the message of the language.
+        @test find_called_slots("return c == c", "") == ["language ==(Color, Color)"]
+        for (statement, message) in (
+                "return s[c]" => "there is no getindex(Stack, Color); the methods for these values are getindex(Stack, Int)", "return length(c)" => "length needs an array, c gives Color",
+                "s[1] = 1.5" => "there is no setindex!(Stack, Float64, Int); the methods for these values are setindex!(Stack, Int, Int)", "return c + 1" => "`+` needs two numbers of one type, it gets Color and Int",
+                "return length(s; depth = 1)" => "length(Stack) has no keyword depth", "return length(s, 1)" => "there is no length(Stack, Int); the methods for these values are length(Stack)", "return s < s" => "there is no method isless(Stack, Stack) for the order of two values; write `Base.isless`")
+            @test find_check_errors(stack * methods * "function f(s::Stack, c::Color)\n $statement\nend") == Dict("f(Stack, Color)" => [(2, message)])
+        end
+        # The methods of the language need values of exact types for now.
+        for (statement, message) in ("return x == 1" => "`==` needs a value of an exact type, x gives Any", "return length(x)" => "length needs a value of an exact type, x gives Any",
+                                     "return x[1]" => "an index needs a value of an exact type, x gives Any", "return p == p" => "`==` needs a value of an exact type, p gives Paint",
+                                     "x[1] = 2" => "an index needs a value of an exact type, x gives Any", "return x < p" => "`<` needs a value of an exact type, x gives Any",
+                                     "return isless(1, x)" => "isless needs a value of an exact type, x gives Any")
+            @test find_check_errors(stack * methods * "abstract type Paint end\nfunction f(x, p::Paint)\n $statement\nend") ==
+                  Dict("f(Any, Paint)" => [(2, "$message; test it with `isa` first")])
+        end
+        # The language takes each value for a new element of an array, so an own method for its elements wins, and one for each array has no winner.
+        paints = "abstract type Paint end\nstruct Oil <: Paint\n size::Int\nend\n"
+        push(array) = paints * "function Base.push!(paints::$array, paint::Paint)\n return 1\nend\nfunction f(paints::Vector{Oil}, paint::Oil)\n return push!(paints, paint)\nend"
+        @test "push!(Vector{Oil}, Paint)" in values(check_program(make_program(push("Vector{Oil}")))["f(Vector{Oil}, Oil)"].called_slots)
+        @test startswith(only(only(values(find_check_errors(push("Any")))))[2],
+                         "the call push!(Vector{Oil}, Oil) fits push!(Any, Paint) and push!(Vector{Oil}, Oil), and none of them accepts fewer types")
+        # An error in an own method blocks its callers, also through a method of the language.
+        broken = replace(methods, "a.red == b.red" => "a.blue == b.red")
+        @test find_check_errors(stack * broken * "function f(c::Color)\n return c != c\nend") ==
+              Dict("==(Color, Color)" => [(2, "Color has no field blue")], "language !=(Color, Color)" => "==(Color, Color)", "f(Color)" => "==(Color, Color)")
+    end
+
     @testset "the types of arrays, texts and numbers" begin
         program = make_program("""
             const LIBC = "libc.so.6"
@@ -971,7 +1041,6 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function f()\n return 1 == true\nend") == Dict("f()" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Int and Bool")])
         @test find_check_errors("function f()\n return true + 1\nend") == Dict("f()" => [(2, "`+` needs two numbers of one type, it gets Bool and Int")])
         @test find_check_errors("function f(x::Int)\n if x\n return 1\n end\n return 2\nend") == Dict("f(Int)" => [(2, "`if` needs Bool, x gives Int")])
-        @test find_check_errors(STATE * "function f(x::State)\n return x == x\nend") == Dict("f(State)" => [(2, "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets State and State")])
         @test find_check_errors(STATE * "function f()\n return State(1)\nend") == Dict("f()" => [(2, "State has 2 fields, it gets 1 values")])
         @test find_check_errors(STATE * "function f(x::State)\n return x.y + x.speed.z\nend") ==
               Dict("f(State)" => [(2, "State has no field y"), (2, "Int has no field z")])
@@ -983,7 +1052,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "for y in 1:true\n end" => "`for` needs Int, the value gives Bool", "while x\n end" => "`while` needs Bool, x gives Int",
                 "y = x && true" => "`&&` needs Bool, x gives Int", "y = x + UInt8(1)" => "`+` needs two numbers of one type, it gets Int and UInt8",
                 "y = \"a\" < \"b\"" => "`<` needs two numbers of one type, it gets String and String",
-                "y = v == v" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Vector{Int} and Vector{Int}",
+                "y = v == [1.0]" => "`==` needs two arrays of one type, it gets Vector{Int} and Vector{Float64}",
+                "y = 1.0 == x" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Float64 and Int",
                 "y = \"a\" << 1" => "`<<` needs a whole number, it gets String", "y = x << UInt8(1)" => "`<<` needs Int, UInt8 gives UInt8",
                 "y = Int(\"1\")" => "Int needs a number or a character, the value gives String", "y = String(copy(v))" => "String needs Vector{UInt8}, copy gives Vector{Int}",
                 "error(1)" => "error needs String, the value gives Int", "y = codeunit(v, 1)" => "codeunit needs String, v gives Vector{Int}",
@@ -1000,7 +1070,15 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "\"ab\"[1] = 'c'" => "the characters of a text can not change; make a new text",
                 "y = Char(\"a\")" => "Char needs a number or a character, the value gives String",
                 "y = :a < :b" => "`<` needs two numbers of one type, it gets Symbol and Symbol",
-                "y = :a == \"a\"" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Symbol and String",
+                "y = sqrt(1.0, 2.0)" => "`sqrt` needs 1 value", "y = div(x)" => "`div` needs 2 values", "y = length(v, v)" => "`length` needs 1 value", "y = Int32(x, x)" => "`Int32` needs 1 value",
+                "y = round(Int, 1.0, 1.0)" => "`round` needs 1 or 2 values, as in `round(x)` and `round(Int, x)`", "y = length(v; is_deep = true)" => "`length` takes a keyword only with a method of the program",
+                "y = String(UInt8[])" => "write `String(copy(bytes))`, because `String(bytes)` empties the array in Julia", "y = Bool(x)" => "`Bool(x)` of a number is not in the language; write `x != 0`",
+                "y = v[1, 2]" => "an array and a text have one index", "y = v[]" => "an array and a text have one index", "v[1, 2] = 3" => "an array and a text have one index",
+                "y = push!(v, 1)" => "push! gives no value", "y = isless(\"a\", \"b\")" => "`isless` needs two numbers of one type, two characters or two Bool, it gets String and String",
+                "y = isless(s)" => "`isless` needs 2 values",
+                "y = s + s" => "`+` needs two numbers of one type, it gets State and State", "y = s[1]" => "an index needs an array or a text, s gives State",
+                "s[1] = 2" => "an index needs an array or a text, s gives State", "y = length(s)" => "length needs an array, s gives State",
+                "y = s < s" => "there is no method isless(State, State) for the order of two values; write `Base.isless`", "y = [s] < [s]" => "`<` needs two numbers of one type, it gets Vector{State} and Vector{State}",
                 "y = Symbol(1)" => "Symbol needs String, the value gives Int", "y = Int(:a)" => "Int needs a number or a character, the value gives Symbol")
             text = STATE * "const NUMBER = 1\nconst LIBC = \"libc.so.6\"\nfunction f(v::Vector{Int}, x::Int, s::State)\n $statement\nend"
             @test find_check_errors(text) == Dict("f(Vector{Int}, Int, State)" => [(2, message)])
@@ -1012,7 +1090,6 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         for (statement, message) in (
                 "y = p === C_NULL" => "`===` finds a Ptr{Int32} and a Ptr{Nothing} always different; write `==` to compare the two addresses",
                 "y = p !== q" => "`!==` finds a Ptr{Int32} and a Ptr{Row} always different; write `!=` to compare the two addresses",
-                "y = p == 0" => "`==` needs two numbers, two characters, two symbols, two Bool, two texts or two addresses, it gets Ptr{Int32} and Int",
                 "y = Ptr{UInt8}(x)" => "Ptr{UInt8} needs another address, x gives Int; an address comes only from C, and a call of C takes an array or a text itself",
                 "y = Ptr{Int}(v)" => "Ptr{Int} needs another address, v gives Vector{Int}; an address comes only from C, and a call of C takes an array or a text itself",
                 "y = Ptr{UInt8}(a)" => "Ptr{UInt8} needs a value of an exact type, a gives Any; test it with `isa` first",
@@ -1081,6 +1158,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("struct A\n b::B\nend\nstruct B\n a::A\nend\nstruct C\n a::A\nend\nstruct D\n x::Int\nend\nfunction f(c::C)\n return 1\nend") ==
               Dict("A" => [(1, "A holds itself")], "B" => [(1, "B holds itself")], "C" => "A", "f(C)" => "C")
         @test find_check_errors("struct A\n list::Vector{B}\nend\nstruct B\n list::Vector{A}\nend") == Dict("A" => [(1, "A holds itself")], "B" => [(1, "B holds itself")])
+        # `C` exists all the same, but no value of a type of its field does, so `A` stops the constructor and not `C`.
+        @test find_check_errors("struct A\n a::A\nend\nstruct B\nend\nstruct C\n x::Union{A,B}\n y::Union{Nothing,Bool}\nend\nfunction f(y::Union{Nothing,Bool})\n return C(B(), y)\nend") ==
+              Dict("A" => [(1, "A holds itself")], "f(Union{Nothing,Bool})" => "A")
         @test isempty(find_check_errors("struct A\n list::Vector{Vector{A}}\nend"))
         @test find_check_errors("const f = 1\nfunction f()\n return 1\nend") == Dict("f()" => [(1, "f is also the name of a constant")])
     end
@@ -1161,6 +1241,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             "g(Int)" => [(2, "g(Int) calls itself through h(Int), f(Int), and none of them has a written result type")],
             "h(Int)" => [(2, "h(Int) calls itself through f(Int), g(Int), and none of them has a written result type")],
             "k()" => "g(Int)")
+        # The circle goes through two operators that the language makes from `isless`, and only the definition has the error.
+        order = "struct Color\n red::Int\nend\nfunction Base.isless(a::Color, b::Color)\n return a > b\nend\nfunction f(a::Color)\n return a > a\nend\nfunction g(a::Color)\n return a < a\nend"
+        @test find_check_errors(order) == Dict(
+            "isless(Color, Color)" => [(2, "isless(Color, Color) calls itself through >(Color, Color), <(Color, Color), and none of them has a written result type")],
+            "f(Color)" => "isless(Color, Color)", "g(Color)" => "isless(Color, Color)", "language >(Color, Color)" => "isless(Color, Color)",
+            "language <(Color, Color)" => "isless(Color, Color)")
         program = make_program("function f(x::Int)\n if x < 2\n return 1\n end\n return x * g(x - 1)\nend\nfunction g(x::Int)::Int\n return f(x)\nend")
         @test find_result_types(program) == Dict("f(Int)" => "Int", "g(Int)" => "Int") == find_julia_result_types(program)
     end

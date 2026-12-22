@@ -30,9 +30,11 @@ end
 
 """
 A random definition for a program. It mostly uses definitions that exist, so most functions are valid,
-and an edit gives new types, new circles of calls, names that are missing, and methods that change a selection.
+and an edit gives new types, new circles of calls, names that are missing, and methods that change a selection. `operation_chance` is the chance that a
+function is an own method of an operator or of a function of the language, and that a value is a comparison of two structs. Without a chance, it draws
+no number.
 """
-function make_random_definition(random, program)
+function make_random_definition(random, program; operation_chance = 0.0)
     if rand(random) < 0.1
         text = make_narrower_method(random, program)
         text === nothing || return text
@@ -44,24 +46,29 @@ function make_random_definition(random, program)
         # In some programs a struct and a function have the same name, which is an error.
         return "struct $(rand(random) < 0.05 ? "f" : rand(random, ("A", "B", "C")))\n" * join(" x$i::$(type())\n" for i in 1:rand(random, 0:2)) * "end"
     end
-    arguments = [type() for _ in 1:rand(random, 0:1)]
+    is_operation = operation_chance > 0 && rand(random) < operation_chance
+    arguments = is_operation ? [rand(random, ("A", "B", "C")), rand(random) < 0.7 ? rand(random, ("A", "B", "C")) : type()] : [type() for _ in 1:rand(random, 0:1)]
     make_values(names, depth) = join((make_value(name.type, depth - 1) for name in names), ", ")
     function make_value(type, depth)
-        type in arguments && return "a1"
+        type in arguments && return "a$(findfirst(==(type), arguments))"
         type == "Int" && return string(rand(random, 0:9))
-        type == "Bool" && return rand(random, ("true", "1 < 2"))
+        type == "Bool" && return rand(random, ("true", "(1 < 2)"))
         position = findfirst(definition -> definition.name == type, structs)
         return position === nothing || depth < 0 ? "1" : "$type($(make_values(structs[position].fields, depth)))"
     end
     function make_any_value()
+        operation_chance > 0 && rand(random) < operation_chance &&
+            return write_call(rand(random, COMPARISON_NAMES), [make_value(rand(random, ("A", "B", "C")), 2) for _ in 1:2])
         choice = rand(random)
         if choice < 0.6 && !isempty(functions)
             callee = rand(random, functions)
-            return "$(callee.name)($(make_values(callee.arguments, 2)))" * (rand(random) < 0.1 ? ".x1" : "")
+            # An assignment gives no value.
+            callee.name == "setindex!" && return "missing(1)"
+            return write_call(callee.name, [make_value(argument.type, 1) for argument in callee.arguments]) * (rand(random) < 0.1 ? ".x1" : "")
         end
         return choice < 0.97 ? make_value(type(), 2) : "missing(1)"
     end
-    name = rand(random, ("f", "g", "h", "i", "j", "k"))
+    name = is_operation ? write_method_name(rand(random, ("==", "==", "!=", "<", "isless", "+", "getindex"))) : rand(random, ("f", "g", "h", "i", "j", "k"))
     written = rand(random) < 0.2 ? "::$(type())" : ""
     value = make_any_value()
     block = rand(random) < 0.7 ? "" : " if 1 < 2\n  return $(rand(random, (value, make_any_value())))\n end\n"
@@ -85,7 +92,7 @@ function make_narrower_method(random, program)
     end
     places = [(definition, place, narrower) for definition in definitions
               if definition isa Giulia.FunctionDefinition && isempty(definition.keywords) && !contains(definition.text, r"[₀-₉]") &&
-                 !contains(first(split(definition.text, '\n')), '=')
+                 !contains(replace(first(split(definition.text, '\n')), definition.name => ""; count = 1), '=')
               for (place, argument) in enumerate(definition.arguments) for narrower in list_narrower_types(argument.type)]
     isempty(places) && return nothing
     definition, place, narrower = rand(random, places)
@@ -95,12 +102,12 @@ function make_narrower_method(random, program)
     # The conditions stay as they are, because a number there can be the level of the condition.
     conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match
     body = conditions * replace(chopprefix(body, conditions), r"(?<![\w.])\d{1,3}(?![\w.])" => (number -> string(parse(Int, number) + 1)); count = 1)
-    return "function $(definition.name)($arguments)$written\n$body"
+    return "function $(write_method_name(definition.name))($arguments)$written\n$body"
 end
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
-function make_tested_program(random; condition_chance = 0.0)
-    program = make_program(make_random_program(random; function_count = 12, condition_chance))
+function make_tested_program(random; condition_chance = 0.0, operation_chance = 0.0)
+    program = make_program(make_random_program(random; function_count = 12, condition_chance, operation_chance))
     julia_module = load_in_julia(program)
     parts = [definition.text for (_, definition) in sort!(collect(program.definitions); by = first)]
     # The compiler has slots of its own too, such as `select f(T)`, which no test calls, and a condition makes the checker add the type `String` of its
@@ -153,7 +160,7 @@ function make_test(random, program, julia_module, name, slot, type)
     definition = program.definitions[slot]
     arguments = [make_value(argument.type) for argument in definition.arguments]
     any(isnothing, arguments) && return nothing
-    call = "$(definition.name)($(join(arguments, ", ")))"
+    call = write_call(definition.name, arguments)
     value = try
         Core.eval(julia_module, Meta.parse(call))
     catch exception
