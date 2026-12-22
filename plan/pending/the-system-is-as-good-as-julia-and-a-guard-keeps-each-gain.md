@@ -939,6 +939,9 @@ processor time: 2.9 of its 8 cores. Each line of this table is one whole run, or
   reaches needs 73 million instructions in a server that made the program itself, and 111 million in a server that loaded it from the store: 52 % more. In
   the program in which `advance` reaches all, it needs 445 and 677 million. All of 24 edits after the load cost the same, so the loss stays
   until the server ends. Each start of a server with a store has this state.
+- **Eight rows got new records with the word of the owner.** Several lands of 2026-12-22 were each worse by less than the step of a row, so none of them
+  stopped, and the sum was 67 to 99 % of the step. The next branch with a small cost would get a stop for the cost of the others. The run of each day in
+  step 6 must name each row that used more than half of its step.
 - **The package compiled again in most runs.** Each worktree has its own compiled file of `Giulia` in one folder, and the environment of this machine keeps
   only four files of a package. With 26 checkouts, the sessions deleted the files of each other: the logs of the jobs name 144 runs that compiled
   the package again, for 28 s on average and 67 minutes together. [Setup.jl](../../test/Setup.jl) now sets the limit to 40 files for the processes of the
