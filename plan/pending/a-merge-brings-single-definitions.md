@@ -352,7 +352,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **The words `merge` and `--only` hide that the source is not merged.** An agent can delete the branch of Alice after a small merge. `delete-branch`
   already says that the edits of this branch are lost.
 - **Other plans change the same files.** [The restrictions](a-function-keeps-a-set-of-restrictions.md) and the facts add parts of a thing, and stage 7
-  changes the store. The form of the store has one number, so each plan that changes it takes the next one.
+  changes the store. After step 1 of [the plan of a new version](a-store-takes-a-new-version-of-giulia.md), the table `origins` can not change any more.
 
 ## 8. Not in this plan
 
