@@ -35,9 +35,12 @@ function bind_number!(statement::Int, place::Int, number::Int)
     ccall((:sqlite3_bind_int64, SQLITE), Int32, (Int, Int32, Int), statement, Int32(place), number)
 end
 
-# SQLite copies the text (`SQLITE_TRANSIENT`), because a search for free memory can free or move it before the statement runs.
+# SQLite copies the text (`SQLITE_TRANSIENT`), because a search for free memory can free or move it before the statement runs. The text can move again after
+# the call: many texts of a program go into the store, and each one that can not move would keep a whole page of the memory of a holder.
 function bind_text!(statement::Int, place::Int, text::String)
+    fix_address!(text)
     ccall((:sqlite3_bind_text, SQLITE), Int32, (Int, Int32, Ptr{UInt8}, Int32, Int), statement, Int32(place), text, Int32(ncodeunits(text)), -1)
+    free_address!(text)
 end
 
 # Go to the next row of a statement. Return false after the last one. The statement is then ready for other values.

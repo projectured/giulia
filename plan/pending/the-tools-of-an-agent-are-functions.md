@@ -329,7 +329,7 @@ agreed that the table leaves this plan, because it needs functions as values (10
   owner chose the rule of Julia, and the fix is done, see 10.9. The answer of `evaluate` shows at most 10,000 bytes of a value, as the owner
   agreed, and the proof of 200 rounds then has no difference, see 10.10. Parts 1 to 3 landed on 2026-12-22. The limits of
   `list` in measure 1 and of measure 5 do not hold. The owner kept both on 2026-12-22, and step 4 of
-  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. Part 4, the comparison with agents, waits for
+  [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured them again. Part 4, the comparison with agents, waits for
   the word of the owner.
 
 ### 10.1 What step 1 gave
@@ -1011,7 +1011,8 @@ difference, and its cause is known: a fault of the rule of a variable of a loop,
 
 **Part 2: the measures 1 to 5.** `run-measures.jl --tools` ran three times. The jobs of other sessions gave the machine a load of 7.3, 9.5 and 5.1 of
 32 hardware threads. Each number is the median of 100. The limits of `list` in measure 1 and of measure 5 do not hold in any run.
-The owner kept both limits on 2026-12-22, and step 4 of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again.
+The owner kept both limits on 2026-12-22. Step 4 of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#10-what-step-4-gave) measured
+them again, with each read in the holder itself and with a search for free memory in the holder. The table has the numbers before it.
 
 | | Measure | Run 1 | Run 2 | Run 3 | Limit |
 |---|---|---|---|---|---|

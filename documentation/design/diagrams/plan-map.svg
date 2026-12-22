@@ -36,7 +36,7 @@
 <title>S1</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M816.65,-350.56C816.65,-350.56 662.75,-350.56 662.75,-350.56 656.75,-350.56 650.75,-344.56 650.75,-338.56 650.75,-338.56 650.75,-299.92 650.75,-299.92 650.75,-293.92 656.75,-287.92 662.75,-287.92 662.75,-287.92 816.65,-287.92 816.65,-287.92 822.65,-287.92 828.65,-293.92 828.65,-299.92 828.65,-299.92 828.65,-338.56 828.65,-338.56 828.65,-344.56 822.65,-350.56 816.65,-350.56"/>
 <text xml:space="preserve" text-anchor="middle" x="739.7" y="-335.79" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 1 · one server, no Julia</text>
-<text xml:space="preserve" text-anchor="middle" x="739.7" y="-322.29" font-family="Helvetica,sans-Serif" font-size="11.00">compiler 5 of 8, holder 3 of 5,</text>
+<text xml:space="preserve" text-anchor="middle" x="739.7" y="-322.29" font-family="Helvetica,sans-Serif" font-size="11.00">compiler 5 of 8, holder 4 of 5,</text>
 <text xml:space="preserve" text-anchor="middle" x="739.7" y="-308.79" font-family="Helvetica,sans-Serif" font-size="11.00">no Julia 3 of 6 steps</text>
 <text xml:space="preserve" text-anchor="middle" x="739.7" y="-295.29" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
