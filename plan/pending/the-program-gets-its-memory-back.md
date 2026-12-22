@@ -760,8 +760,11 @@ the run process. `error(text)` makes its `ErrorException` and calls `throw`. So 
 the reason of each exception of a fault comes from its type and its fields in the same way. The search for free memory keeps the exception in the machine alive and at its
 place. `stop` stays for the limits of Giulia.
 
-**Frame pointers.** Each function gets `"frame-pointer"="all"`, and the run process is compiled with `-fno-omit-frame-pointer`. So the first word of a frame is the frame
-before it, and the second word is the return address.
+**Frame pointers.** Only a function with a `try` keeps its frame pointer, because its handler holds the address of the frame. Part 1 first gave each function a frame
+pointer, so that part 4 can follow the frames. The session of the measures found on 2026-12-22 that this costs programs without a `try` up to 14 % more
+instructions: Fibonacci +14.3 %, BinaryTree +12.1 %, Mandelbrot +10.3 %, Shapes +4.9 %, Fannkuch +2.1 %. Measures 4 and 10 showed only the compiler, where it costs 2 %. So no
+other function keeps one. Part 4 starts with a design that costs a call nothing. A candidate is the size of the frame of each block, which LLVM can write for the server
+(`stack-size-section`) and which the server keeps beside the table of the calls.
 
 **`finally`.** The compiler writes the body of `finally` at each way out of the `try` and of the `catch`: at their end, at each `return`, `break` and `continue` that leaves
 them, and in a handler of its own, which runs the body and throws the exception again. This is the form of Julia. A `return`, `break` or `continue` that leaves the body of a
@@ -872,6 +875,8 @@ call that it leaves. An exception that only one of the two runs has is a differe
         about the same program takes as much as on main. The questions start again when their region is over `2 * first size + 256 MB`. On
         main this came just before the last part of the file (2,573 MB, the limit was 2,458 MB), and here one part earlier, so the last part
         added its memory to the old region. The comparison `reports` makes the same faults.
+      - **The frame pointers are gone,** on 2026-12-22, after the land of this part: the instructions of each program of the measures are the same as before the exceptions,
+        such as 501,497 for a round of Fibonacci. Measure 5 is 21.4 ns and measure 6 is 2.3 ns.
       The fault of an uncaught value has the number 20 now, because main took 19. The seed in git is again the second seed of a chain of two clones.
     - **A limit until part 5.** The two machines of a traced run have handlers of their own, so a throw in a changed function finds no `try` of a function
       that did not change, and the report then says that the run ended with this exception. A throw that a `catch` takes jumps over the end of each traced call between them, so the report of a fault can name a

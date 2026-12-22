@@ -14,8 +14,8 @@ digraph plan_map_language {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  B3 [label="B3 · closures\npart 1 of 5\n(in work)", group=B];
   B2 [label="B2 · abstract types\npart 6 of 6\n(in work)", group=B];
-  B3 [label="B3 · closures\nthe design is done\n(in work)", group=B];
   C3 [label="C3 · exceptions\npart 1 of 6 is done\n(in work)", group=C];
 
   // can start now, and nobody works on it

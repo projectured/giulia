@@ -12,12 +12,9 @@ digraph plan_map_own_program {
   N3 [label="No Julia\nsteps 1 to 3", group=N];
   T6 [label="Tools of an agent\nsteps 1 to 6, and\nparts 1 to 3 of step 7", group=T];
 
-  // in work on a branch
-  node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  T7 [label="Tools 7 · the comparison\nwith agents\n(in work)", group=T];
-
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  T7 [label="Tools 7 · the comparison\nwith agents\n(waits for the owner)", group=T];
   K6 [label="Compiler 6 · the server\nof the agents\n(waits for the owner)", group=K];
 
   // waits for the steps that its arrows come from
