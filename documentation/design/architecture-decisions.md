@@ -879,6 +879,9 @@ are equal in a comparison with Julia, and a `NaN` with other bits shows in a cou
   [library-against-julia.jl](../../probe/library-against-julia.jl) found 661 such sums in 10,000.
 - **The owner, 2026-12-20:** `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on
   each machine. On a processor with AVX2, Julia has rows of 4 floats, and the result differs from Julia in the last bits.
+- **The owner, 2026-12-22:** `sum(f, items)` adds one item after the other, in halves of at most 1,024 items, for each function `f`. Julia has no rule for it, because LLVM decides for each `f`
+  whether it adds in rows. This order is that of Julia for a field of a mutable struct, as in the documents of the editor. For an `f` such as `abs`, the result can differ from Julia in the last bits.
+  [library-of-arrays-times.jl](../../probe/library-of-arrays-times.jl) counts the orders. **Rejected:** rows of 8 for each `f`. For a field of a mutable struct, no list had the sum of only that order.
 - **The C code joins no two operations either.** The run process is compiled with `-ffp-contract=off`, and it has its own exact `fma` and remainder, because
   the executable of `giulia build` loads only `libc`. [float-arithmetic.c](../../probe/float-arithmetic.c) compares them with the processor for
   30,000,000 random sums and remainders. [float-copies-against-julia.jl](../../probe/float-copies-against-julia.jl) compares the power and the print with
