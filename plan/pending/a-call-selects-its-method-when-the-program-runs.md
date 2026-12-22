@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, is done. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). A call by name gives no value when a method that can fit comes back without one (decision 131). The method that a call with open values names as its obstacle depends on the long numbers of the store, and [a plan of its own](the-compiler-names-all-and-never-picks-one.md) corrects this. The obstacle of a default constructor is its struct. Part 6 is on `main` up to here since 2026-12-22. Parts 6.3 and 6.4 are open and get a branch of their own. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, is done. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). A call by name gives no value when a method that can fit comes back without one (decision 131). The method that a call with open values names as its obstacle depends on the long numbers of the store, and [a plan of its own](the-compiler-names-all-and-never-picks-one.md) corrects this. The obstacle of a default constructor is its struct. Part 6 is on `main` up to here since 2026-12-22. Part 6.3, the rows of section 10 from the real server, is done. Part 6.4 is open. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -349,6 +349,35 @@ thing. Each cell has the functions that the compiler looks at again / that compi
 | the same, when the function promises its type | 1 / 1 / 0 |
 | a closure gets a new body | 2 / 1 / 1 |
 | the function that takes 200 closures gets a new body | 200 / 1 / 100 |
+
+**The real server** gives these numbers for the rows without closures ([run-selection-measures.jl](../../test/run-selection-measures.jl), 2026-12-22, part 6.3),
+with the program and the edits of the probe and 100 callers of each kind. "Other blocks" are not functions of the program: the entry of a method for a call that
+selects, the list of the methods of such a call, and the description of a type.
+
+| Edit | Probe | Checked again | Compiled functions | Other blocks | Tests that run | Tests that wait for a repair |
+|---|---|---|---|---|---|---|
+| a method gets a new body | 1 / 1 / 400 | 1 | 101 | 1 | 400 | 0 |
+| a new type, with its method and a test | 2 / 1 / 1 | 2 | 2 | 3 | 1 | 0 |
+| a new type without a method | 0 / 0 / 0 | 0 | 0 | 0 | 0 | 0 |
+| a second method for a function that had one | 1 / 0 / 0 | 1 | 0 | 0 | 0 | 0 |
+| a method for a type that a general method served | 1 / 1 / 100 | 1 | 1 | 2 | 100 | 0 |
+| a new method gives another type than the others | 402 / 402 / 300 | 602 | 0 | 0 | 0 | 300 |
+| the same, when each caller tests the type of the value | not in the probe | 202 | 202 | 7 | 300 | 0 |
+| the same, when the function promises its type | 1 / 1 / 0 | 1 | 0 | 0 | 0 | 300 |
+
+The causes of the differences:
+
+- **101 compiled functions for a new body.** `width(Label)` is small, and 100 callers know the type of their value, so each of them has a copy of it
+  ([decision 18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)). The probe made no copies. A
+  caller with an open value compiles nothing.
+- **2 compiled functions for a new type.** The probe counted equal texts for LLVM one time, and `width(Image)` had the text of another function. The
+  code of the server has the slot of its function, so no two functions share it.
+- **Another type is an error in each caller.** `+` and `<` of the probe took each value. In the language they take only values of an exact type, so the
+  callers of `width` have an error, and nothing compiles or runs. 602 functions get a check, because `is_wide` has an error too, and this reaches its 100 callers and their
+  tests. The next row is a program without these errors: its callers write `if value isa Int`. The type then stops at the caller, so no test function gets a new check, which makes 202 in place of
+  402.
+- **A broken promise makes tests wait.** No caller gets a check. But a call of `width` with an open value can select the wrong method, so its error blocks the 300 tests that can reach it
+  ([decision 106](../../documentation/design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). After a repair of this one method, the tests have their kept results, and none runs.
 
 This probe has no general code. With it, an edit of a method with a type parameter also compiles the general code. The exact codes from the
 tests come after the results of the tests, so they do not make the cycle longer. Step 4 adds these rows to the table.
@@ -1437,12 +1466,14 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     memory starts after each 256 MB, so this row jumps: the branch with 0.6 % more source needs 329,872 kB, and `main` with 1.9 % more source needs
     331,400 kB. The owner accepted this row too. `GrownArray` is 1.0 % better and `Shapes` 1.5 %.
 
-- [ ] **6.3: the rows of section 10 from the real server.** A test of `NewServerTest.jl` makes the seven rows without closures in the
-  server in the language, with 3 callers of each thing, and compares the names that each edit compiles and runs with the names that the rows
-  say. The measure script `test/run-selection-measures.jl` makes the same edits with 100 callers, as the probe did, and prints the table with
-  three numbers for each row: the functions that the compiler checks again, which are the new records of the question for a function in the
-  store, the functions that compile, and the tests that run. The table goes into section 10 beside the numbers of the probe, with the cause of
-  each difference.
+- [x] **6.3: the rows of section 10 from the real server.** Done on 2026-12-22. [EditCost.jl](../../test/EditCost.jl) has the program and the edits of the probe, with a count of callers, and
+  the names that each edit must check, compile and run. It reads them from the store after each edit: a function that was checked has a new record of its question, a compiled block has a new row
+  in `code`, and a test that ran has a new result. The test "an edit of a program with selections checks, compiles and runs only what it reaches" of
+  `NewServerTest.jl` compares the names with 3 callers of each kind, and `test/run-selection-measures.jl` does it with 100 and prints the table of
+  [section 10](#10-the-cost-of-an-edit), which also has the cause of each difference. Two points differ from the text of this part before the code:
+  - The table has one row more, "the same, when each caller tests the type of the value". In the row of the probe, each caller has an error in the
+    language, so this row alone does not show what the edit compiles and runs.
+  - The compiled blocks that are no functions have a column of their own, because `compiled_count` of an answer counts them.
 - [ ] **6.4: the limits of section 13 that step 2 can reach.** The same script measures:
   - measure 1, from an edit of one method to its test results, in a program with 10,000 functions where one function has 400 methods;
   - measure 2, a call that selects one of 400 methods after its first time, against the same program in stock Julia. Its result decides

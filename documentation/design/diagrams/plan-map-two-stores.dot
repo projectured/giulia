@@ -7,6 +7,7 @@ digraph plan_map_two_stores {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  R3 [label="Results 3 · the key\nof a result", group=R];
   T1 [label="Team 1 · the probe", group=T];
   V1 [label="Copy 1 · the probe", group=V];
   M1 [label="Small merge 1 · the probe", group=M];
@@ -18,7 +19,6 @@ digraph plan_map_two_stores {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   I1 [label="New version 1 · the two\nkinds of tables\n(done on a branch)", group=I];
   M3 [label="Small merge 3 · what is\nmissing, and a library\n(done on a branch)", group=M];
-  R3 [label="Results 3 · the key\nof a result\n(done on a branch)", group=R];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
