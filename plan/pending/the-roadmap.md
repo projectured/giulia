@@ -66,7 +66,7 @@ nothing that it copies?**
 | "merged differently for Bob and Alice", and "use each others' programs ... any time" | A store has the branches of another store, and it never moves them. Each person merges in a branch of their own. | 7 |
 | "a common understanding that's a separate program" | One more branch, which one store moves on the request of each member, by a rule. | 8 |
 | "just like each others' definitions", and the libraries | A take: a small merge, which merges only the definitions that it names. | 9 |
-| no second compile and no second run of a test | The results go with a version, between stores that trust each other. | 10 |
+| no second run of a test, and no compile for it | The results of the tests go with a version, from a store that the person names. | 10 |
 
 ## 2. What is decided
 
@@ -318,7 +318,7 @@ A copy brings the versions that a store does not have from another store.
 | Goes with a copy | Does not go |
 |---|---|
 | the things, and the versions of their parts | the answers of the compiler |
-| the versions of the programs, with their origins | machine code, and the results of tests, until stage 10 |
+| the versions of the programs, with their origins | machine code; the results of tests, until stage 10 |
 | the branch of the other store, as a record | the numbers of the slots, of the texts and of the programs |
 
 - **A copy only adds** (proposal 19). The store that gets a version makes its name again from the data, and refuses a version with another name.
@@ -363,16 +363,17 @@ Alice:  giulia merge main library --known                   # only the definitio
 
 ### 5.10 The results and the trust
 
-The key of machine code is a hash of its input, and two stores give one program the same bytes (decisions
-[4](../../documentation/design/architecture-decisions.md#4-the-key-of-machine-code-is-the-hash-of-its-only-input) and
-[81](../../documentation/design/architecture-decisions.md#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)). The result
-of a test depends only on the code ([decision 14](../../documentation/design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)).
-So a result of one store holds in another store. But the store that gets a result can not check it without the work that the result saves.
+The result of a test depends only on the code ([decision 14](../../documentation/design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code)),
+and two stores give one version the same code text. So a result of one store holds in another store. But the store that gets a result can not check it without
+the work that the result saves.
 
-- **A store names the stores whose results it accepts.** For one person, these are the two stores. For a team, this is the store of the common
-  program, which computed each result itself.
-- **An answer of the compiler is a result too,** and it holds for one compiler.
-- **A result of a store that is not named does not come in.**
+- **A person names the stores whose results count.** For one person, these are the two stores. For a team, this is the store of the common program.
+- **A store gives only the results of tests that it ran itself.** So trust goes over one step.
+- **A result counts on each kind of processor,** when the versions of LLVM and of Giulia are equal.
+- **An agent can run a test again** although a result is there.
+- **Machine code stays out.** A block has the slot numbers of its store in it, and it is made for one kind of processor. A compile takes about 10 ms for a function.
+
+The owner decided this on 2026-12-22. [The plan of stage 10](the-test-results-go-with-a-version.md) has the design.
 
 ### 5.11 The identifier of a store, and the small numbers
 
@@ -472,10 +473,11 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
   *Done when* Bob takes two functions of Alice without the rest of her program, a take names each thing that is missing, a fix of a function of
   a library goes from a program into the branch of the library without another thing, and the next merge of the library into this program has
   no conflict.
-- [ ] **Stage 10: the results go with a version.** Section 5.10.
-  *Plans:* a new plan.
+- [ ] **Stage 10: the test results go with a version.** Section 5.10.
+  *Plans:* [the test results go with a version](the-test-results-go-with-a-version.md), approved by the owner on 2026-12-22. It starts with a probe of a second kind
+  of processor, of the size of the results, and of the tests that reach a C function.
   *Done when* a store answers `giulia test` for a copied version without a compile and without a run of a test, after a copy from a store that
-  it names. A store that it does not name gives it no result, and it refuses a block of machine code whose bytes do not have their hash.
+  it names. A store that it does not name gives it no result, and no result goes over two stores.
 
 ## 7. The order
 
@@ -490,7 +492,7 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
 | 7 | step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), after which the server in the language is the server of the agents. This is a choice and not a need: the name is a new form of the store, and two servers would need it two times. |
 | 8 | stage 7, only for steps 4 to 6 of its plan: the shared branches, the request of another store, and the proof. Steps 1 to 3 need no other plan. |
 | 9 | stage 7, only for the last step of its plan, the store of another computer. The part for git waits for step 6 of the plan of the compiler. This is a choice and not a need. |
-| 10 | stage 7, and for a team stage 8 |
+| 10 | stage 7, only for the last two steps of its plan: the results in a copy, and the proof. For a team also stage 8. Steps 1 to 3 need no other plan. |
 
 The stages stand in three lines. Stages 1 to 3 make the system its own program. Stages 4 to 6 make a live program change. Stages 7 to 10 let two
 stores share their programs. The lines need each other only where the table says so, and different agents can work on them at the same time.
@@ -545,4 +547,5 @@ computers.
 - **A copy brings code that can do all that the person can do.** A program calls C functions
   ([decision 35](../../documentation/design/architecture-decisions.md#35-a-c-function-has-a-slot-with-code-of-its-own)), and the safety level of
   a run limits no program. Inside a team, this is trust in persons. It is the reason why the public is not in this roadmap.
-- **The first copy of a large program compiles all of it** in the store that gets it, until stage 10.
+- **The first run of a large program after its first copy compiles all that it reaches,** because machine code stays in its store. With the results of stage 10,
+  `giulia test` does not wait for this.
