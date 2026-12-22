@@ -69,7 +69,7 @@ Each line names the plan that carries it, and how far the plan is.
 | What | Plan | How far |
 | --- | --- | --- |
 | The server in the language becomes the one that agents use | [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md) | step 6: parts 1 to 6 are done, and items 1 to 3 of part 7. Item 4 of part 7 is open: the documents make this server the one that agents use. Steps 7 and 8 are open: an agent changes the compiler with `giulia set`, and the proof. |
-| The proof, the measures and the comparison of the tools of an agent | [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md) | 6 steps of 7. Step 7 is in work on a branch. |
+| The proof, the measures and the comparison of the tools of an agent | [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md) | 6 steps of 7. The proof and the measures of step 7 are done. The comparison with agents and the limits of two measures are open. |
 | The reads in the holder itself | [a-holder-keeps-the-program-of-a-branch.md](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) | 3 steps of 5 |
 | The tests and the server without Julia | [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md) | 3 steps of 6 |
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6 |
