@@ -262,6 +262,9 @@ const FOUND_FIELD_EDITS = [
     (["set", "main"], "struct Box\n    size::Int\n    weight::Int\nend\n") => (1, 1, ["test_put()"]),
     (["set", "main"], "struct Box <: Shape\n    size::Int\n    weight::Int\nend\n") => (0, 0, [])]
 
+# After a new name, two fields of `Box` have the name `size`, so a use by this name does not say which one it means.
+const MORE_FIELDS_EDIT = ["rename", "main", "Box.weight", "size"]
+
 """
 Send an edit, and return what its answer says about the tests, in the form of `FOUND_FIELD_EDITS`. The answer to `rename` says nothing about them, so the
 answer to `test` follows it.
@@ -277,6 +280,55 @@ function send_tested_edit(send, arguments, input)
     count_matches(list) = length(collect(eachmatch(r"\"[^\"]*\"", list)))
     return read_count("compiled"), read_count("ran"), [found[1] for found in eachmatch(r"\"test\": \"([^\"]*)\"", answer)]
 end
+
+"""
+A program where `count` functions read the field `size` of an `Item` by its number and `count` others find it by its name. Each one has a test, and `make_item`
+makes each value.
+"""
+make_field_use_program(count) = """
+    struct Item
+        size::Int
+        weight::Int
+    end
+    struct Other
+        size::Int
+    end
+    function make_item(size::Int)
+        return Item(size, 0)
+    end
+    """ * join("""
+    function read_$index(item::Item)
+        return item.size + $index
+    end
+    function find_$index(item)
+        return item.size === $index
+    end
+    function test_read_$index()
+        return read_$index(make_item(1)) == $(index + 1)
+    end
+    function test_find_$index()
+        return find_$index(make_item($index))
+    end
+    """ for index in 1:count)
+
+"""
+Edits of this program, one after the other: the command with its input, and how many slots compile and how many tests run. Each function that takes an `Item`
+as one, `make_item`, and each test, which holds a copy of `make_item`, compile when the struct has another size. The type itself is a slot too.
+"""
+make_field_use_edits(count) = [
+    # A new name of the field compiles nothing, and repeats the tests that found it. The old name gives the old results.
+    (["rename", "main", "Item.size", "width"], "") => (0, count),
+    (["rename", "main", "Item.width", "size"], "") => (0, 0),
+    # A new field at the end and one before the others compile no function that finds the field by its name.
+    (["set", "main"], "struct Item\n    size::Int\n    weight::Int\n    height::Int\nend\nfunction make_item(size::Int)\n    return Item(size, 0, 0)\nend\n") =>
+        (3count + 2, 2count),
+    (["set", "main"], "struct Item\n    depth::Int\n    size::Int\n    weight::Int\n    height::Int\nend\nfunction make_item(size::Int)\n    return Item(0, size, 0, 0)\nend\n") =>
+        (3count + 2, 2count),
+    # A new struct with such a field does nothing. When its field has another type, each `item.size` of an open type has the type `Any`.
+    (["set", "main"], "struct Same\n    size::Int\nend\n") => (0, 0),
+    (["set", "main"], "struct Wide\n    size::String\nend\n") => (2count, count),
+    # A use that gets a known struct.
+    (["set", "main"], "function find_1(item::Item)\n    return item.size === 1\nend\n") => (2, 1)]
 
 # Each step adds what the name `size` finds in a `Step`.
 const FOUND_FIELD_RUN = """

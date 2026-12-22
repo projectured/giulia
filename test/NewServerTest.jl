@@ -359,8 +359,19 @@ end
             # A new server finds what a kept result found by a name in the store.
             with_new_server(folder) do send
                 @test send("test", "main") == (0, """{"passed": 3, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+                @test send_tested_edit(send, MORE_FIELDS_EDIT, "") == (0, 1, ["test_box()"])
+                @test contains(last(send("test", "main")), "\"reason\": \"Box has more than one field size\"")
             end
         end
+    end
+
+    @testset "an edit of a field compiles and runs only what uses it" begin
+        mktempdir(folder -> with_new_server(folder) do send
+            @test first(send("set", "main"; input = make_field_use_program(5))) == 0
+            @test startswith(last(send("test", "main")), "{\"passed\": 10, \"problems\": []")
+            edits = make_field_use_edits(5)
+            @test [arguments => send_tested_edit(send, arguments, input)[1:2] for ((arguments, input), _) in edits] == [arguments => counts for ((arguments, _), counts) in edits]
+        end)
     end
 
     # The run process answers the `hasmethod` of both tests. The new method changes its answer only for a `Box`.

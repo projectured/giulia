@@ -40,7 +40,7 @@ function make_field_question(names::TextTable, field::Int, type::Int)
 end
 
 # What a use of a field finds: the type of the value that it gives, or 0 when no value has the field, and for an exact type of the object the field
-# and its place in the struct.
+# and its place in the struct. A struct with more than one field of the name gives a type and no field.
 struct FoundField
     type::Int
     field::Int
@@ -87,17 +87,25 @@ function compute_field(program::Program, name::Int)
     return make_text(bytes)
 end
 
-# The field of a struct with a name of now. A struct with an error has no value, and a program can not read some fields of an exception.
+# The field of a struct with a name of now. A struct with an error has no value, and a program can not read some fields of an exception. After a new name or a
+# merge, a struct can have more than one field with the name. Then the run of the use ends, so each type of its result is right.
 function find_struct_field(program::Program, name::String, type::Int)
+    found = FoundField(0, 0, 0)
     layout = ask_layout(program, type)
     if is_layout_valid(layout) && describe_missing_field(type, name) == ""
         for index in 1:length(layout.field_names)
             if ask_shown_name(program, layout.field_names[index]) == name
-                return FoundField(layout.field_types[index], layout.field_names[index], index)
+                if found.type == 0
+                    found = FoundField(layout.field_types[index], layout.field_names[index], index)
+                elseif found.type == layout.field_types[index]
+                    found = FoundField(found.type, 0, 0)
+                else
+                    found = FoundField(NAME_ANY, 0, 0)
+                end
             end
         end
     end
-    return FoundField(0, 0, 0)
+    return found
 end
 
 # The type of the result of an open use: the one that the fields with this name have, in the structs that the object can be, or 0 when no such struct

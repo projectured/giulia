@@ -109,7 +109,7 @@ The first use of a name with a type compares the names, and puts the place and t
 fields of the type, the slot of the use, and the description of the type. New names empty the table.
 
 A type without the field gives a `FieldError`. A mark before a name says that only Julia has the field, such as `size` of an array: the run then stops, and no `catch` takes this end.
-The same is so for a write into a struct that can not change, and for a value that does not have the type of the field.
+The same is so for a write into a struct that can not change, for a value that does not have the type of the field, and for a struct with more than one field of the name.
 
 Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
 of an executable do not change.

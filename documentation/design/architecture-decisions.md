@@ -3092,6 +3092,8 @@ block of code and no description of a type holds the name of a field.
   then mean the field of another struct, which nobody wrote. The other way is safe: an open use gets its number when the compiler knows the struct.
 - **`x.size` with `x::Union{Nothing,Label}` holds the number,** when the union has one struct and no other member has fields. A new name of the field then reaches this use too.
   **Rejected: the use stays open.** The most common test in a program is `=== nothing`, and a use without it means only this one struct.
+- **A struct with two fields of one name ends the run too,** because the name does not say which field the use means. A new name or a merge can make such a struct.
+  **Rejected: the first field.** The result would then depend on the order of the fields, and nobody would see that the name is not clear. The random comparison `proof` found this case.
 - **What the language does not have ends the run without a `catch`:** a field that only Julia has, and a value that Julia converts. **Rejected: a `FieldError`.** The program would then go
   on in another way than in Julia.
 - **Shown by:** "a field that a use finds by its name" in [BinderTest.jl](../../test/BinderTest.jl), and in [LanguageTest.jl](../../test/LanguageTest.jl) the functions

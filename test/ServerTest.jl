@@ -114,6 +114,8 @@ load_helpers("Example", "JuliaComparison", "NamedProgram", "OpenValueProgram", "
             # A new server finds what a kept result found by a name in the store.
             with_server_process(folder) do send
                 @test send("test", "main") == (0, """{"passed": 3, "problems": [], "blocked": [], "compiled": [], "ran": []}\n""")
+                @test send_tested_edit(send, MORE_FIELDS_EDIT, "") == (0, 1, ["test_box()"])
+                @test contains(last(send("test", "main")), "\"reason\": \"Box has more than one field size\"")
             end
         end
     end

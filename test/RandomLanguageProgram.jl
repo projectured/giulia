@@ -65,6 +65,9 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     for index in 1:struct_count
         name, is_mutable = "S$index", rand(random) < 0.5
         field_types = [choose(generator, types) for _ in 1:rand(random, 0:4)]
+        # Two structs often have a first field of one type, so a use can find it by its name in a value of both.
+        first_types = [first(owner.field_types) for owner in generator.structs if !isempty(owner.field_types)]
+        isempty(field_types) || isempty(first_types) || rand(random) < 0.5 && (field_types[1] = last(first_types))
         rand(random) < 0.3 && push!(field_types, "Vector{$name}")
         supertypes = isempty(generator.abstracts) || !has_chance(generator, 0.6) ? String[] :
                      generator.abstracts[choose(generator, sort!(collect(keys(generator.abstracts))))]
@@ -89,8 +92,12 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     runs = ["run_$index" for index in 1:3]
     append!(parts, (make_run(generator, name) for name in runs))
     foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
-    return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) * OPEN_DESCRIPTIONS, runs, generator
+    return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) *
+           join(make_field_description(place) for place in 1:maximum(owner -> length(owner.field_types), generator.structs; init = 0)) * OPEN_DESCRIPTIONS, runs, generator
 end
+
+"The text of a field of each struct that has the place: the function finds the field by its name."
+make_field_description(place) = "function describe_x$place(value, depth::Int)::String\n    return describe(value.x$place, depth)\nend\n"
 
 # A value of an open type has the description of its type, which the call selects when the program runs, and `nothing` has one too.
 const OPEN_DESCRIPTIONS = """
@@ -450,8 +457,9 @@ function make_description(generator, type)
         """
     else
         fields = find_struct_of(generator, type).field_types
+        parts = [has_chance(generator, 0.3) ? "describe_x$place(value, depth - 1)" : "describe(value.x$place, depth - 1)" for place in eachindex(fields)]
         isempty(fields) ? "return \"$type()\"\n" :
-            "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$type(\", join_texts([$(join(("describe(value.x$place, depth - 1)" for place in eachindex(fields)), ", "))], \", \"), \")\"])\n"
+            "if depth == 0\nreturn \"...\"\nend\nreturn combine_texts([\"$type(\", join_texts([$(join(parts, ", "))], \", \"), \")\"])\n"
     end
     return start * body * "end\n"
 end
@@ -571,11 +579,30 @@ function make_loop(generator, variables, result_type, depth)
     return "$indent$counter = 0\n$indent$head\n$count$body$(indent)end\n"
 end
 
+"""
+The uses of a field by its name in a variable of an open type, such as `v1.x2`, each with the type of the field. Each value that the variable can hold is a struct
+that has the field with this type, so also a variable that a test narrowed has it. For a write, each of these structs can change.
+"""
+function list_open_fields(generator, variables; is_write = false)
+    uses = Tuple{String,String}[]
+    for (name, type) in variables
+        is_abstract(type) || is_union(type) || continue
+        owners = [find_struct_of(generator, member) for member in list_types_below(generator, type)]
+        (isempty(owners) || any(isnothing, owners) || is_write && !all(owner -> owner.is_mutable, owners)) && continue
+        for place in 1:minimum(owner -> length(owner.field_types), owners)
+            allequal(owner -> owner.field_types[place], owners) && push!(uses, ("$name.x$place", first(owners).field_types[place]))
+        end
+    end
+    return sort!(uses)
+end
+
 "A statement that changes an array or a struct, or an empty text when no variable holds one."
 function make_change(generator, variables)
     places = sort!([(name, type) for (name, type) in variables if is_array(type) || (other = find_struct_of(generator, type)) !== nothing && other.is_mutable && !isempty(other.field_types)])
+    append!(places, list_open_fields(generator, variables; is_write = true))
     isempty(places) && return ""
     name, type = choose(generator, places)
+    contains(name, '.') && return "$name = $(make_value(generator, variables, type, 2))"
     if !is_array(type)
         field_types = find_struct_of(generator, type).field_types
         place = choose(generator, eachindex(field_types))
@@ -644,6 +671,7 @@ function make_value(generator, variables, type, depth)
     isempty(constants) || push!(choices, () -> choose(generator, constants))
     fields = sort!(["$name.x$place" for (name, other) in variables for owner in (find_struct_of(generator, other),) if owner !== nothing
                     for (place, field_type) in enumerate(owner.field_types) if field_type == type])
+    append!(fields, (use for (use, field_type) in list_open_fields(generator, variables) if field_type == type))
     isempty(fields) || append!(choices, fill(() -> choose(generator, fields), 2))
     arrays = sort!([name for (name, other) in variables if other == "Vector{$type}"])
     isempty(arrays) || depth == 0 || append!(choices, fill(() -> (array = choose(generator, arrays); "$array[$(make_index(generator, variables, array, depth - 1))]"), 2))

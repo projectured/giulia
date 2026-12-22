@@ -2,6 +2,7 @@
 
 > **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is done: measures 1 to 3
 > hold. Measure 4 needs 0.1 ns more than its limit, and the owner accepted this. It is the fourth of five language plans for the port of the projectured editor. The other steps start after the steps of other plans that section 10 names.
+> Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
 > They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
@@ -126,11 +127,12 @@ finds the row:
 - **The machine code of `get_size` holds only the name.** So a new struct, a new field or another layout compiles no open use.
 - **A row with the answer "no field"** exists too. `hasfield` and a `FieldError` that a `catch` takes make such rows.
 - **The store keeps the rows with the result of a test,** as it keeps the selected methods. After an edit, the test runs again only when a row would be different
-  now, or when a function that ran has changed. A new place in memory alone changes no result, so the record holds the number of the field and its type.
+  now, or when a function that ran has changed. The record holds the number of the field, its type and its place, because two fields of one type can change their
+  places without a change of code.
 - **A use is bound as soon as the compiler knows the struct,** also after a test of the type: behind `item isa Label`, `item.size` holds the number.
 - **A use stays open when only one struct has the name today.** A struct that comes tomorrow can have it too.
 - **The result of an open use** has the type that all fields with this name give, when there is only one. Otherwise it is `Any`. As for a call that
-  selects its method, an agent can write the type: `item.size::Int`.
+  selects its method, an agent can write the type: `item.size::Int`. Today the language does not have this form of `::`, so an agent writes the type of the result or tests the value with `isa`.
 
 **Rejected:** each use must know its struct. About 15,000 places of the editor would need a change. **Rejected:** all fields with one name are one thing. A new name
 for the field of `Label` then also changes `Icon`.
@@ -193,7 +195,7 @@ get_entries_cell(object::JsonObject) = getfield(object, :entries)  # the cell
 
 ## 9. The cost of an edit
 
-The table says what must occur. Step 6 compares it with the real server. 100 functions use the field by its number, 100 by an open use, and 100 tests run the open ones with this struct.
+The table says what must occur. 100 functions use the field by its number, 100 by an open use, and 100 tests run the open ones with this struct.
 
 | Edit | Functions that compile | Tests that run |
 |---|---|---|
@@ -206,6 +208,22 @@ The table says what must occur. Step 6 compares it with the real server. 100 fun
 | an open use becomes a bound one | 1 | the tests of this function |
 | the own `getproperty` of a struct gets a new body | the functions that hold a copy of it | their tests |
 
+**What the server does** *(2026-12-22, both servers)*. The program has these 200 functions, a test for each one, and one function that makes the value for all tests. The number of compiled
+slots also counts the 200 tests, because each one holds a copy of the function that makes the value.
+
+| Edit | Slots that compile | Tests that run | Until the answer of the tests |
+|---|---|---|---|
+| the field gets another name | 0 | 100, and each one ends with a `FieldError` | 0.06 s |
+| the field gets its old name again | 0 | 0, their results are kept | 0.02 s |
+| a new field at the end of the struct | 302: the type, the function that makes a value, the 100 that take a value of the struct, and the 200 tests | 200 | 0.6 s |
+| a new field before the others | the same 302 | 200 | 1.6 s |
+| a new struct with a field of the same name and the same type | 0 | 0 | 0.1 s |
+| the same with another type | 200: the 100 functions with an open use and their tests | 100 | 1.3 s |
+| an open use becomes a bound one | 2: the function and its test | 1 | 0.1 s |
+
+No function with an open use compiled after a new name, a new field or a new struct with the same type. A function that takes a value of the struct also compiles for a new field at the end,
+because the value lies in its arguments and has another size then.
+
 ## 10. The steps
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
@@ -213,7 +231,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 - [x] **Step 1: the probe.** Done on 2026-12-17. Section 3 has the numbers. A small C program beside the same program in Julia, and no compiler: the table with rows for names, a read by a name that is a value, and
   a struct with cells.
   *Done when* this plan has the numbers for measures 1 to 4 of section 11. **If one of them does not hold, the plan stops for a decision of the owner.**
-- [ ] **Step 2: the open uses.** Section 5, with the record and the `FieldError`.
+- [x] **Step 2: the open uses.** Done on 2026-12-22. Section 5, with the record and the `FieldError`.
   *Done when* the rows of section 9 without names as values come from the real server, and each rule of section 5 has a test that compares with stock Julia.
   *Needs* step 2 of plan B, the symbols of plan A, and the exceptions of plan C.
 - [ ] **Step 3: the names as values.** Sections 4 and 6.
@@ -333,4 +351,10 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
     of a function, with its copies, find another field, and does its own code. The first one gives the function its traced code, and the second one makes it a changed call. The same
     holds for a copy of a function that asks `hasmethod`, for which the report had no first difference before.
   - The structs with a field are an input of the compiler, which a compiler from before this step did not give. So a check of a stored program by another compiler gives them again.
-- [ ] **Part 5: the proof of the step.** The rows of section 9 without names as values come from the real server. Random edits compare the kept results with those of an empty store. The documents are up to date.
+- [x] **Part 5: the proof of the step.** *(done 2026-12-22)* The rows of section 9 without names as values come from the real server. Random edits compare the kept results with those of an empty store. The documents are up to date.
+  - The random programs of the comparison `proof` find fields by their names, and more of its edits give a field a name that another struct has, or change the order of the fields. The programs
+    of the whole language describe a struct with functions that find its fields by their names.
+  - The proof had to show that it finds a fault. With a key of a kept result that does not say what a use found, the first form of the edits found nothing in 6 rounds, and the form of now
+    found it in 1 of 8 rounds. The tests with fixed edits in `test/OpenValueProgram.jl` find it each time.
+  - The stronger edits found a gap: after a new name or a merge, a struct can have two fields with one name, and the compiler and the run took the first one. The run now ends there, as the
+    compiler gives an error when it knows the struct.

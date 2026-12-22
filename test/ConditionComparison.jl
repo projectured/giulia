@@ -172,8 +172,8 @@ make_outside_tests(random) = """
 "Whether a definition is one of the part that no edit changes."
 is_fixed(definition) = definition.name in OUTSIDE_NAMES
 
-"Whether an outcome is the reason of a run that a condition or a declaration ended, or a call that selects no method."
-is_stopped(outcome) = is_broken_condition(outcome) || is_broken_declaration(outcome) || is_missing_method(outcome)
+"Whether an outcome is the reason of a run that a condition or a declaration ended, a call that selects no method, or a value without a field of the name."
+is_stopped(outcome) = is_broken_condition(outcome) || is_broken_declaration(outcome) || is_missing_method(outcome) || is_missing_field(outcome)
 
 """
 Make random edits of a program with conditions and declarations in two branches of the server in the language. After each edit, five things
@@ -265,7 +265,7 @@ function check_branch!(counts, send, twin_folder, branch, check)
     check(compared(julia_outcomes) == compared(outcomes[2]), "at level 2, the outcomes $(outcomes[2]) differ from those of stock Julia $julia_outcomes, for\n$text")
     # 3. The levels 1 and 0, for each test that no condition and no declaration ends at level 2.
     for level in (1, 0), (test, outcome) in outcomes[2]
-        # A call in a condition can select no method, and then the condition ends the test.
+        # A call in a condition can select no method, and a value in it can have no field of a name. Then the condition ends the test.
         is_stopped(outcome) && continue
         check(outcomes[level][test] == outcome, "at level $level, $test gives $(outcomes[level][test]), and at level 2 $outcome, for\n$text")
     end
@@ -281,8 +281,8 @@ function check_branch!(counts, send, twin_folder, branch, check)
     count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_result(outcome) ? :result_declared : is_broken_writes(outcome) ? :writes_declared :
                                  is_broken_measure(outcome) ? :measure_declared : is_broken_loop(outcome) ? :loop_declared :
                                  is_broken_throws(outcome) ? :throws_declared : :declared
-    count_outcome(outcome) = is_broken_condition(outcome) || is_missing_method(outcome) ? :stopped : is_broken_declaration(outcome) ? count_declaration(outcome) :
-                             outcome == "no end" ? :no_end : Symbol(outcome)
+    count_outcome(outcome) = is_broken_condition(outcome) || is_missing_method(outcome) || is_missing_field(outcome) ? :stopped :
+                             is_broken_declaration(outcome) ? count_declaration(outcome) : outcome == "no end" ? :no_end : Symbol(outcome)
     foreach(outcome -> counts[count_outcome(outcome)] += 1, values(outcomes[2]))
 end
 
@@ -290,9 +290,10 @@ end
 An outcome with each text in backquotes in the form that Julia prints after it parses it. Stock Julia prints `100 * a` as `100a`, the language
 prints `100 * a`, and both texts parse to the same expression. The members of a union have an order of their own in each system. A call that no method fits, or two without a winner, has the outcome `no method`.
 """
-make_compared_form(outcome) = is_missing_method(outcome) ? "no method" : replace(sort_selection_names(outcome), r"`[^`]*`" => part -> "`$(Meta.parse(chop(part; head = 1, tail = 1); raise = false))`")
+make_compared_form(outcome) = is_missing_method(outcome) ? "no method" : is_missing_field(outcome) ? "no field" : replace(sort_selection_names(outcome), r"`[^`]*`" => part -> "`$(Meta.parse(chop(part; head = 1, tail = 1); raise = false))`")
 
-"Whether an outcome is that of a call that selects no method. In a condition, the reason also names the condition."
+"Whether an outcome is that of a value without a field, or of a call that selects no method. In a condition, the reason also names the condition."
+is_missing_field(outcome) = occursin(r"^(no field|a value of .* has no field .*)$"s, outcome)
 is_missing_method(outcome) = occursin(r"^(no method|no method fits the call .*|the call .* fits .* accepts fewer types.*)$"s, outcome)
 
 "The outcomes of the tests of a program in a new server with an empty store, at a level."
@@ -324,6 +325,7 @@ function run_condition_tests_in_julia(program, tests)
         catch exception
             exception isa NoEndException && return "no end"
             exception isa MethodError && return "no method"
+            exception isa FieldError && return "no field"
             exception isa Union{ConditionError,DeclarationError} && return exception.reason
             rethrow()
         end

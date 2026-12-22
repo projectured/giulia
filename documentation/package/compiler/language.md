@@ -213,7 +213,9 @@ end
   same type as for a call that selects one of two methods with these results. When no struct that the object can be has the field, the use has an error.
 - **A value without the field** gives a `FieldError`, as in Julia.
 - **`item.size = 3`** writes the field when the value has the type of the field. Julia converts another value, and Giulia ends the run. A struct that can not change ends the run too.
-- **A field that only Julia has,** such as `size` of an array or `hash` of a `DataType`, ends the run. No `catch` takes these three ends.
+- **A field that only Julia has,** such as `size` of an array or `hash` of a `DataType`, ends the run. No `catch` takes these ends.
+- **A struct with two fields of one name** can come from a new name or from a merge. A use by this name does not say which field it means, so the run ends there. When the
+  compiler knows the struct, the use has an error.
 - **`x.size` with `x::Union{Nothing,Label}`** means the field of `Label`, because no other member of the union has fields. With `nothing`, the run throws a `FieldError`.
 
 ## The exceptions of the faults

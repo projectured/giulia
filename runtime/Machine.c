@@ -1115,9 +1115,9 @@ static bool has_method(char **table, int64_t select_slot, int64_t methods_slot, 
 
 // The marks before the names of the fields of a type, as in `compiler/OpenField.gl`.
 enum { READ_FIELD_MARK = '.', JULIA_FIELD_MARK = '-' };
-// The entry of a row for a type without the field, and for a field that only Julia has. Each other entry is the address of the offset and of the type
-// of the field in the description.
-enum { NO_FIELD = 0, JULIA_FIELD = 1 };
+// The entry of a row for a type without the field, for a field that only Julia has, and for a type with more than one field of the name, which it can get by a
+// new name or by a merge. Each other entry is the address of the offset and of the type of the field in the description.
+enum { NO_FIELD = 0, JULIA_FIELD = 1, MORE_FIELDS = 2 };
 
 // Ends the run for a use of a field that Julia allows and that the language does not have. No `catch` takes this end.
 _Noreturn __attribute__((format(printf, 2, 3))) static void stop_field(char **table, const char *format, ...) {
@@ -1132,17 +1132,19 @@ _Noreturn __attribute__((format(printf, 2, 3))) static void stop_field(char **ta
 static int64_t find_field_entry(const TypeDescription *description, const Text *fields, const Text *name) {
     const JuliaPart *part = find_julia_part(description);
     const char *line = fields->bytes, *end = line + fields->count;
+    int64_t found = NO_FIELD;
     for (int64_t place = 0; line < end; place++) {
         const char *line_end = memchr(line, '\n', end - line);
         if (!line_end) line_end = end;
         if (line_end - line == name->count + 1 && memcmp(line + 1, name->bytes, name->count) == 0) {
             if (*line == JULIA_FIELD_MARK) return JULIA_FIELD;
             if (place >= part->count) fail("a type has more names of fields than fields");
-            return (int64_t)(part->fields + 2 * place);
+            if (found != NO_FIELD) return MORE_FIELDS;
+            found = (int64_t)(part->fields + 2 * place);
         }
         line = line_end + 1;
     }
-    return NO_FIELD;
+    return found;
 }
 
 // The offset of the field in the value, and the type of the field after it.
@@ -1163,6 +1165,7 @@ static const int64_t *find_field_part(char **table, int64_t slot, const char *va
     }
     if (entry == NO_FIELD) stop(table, FAULT_FIELD, type, (int64_t)find_symbol(table, name));
     if (entry == JULIA_FIELD) stop_field(table, "the language does not have the field %s of %s", name->bytes, get_type_name(table, type));
+    if (entry == MORE_FIELDS) stop_field(table, "%s has more than one field %s", get_type_name(table, type), name->bytes);
     return (const int64_t *)entry;
 }
 

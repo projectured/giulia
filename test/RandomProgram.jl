@@ -15,12 +15,14 @@ mutable struct ProgramGenerator
     const supertypes::Dict{String,String}                     # the abstract type above a struct, for each struct that has one
     const helpers::Set{String}                                # the open types that have a function `as_<type>`
     const can_add_helpers::Bool                               # whether an expression can use a function `as_<type>` that the program does not have yet
+    const has_open_fields::Bool                               # whether an expression can find a field by its name, which can throw a `FieldError`
     const calls::Vector{RandomFunction}                       # the calls so far, with the types of their values
     method::RandomFunction                                    # the method whose body the generator writes
 end
 
-function ProgramGenerator(random, structs, functions, call_count; supertypes = Dict{String,String}(), helpers = Set{String}(), can_add_helpers = false)
-    return ProgramGenerator(random, structs, functions, call_count, supertypes, helpers, can_add_helpers, RandomFunction[], RandomFunction("", [], ""))
+function ProgramGenerator(random, structs, functions, call_count; supertypes = Dict{String,String}(), helpers = Set{String}(), can_add_helpers = false,
+                          has_open_fields = false)
+    return ProgramGenerator(random, structs, functions, call_count, supertypes, helpers, can_add_helpers, has_open_fields, RandomFunction[], RandomFunction("", [], ""))
 end
 
 choose_type(generator) = rand(generator.random) < 0.7 || isempty(generator.structs) ?
@@ -102,10 +104,11 @@ can_call(generator, callee) =
 """
 A random program as a text. Functions with one name differ in the types of their arguments, and they have one result type. With `open_types`, a
 program has abstract types, and arguments, fields, results and variables of open types. `condition_chance` is the chance that a function gets a condition,
-and then a condition more.
+and then a condition more. With `has_open_fields`, a program finds fields by their names in values of open types, so a call can throw a `FieldError`.
 """
-function make_random_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:10), open_types = true, condition_chance = 0.0)
-    generator = ProgramGenerator(random, [], [], 0; can_add_helpers = open_types)
+function make_random_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:10), open_types = true, condition_chance = 0.0,
+                             has_open_fields = false)
+    generator = ProgramGenerator(random, [], [], 0; can_add_helpers = open_types, has_open_fields)
     parts = String[]
     for index in 1:struct_count
         struct_names = first.(generator.structs)
@@ -228,6 +231,24 @@ end
 "`Any`, or the abstract type above a struct."
 choose_wider_type(generator, type) = haskey(generator.supertypes, type) && rand(generator.random) < 0.7 ? generator.supertypes[type] : "Any"
 
+"""
+The uses of a field by its name in a variable of an open type, such as `a1.x2`. Each struct that the variable can hold gives the type to the field, or it has no
+such field. In the second case the run throws a `FieldError`, as it does for a value that is no struct.
+"""
+function list_open_fields(generator, variables, type)
+    uses = String[]
+    generator.has_open_fields || return uses
+    for (name, open_type) in variables
+        is_open_type(generator, open_type) || continue
+        members, types = list_exact_members(generator, open_type), Dict{String,Set{String}}()
+        for (owner, fields) in generator.structs, (field, field_type) in fields
+            owner in members && push!(get!(Set{String}, types, field), field_type)
+        end
+        append!(uses, ("$name.$field" for (field, field_types) in types if field_types == Set([type])))
+    end
+    return sort!(uses)
+end
+
 function make_expression(generator, variables, type, depth)
     random = generator.random
     is_open_type(generator, type) && return make_open_expression(generator, variables, type, depth)
@@ -237,6 +258,7 @@ function make_expression(generator, variables, type, depth)
     isempty(names) || push!(choices, () -> rand(random, names), () -> rand(random, names))
     fields = sort!(["$name.$field" for (name, other) in variables for (owner, owner_fields) in generator.structs if owner == other
                     for (field, field_type) in owner_fields if field_type == type])
+    append!(fields, list_open_fields(generator, variables, type))
     isempty(fields) || push!(choices, () -> rand(random, fields), () -> rand(random, fields))
     if depth > 0
         functions = filter(other -> other.result_type == type && can_call(generator, other), generator.functions)
@@ -270,6 +292,7 @@ function make_open_expression(generator, variables, type, depth; is_exact = true
     random = generator.random
     choices = Function[]
     names = sort!([name for (name, other) in variables if other == type])
+    append!(names, list_open_fields(generator, variables, type))
     isempty(names) || push!(choices, () -> rand(random, names), () -> rand(random, names))
     functions = filter(other -> other.result_type == type && can_call(generator, other), generator.functions)
     depth > 0 && generator.call_count > 0 && !isempty(functions) && push!(choices, () -> make_random_call(generator, variables, rand(random, functions), depth))
