@@ -61,7 +61,7 @@ memory, and not in the store.
 
 ## The store of the server in the language
 
-The form has the number 105, and 22 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The form has the number 106, and 22 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
@@ -73,7 +73,7 @@ its text. A thing is the number of its long number. The number of a question is 
 | `texts` | each text, with its number |
 | `slots` | the number in the program table for a slot |
 | `programs` | a program; `parent` is the program that its changes count from |
-| `origins` | each program that a program was made from: its parent, and for a merge also the other one |
+| `origins` | each program that a program was made from: its parent, and for a merge also the other one. `definition` is the one thing for which the entry counts, or 0 for all of them ([The graph of each definition](#the-graph-of-each-definition)). |
 | `branches` | the program of each branch |
 | `saves` | the hash of the files of each program that `save` wrote or that `load` read |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
@@ -87,10 +87,10 @@ its text. A thing is the number of its long number. The number of a question is 
 | `readers` | which question read another one, in any program: a stored question, or a setting ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)) |
 | `lists` | what a request must find without a name, in any program: the groups, the things with an open use of a field, the questions with an error, the questions with a warning, the slots that can be tests, the files of libraries, and one item for each `collect` |
 | `compilers` | the hash of all functions and settings of a compiler |
-| `code` | the answer `ASK_CODE` or `ASK_CALLER` and the machine of a block, and its place, its size and its hash in the code file |
+| `code` | the answer `ASK_CODE` or `ASK_CALLER` of a block, the text of its machine, which has the processor, and its place, its size and its hash in the code file |
 | `code_file` | the number of the code file |
 | `runs` | a test, and one set of slots that ran for it, with its selections |
-| `results` | one such set, the codes in these slots, and the outcome |
+| `results` | one such set, the codes, and the outcome. The first code is the text of the maker, which has no processor, or that of the machine when C got or gave a float ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). The others are the codes in the slots. |
 | `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. So a request reads the file of a library again only when its size or its time changed. |
 
 **Lines.** A program or a check stands in a line: each one of a line was made from the one before. A row with the number and the line of its
@@ -104,11 +104,31 @@ one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)).
 **The proof of the store.** The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
 finds in the store, and a new store gives each answer of the kept one ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
+## The graph of each definition
+
+A merge starts from the last programs that both sides were made from. A small merge brings single definitions, so for `wrap` this program can be another
+one than for the rest ([decision 134](../../design/architecture-decisions.md#134-a-small-merge-notes-an-origin-for-each-definition)). Here the library took
+only `wrap` from Alice:
+
+```
+origins:   program | origin | definition
+           12      | 9      | 0                 the program 12 of the library was made from its program 9, for all definitions
+           12      | 11     | wrap              and from the program 11 of Alice, only for `wrap`
+```
+
+- **The programs make a graph for each definition:** it has each entry for all definitions, and the entries for this one.
+- **Each question about all edits of a program reads only the entries for all definitions:** whether a merge has nothing to bring, whether an edit
+  names a program of its branch, and where `explain` looks for a test that passed.
+- **One loop finds the start of a merge in each graph.** It goes over the programs behind both sides, from the newest one to the oldest one, and has one bit
+  for each of 64 graphs ([OriginGraph.gl](../../../server/OriginGraph.gl)). A definition that no entry names has the graph with the entries for all.
+- **`collect` changes no start of a merge.** It keeps each program from which the merge of a definition can start. When the program of an entry goes away, the
+  entry names the nearest programs behind it that stay, in the graph of its definition.
+
 ## What `collect` deletes
 
 | What | What stays |
 | --- | --- |
-| programs | the program of each branch, the program of each instance, each program that git has, and each program from which a merge of two of these can start. The changes of a program that goes are joined with those of the next one. |
+| programs | the program of each branch, the program of each instance, each program that git has, and each program from which a merge of two of these can start, in the graph of each definition. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
 | machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
 | results | each result that holds for a test of a branch |
@@ -144,6 +164,7 @@ these edits, the log of SQLite beside the database has 49.9 MB more. The numbers
 | [Store.gl](../../../server/Store.gl), [Database.gl](../../../server/Database.gl) | the tables of the store of the server in the language, and the texts in it; a thin layer over the SQLite library |
 | [ProgramStore.gl](../../../server/ProgramStore.gl), [StoredThing.gl](../../../server/StoredThing.gl), [StoredQuestion.gl](../../../server/StoredQuestion.gl) | a program in the store as the compiler uses it; its things; its questions |
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
+| [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
 | [Collect.gl](../../../server/Collect.gl) | `collect` in the server in the language |
 
 ## Limits of today

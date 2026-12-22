@@ -31,7 +31,9 @@ function find_instance_program!(store::Store, number::Int, tools::Int)
     end
     bound = open_program(store, number)
     last_number = find_last_short_number(store)
-    merge_programs(bound, open_program(store, tools), [0], draw_edit_seed(store), last_number, "", String[])
+    source_bound = open_program(store, tools)
+    merged = compare_things(bound, source_bound, make_merge_bases(store, [[0]]), list_changed_numbers(bound, source_bound))
+    merge_programs(bound, merged, draw_edit_seed(store), last_number, "", String[])
     changes = list_changes(bound)
     start_writing!(store)
     found = find_instance_merge(store, number, tools)
@@ -47,7 +49,7 @@ end
 function find_instance_merge(store::Store, number::Int, tools::Int)
     statement = prepare_query!(store, QUERY_INSTANCE_MERGE, "SELECT IFNULL(MIN(programs.number), 0) FROM programs
         JOIN origins AS first ON first.program = programs.number JOIN origins AS second ON second.program = programs.number
-        WHERE programs.parent = ? AND first.origin = ? AND second.origin = ?")
+        WHERE programs.parent = ? AND first.origin = ? AND first.definition = 0 AND second.origin = ? AND second.definition = 0")
     bind_number!(statement, 1, number)
     bind_number!(statement, 2, number)
     bind_number!(statement, 3, tools)
@@ -158,6 +160,8 @@ function answer_edit_question(store::Store, holder::Holder, words::Vector{String
     end
     if !is_edit_command(command, length(parameters))
         return make_error_answer(combine_texts(["the command ", words[1], " does not have these words"]))
+    elseif edit.base == 0 && edit.fault != ""
+        return make_error_answer(edit.fault)
     elseif edit.base == 0 || get_parameter(words, 2, "") != holder.branch
         return make_error_answer("a request changes only the branch of its instance")
     elseif edit.fault != ""

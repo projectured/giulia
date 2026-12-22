@@ -283,15 +283,17 @@ function describe_kind_in_text(kind::Int)
     return combine_texts(["a ", describe_kind(kind)])
 end
 
-# Find the type, the constant or the function that a definition is about, or make it. A name with the number of a thing can be a new
-# name for this thing. In a whole text, a method belongs to a struct that the text defines, or else to a struct that stays because the text does
+# Find the type, the constant or the function that a definition is about, or make it. A function of the language is in each program. A name with
+# the number of a thing can be a new name for this thing. In a whole text, a method belongs to a struct that the text defines, or else to a struct that stays because the text does
 # not cover its group. When the struct goes away, its thing is the function of the methods, as after a load.
 function find_defined_thing!(edit::TextEdit, definition::Definition, is_struct_method::Bool, covered::Vector{Int})
     bound = edit.bound
     names = bound.program.names
     kind = definition.tree.kind
     is_method = kind == NODE_FUNCTION
-    if is_method
+    if is_method && takes_methods(definition.tree.name)
+        return get_thing!(bound, definition.tree.name)
+    elseif is_method
         kind = NODE_FUNCTION_NAME
     end
     parts = split_name!(bound, definition.tree.name)
@@ -448,7 +450,8 @@ function set_definition_text!(edit::TextEdit, definition::Definition, owner::Int
     return index
 end
 
-# The method of a function with a slot. A new one goes into the group that the request names, or beside its function.
+# The method of a function with a slot. A new one goes into the group that the request names, or beside its function. A function of the language has no
+# place, so its method goes to the other new things.
 function find_method!(edit::TextEdit, owner::Int, slot::Int)
     bound = edit.bound
     for index in load_members!(bound, owner)
@@ -459,7 +462,9 @@ function find_method!(edit::TextEdit, owner::Int, slot::Int)
     end
     index = get_thing!(bound, make_thing_number!(bound))
     group = edit.group
-    if !edit.is_group_named
+    if is_language_thing(load_thing!(bound, owner))
+        group = get_new_group!(edit)
+    elseif !edit.is_group_named
         group = load_thing!(bound, owner).group
     end
     add_to_group!(edit, index, group)

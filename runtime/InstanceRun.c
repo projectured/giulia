@@ -19,17 +19,18 @@
 // and answers, the copy of the holder says `KEEP` or `DROP`, and only then the copy of the instance ends or takes its place. From `w` on, the edit can
 // be stored, so a death of the instance or of the copy of the holder before the word ends the instance with its copy.
 //
-// An optional control socket ends the instance: when it has a message or closes, the instance ends before its next request. The copy holds it
-// too, so its other end sees the instance until the last process of the instance ended.
+// An optional control socket leads to the server. When it closes, or has a message to end, the instance ends before its next request. The copy holds it too, so
+// its other end sees the instance until the last process of the instance ended. Another message gives the instance the place of another one: its name, and the
+// name of the instance that it is a copy of. The instance reads each message before its next request. After an update, it tells the server its branch.
 //
 // A request can also make a copy that lives on as an instance with a name of its own. The client makes the socket of the copy and its control socket, and
 // gives them to the instance. The copy takes them, searches its memory, and answers the request. The instance does not wait for it.
 //
 // The numbers are 64 bits. A text is the number of its bytes and then the bytes.
 //   the start, on the input: the count of the slots and of the entries; the memory limit; 1 when the instance makes a copy; the file of the
-//              control socket, or -1; the number of the program and of its code file; the safety level of its code; a slot and an offset
-//              for each entry; the texts of the path of the socket, of the name of the instance and of its branch. The instance writes one
-//              byte to its output when it listens.
+//              control socket, or -1; the file of the socket that listens; the number of the program and of its code file; the safety level of
+//              its code; a slot and an offset for each entry; the name of the instance and its branch. The instance writes one byte to its
+//              output when it takes requests.
 // A request is the number of its bytes and then the bytes:
 //   evaluate:  1; the count of the slots, which can grow; the count of the new entries, and a slot and an offset for each, such as the
 //              description of a type that the program did not make before; the offset of the code of the request; the time limit;
@@ -42,6 +43,10 @@
 //   stop:      4
 //   update:    5; the number of the newer program, and its branch, which is the branch of the instance from then on
 //   copy:      6; the name of the copy. After the request comes one number, with the control socket and the listening socket of the copy as files
+// A message on the control socket is five numbers and a text. The first number is the kind:
+//   end:       2, from the server
+//   branch:    8, to the server; the branch of the instance from now on
+//   place:     11, from the server; the name of the instance from now on, a line end, and the name of the instance that it is a copy of, or nothing
 // An answer is the number of its bytes and then the bytes:
 //   evaluate:  the outcome, or -1 when the request does not fit the instance; the process; the microseconds of the code; the count of the
 //              changed variables and their names; the kind of the fault and its two numbers, which are 0 when the run did not stop; a text:
@@ -50,7 +55,8 @@
 //   forget:    the process, the count of the variables that it forgot, and their names
 //   state:     the process; the bytes of the region that the instance uses; the number of the program and of its code file; the seconds
 //              since the start; 1 when the instance makes a copy; the safety level; the name and the branch; the name of the instance that
-//              this one is a copy of, or nothing; the count of the variables, and the name and the type of each
+//              this one is a copy of, or nothing; the count of the variables, and the name and the type of each; the count of the types of
+//              functions that the code of its requests reached, and the slot of each
 //   stop:      the process
 //   update:    0, or -1 when the instance refuses the update; the process; a text: why the instance refuses, or nothing
 //   copy:      0 and the process of the copy, which the copy sends when it takes requests, or -1 and the process of the instance; a text: why the instance
@@ -61,7 +67,6 @@
 
 #include "Runtime.h"
 #include <errno.h>
-#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -69,14 +74,13 @@
 #include <string.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
-#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5, REQUEST_COPY = 6 };
 enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
-enum { CONNECTION_WAIT = 8 };           // connections that wait for the one that the instance serves
+enum { MESSAGE_BRANCH = 8, MESSAGE_PLACE = 11 };        // the messages of `server/Holder.gl` that an instance sends and takes; each other one ends it
 #define REQUEST_LIMIT ((int64_t)1 << 30)        // bytes
 #define SLOT_LIMIT ((int64_t)1 << 24)
 
@@ -394,9 +398,31 @@ static Names take_names(Reader *reader) {
     return names;
 }
 
-// Give each slot its name. The slots are in the table.
-static void set_names(Names *names) {
+// The slots of the types of functions that the code of a request reached when a variable could keep one after the request. A place of an open type in a
+// variable can hold only a function whose type is here, because the code that makes a value of an open type reaches the type of the value.
+static int64_t *function_types;
+static int64_t function_type_count;
+
+static bool is_function_type_name(const Text *name) {
+    static const char *const starts[] = {"typeof(", "closure "};
+    for (int index = 0; index < 2; index++) {
+        int64_t size = (int64_t)strlen(starts[index]);
+        if (name->count > size && memcmp(name->bytes, starts[index], size) == 0) return true;
+    }
+    return false;
+}
+
+static void add_function_type(int64_t slot) {
+    for (int64_t index = 0; index < function_type_count; index++)
+        if (function_types[index] == slot) return;
+    function_types = reallocate(function_types, (function_type_count + 1) * sizeof *function_types);
+    function_types[function_type_count++] = slot;
+}
+
+// Give each slot its name. The slots are in the table. `can_keep` says whether a variable can keep a function after the request.
+static void set_names(Names *names, bool can_keep) {
     for (int64_t index = 0; index < names->count; index++) {
+        if (can_keep && is_function_type_name(names->texts[index])) add_function_type(names->slots[index]);
         set_name(&program, names->slots[index], names->texts[index]);
         names->texts[index] = NULL;
     }
@@ -427,6 +453,7 @@ static const char *take_entries(Reader *reader) {
     const char *entries = reader->bytes + reader->place;
     reader->place += entry_count * 2 * 8;
     Names names = take_names(reader);
+    bool can_keep = take_number(reader) != 0;
     const char *refusal = NULL;
     if (!reader->is_short && slot_count > SLOT_LIMIT) refusal = "the request has too many slots";
     if (slot_count < program.slot_count) slot_count = program.slot_count;
@@ -438,7 +465,7 @@ static const char *take_entries(Reader *reader) {
             memcpy(entry, entries + index * sizeof entry, sizeof entry);
             program.table[entry[0]] = (char *)get_code(&program, entry[1]);
         }
-        set_names(&names);
+        set_names(&names, can_keep);
     }
     free_names(&names);
     return refusal;
@@ -742,6 +769,18 @@ static bool forget(int connection, Reader *reader) {
     return is_connected;
 }
 
+// Tell the server the branch of the instance, so that the holder of this branch gets its next requests. The instance sends it, and not the copy of the holder,
+// because the server knows an instance by its control socket, also when the instance has another name at the time when the server reads the message.
+static void tell_branch(void) {
+    if (control < 0) return;
+    Writer message = {0};
+    add_number(&message, MESSAGE_BRANCH);
+    for (int index = 0; index < 4; index++) add_number(&message, 0);
+    add_bytes(&message, branch->bytes, branch->count);
+    send(control, message.bytes, message.size, MSG_DONTWAIT | MSG_NOSIGNAL);
+    free(message.bytes);
+}
+
 // Take the number of another program, and its branch. The copy of the holder checked the types of the variables, and the code of each later request comes from
 // this program. A value whose address C keeps lives without a variable, and nobody checked its type, so the instance then refuses the update.
 // Return false when the connection closed.
@@ -762,6 +801,7 @@ static bool update(int connection, Reader *reader) {
         Text *old_branch = branch;
         branch = new_branch;
         new_branch = old_branch;
+        tell_branch();
     }
     free(new_branch);
     add_number(&answer, fixed > 0 ? REFUSED : 0);
@@ -788,6 +828,8 @@ static void answer_state(int connection) {
         add_text(&answer, variables[index].name->bytes, variables[index].name->count);
         add_text(&answer, variables[index].type->bytes, variables[index].type->count);
     }
+    add_number(&answer, function_type_count);
+    for (int64_t index = 0; index < function_type_count; index++) add_number(&answer, function_types[index]);
     send_answer(connection, &answer, 0);
 }
 
@@ -887,27 +929,43 @@ static bool copy_instance(int connection, Reader *reader) {
 
 // ---------------------------------------------------------------------------------------------------------------------------------- connections
 
-static int listen_on(const Text *path) {
-    struct sockaddr_un address = {.sun_family = AF_UNIX};
-    if (path->count == 0 || path->count >= (int64_t)sizeof address.sun_path) fail("the path of the socket is too long");
-    memcpy(address.sun_path, path->bytes, path->count);
-    int file = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (file < 0) fail("cannot make a socket");
-    if (bind(file, (struct sockaddr *)&address, sizeof address) < 0) {
-        if (errno != EADDRINUSE) fail("cannot give the socket its path");
-        errno = 0;
-        fail("an instance with this name exists");
-    }
-    if (listen(file, CONNECTION_WAIT) < 0) fail("cannot listen on the socket");
-    return file;
+static Text *make_text(const char *bytes, int64_t count) {
+    Text *text = allocate(1, sizeof *text + count + 1);
+    text->count = count;
+    memcpy(text->bytes, bytes, count);
+    return text;
 }
 
-// Wait until a file can be read or the control socket ends the instance. Return false for the end.
+// Take a message of the server. Return false when the instance must end.
+static bool take_control_message(void) {
+    struct {
+        int64_t words[5];
+        char text[256];
+    } message;
+    ssize_t size;
+    while ((size = recv(control, &message, sizeof message, 0)) < 0 && errno == EINTR) {}
+    if (size < (ssize_t)sizeof message.words || message.words[0] != MESSAGE_PLACE) return false;
+    size -= sizeof message.words;
+    const char *end = memchr(message.text, '\n', size);
+    if (!end) return false;
+    int64_t count = end - message.text;
+    free(instance_name);
+    free(origin);
+    instance_name = make_text(message.text, count);
+    origin = size - count > 1 ? make_text(end + 1, size - count - 1) : NULL;
+    return true;
+}
+
+// Wait until a file can be read, and take each message of the server that came before. Return false when the instance must end. The server sends the place
+// of the instance before an agent learns of it, and `poll` looks at the file first, so a request never sees the old place.
 static bool wait_for(int file) {
-    struct pollfd sources[2] = {{.fd = file, .events = POLLIN}, {.fd = control, .events = POLLIN}};
-    while (poll(sources, control >= 0 ? 2 : 1, -1) < 0)
-        if (errno != EINTR) fail("cannot wait for a request");
-    return control < 0 || sources[1].revents == 0;
+    while (true) {
+        struct pollfd sources[2] = {{.fd = file, .events = POLLIN}, {.fd = control, .events = POLLIN}};
+        if (poll(sources, control >= 0 ? 2 : 1, -1) < 0) {
+            if (errno != EINTR) fail("cannot wait for a request");
+        } else if (control < 0 || sources[1].revents == 0) return true;
+        else if (!take_control_message()) return false;
+    }
 }
 
 // Answer the requests of a connection until it closes. Return false when the instance must end.
@@ -935,19 +993,12 @@ static bool serve_connection(int connection) {
     return true;
 }
 
-// Point the input and the output to nothing: the instance writes only on its connections.
-static void close_standard_files(void) {
-    int nothing = open("/dev/null", O_RDWR | O_CLOEXEC);
-    if (nothing < 0 || dup2(nothing, STDIN_FILENO) < 0 || dup2(nothing, STDOUT_FILENO) < 0) fail("cannot open /dev/null");
-    close(nothing);
-}
-
 // The instance ends with `_exit`. The functions that a C library runs at `exit` can wait for a thread of the library, and a copy does not have the threads of
 // the process that it is a copy of.
 _Noreturn void run_instance(const char *code_path) {
     signal(SIGCHLD, SIG_DFL);
     signal(SIGPIPE, SIG_IGN);           // a client or a copy that is gone is no fault of the instance
-    int64_t header[8];
+    int64_t header[9];
     read_request(header, sizeof header);
     program = open_program(code_path, header[0]);
     read_entries(&program, STDIN_FILENO, header[1]);
@@ -955,18 +1006,17 @@ _Noreturn void run_instance(const char *code_path) {
     prepare_calls(header[2]);
     has_backup = header[3] != 0;
     control = (int)header[4];
-    program_number = header[5];
-    code_file_number = header[6];
-    safety_level = header[7];
-    Text *path = read_text();
+    listener = (int)header[5];
+    program_number = header[6];
+    code_file_number = header[7];
+    safety_level = header[8];
     instance_name = read_text();
     branch = read_text();
-    listener = listen_on(path);
-    free(path);
     keep_region();
     clock_gettime(CLOCK_MONOTONIC, &start_time);
     write_bytes(STDOUT_FILENO, "r", 1);
-    close_standard_files();
+    empty_file(STDIN_FILENO);           // the instance answers only on its connections
+    empty_file(STDOUT_FILENO);
     while (wait_for(listener)) {
         int connection = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
         if (connection < 0 && (errno == EINTR || errno == ECONNABORTED)) continue;

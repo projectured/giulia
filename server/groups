@@ -16,7 +16,10 @@ compiler/Layout.gl
 compiler/Subtype.gl
 compiler/Selection.gl
 compiler/Keyword.gl
+compiler/Closure.gl
+compiler/LanguageMethod.gl
 compiler/Checker.gl
+compiler/ClosureCheck.gl
 compiler/LlvmHelper.gl
 compiler/LlvmText.gl
 compiler/LlvmOperation.gl
@@ -50,6 +53,7 @@ server/Store.gl
 server/ProgramStore.gl
 server/StoredQuestion.gl
 server/StoredThing.gl
+server/OriginGraph.gl
 server/StoreWrite.gl
 server/OpenProgram.gl
 server/Library.gl

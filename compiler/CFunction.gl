@@ -56,7 +56,7 @@ function write_c_function(program::Program, slot::Int)
     if is_c_function_pure(program, slot)
         append_text!(bytes, "; the result depends only on the arguments\n")
     elseif get_safety_level(program) == 2
-        check = write_declaration_check(ACTIVE_DECLARATION_PLACE)
+        check = write_declaration_check(ACTIVE_DECLARATION_PLACE, 1)
     end
     append_c_text!(bytes, "@library", file_name)
     append_c_text!(bytes, "@name", get_c_name(program.names, slot))
@@ -65,14 +65,14 @@ function write_c_function(program::Program, slot::Int)
     return make_text(bytes)
 end
 
-# The lines of the code of a C function that end the run when a declaration is active: the word of the machine at `place` is then not 0. The
+# The lines of the code of a C function that end the run when a declaration is active: the word of the machine at `place` is then `least` or more. The
 # fault has the word, and the address of the name of the C function.
-function write_declaration_check(place::Int)
+function write_declaration_check(place::Int, least::Int)
     number = make_number_text(place)
     return combine_texts(["  %machine", number, " = load ptr, ptr %table
   %word", number, " = getelementptr i64, ptr %machine", number, ", i64 ", make_number_text(place - 1), "
   %declaration", number, " = load i64, ptr %word", number, "
-  %is_free", number, " = icmp eq i64 %declaration", number, ", 0
+  %is_free", number, " = icmp slt i64 %declaration", number, ", ", make_number_text(least), "
   br i1 %is_free", number, ", label %free", number, ", label %declared", number, "
 declared", number, ":
   %stop_entry", number, " = getelementptr ptr, ptr %machine", number, ", i64 2
@@ -162,9 +162,51 @@ function gives_address(program::Program, type::Int, address_type::Int)
     return is_address_type(names, type)
 end
 
+# The line of a code text before a call that gives C a float or takes one from it. A C library selects the code of a function such as `exp` by the
+# processor, so the last digit of a float can differ on two processors. `find_run_maker!` of the server reads the line.
+const C_FLOAT_LINE = "; C gets or gives a float"
+
+# Whether C can read or write a float through a value of a type: a float, or an address, an array or a struct that reaches one. These are all types
+# that C can have (`is_memory_type`). `visited` has the structs that the search already saw.
+function reaches_float(program::Program, type::Int, visited::Vector{Int})::Bool
+    names = program.names
+    if is_address_type(names, type)
+        return reaches_float(program, get_address_target(names, type), visited)
+    elseif is_vector_type(names, type)
+        return reaches_float(program, get_element_type(names, type), visited)
+    elseif is_plain_type(type) || has_number(visited, type)
+        return is_float_type(type)
+    end
+    tree = ask_tree(program, type)
+    if is_struct(tree)
+        push!(visited, type)
+        for field in get_fields(tree)
+            if reaches_float(program, field.children[1].name, visited)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Whether a call of C has a float in the types of its signature, or in the array that it gives for an address.
+function has_c_float(program::Program, node::Node)
+    visited = Int[]
+    types = node.children[3].children
+    for index in 1:length(types)
+        if reaches_float(program, types[index].name, visited) || reaches_float(program, node.children[index + 3].type, visited)
+            return true
+        end
+    end
+    return reaches_float(program, node.children[2].name, visited)
+end
+
 function write_c_call!(writer::LlvmWriter, node::Node)
     names = writer.checker.program.names
     types = node.children[3].children
+    if has_c_float(writer.checker.program, node)
+        add_line!(writer, [C_FLOAT_LINE])
+    end
     arrays = String[]                        # that C can change, and the types of these arrays
     array_types = Int[]
     call = UInt8[]

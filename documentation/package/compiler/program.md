@@ -56,6 +56,11 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
 - **The text of a struct** holds its inner methods of the same group, after the fields, and the text of the group does not write them again
   ([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). The reader makes a
   definition of each method inside a struct, so the store does not change.
+- **An own method of a function of the language,** such as `Base.length(stack::Stack)`, is a thing as each other method. Its owner is the function
+  `length`, whose number is its name, because this name never changes. The function itself has no content, no place and no small number, it is in no store, and no
+  edit can change it. So two branches that write different methods of `length` have no conflict
+  ([decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
+  A content does not name such a method, because `a + b` has only the operator. So `uses` finds its callers in the answers of the checker.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing.
@@ -112,6 +117,36 @@ A request takes effect completely, or not at all. So the merge of a request refu
 The source of a merge can have a thing with the small number of another thing of the target, because the two came from two stores. This is never a
 conflict: the thing of the source gets a new small number ([Merge.gl](../../../compiler/Merge.gl)).
 
+## A merge of single definitions
+
+`giulia merge alice main --only wrap` brings only the edits of `wrap`. The rest of the branch `alice` stays away
+([decision 134](../../design/architecture-decisions.md#134-a-small-merge-notes-an-origin-for-each-definition)). The rules for each part are those of
+the full merge, and so are the answer and the decision of a conflict.
+
+| A name after `--only` | What comes |
+| --- | --- |
+| `wrap`, a function | the function and all its methods |
+| `'wrap(Int)'`, a method | this method |
+| `State`, a struct | the struct with its fields and its methods |
+| `LIMIT`, a constant | the constant |
+| `motion.gl`, a group | all that stands in it: its comment, its methods, and its structs with their fields |
+| `State.speed`, a field | nothing: a field comes only with its struct, so the command is refused |
+
+- **A name means what it means in the source.** The members come from both programs, so the merge also deletes a method that the source deleted. When the
+  source deleted the thing itself, the name means the thing of the target, and the merge deletes it there. The command is refused when the source never had it.
+- **The function, the struct and the group of a definition come too** when the target does not have them. The function brings no other method, and the
+  group nothing else.
+- **What a definition uses does not come.** A name that means nothing in the target gives an error in the definition, as after a delete. The error has the name
+  that the thing has in the source.
+- **A later merge starts from what came.** The new program notes that `wrap` was made from the program of `alice`. So the next merge of the two, or
+  of another branch that took the same version, asks no question about `wrap` that an agent decided already.
+- **Small merges and then a full merge** give the program that one full merge gives with the same decisions, in any order.
+- **A definition that already has all edits of the source** changes nothing. When this is so for each named one, the program stays. Otherwise the server
+  writes a program also when no part changed, because it notes the new start of the next merge.
+
+[MergeAnswer.gl](../../../server/MergeAnswer.gl) finds the things of a name, and [Merge.gl](../../../compiler/Merge.gl) merges them. Only the server in the
+language has this command.
+
 ## Limits of today
 
 - A thing that comes back without its number is another thing. The definitions that used the old one keep their error until `giulia bind`.
@@ -120,5 +155,9 @@ conflict: the thing of the source gets a new small number ([Merge.gl](../../../c
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
   branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A decision about a conflict puts no constant in the place of a struct with the same name, because a name keeps its kind in an edit. An agent
+  deletes the struct in the target first, and merges again.
+- The files for git do not say from which program a definition came. So after a small merge, a later merge in the store of another clone can ask a
+  question about this definition that an agent decided already.
 - `set` can change the comment of a group, but only `set --whole` can remove it.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because this line starts a group in the text of a program.

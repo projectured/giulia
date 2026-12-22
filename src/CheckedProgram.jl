@@ -42,12 +42,12 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
             checked.keys[slot] = previous.keys[slot]
         else
             check = checked.checks[slot] = make_check(questions, slot)
-            check isa FunctionCheck && is_valid(check) && (checked.keys[slot] = compute_function_key(questions, slot))
+            has_key(check) && (checked.keys[slot] = compute_function_key(questions, slot))
         end
         isempty(get_made_slots(checked.checks, (slot,))) || push!(checked.made_callers, slot)
     end
     for slot in add_made_checks!(checked.checks, questions, checked.made_callers)
-        checked.keys[slot] = compute_function_key(questions, slot)
+        has_key(checked.checks[slot]) && (checked.keys[slot] = compute_function_key(questions, slot))
     end
     set_size_limit!(questions)
     return checked
@@ -112,8 +112,11 @@ compute_function_key(questions::Questions, slot::String, kind::Int = Compiler.AS
 compute_keys(program::Program, checks::Dict{String,Check}) = @lock COMPILER_LOCK begin
     is_last = isassigned(LAST_CHECKS) && first(LAST_CHECKS[]) === checks
     questions = is_last ? last(LAST_CHECKS[]) : make_checked_program(program).questions
-    Dict(slot => compute_function_key(questions, slot) for (slot, check) in checks if check isa FunctionCheck && is_valid(check))
+    Dict(slot => compute_function_key(questions, slot) for (slot, check) in checks if has_key(check))
 end
+
+"Whether a slot has code, so that the code has a key: a function without an error."
+has_key(check::Check) = check isa FunctionCheck && is_valid(check)
 
 "The questions of a program. Another program of its chain can have them now, so they get this one again."
 use_questions!(checked::CheckedProgram) = use_program!(checked.questions, checked.program)

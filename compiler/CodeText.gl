@@ -25,7 +25,11 @@ function compute_copy(program::Program, slot::Int)
     if setting != ""
         limit = read_integer(setting, 1, ncodeunits(setting))
     end
-    if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) > limit + 1
+    if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) - count_made_nodes(program, tree) > limit + 1
+        return ""
+    end
+    # The run finds the calls that an exception leaves by the places of their frames, so a method with a record in its frame has no copies.
+    if has_active_measure(program, tree) || has_active_throws(program, tree)
         return ""
     end
     text = ask(program, ASK_FUNCTION, slot)
@@ -36,20 +40,27 @@ function compute_copy(program::Program, slot::Int)
 end
 
 # The nodes of the side statements of a method that have no code at the safety level of the run: a condition whose check does not run, and a
-# `declares` that the run does not check. The side statements stand at the start of the body. So a statement without code does not change
-# which functions hold a copy of the method.
+# `declares` that the run does not check, at the start of the body or of a loop. So a statement without code does not change which functions hold
+# a copy of the method.
 function count_unchecked_nodes(program::Program, tree::Node)
     body = tree.children[3]
-    if length(body.children) == 0 || !is_side_statement(body.children[1])
+    loops = list_measured_loops(tree)
+    if length(loops) == 0 && (length(body.children) == 0 || !is_side_statement(body.children[1]))
         return 0
     end
     level = get_safety_level(program)
     count = 0
+    for loop in loops
+        if level < 2
+            count = count + count_nodes(loop.children[2].children[1])
+        end
+    end
     place = 1
     while place <= length(body.children) && is_side_statement(body.children[place])
         statement = body.children[place]
         if statement.kind == NODE_DECLARES
-            if level < 2 || get_text(program.names, statement.name) == OUTSIDE_EFFECT_WORD || find_declared_fact(get_text(program.names, statement.name)) == 0
+            word = get_text(program.names, statement.name)
+            if level < 2 || word == OUTSIDE_EFFECT_WORD || find_declared_fact(word) == 0
                 count = count + count_nodes(statement)
             end
         elseif get_condition_level(statement) > level
@@ -68,7 +79,7 @@ end
 mutable struct ModuleWriter
     program::Program
     slots::Vector{Int}                       # the first one is that of the function itself; the place of a slot is its number in the text
-    callers::Vector{String}                  # for each slot, the code that calls it through the table, or "" for a type
+    callers::Vector{String}                  # for each slot, the code that calls it through the table, or "" when no function of the module calls it
     helpers::Vector{Int}
     constants::Vector{UInt8}
     bytes::Vector{UInt8}
@@ -99,26 +110,31 @@ function compute_code(program::Program, slot::Int)
 end
 
 # Add a copy of each small function that the first function calls, a caller of each other one, and the helpers. Return the text for LLVM,
-# or "" when an answer is not known yet.
+# or "" when an answer is not known yet. The callers come after the copies, because a copy can call a slot that the first function only names.
 function finish_module!(writer::ModuleWriter)
     requires(length(writer.callers) == length(writer.slots))
     provides(result -> result != "" || writer.program.needed != 0)
     program = writer.program
-    last_copy = length(writer.slots)         # the copies add the functions that they call after these
-    place = 2
-    while place <= length(writer.slots)
-        copy_text = ""
-        if place <= last_copy && writer.callers[place] != ""
-            copy_text = ask(program, ASK_COPY, writer.slots[place])
+    called = Int[]                           # the places of the slots that the first function calls
+    for place in 2:length(writer.slots)
+        if writer.callers[place] != ""
+            push!(called, place)
         end
+    end
+    copied = Int[]
+    for place in called
+        copy_text = ask(program, ASK_COPY, writer.slots[place])
         if program.needed != 0
             return ""
-        elseif copy_text == ""
-            add_caller!(writer, place)
-        else
+        elseif copy_text != ""
             add_function!(writer, read_function_answer(program, copy_text), place, "define internal ", " alwaysinline #0 ")
+            push!(copied, place)
         end
-        place = place + 1
+    end
+    for place in 2:length(writer.slots)
+        if !has_number(copied, place)
+            add_caller!(writer, place)
+        end
     end
     add_helpers!(writer)
     return combine_texts([make_text(writer.constants), make_text(writer.bytes)])
@@ -127,7 +143,8 @@ end
 # The code of a function for a traced run. It calls each function through the table.
 function compute_traced_code(program::Program, slot::Int)
     names = program.names
-    if has_slot_start(names, slot, SELECT_SLOT_START) || has_slot_start(names, slot, OPEN_SLOT_START) || has_slot_start(names, slot, BOXED_SLOT_START)
+    if has_slot_start(names, slot, SELECT_SLOT_START) || has_slot_start(names, slot, OPEN_SLOT_START) || has_slot_start(names, slot, BOXED_SLOT_START) ||
+       has_slot_start(names, slot, CALLED_SLOT_START)
         return compute_traced_selection_code(program, slot)
     elseif has_made_code(names, slot)
         return ask(program, ASK_CODE, slot)
@@ -164,7 +181,8 @@ function finish_traced_module!(writer::ModuleWriter)
     return combine_texts([make_text(writer.constants), make_text(writer.bytes)])
 end
 
-# Add a function to the module. Its slots get the numbers that they have there.
+# Add a function to the module. Its slots get the numbers that they have there. A slot gets the caller of the first function that calls it: a
+# function names the slot of a call in a default value, which its code does not run.
 function add_function!(writer::ModuleWriter, answer::FunctionAnswer, place::Int, start::String, attributes::String)
     numbers = [place - 1]
     for index in 1:length(answer.called_slots)
@@ -175,11 +193,14 @@ function add_function!(writer::ModuleWriter, answer::FunctionAnswer, place::Int,
         end
         if number > length(writer.slots)
             push!(writer.slots, slot)
+            push!(writer.callers, "")
+        end
+        if writer.callers[number] == "" && answer.code.callers[index] != ""
             bytes = UInt8[]
             caller_numbers = make_zeros(index + 1)
             caller_numbers[index + 1] = number - 1
             append_filled!(bytes, answer.code.callers[index], caller_numbers, "\$")
-            push!(writer.callers, make_text(bytes))
+            writer.callers[number] = make_text(bytes)
         end
         push!(numbers, number - 1)
     end

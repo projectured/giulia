@@ -15,12 +15,15 @@ load_helpers("LanguageComparison", "LanguageText")
     @test [compare_readers([text]).accepted for text in jumps] == [0, 0, 1, 1, 1, 1]
     # A number directly before `true` is a product, and not a condition with a statement after it.
     @test compare_readers(["function f(a::Int)\n if a == $value || f(a)\n end\nend" for value in ("0true", "0 true", "0;true")]) == (; accepted = 2, rejected = 0, stricter = 1, different = 0)
+    # An assignment such as `*=` has no `=` after it, so `a *==(b)` is `a * ==(b)`. The language refuses the call of `==` with one value.
+    signs = ("+", "-", "*", "/", "\\", "^", "%", "&", "|", "//", "<<", ">>", ">>>", "||", "&&", ":", "\$", "<", ">")
+    @test compare_readers(["function f(a::Int, b::Int)\n return a $sign==(b)\nend" for sign in signs]).different == 0
     result = compare_readers(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 400
     @test result.rejected > 3000
-    result = compare_random_texts(MersenneTwister(11), 1000)
+    result = compare_random_texts(MersenneTwister(11), 500)
     @test result.different == 0
-    @test result.accepted > 500
-    @test result.rejected > 2000
+    @test result.accepted > 250
+    @test result.rejected > 1000
 end

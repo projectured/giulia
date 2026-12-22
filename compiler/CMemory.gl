@@ -8,6 +8,11 @@ function is_memory_slot(slot::Int)
     return slot >= NAME_UNSAFE_LOAD && slot <= NAME_UNSAFE_STRING
 end
 
+# Whether a slot is that of a function that reads the memory of C.
+function is_memory_read(slot::Int)
+    return is_memory_slot(slot) && slot != NAME_UNSAFE_STORE
+end
+
 # The value of a function for the memory of C. The reader already counted its arguments.
 function find_memory_type!(checker::FunctionChecker, node::Node)
     names = checker.program.names
@@ -102,9 +107,13 @@ function write_memory_call!(writer::LlvmWriter, node::Node)
         end
     end
     note_node!(writer, node)
-    if node.name == NAME_UNSAFE_STORE && get_safety_level(checker.program) == 2
-        slot = make_number_text(find_number_place(checker.called_slots, NAME_UNSAFE_STORE))
-        add_line!(writer, ["call void ", use_helper!(writer, HELPER_CHECK_EFFECT), "(ptr %table, i64 \$", slot, ")"])
+    if get_safety_level(checker.program) == 2
+        helper = HELPER_CHECK_READ
+        if node.name == NAME_UNSAFE_STORE
+            helper = HELPER_CHECK_EFFECT
+        end
+        slot = make_number_text(find_number_place(checker.called_slots, node.name))
+        add_line!(writer, ["call void ", use_helper!(writer, helper), "(ptr %table, i64 \$", slot, ")"])
     end
     if !has_data(checker, value_type)
         return "zeroinitializer"
@@ -127,15 +136,20 @@ function write_unsafe_string!(writer::LlvmWriter, node::Node, address::String)
         ", i64 ", get_type_number!(writer, NAME_STRING), ")"])
 end
 
-# The text for LLVM of the function in a slot for the memory of C. A run calls it only before a write while a declaration is active, and this ends
-# the run: a write can change what is outside of the program, and also a value of the program whose address C has.
+# The text for LLVM of the function in a slot for the memory of C. A run calls it only while a declaration is active that the read or the write
+# breaks, and this ends the run. A write can change what is outside of the program, and also a value of the program whose address C has. A read can
+# give another value each time, which only `same_result` forbids. The C function behind `unsafe_string` has its own check.
 function write_memory_function(program::Program, slot::Int)
     requires(is_memory_slot(slot))
     bytes = UInt8[]
     checks = ""
-    if slot == NAME_UNSAFE_STORE && get_safety_level(program) == 2
+    if slot != NAME_UNSAFE_STRING && get_safety_level(program) == 2
         append_c_text!(bytes, "@name", get_text(program.names, slot))
-        checks = combine_texts([write_declaration_check(ACTIVE_DECLARATION_PLACE), write_declaration_check(ACTIVE_WRITES_DECLARATION_PLACE)])
+        if slot == NAME_UNSAFE_STORE
+            checks = combine_texts([write_declaration_check(ACTIVE_DECLARATION_PLACE, 1), write_declaration_check(ACTIVE_WRITES_DECLARATION_PLACE, 1)])
+        else
+            checks = write_declaration_check(ACTIVE_DECLARATION_PLACE, FACT_SAME_RESULT * CONDITION_PLACE_UNIT)
+        end
     end
     append_text!(bytes, combine_texts(["define void @f\$0(ptr %table) #0 {\n  %k = getelementptr i8, ptr %table, i64 -\$0\n  store i8 1, ptr %k\n", checks,
         "  ret void\n}\n", LLVM_ATTRIBUTES]))
@@ -152,6 +166,25 @@ function write_effect_helper()
   %other_declaration = load i64, ptr %other_word
   %both = or i64 %declaration, %other_declaration
   %is_free = icmp eq i64 %both, 0
+  br i1 %is_free, label %free, label %declared
+declared:
+  %entry = getelementptr ptr, ptr %table, i64 %slot
+  %function = load ptr, ptr %entry
+  call void %function(ptr %table) cold
+  br label %free
+free:
+  ret void
+}
+"])
+end
+
+# The check before a read of the memory of C, at the safety level 2: whether the declaration `same_result` is active.
+function write_read_helper()
+    return combine_texts(["define internal void @check_read(ptr %table, i64 %slot) alwaysinline #0 {
+  %machine = load ptr, ptr %table
+  %word = getelementptr i64, ptr %machine, i64 ", make_number_text(ACTIVE_DECLARATION_PLACE - 1), "
+  %declaration = load i64, ptr %word
+  %is_free = icmp slt i64 %declaration, ", make_number_text(FACT_SAME_RESULT * CONDITION_PLACE_UNIT), "
   br i1 %is_free, label %free, label %declared
 declared:
   %entry = getelementptr ptr, ptr %table, i64 %slot

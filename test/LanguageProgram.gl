@@ -743,6 +743,21 @@ function run_open_values(text::String)
     return join_texts(texts, "; ")
 end
 
+# The argument of a run comes from the run process, and a value of an open type with it knows its type as with a text of the program.
+function run_open_argument(text::String)
+    holder = Holder(text, Box(1, 2))
+    texts = [describe_open(text), describe_open(holder.first)]
+    kind = get_kind(holder.first)
+    if kind isa String
+        push!(texts, kind)
+    end
+    first = holder.first
+    if first isa String
+        push!(texts, combine_texts(["the text ", first]))
+    end
+    return join_texts(texts, "; ")
+end
+
 function run_nothing(text::String)
     labels = [Label("a"), Label("b")]
     texts = String[]
@@ -773,6 +788,68 @@ function run_nothing(text::String)
     push!(texts, best.text)
     push!(texts, describe(absent === nothing))
     return join_texts(texts, ", ")
+end
+
+# Tests that the types decide. Each one still computes its value, with the effects of its calls.
+function count_label(label::Label)
+    label.text = combine_texts([label.text, "."])
+    return label
+end
+
+function get_first_size(shape::Union{Int,Shape})
+    shape isa Union{Int,Box} || return 0 - 1
+    shape isa Int && return shape
+    return shape.width
+end
+
+function run_decided_tests(text::String)
+    texts = String[]
+    label = Label(text)
+    if count_label(label) isa Box
+        push!(texts, "no box")
+    else
+        push!(texts, label.text)
+    end
+    if !(count_label(label) isa Label)
+        push!(texts, "no label")
+    end
+    push!(texts, label.text)
+    count_label(label) isa Shape || return "no shape"
+    while count_label(label) === nothing
+        push!(texts, "no nothing")
+        break
+    end
+    push!(texts, describe(count_label(label) isa Box && label.text == "" || count_label(label) isa Label))
+    push!(texts, label.text)
+    # Two values of different types are never the same, also when a field has an open type.
+    holder = Holder(text, label)
+    push!(texts, describe(holder === nothing || holder === label || holder !== label && holder.first === text))
+    push!(texts, describe(get_first_size(ncodeunits(text))))
+    push!(texts, describe(get_first_size(Box(3, 4))))
+    push!(texts, describe(get_first_size(label)))
+    first = nothing
+    second = nothing
+    third = nothing
+    fourth = nothing
+    fifth = nothing
+    sixth = nothing
+    for index in 1:ncodeunits(text)
+        first = second
+        second = third
+        third = fourth
+        fourth = fifth
+        fifth = sixth
+        sixth = label
+    end
+    if first === nothing
+        push!(texts, "short")
+    else
+        push!(texts, first.text)
+    end
+    if label isa Label
+        return join_texts(texts, ", ")
+    end
+    return 1
 end
 
 function run_identity(text::String)
@@ -1427,8 +1504,25 @@ function paint(circle::Circle, coats::Int = 2, factor::Int = coats + 1)
     return coats * factor
 end
 
+# Only the default value of these two functions calls `combine_texts`. Another small function in the code of one caller calls it too.
+function choose_text(text::String = combine_texts(["a", "b"]))
+    return text
+end
+
+function close_text(text::String)
+    return combine_texts([text, "."])
+end
+
+function choose_closed_text(text::String = combine_texts(["c", "d"]))
+    return close_text(text)
+end
+
+function choose_all_texts(text::String)
+    return join_texts([choose_text(text), close_text(text), choose_text(), choose_closed_text(text), choose_closed_text()], "-")
+end
+
 function run_default_values(text::String)
-    texts = String[]
+    texts = [choose_all_texts(text)]
     add_mark!(texts)
     add_mark!(texts, text)
     shapes = Shape[]
@@ -1443,6 +1537,25 @@ function run_default_values(text::String)
     flags = [hasmethod(scale_value, Tuple{Int}), hasmethod(scale_value, Tuple{}), hasmethod(weigh, Tuple{Circle}), hasmethod(count_parts, Tuple{Label}),
              hasmethod(count_parts, Tuple{Box})]
     return join_texts([describe(numbers), join_texts(texts, ","), describe_flags(flags)], " / ")
+end
+
+# The method with all values names the function of its default value and does not call it. A copy of a small function that calls the same
+# function comes later into the code of a caller, which then calls the function through the table: after a copy of such a method, and in such a
+# method itself.
+function first_part(parts::Vector{Int} = [parts_default(), 1])
+    return parts[1]
+end
+
+function add_parts_default(count::Int)
+    return parts_default() + count
+end
+
+function count_with_default(count::Int = parts_default())
+    return add_parts_default(count)
+end
+
+function run_default_and_copy(text::String)
+    return describe([first_part([ncodeunits(text)]), add_parts_default(1), count_with_default(2), count_with_default(), first_part()])
 end
 
 # A keyword does not select the method. A call that gives some keywords calls a small code, which computes the default values of the others in
@@ -1513,6 +1626,310 @@ function run_keywords(text::String)
     push!(texts, wrap_mark(text; mark = 7))
     push!(texts, wrap_mark(text; mark = "-"))
     return join_texts([describe(numbers), join_texts(texts, ",")], " / ")
+end
+
+# ---------------------------------------------------------------------------------------------------------------------- operations
+# `a + b`, `grid[1, 2]` and `length(grid)` are calls of functions, and a program writes methods of them for its structs. A method can have default
+# values and keywords. The operators without a method use the others, as in Julia: `a != b` is `!(a == b)`, and `a >= b` is `b <= a`.
+
+struct Color
+    red::Int
+    blue::Int
+end
+
+function Base.:(==)(a::Color, b::Color)
+    return a.red == b.red
+end
+
+function Base.:(==)(a::Color, red::Int)
+    return a.red == red
+end
+
+function Base.isless(a::Color, b::Color)
+    return a.red < b.red
+end
+
+function Base.:+(a::Color, b::Color)
+    return Color(a.red + b.red, a.blue + b.blue)
+end
+
+function Base.:-(a::Color, b::Color)
+    return Color(a.red - b.red, a.blue - b.blue)
+end
+
+function Base.:-(a::Color)
+    return Color(0 - a.red, 0 - a.blue)
+end
+
+function Base.:*(factor::Int, a::Color)
+    return Color(factor * a.red, factor * a.blue)
+end
+
+function Base.:*(a::Color, text::String)
+    return combine_texts([describe(a), text])
+end
+
+function Base.:/(a::Color, b::Color)
+    return Float64(a.red) / Float64(b.red)
+end
+
+function Base.:^(a::Color, power::Int)
+    return Color(a.red ^ power, a.blue ^ power)
+end
+
+function Base.:!(a::Color)
+    return Color(a.blue, a.red)
+end
+
+function Base.:&(a::Color, b::Color)
+    return a.red == b.red && a.blue == b.blue
+end
+
+function Base.:|(a::Color, b::Color)
+    return Color(a.red | b.red, a.blue | b.blue)
+end
+
+function Base.:<<(a::Color, count::Int)
+    return Color(a.red << count, a.blue)
+end
+
+function Base.:>>>(a::Color, b::Color)
+    return a.red >>> b.red
+end
+
+function Base.div(a::Color, count::Int)
+    return Color(div(a.red, count), div(a.blue, count))
+end
+
+function Base.rem(count::Int, a::Color)
+    return rem(count, a.red)
+end
+
+function Base.xor(a::Color, b::Color)
+    return xor(a.red, b.red)
+end
+
+function Base.sqrt(a::Color)
+    return sqrt(Float64(a.red))
+end
+
+function Base.round(a::Color)
+    return Color(10 * div(a.red, 10), 0)
+end
+
+function Base.Int(a::Color)
+    return a.red * 1000 + a.blue
+end
+
+function Base.UInt8(a::Color)
+    return UInt8(a.red)
+end
+
+function Base.Float64(a::Color)
+    return 0.5
+end
+
+function Base.Bool(a::Color)
+    return a.red != 0
+end
+
+function Base.Char(a::Color)
+    return Char(a.red)
+end
+
+function Base.String(a::Color)
+    return combine_texts([describe(a.red), "-", describe(a.blue)])
+end
+
+function Base.Symbol(a::Color)
+    return Symbol(String(a))
+end
+
+function Base.ncodeunits(a::Color)
+    return ncodeunits(String(a))
+end
+
+function Base.codeunit(a::Color, index::Int)
+    return codeunit(String(a), index)
+end
+
+function describe(a::Color)
+    return join_texts([describe(a.red), describe(a.blue)], ":")
+end
+
+function describe(a::Color, log::Vector{UInt8}, number::Int)
+    append_number!(log, number)
+    append_byte!(log, 46)
+    return a
+end
+
+function run_own_operators(text::String)
+    a = Color(7, 2)
+    b = Color(5, 9)
+    colors = [a + b, a - b, -a, 3 * a, a ^ 2, a ^ -0, !a, a | b, a << 2, div(a, 2), round(Color(37, 1)), a + b + a, a - b - b, -a + b * 1]
+    texts = String[]
+    for color in colors
+        push!(texts, describe(color))
+    end
+    numbers = [a >>> Color(1, 0), rem(20, a), xor(a, b), Int(a), Int(UInt8(b)), Int(Char(Color(65, 0))), ncodeunits(a), Int(codeunit(a, 2))]
+    flags = [a & b, a & a, Bool(a), Bool(Color(0, 1)), a == Color(7, 3), a == b, a != b, a != Color(7, 3), a < b, b < a, a > b, a <= b, a >= b, a <= a, a >= a, isless(a, b),
+             a == 7, a != 7, a == 8, a === Color(7, 3), a === Color(7, 2)]
+    return join_texts([join_texts(texts, " "), describe(numbers), describe_flags(flags), a * "!", String(a), describe(a / b), describe(sqrt(b)), describe(Float64(a)),
+                       describe(Symbol(a) === Symbol("7-2"))], " / ")
+end
+
+function Base.:*(a::Color, factor::Int)
+    return factor * a
+end
+
+# A type without `==` compares its values with `===`, also with those of another type. Two arrays are equal when each two elements are.
+struct Point
+    x::Int
+    name::String
+end
+
+function run_equal_fallbacks(text::String)
+    colors = [Color(1, 1), Color(2, 1)]
+    others = [Color(1, 5), Color(2, 6)]
+    counter = Counter(1, true, UInt8(1))
+    no_color = Color[]
+    flags = [Point(1, "a") == Point(1, "a"), Point(1, "a") == Point(2, "a"), Point(1, "a") != Point(1, "b"), Point(1, "a") == Color(1, 1), Color(1, 1) == "a", Color(1, 1) != :a,
+             counter == counter, counter == Counter(1, true, UInt8(1)), :a == "a", 'a' == "a", :a != 1, "a" == 1, colors == others, colors != others, colors === colors,
+             colors == [Color(1, 1)], no_color == no_color, [1, 2] == [1, 2], [1, 2] == [2, 1], [1.0, 0.0] == [1.0, -0.0], [NaN] == [NaN], ["a"] == ["a"], ["a"] != ["b"],
+             [[1], [2, 3]] == [[1], [2, 3]], [[1], [2, 3]] == [[1], [2, 4]], [colors] == [others], [true] == [true], ['a'] == ['b'], [:a] == [:a],
+             [1] == 1, 1 == [1], [1] != "a", colors == 1, Color(1, 1) != [1]]
+    return describe_flags(flags)
+end
+
+# The order of two values comes from `isless`, or from an own `<`.
+struct Level
+    height::Int
+end
+
+function Base.:<(a::Level, b::Level)
+    return a.height > b.height
+end
+
+function run_order_fallbacks(text::String)
+    a = Level(1)
+    b = Level(2)
+    flags = [a < b, a > b, a <= b, a >= b, a <= a, a >= Level(1), isless(1, 2), isless(2, 1), isless('a', 'b'), isless(false, true), isless(true, true), isless(true, false),
+             isless(UInt8(200), UInt8(3)), isless(Int8(-3), Int8(2))]
+    numbers = [0.0, -0.0, 1.5, -1.5, NaN, Inf, -Inf]
+    singles = [0.0f0, -0.0f0, 1.5f0, -1.5f0, NaN32, Inf32, -Inf32]
+    for x in numbers
+        for y in numbers
+            push!(flags, isless(x, y))
+        end
+    end
+    for x in singles
+        for y in singles
+            push!(flags, isless(x, y))
+        end
+    end
+    return describe_flags(flags)
+end
+
+# A grid notes the calls of its methods.
+mutable struct Grid
+    columns::Int
+    numbers::Vector{Int}
+    calls::Vector{UInt8}
+end
+
+function Base.length(grid::Grid)
+    append_text!(grid.calls, "l")
+    return length(grid.numbers)
+end
+
+function Base.length(grid::Grid, scale::Int; more::Int = 1)
+    return length(grid) * scale + more
+end
+
+function Base.getindex(grid::Grid)
+    append_text!(grid.calls, "g")
+    return grid.numbers[1]
+end
+
+function Base.getindex(grid::Grid, place::Int)
+    return grid.numbers[place]
+end
+
+function Base.getindex(grid::Grid, row::Int, column::Int)
+    return grid.numbers[(row - 1) * grid.columns + column]
+end
+
+function Base.getindex(grid::Grid, name::String, scale::Int, more::Int = 5)
+    return combine_texts([name, describe(scale), describe(more)])
+end
+
+function Base.setindex!(grid::Grid, number::Int)
+    append_text!(grid.calls, "s")
+    grid.numbers[1] = number
+    return grid
+end
+
+function Base.setindex!(grid::Grid, number::Int, place::Int)
+    grid.numbers[place] = number
+end
+
+function Base.setindex!(grid::Grid, number::Int, row::Int, column::Int)
+    grid.numbers[(row - 1) * grid.columns + column] = number
+    return number
+end
+
+function Base.setindex!(grid::Grid, name::String, place::Int)
+    append_text!(grid.calls, name)
+    grid.numbers[place] = ncodeunits(name)
+end
+
+function Base.push!(grid::Grid, number::Int)
+    push!(grid.numbers, number)
+    return grid
+end
+
+function Base.push!(numbers::Vector{Int}, color::Color)
+    push!(numbers, color.red)
+    push!(numbers, color.blue)
+end
+
+function Base.pop!(grid::Grid)
+    return pop!(grid.numbers)
+end
+
+function Base.copy(grid::Grid)
+    return Grid(grid.columns, copy(grid.numbers), UInt8[])
+end
+
+function note(log::Vector{UInt8}, grid::Grid, number::Int)::Grid
+    append_number!(log, number)
+    append_byte!(log, 46)
+    return grid
+end
+
+function run_own_index(text::String)
+    grid = Grid(2, [1, 2, 3, 4], UInt8[])
+    other = copy(grid)
+    push!(push!(grid, 5), 6)
+    numbers = [grid[], grid[2], grid[2, 1], length(grid), length(grid, 2), length(grid, 2; more = 7), pop!(grid)]
+    grid[] = 10
+    grid[2] = 20
+    grid[2, 1] = 30
+    grid[4] = "name"
+    push!(numbers, Color(8, 9))
+    grid[grid[2, 2]] = grid[1] + grid[]
+    log = UInt8[]
+    note(log, grid, 1)[note(log, 2), note(log, 1)] = note(log, 4)
+    push!(numbers, note(log, grid, 5)[note(log, 2), note(log, 2)])
+    is_same = describe(Color(1, 2), log, 6) == describe(Color(1, 2), log, 7)
+    is_smaller = describe(Color(1, 2), log, 8) > describe(Color(1, 2), log, 9)
+    return join_texts([describe(numbers), describe(grid.numbers), describe(other.numbers), make_text(grid.calls), grid["x", 2], grid["x", 2, 3], make_text(log), describe(is_same),
+                       describe(is_smaller)], " / ")
+end
+
+function fail_own_index(text::String)
+    grid = Grid(2, [1, 2, 3, 4], UInt8[])
+    return describe(grid[read_number(text), 2])
 end
 
 # -------------------------------------------------------------------------------------------------------------------- exceptions
@@ -1759,6 +2176,105 @@ end
 
 function run_deep_catch(text::String)
     return describe(catch_deep(10, text))
+end
+
+# A method that always ends with an error adds nothing to the result type of a call, so the call has the type of the other methods. A call
+# whose result nobody uses can select a method without a value.
+struct Frame
+    width::Int
+    height::Int
+    depth::Int
+    name::String
+end
+
+function make_frame(shape::Box)
+    return Frame(shape.width, shape.height, 3, "a box")
+end
+
+function make_frame(shape::Label)
+    return Frame(1, 2, ncodeunits(shape.text), shape.text)
+end
+
+function make_frame(shape)
+    error("there is no frame for this value")
+end
+
+function note_shape!(notes::Vector{String}, shape::Box)
+    push!(notes, "a box")
+end
+
+function note_shape!(notes::Vector{String}, shape::Circle)
+    push!(notes, "a circle")
+    return Frame(shape.radius, 0, 0, "")
+end
+
+function note_shape!(notes::Vector{String}, shape::Shape)
+    push!(notes, "a shape")
+    return length(notes)
+end
+
+function run_methods_without_value(text::String)
+    shapes = Shape[]
+    push!(shapes, Box(4, 5))
+    push!(shapes, Label("five5"))
+    push!(shapes, Circle(3))
+    notes = String[]
+    for shape in shapes
+        note_shape!(notes, shape)
+        try
+            frame = make_frame(shape)
+            push!(notes, describe(frame.width * 100 + frame.height * 10 + frame.depth))
+            push!(notes, frame.name)
+        catch exception
+            exception isa ErrorException && push!(notes, exception.msg)
+        end
+    end
+    return join_texts(notes, ", ")
+end
+
+# The types decide some of the tests around and in the blocks of a `try`, so the code of these branches is not written.
+function catch_without_dead_code(box::Box, text::String)
+    lines = String[]
+    result = "start"
+    if box isa Circle
+        try
+            result = box.missing_field
+        catch exception
+            throw(exception)
+        finally
+            result = 1
+        end
+    end
+    try
+        if box isa Shape
+            result = join_texts([result, throw_for_text(text)], ", ")
+        else
+            throw(box.missing_field)
+        end
+        box isa Circle && throw(NotFound("never"))
+    catch exception
+        if box isa Circle
+            rethrow()
+        end
+        exception isa ErrorException || exception isa NotFound || rethrow()
+        result = join_texts([result, "caught"], ", ")
+    finally
+        box isa Circle || push!(lines, result)
+        while box isa Circle
+            result = 2
+        end
+        push!(lines, "finally")
+    end
+    return join_texts(lines, "; ")
+end
+
+function run_without_dead_code(text::String)
+    try
+        return catch_without_dead_code(Box(1, 2), text)
+    catch exception
+        exception isa Int && return describe(exception)
+    end
+    return "other"
 end
 
 # ---------------------------------------------------------------------------------------------------------- the exceptions of the faults

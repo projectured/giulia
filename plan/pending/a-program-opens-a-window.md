@@ -197,7 +197,7 @@ The program of the probe comes into the repository as `test/WindowProgram.gl`, w
 - **What it does:** it opens a window, draws rectangles and a triangle, reads all pixels, puts an event into the queue and takes it out, and closes the window.
 - **Three runs:** as a test of the program in the server, as an executable, and in stock Julia. The pixels of the three runs must be equal.
 - **A machine without `libSDL2-2.0.so.0`** skips the test, and the output names the library. The run on GitHub
-  ([the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md), step 4) installs its package, `libsdl2-2.0-0` on Ubuntu.
+  ([the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md), step 4) installs its package, `libsdl2-2.0-0` on Ubuntu.
 
 Steps 2 to 4 change this program to the new forms. So each step shows its forms in a program that a person can also start with a real window.
 
@@ -247,6 +247,8 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   - The 1,000 structs are 25 random types with 40 values each. C, the program and stock Julia agree about each value and about the layout.
   - The code marks the slot at the start of the function that uses the memory, and not at each read. A mark in a loop stops the vector instructions of LLVM.
   - `unsafe_store!` gives no value. Julia gives the address, and the editor does not use it.
+  - A read can give another value each time, so it is a no of the fact `same_result`, and a run at the safety level 2 ends when a method that declares
+    `same_result` reaches one. A read is no effect outside of the program.
   - A count of `unsafe_string` that is negative, or that no memory can hold, ends the run as full memory does.
   - The program of the window reads its events as a struct, `KeyEvent`, from the memory of C, and the text of an error of SDL with `unsafe_string`.
   - `explain` of a test that failed compares the calls of two runs. When a method gets an address of C as an argument, the two runs have different addresses. So the

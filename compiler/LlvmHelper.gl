@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 35 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 100 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -36,8 +36,9 @@
 #   26     arrive_at_check(table)                        after a check that took the number below 0
 # `objectid` of a value of an open type uses the next one:
 #   27     compute_open_object_id(table, value)          gives the number that the code for the type of the value gives
-# The code of a method whose declaration `no_outside_effect` the run checks, and that of a C function, use the next one:
-#   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0
+# The code of a method whose declaration `no_outside_effect` or `same_result` the run checks, and that of a C function, use the next one:
+#   28     active_declaration                            the slot of the method whose declaration is active, with the number of the fact, or 0;
+#                                                        the machine reads it in `objectid` of a value that can change
 # The code of a method whose declaration `reads_only` or `writes` the run checks uses the next two:
 #   29     active_writes_declaration                     the same for this declaration; the machine reads it in `GC.gc`, `fix_address!`,
 #                                                        `free_address!` and `objectid` of a value that can change
@@ -46,14 +47,23 @@
 #                                                        reaches, without the fields of the `count` pairs of a type and a place at `skipped`,
 #                                                        or 0 when it reaches an object of the `declared_count` pairs of a type and an
 #                                                        address at `declared`
-# `try`, `throw`, `error` and `rethrow()` use the last four:
+# `try`, `throw`, `error` and `rethrow()` use these four:
 #   31     handler                                       the handler of the last `try` that waits, or null
 #   32     throw(table, exception)                       continues the run at the last handler, or ends it with the reason of the exception
 #   33     exception                                     the exception of the last throw, or null after a fault
 #   34     take_exception(table, types)                  gives the exception of the last throw, and makes it after a fault, from the numbers of
 #                                                        the types at `types`
-# `unsafe_string` uses the next one:
-#   35     copy_c_text(table, address, has_count, count, type)   gives a text with `count` bytes at an address of C, or with those before the first
+# The code of a method whose measure the run checks uses one of the next 64, the one of its slot modulo 64:
+#   35-98  active_measures                               for each group of methods, the address of the record of the newest call of a
+#                                                        method of the group with a measure that did not end yet, or 0. A record is in
+#                                                        the frame of its call: the slot of the method, the measure, and the address of
+#                                                        the record of the group before it
+# The code of a method that declares which exceptions can leave it uses the next one:
+#   99     active_throws                                 the address of the record of the newest call of such a method that did not end yet, or
+#                                                        0. A record is in the frame of its call: the address of a constant with the slot of the
+#                                                        method and the declared types, and the address of the record before it
+# `unsafe_string` uses the last one:
+#   100    copy_c_text(table, address, has_count, count, type)   gives a text with `count` bytes at an address of C, or with those before the first
 #                                                        byte 0, or ends the run for the null address
 # `runtime/Machine.c` has these functions.
 #
@@ -84,23 +94,44 @@ const FAULT_CHARACTER = 16                   # the code point of a character who
 const FAULT_TEXT_INDEX = 17                  # an index in the middle of a character of a text: the index, and the address of the text
 const FAULT_SYMBOL = 18                      # the text of a symbol with a byte 0
 const FAULT_DECLARES = 19                    # a broken declaration: the word of the machine, and the address of the name of the function that
-                                             # the run called, or the word with the place of the argument that the run changed, and 0
+                                             # the run called, or the word with the place of the argument that the run changed, and 0, or the
+                                             # slot with the number of the fact, and the address of the name of the type of an exception
 const FAULT_THROWN = 20                      # an exception that no `catch` took and that no other kind describes: the number of its type
 const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the index, and the address of the text
 const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
 const FAULT_STACK = 24                       # a full stack, which the run process finds
-const FAULT_NULL_ADDRESS = 25                # `unsafe_string` of the null address
+const FAULT_CALL = 25                        # the call of a value that takes no such values: the address of the called value, and the number of
+                                             # the values, or this number below 0 when a value has another type than the function takes
+const FAULT_TYPE = 26                        # `value::Type` of a value of another type: the address of the value, and the number of the type
+const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
+const FAULT_NULL_ADDRESS = 28                # `unsafe_string` of the null address
+const FAULT_KIND_COUNT = 28
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 # number of a broken declaration, which is the word of the machine, is the slot of the method, and the number of the fact times this number.
 const CONDITION_PLACE_UNIT = 4294967296
 
 # A run that changed an argument which its method declares to keep adds the place of the argument times this number to the number of the fact.
+# A run that broke a measure adds a number for the loop and for the kind, times this number (`get_measure_place`).
 const DECLARATION_ARGUMENT_UNIT = 256
 
 # The places of the words `active_declaration` and `active_writes_declaration` among the entries of the machine.
 const ACTIVE_DECLARATION_PLACE = 28
 const ACTIVE_WRITES_DECLARATION_PLACE = 29
+# The place of the first of the words `active_measures`, how many of them there are, and the type of a record of a measure. The count is a
+# power of 2, and `runtime/Runtime.h` has the same number.
+const ACTIVE_MEASURE_PLACE = 35
+const MEASURE_GROUP_COUNT = 64
+const MEASURE_RECORD_TYPE = "{ i64, i64, ptr }"
+# The place of the word `active_throws`, and the type of a record of a method that declares which exceptions can leave it.
+const ACTIVE_THROWS_PLACE = 99
+const THROWS_RECORD_TYPE = "{ ptr, ptr }"
+
+# How a run broke the declaration `ends` of a method or of a loop.
+const MEASURE_NEGATIVE = 1                   # the measure is less than 0
+const MEASURE_NOT_SMALLER = 2                # the measure is not smaller than that of the nearest call of the same method that did not end yet, or
+                                             # than that of the pass before
+const MEASURE_KIND_COUNT = 2
 
 const HELPER_STOP = 1
 const HELPER_CHECK = 2
@@ -150,9 +181,11 @@ const HELPER_THROW = 45
 const HELPER_FRAME_ADDRESS = 46               # the frame pointer, the stack pointer and the start of a handler, which LLVM declares
 const HELPER_STACK_SAVE = 47
 const HELPER_SET_JUMP = 48
-const HELPER_CHECK_EFFECT = 49
-const HELPER_COPY_C_TEXT = 50
-const HELPER_COUNT = 50
+const HELPER_FIND_ENTRY = 49
+const HELPER_CHECK_EFFECT = 50
+const HELPER_CHECK_READ = 51
+const HELPER_COPY_C_TEXT = 52
+const HELPER_COUNT = 52
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
@@ -162,7 +195,7 @@ function get_helper_name(helper::Int)
              "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@is_character_start", "@llvm.ctlz.i32",
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
              "@compute_open_object_id", "@compute_content", "@throw", "@llvm.frameaddress.p0", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
-             "@check_effect", "@copy_c_text"]
+             "@find_entry", "@check_effect", "@check_read", "@copy_c_text"]
     return names[helper]
 end
 
@@ -186,6 +219,8 @@ function get_needed_helpers(helper::Int)
         return [HELPER_CHECK_INDEX, HELPER_CHECK, HELPER_STOP, HELPER_IS_CHARACTER_START, HELPER_READ_CONTINUED]
     elseif helper == HELPER_NEXT_CHARACTER
         return [HELPER_READ_CONTINUED]
+    elseif helper == HELPER_FIND_ENTRY
+        return [HELPER_STOP]
     end
     return Int[]
 end
@@ -294,10 +329,14 @@ function write_helper(helper::Int)::String
         return "declare ptr @llvm.stacksave.p0()\n"
     elseif helper == HELPER_SET_JUMP
         return "declare i32 @llvm.eh.sjlj.setjmp(ptr)\n"
+    elseif helper == HELPER_FIND_ENTRY
+        return write_find_entry_helper()
     elseif helper == HELPER_CHECK_EFFECT
         return write_effect_helper()
+    elseif helper == HELPER_CHECK_READ
+        return write_read_helper()
     elseif helper == HELPER_COPY_C_TEXT
-        return combine_texts(["define internal ptr @copy_c_text(ptr %table, ptr %address, i1 %has_count, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(35),
+        return combine_texts(["define internal ptr @copy_c_text(ptr %table, ptr %address, i1 %has_count, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(100),
             "  %text = call ptr %f(ptr %table, ptr %address, i1 zeroext %has_count, i64 %count, i64 %type)\n  ret ptr %text\n}\n"])
     end
     return write_trace_helper(helper)
@@ -309,9 +348,9 @@ function write_supertype_helper()
 start:
   %entry = getelementptr ptr, ptr %table, i64 %type
   %description = load ptr, ptr %entry
-  %place_count_address = getelementptr i64, ptr %description, i64 2
+  %place_count_address = getelementptr i64, ptr %description, i64 3
   %place_count = load i64, ptr %place_count_address
-  %list_place = add i64 %place_count, 3
+  %list_place = add i64 %place_count, 4
   %list = getelementptr i64, ptr %description, i64 %list_place
   %count = load i64, ptr %list
   br label %loop
@@ -331,6 +370,54 @@ no:
   ret i1 false
 }
 "
+end
+
+# The entry of the call of a value with a count of arguments, from the description of the type of the value. Its list of calls has a pair for each
+# count: the count, and the slot of the entry. When it has none for this count, the run stops, and the mark of the type says that a test read the list.
+function write_find_entry_helper()
+    return combine_texts(["define internal ptr @find_entry(ptr %table, ptr %value, i64 %count) #0 {
+start:
+  %header = getelementptr i8, ptr %value, i64 -8
+  %word = load i64, ptr %header
+  %type = and i64 %word, 4294967295
+  %type_entry = getelementptr ptr, ptr %table, i64 %type
+  %description = load ptr, ptr %type_entry
+  %list_place_address = getelementptr i64, ptr %description, i64 2
+  %list_place = load i64, ptr %list_place_address
+  %has_list = icmp ne i64 %list_place, 0
+  br i1 %has_list, label %list, label %none
+list:
+  %list_start = getelementptr i8, ptr %description, i64 %list_place
+  %pair_count = load i64, ptr %list_start
+  br label %loop
+loop:
+  %index = phi i64 [ 0, %list ], [ %next, %check ]
+  %is_end = icmp eq i64 %index, %pair_count
+  br i1 %is_end, label %none, label %check
+check:
+  %next = add i64 %index, 1
+  %pair_place = shl i64 %index, 1
+  %count_place = add i64 %pair_place, 1
+  %count_address = getelementptr i64, ptr %list_start, i64 %count_place
+  %found = load i64, ptr %count_address
+  %is_found = icmp eq i64 %found, %count
+  br i1 %is_found, label %yes, label %loop
+yes:
+  %slot_place = add i64 %pair_place, 2
+  %slot_address = getelementptr i64, ptr %list_start, i64 %slot_place
+  %slot = load i64, ptr %slot_address
+  %entry_address = getelementptr ptr, ptr %table, i64 %slot
+  %entry = load ptr, ptr %entry_address
+  ret ptr %entry
+none:
+  %mark_place = sub i64 0, %type
+  %mark = getelementptr i8, ptr %table, i64 %mark_place
+  store i8 1, ptr %mark
+  %called = ptrtoint ptr %value to i64
+  call void @stop(ptr %table, i64 ", make_number_text(FAULT_CALL), ", i64 %called, i64 %count)
+  unreachable
+}
+"])
 end
 
 # The lines that read an address of the machine into `%f`.

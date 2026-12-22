@@ -16,11 +16,12 @@ only what is on the branch `main`. Each part has documents of its own in [packag
 | the program `giulia` | [runtime/](../../runtime/) | C | the client of an agent, the process of each run, and the process that loads the server in the language | [runtime.md](../package/runtime/runtime.md) |
 | the Julia package | [src/](../../src/) | Julia | the first runner of the compiler, and a second server for the tests and the comparisons | [julia-package.md](../package/julia/julia-package.md) |
 
-Four more folders belong to the system:
+Five more folders belong to the system:
 
 | Folder | What it holds |
 | --- | --- |
 | [seed/](../../seed/) | the machine code of the server in the language, from which a clone starts without Julia ([seed.md](../package/server/seed.md)) |
+| [library/](../../library/) | the library: a program of Giulia with functions of Julia, such as `startswith` and `clamp`, which each program can take ([library.md](../package/library/library.md)) |
 | [tools/](../../tools/) | the tools of an agent: a program of Giulia that each instance runs with the program of its branch, so code can read and change the program ([agent-tools.md](agent-tools.md#code-that-changes-the-program)) |
 | [test/](../../test/) | the tests, the random comparisons, the faults and the measures ([testing-guide.md](../guide/testing-guide.md)) |
 | [probe/](../../probe/) | small scripts that measured a claim of a plan before the work on it |
@@ -42,7 +43,7 @@ The project has two servers. Both call the same compiler, answer the same comman
 | the compiler | machine code in the process of Julia | a part of the program of the server |
 | the program of a branch between two requests | in the memory of the server | in the store, and in the memory of the holder of the branch |
 | the answers of the compiler | in the memory of the server | in the store |
-| the store | form 5, with 11 tables | form 105, with 22 tables |
+| the store | form 5, with 11 tables | form 106, with 22 tables |
 | a fault of the compiler in a request | ends the server | ends the process of the request. The agent gets the fault, and the store has the whole edit or nothing of it. |
 | instances, `write-seed`, `build` | no | yes |
 
