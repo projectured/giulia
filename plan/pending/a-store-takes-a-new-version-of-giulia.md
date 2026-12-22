@@ -1,6 +1,6 @@
 # A store takes a new version of Giulia
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 8 (section 2). No step is started, and step 1 waits for nothing. Steps 1 and 2 must be done before step 2 of [the copy between two stores](a-store-copies-the-versions-of-another-store.md).
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 8 (section 2). Step 1 started: the look at the tables is done ([section 9](#9-the-look-at-the-tables-that-somebody-made)), and the owner approved its eight tables and its proposals 9 to 13 on 2026-12-22. The code starts when [the small merge](a-merge-brings-single-definitions.md) is on `main`, because it changed the same parts of `collect`. Steps 1 and 2 must be done before step 2 of [the copy between two stores](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -229,3 +229,62 @@ The other plans have these changes since 2026-12-22.
   old value, it can lose a change without a word, as the copy can (section 3.4 of its plan).
 - **The first run after a new number of the computed tables is slow,** because all machine code goes. A first run of a program of 10,000 functions needs about 100 s on one core.
 - **The change of the names needs a file system that has this call.** The start says so before it does any work.
+
+## 9. The look at the tables that somebody made
+
+The assistant looked at each of these tables on 2026-12-22, with each function that writes or reads it, and with the open plans beside it. **The owner,
+2026-12-22:** "yes, I approve the eight tables and the five proposals". So the tables of section 9.1 can only grow from step 1 on.
+
+### 9.1 The tables in their last form
+
+| Table | Columns | Against today |
+|---|---|---|
+| `texts` | `number`, `hash`, `text` | equal |
+| `programs` | `number`, `parent`, `line` | equal |
+| `origins` | `program`, `origin`, `definition` | `definition` is new. The branch `small-merge` has it. |
+| `branches` | `number`, `name`, `program` | `number` is new, and never used again |
+| `changes` | `thing`, `part`, `program`, `line`, `version` | equal |
+| `saves` | `hash`, `program` | equal |
+| `commits` | `folder`, `id`, `program` | equal |
+| `kept` | `program`, `reason` | a new table. The reason is a text, so two plans can not take one number for two reasons. |
+
+The indexes of these tables are not data. They belong to the text of the computed tables, so a later version can change them.
+
+**The open plans need no other column.** The copy, the common program, the small merge, the test results and the restrictions add only new tables and new parts.
+[The macros](the-macros-are-a-program-of-their-own.md) give a program one more part, the macro program that it names. Under the rules this is a new table, and the macro
+program is also in `kept`.
+
+### 9.2 What the look found
+
+| | Found | Proposal |
+|---|---|---|
+| 9 | **Most of `texts` is computed.** It also holds each answer of the compiler, and `collect` deletes no text. A store with the example and 44 edits had 37.5 MB of texts, and the rows of `changes` name 2.1 MB of them. So the answers of each old compiler would stay forever. | When a server throws the computed tables away, it also deletes each text that `changes` and `origins` do not name. In a copy of this store, this took 0.1 s, and the database went from 51.2 MB to 3.9 MB. So a new table never names a text by its number: it holds the text. |
+| 10 | **An origin can get a larger number than its program.** [The copy](a-store-copies-the-versions-of-another-store.md#35-the-copy) adds such rows. `collect` and `is_ancestor` rely on the order of today. With one such row, `collect` of today stops with `the index 7 is outside`, at each call. | Step 1 changes the code: no function relies on the order of the numbers in `origins`. The tests have rows in both orders. |
+| 11 | **The number of the computed tables does not see each change** (proposal 5). A row also holds numbers that constants give, such as the kind of a question. On 2026-12-20, the room for the kinds went from 32 to 64. This change alone changes no text of a table. | The number comes from the text of the tables and from the constants whose values are in the rows. |
+| 12 | **Three columns of these tables are computed:** `texts.hash`, `programs.line` and `changes.line`. | They stay, because each request uses them. Their two functions can then never change, and a test with fixed values says so. The hash also gives the long number of a group, so it must stay for this reason too. |
+| 13 | **A small number comes back.** `late_one` had 3820. After its delete and a `collect`, the next new function got 3820 too. | Nothing changes. A thing that git or another store has stays in the store, and so does its number. |
+
+**Rejected for 9:** two tables, one for the texts of people and one for the answers. The two kinds share their numbers today: a content is also the answer of a question.
+**Rejected for 12:** the hash and the lines in computed tables. The search for a version of a part then needs one more row for each version that it looks at.
+
+**The lines follow from the parents.** In the store of this look, the rule of `make_lines` gives the line of each program, before and after `collect`: 44 and 7 programs, no difference.
+
+### 9.3 How step 1 is built
+
+The code starts on the branch `two-kinds-of-tables` when the small merge is on `main`. These points are choices of the assistant. The step has three parts, and each one ends with its tests and one commit.
+
+- [ ] **Part 1: the last form of the tables.** `STORE_TABLES` becomes `MADE_TABLES` and `COMPUTED_TABLES`, and the indexes of the first kind go into the second text. `branches` gets its number,
+  and `kept` is new. `collect` keeps the programs in `kept`, has room for 256 parts, and relies on no order of the numbers in `origins`, and `is_ancestor` does the same (proposal 10).
+  A test has the values that `compute_stored_hash`, `make_group_number!` and the rule of the lines must always give (proposal 12).
+- [ ] **Part 2: the computed tables come again.** When the number of the computed tables is another one, the start of the server does this in one transaction:
+  1. It drops each table that `COMPUTED_TABLES` names, and makes them new.
+  2. It deletes the texts that no row of `changes` and `origins` names (proposal 9).
+  3. It reads each set of a content and its side parts that a thing had in any program, and writes its row of `contents`. The row follows from the text alone, with `add_links!` and `write_content!`.
+  4. It makes `users` and `places` with the functions of `collect`, and the groups and the open fields of `lists` with the contents.
+  5. It gives each program an empty check of no compiler, so the first request looks at each definition again.
+- [ ] **Part 3: the comparison `forms`,** the documents, a new seed, and the measure of the time of part 2 with a program of 10,000 functions.
+
+**The number of the computed tables** is 31 bits of the hash of `COMPUTED_TABLES` and of the constants whose values are in the rows: the kinds of questions, the room for them, the kinds of
+definitions, the parts and the lists (proposal 11). A store of today has a number up to 106 and no table `kept`. The server refuses it, as it refuses each other form today.
+
+**The code file gets a new number,** the largest one of a file `code-N` in the folder plus 1. With the number 1, the server would write over blocks that a process of the old server can still use.
