@@ -1321,23 +1321,29 @@ The comparisons `questions` and `conditions` have cycles of calls with measures 
 
 **The results of part 4.**
 
-- **The compiler on its own source,** which has more functions now: 383 of its 1,326 methods end, and 943 are not known to end. The step at the
-  end of the calls from the method: a `while` for 543 methods, a call in a cycle for 316, and a `for` for 84. It has 184 `while` loops, and 354 `for`
+- **The compiler on its own source,** which has more functions now: 389 of its 1,334 methods end, and 945 are not known to end. The step at the
+  end of the calls from the method: a `while` for 545 methods, a call in a cycle for 316, and a `for` for 84. It has 184 `while` loops, and 355 `for`
   loops over an array, of which 82 are known to end. `answers_differ 0` in three orders.
-- **Measure 1 holds:** the check of each definition of the compiler takes 0.695 s, the local facts 0.189 s and the summaries 0.203 s, the median of
-  3 rounds on a machine with other work. The facts take 0.56 times the check, against the limit of 3 times, and 0.31 times its memory, against 2.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.589 s, the local facts 0.151 s and the summaries 0.157 s, the median of
+  3 rounds. The facts take 0.52 times the check, against the limit of 3 times, and 0.31 times its memory, against 2.
 - **Measure 3 does not hold for a small method in a cycle:**
 
   | Program | Level 2 | Level 0 | Level 2 against level 0 | Each call with a measure |
   | --- | --- | --- | --- | --- |
-  | `ends-self`: a method that calls itself two times, 57,000,000 calls | 0.128 s | 0.055 s | 2.32 times | 1.3 ns more |
-  | `ends-pair`: two methods that call each other, one with a measure, 88,000,000 calls of it | 0.239 s | 0.088 s | 2.73 times | 1.7 ns more |
-  | `ends-far`: a method inside of 1 to 1,000 calls of another one, 200,000,000 calls | 0.491 s | 0.348 s | 1.41 times | 0.7 ns more |
+  | `ends-self`: a method that calls itself two times, 57,000,000 calls | 0.093 s | 0.039 s | 2.38 times | 0.9 ns more |
+  | `ends-pair`: two methods that call each other, one with a measure, 90,000,000 calls of it | 0.162 s | 0.062 s | 2.61 times | 1.1 ns more |
+  | `ends-far`: a method inside of 1 to 1,000 calls of another one, 200,000,000 calls | 0.452 s | 0.321 s | 1.41 times | 0.7 ns more |
 
-  **A proposal, not a decision of the owner:** the limit for fact 1 is a cost, as part 4 of step 3 proposes for fact 2: at most 3 ns for each call
+  **A proposal, not a decision of the owner:** the limit for fact 1 is a cost, as part 4 of step 3 proposes for fact 2: at most 2 ns for each call
   of a method with a measure whose nearest call is the newest record of its group. The reason: these methods do almost no work, so each check
   is a large part of their time. The code of the levels 1 and 0 has no check.
-CHECKS
+- **The checks:** all 41 test files pass, with 28,825 checks and 97.9 % of their budget, on the merge with `main` b1cddcc, where each fault is an
+  exception. 8 rounds of each of the comparisons `questions`, `conditions`, `servers`, `store`, `executables`, `builds` and `language` show no
+  difference. `questions` compared 6,468,806 answers: 33,494 summaries of a method that ends, 1,961 of a method that ends by a measure, and 148,550 of a
+  method that is not known to end. `conditions` compared 11,154 runs of a test, and 1,416 of them ended at a measure.
+- **A changed check:** the small round of `QuestionTest` has the start number 77, and it needs 5 answers with a declared `writes` in place of 15. The random
+  programs have more kinds of functions now, and no start number from 1 to 130 gave each of the 13 counts its old limit.
+- **The seed** is new: 2,296 functions and 1,812,347 bytes of code. A second clone gives the same seed.
 
 **A `while` gets a measure of its own: way B. The owner, 2026-12-22:** "yes, allow the loop measure". It is a small part of its own after step 4 is on
 `main`, so it does not delay step 4. The question was this. Section 8 gives a `while` the measure of its method, checked at each pass. This measure

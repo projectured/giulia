@@ -2560,13 +2560,14 @@ end
 - **The run checks the measure at the safety level 2.** At the start of a method with a measure, the measure is at least 0, and it is smaller than
   the measure of the nearest call of the same method that did not end yet. So the calls of one method inside each other have a limit, and the
   run ends. The fault is data, as in [decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement):
-  "`count_up(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_up(Int, Int)` that it runs in". No
-  `catch` takes this fault, as each broken declaration.
+  "`count_up(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_up(Int, Int)` that it runs in". A
+  `catch` takes no broken declaration, so the run ends there.
 - **The records of the measures** are in the frames of the calls, and the machine has 64 words with the newest record of each group of methods
   ([machine-code.md](../package/compiler/machine-code.md#the-measure-of-a-method)). With one word, a method that runs inside of 1 to 1,000 calls of
   another method with a measure made its program 120 times slower, and with 64 words 1.4 times.
-- **An exception takes the records of the calls that it leaves away,** that of a `throw` and that of a fault. Each record below the stack pointer of the handler goes. A `try` has no work
-  for the measures. **Rejected:** each handler keeps the 64 words, which makes each `try` pay for a check that few methods have.
+- **An exception takes the records of the calls that it leaves away,** that of a `throw` and that of a fault. Each record below the
+  stack pointer of the handler goes. A `try` has no work for the measures. **Rejected:** each handler keeps the 64 words, which makes each `try`
+  pay for a check that few methods have.
 - **Stock Julia has the same check:** a scoped value holds the measure of the nearest call of each method, and an exception restores it.
 - **Rejected:** a measure that is smaller than the measure of the calling method. The code of a call then depends on the cycle of its target, and
   a call that selects its method when the program runs has no check. **Rejected:** a measure for each method of a cycle. The largest cycle of the
@@ -2576,9 +2577,9 @@ end
   gets a measure of its own in its body as a later part of the plan. **A second limit:** the fact of a call that selects its method when the program
   runs is unknown, so a condition calls no method with such a call. **A third limit:** all objects that a method made are one object for the
   compiler. So a `for` over an array that the method made is unknown when its body changes another array that the method made.
-- **Cost:** of the 1,326 methods of the compiler, 383 are known to end. The rule refuses none of the conditions of the compiler and of the
-  server. The facts of all methods of the compiler take 0.56 times the time of one check of the program. A call of a small method with a measure
-  takes 1 to 2 ns more at the level 2: 1.4 to 2.7 times the time of the level 0 in three programs, by
+- **Cost:** of the 1,334 methods of the compiler, 389 are known to end. The rule refuses none of the conditions of the compiler and of the
+  server. The facts of all methods of the compiler take 0.52 times the time of one check of the program. A call of a small method with a measure
+  takes about 1 ns more at the level 2: 1.4 to 2.6 times the time of the level 0 in three programs, by
   [declaration-costs.jl](../../probe/declaration-costs.jl). The levels 1 and 0 have none of this code.
 - **Shown by:** "a method ends when each of its loops has a last pass and each method that it calls ends" and "the measures of a cycle of calls make
   its methods end, and a call of a condition is a call of the method" in [QuestionTest.jl](../../test/QuestionTest.jl); "a method declares that it
@@ -2586,7 +2587,10 @@ end
   when the measure of a method is not smaller in a call inside of a call" and "the measures of more methods than the machine has groups stay apart" in
   [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a report and an instance; "a throw ends the calls that it leaves, also for the
   measures of their methods" in [LanguageTest.jl](../../test/LanguageTest.jl), against stock Julia; and "an executable checks the measure of a method
-  at the safety level 2, with the names of its build" in [BuildTest.jl](../../test/BuildTest.jl). RANDOM
+  at the safety level 2, with the names of its build" in [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of
+  [ConditionComparison.jl](../../test/ConditionComparison.jl) edits the measure of a cycle of calls, with right and with wrong measures: 8 rounds end 1,416
+  runs at a measure, with the outcome of stock Julia and of an empty store. The comparison `questions` compares the fact for random cycles, loops and measures:
+  8 rounds give no difference in 6,468,806 answers.
 
 ## Open decisions
 
