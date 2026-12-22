@@ -66,10 +66,14 @@ const TRIED_FILES = Dict(
     "Copying.jl" => """
         @testset "copies" begin
             values = fill(1, 4 * 10^7)
-            stack = zeros(UInt8, 2^16)
-            GC.@preserve stack begin
-                @test @ccall(clone(cglobal(:sleep)::Ptr{Cvoid}, (pointer(stack) + 2^16)::Ptr{Cvoid}, 0x111::Cint, Ptr{Cvoid}(2)::Ptr{Cvoid})::Cint) > 0
-                sleep(2.1)
+            if is_same_memory(getpid(), getpid())
+                stack = zeros(UInt8, 2^16)
+                GC.@preserve stack begin
+                    @test @ccall(clone(cglobal(:sleep)::Ptr{Cvoid}, (pointer(stack) + 2^16)::Ptr{Cvoid}, 0x111::Cint, Ptr{Cvoid}(2)::Ptr{Cvoid})::Cint) > 0
+                    sleep(2.1)
+                end
+            else
+                @test_skip "this system can not compare the memory of two processes"
             end
             for _ in 1:3
                 @ccall(fork()::Cint) == 0 && @ccall(pause()::Cint)
