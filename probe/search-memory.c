@@ -6,8 +6,11 @@
 //   /tmp/search-memory shared <file of values> [<key>=<number> ...]    the memory that a search adds to a copy of the process
 //   /tmp/search-memory example [<key>=<number> ...]                    80 million small values, of which one of 100 stays alive
 //   /tmp/search-memory pages [<key>=<number> ...]                      what it costs to use the pages again that a search made free
+//   /tmp/search-memory update <file of values> [<key>=<number> ...]    the pass of an update that changes three structs, while a backup lives
+//   /tmp/search-memory million [<key>=<number> ...]                    the same pass over one million values of one struct
 // Keys: rounds, order (0 as the addresses in Julia, 1 as the walk found them, 2 by chance), gaps (percent of dead bytes between the old
 // values), new (megabytes of dead values), below (a page with less live percent is nearly empty), stack (words that point to new values),
+// most (1: an update changes the struct with the most values), makes (1: in `million`, the expression makes a value),
 // build (1: the program just built the old values, so no search saw them), huge (1: pages of 2 MB), group (values in a row that stay alive, in the example), and start (megabytes between two searches).
 //
 // Two ways to search:
@@ -15,10 +18,15 @@
 //   one pass:     decide first which pages are emptied, from what is known before the search: each page that is new, and each page that was nearly
 //                 empty after the last search. Then copy a value when the mark reaches it, and correct each pointer when the mark follows it.
 // A page that a word of the stack points into is not emptied. After each search, a check walks through the values and compares them with the file.
+//
+// The pass of an update (section 3.5 of plan/pending/a-live-program-takes-a-changed-struct.md): mark each live value; give each old value a new one, with the bytes of the
+// fields that stayed; compute the new field from the old value; correct each pointer to an old value; free the pages. A copy of the process, the backup, waits
+// during the pass, so the first write into each page costs a copy of 4 KB. The check afterwards compares each word of each value with the file.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -167,16 +175,20 @@ static void read_stack(const Word *stack, Word count) { // the marks are still t
     }
 
 #define BEFORE(value) ((value) - 8)
-static void mark_values(void) {
+static uint8_t *is_old_type;                            // for each type, whether an update changes it
+static Word *old_values, old_count;                     // the live values of the old types
+static inline __attribute__((always_inline)) void mark_all(int collects) {
     Word ring[RING] = {0}, value; int at = 0, left;
     for (;;) {
         TAKE(ring, at, left, value, BEFORE)
         const Type *type = &types[read_type(value)];
         add_live(value);
+        if (collects && is_old_type[type - types]) old_values[old_count++] = value;
         if (type->kind == WEAK) pages[find_page(value)].has_weak = 1;
         else FOR_EACH_PLACE(value, type, { if (*place && mark(*place)) work[work_count++] = *place; });
     }
 }
+static void mark_values(void) { mark_all(0); }
 
 static Word move_value(Word value) {                    // leaves the new address before the old value
     Word size = get_size(value), moved = allocate(&moved_room, size);
@@ -402,7 +414,7 @@ static int compare(const void *a, const void *b) { double x = *(const double *)a
 static double find_median(double *numbers, int count) { qsort(numbers, count, sizeof(double), compare); return numbers[count / 2]; }
 static double to_megabytes(Word bytes) { return bytes / 1048576.0; }
 
-static int rounds = 15, chosen_order, gaps = 25, new_megabytes = 254, below = 50, stack_words = 1000, huge, build, group = 1, start_megabytes = 256;
+static int rounds = 15, chosen_order, gaps = 25, new_megabytes = 254, below = 50, stack_words = 1000, huge, build, group = 1, start_megabytes = 256, is_most, makes_values;
 
 static void measure_editor(const char *path) {
     read_values(path);
@@ -461,6 +473,227 @@ static void measure_shared(const char *path) {
         int status; waitpid(child, &status, 0);
         if (status) fail("the copy failed");
     }
+}
+
+// ── the pass of an update ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// A change gives a struct one new field at the word `at`: a word more, or another value in the place of the old one. The struct is a value of its own, or the element
+// of an array. A struct that lies inside of another struct changes this one in the same way.
+typedef struct { uint32_t type, at, is_more, is_made, read; } Change;  // is_made: the expression makes a value, and stores a pointer of the old value in it; read: the word with a number that it reads
+enum { MOST_CHANGES = 3 };
+static Change changes[MOST_CHANGES]; static int change_count;
+static Type *old_types, *new_types;                     // the two tables of the program
+static Word *old_bits;                                  // as the marks: which address is that of an old value
+static uint32_t made_type;                              // the struct that an expression makes: a number and a pointer
+static Room new_room;
+
+static Word compute_number(Word word) { return word * 0x9e3779b97f4a7c15u + 1; }
+// The machine code of an expression: it reads the struct at `old`, and gives the word of the new field.
+static __attribute__((noinline)) Word express_number(const Word *old, uint32_t read) { return compute_number(old[read]); }
+static __attribute__((noinline)) Word express_value(const Word *old, uint32_t read) {
+    Word made = allocate(&new_room, 24);
+    *(Word *)(made - 8) = made_type; ((Word *)made)[0] = compute_number(old[read]); ((Word *)made)[1] = old[0];
+    mark(made); pages[find_page(made)].live += 24;
+    return made;
+}
+typedef Word Expression(const Word *, uint32_t);
+static Expression *volatile const expressions[] = {express_number, express_value};
+
+static void make_new_types(void) {
+    old_types = types; made_type = type_count + 1;
+    new_types = malloc((type_count + 2) * sizeof(Type)); memcpy(new_types, types, (type_count + 1) * sizeof(Type));
+    static uint32_t second_word[] = {1}; new_types[made_type] = (Type){STRUCT, 16, 1, second_word};
+    is_old_type = calloc(type_count + 2, 1);
+    for (int i = 0; i < change_count; i++) {
+        Change *change = &changes[i]; const Type *old = &types[change->type]; Type *new = &new_types[change->type]; uint32_t count = 0;
+        for (uint32_t k = 0; k < old->place_count; k++) if (old->places[k] == change->read) { change->read++; k = -1; }
+        if (change->read >= old->size / 8) fail("the struct has no word with a number");
+        is_old_type[change->type] = 1; new->size = old->size + 8 * change->is_more; new->places = malloc(4 * (old->place_count + 1));
+        for (uint32_t k = 0; k < old->place_count; k++) new->places[count++] = old->places[k] + (change->is_more && old->places[k] >= change->at);
+        if (change->is_made) new->places[count++] = change->at;       // the last place
+        new->place_count = count;
+    }
+}
+static const Change *find_change(uint32_t type) { for (int i = 0; i < change_count; i++) if (changes[i].type == type) return &changes[i]; return 0; }
+
+typedef struct { double copy, mark, place, compute, correct, free; Word values, elements, corrected; } Pass;
+static Pass run_pass(Word *variables, Word variable_count) {
+    Pass pass = {0}; Report report = {0};
+    for (Word page = 0; page < page_count; page++) pages[page].live = 0;
+    double start = get_time(), at;
+    clear_marks(); work_count = old_count = 0;
+    for (Word i = 0; i < variable_count; i++) if (mark(variables[i])) work[work_count++] = variables[i];
+    mark_all(1);
+    at = get_time(); pass.mark = at - start; start = at;
+    for (Word i = 0; i < old_count; i++) {              // the new value has the number of the type and the number of `objectid`; the old one has only its new address
+        Word old = old_values[i], old_size = get_size(old), header = *(Word *)(old - 8); uint32_t number = (uint32_t)header;
+        const Type *type = &old_types[number], *after = &new_types[number]; const Change *change = find_change(number);
+        int has_count = type->kind == ELEMENTS; Word count = has_count ? *(Word *)old : 1, words = type->size / 8, more = after->size / 8 - words;
+        Word size = 8 + 8 * has_count + count * after->size, new = allocate(&new_room, size);
+        *(Word *)(new - 8) = header; if (has_count) *(Word *)new = count;
+        const Word *from = (Word *)old + has_count; Word *to = (Word *)new + has_count;
+        for (Word element = 0; element < count; element++, from += words, to += words + more) {
+            memcpy(to, from, 8 * change->at);
+            if (more) to[change->at] = 0;
+            memcpy(to + change->at + more, from + change->at, 8 * (words - change->at));
+        }
+        mark(new); pages[find_page(new)].live += size; pages[find_page(old)].live -= old_size;
+        Word bit = (old - 8 - (Word)region) / 8; marks[bit / 64] &= ~((Word)1 << (bit % 64)); old_bits[bit / 64] |= (Word)1 << (bit % 64);
+        *(Word *)(old - 8) = new;
+        pass.elements += count;
+    }
+    pass.values = old_count;
+    at = get_time(); pass.place = at - start; start = at;
+    for (Word i = 0; i < old_count; i++) {
+        Word old = old_values[i], new = *(Word *)(old - 8); uint32_t number = read_type(new); const Change *change = find_change(number); Expression *expression = expressions[change->is_made];
+        int has_count = old_types[number].kind == ELEMENTS; Word count = has_count ? *(Word *)old : 1, words = old_types[number].size / 8, new_words = new_types[number].size / 8;
+        const Word *from = (Word *)old + has_count; Word *to = (Word *)new + has_count;
+        for (Word element = 0; element < count; element++, from += words, to += new_words) to[change->at] = expression(from, change->read);
+    }
+    close_room(&new_room);
+    at = get_time(); pass.compute = at - start; start = at;
+    types = new_types;                                  // no value with a mark is old now
+#define CORRECT(place) do { Word target_ = *(place), bit_ = (target_ - 8 - (Word)region) / 8; if (target_ && old_bits[bit_ / 64] >> (bit_ % 64) & 1) { *(place) = *(Word *)(target_ - 8); pass.corrected++; } } while (0)
+    for (Word page = 0; page < page_count; page++) {
+        if (pages[page].live == 0 || pages[page].state == LARGE_REST) continue;
+        FOR_EACH_MARKED(page, { FOR_EACH_PLACE(value, &types[read_type(value)], { CORRECT(place); }); });
+    }
+    for (Word i = 0; i < variable_count; i++) CORRECT(&variables[i]);
+    at = get_time(); pass.correct = at - start; start = at;
+    clear_weak(0); free_pages(&report);
+    for (Word i = 0; i < old_count; i++) { Word bit = (old_values[i] - 8 - (Word)region) / 8; old_bits[bit / 64] = 0; }
+    pass.free = get_time() - start;
+    return pass;
+}
+
+// Gives each word of a value that is no pointer a number that names the value and the word, and each value of an old type a number of `objectid`.
+static Word make_word(Word number, Word word) { return (number << 32 ^ word) * 0xff51afd7ed558ccdu; }
+#define FOR_EACH_OTHER_WORD(value, type, work) do { \
+    int has_count_ = (type)->kind == ELEMENTS || (type)->kind == TEXT; Word words_ = (get_size(value) - 8) / 8, element_words_ = has_count_ ? (type)->size / 8 : words_; \
+    for (Word word = has_count_; word < words_; word++) { int is_place_ = 0; \
+        if ((type)->kind == WEAK) is_place_ = 1; \
+        for (uint32_t k_ = 0; k_ < (type)->place_count; k_++) is_place_ |= (element_words_ ? (word - has_count_) % element_words_ : word) == (type)->places[k_]; \
+        if (!is_place_) { work } } } while (0)
+static void fill_words(void) {
+    for (Word i = 1; i <= value_count; i++) {
+        const Type *type = &types[value_table[3 * (i - 1)]]; Word value = addresses[i];
+        FOR_EACH_OTHER_WORD(value, type, { ((Word *)value)[word] = make_word(i, word); });
+        *(Word *)(value - 8) = (Word)read_type(value) | i << 32;
+    }
+}
+
+// Walks through the values from the roots, beside the file, with the new types. Each word must be that of the file, or the one that the expression gives.
+static void check_update(const Word *variables) {
+    static Word *starts, *seen; static uint32_t *line;
+    if (!starts) {
+        starts = malloc(8 * (size_t)value_count); seen = malloc(8 * ((size_t)value_count + 1)); line = malloc(4 * (size_t)value_count); Word at = 0;
+        for (Word i = 0; i < value_count; i++) { const Type *type = &old_types[value_table[3 * i]]; starts[i] = at; at += type->place_count * (type->kind == ELEMENTS ? (Word)value_table[3 * i + 1] : 1); }
+    }
+    memset(seen, 0, 8 * ((size_t)value_count + 1));
+    uint32_t first = 0, last = 0;
+#define FOLLOW(target, address) do { uint32_t target_ = (target); Word address_ = (address); \
+        if (!target_ != !address_) fail("a pointer is lost"); \
+        if (target_ && !seen[target_]) { seen[target_] = address_; line[last++] = target_; } else if (target_ && seen[target_] != address_) fail("two pointers to one value differ"); } while (0)
+    for (uint32_t i = 0; i < root_count; i++) FOLLOW(i + 1, variables[i]);
+    while (first < last) {
+        Word number = line[first++], value = seen[number], at = starts[number - 1]; const uint32_t *entry = &value_table[3 * (number - 1)];
+        const Type *old = &old_types[entry[0]], *new = &new_types[entry[0]]; const Change *change = find_change(entry[0]); int has_count = old->kind == ELEMENTS || old->kind == TEXT;
+        if (*(Word *)(value - 8) != (entry[0] | number << 32) || pages[find_page(value)].state == UNUSED || !is_marked(value)) fail("a live value is lost, or its number of `objectid`");
+        if (has_count && *(Word *)value != entry[1]) fail("a live value has another count");
+        if (!change) {
+            FOR_EACH_PLACE(value, old, { FOLLOW(pointers[at++], *place); });
+            FOR_EACH_OTHER_WORD(value, old, { if (((Word *)value)[word] != make_word(number, word)) fail("a word of a value changed"); });
+            continue;
+        }
+        Word count = has_count ? entry[1] : 1, words = old->size / 8, new_words = new->size / 8, more = new_words - words;
+        for (Word element = 0; element < count; element++) {
+            const Word *to = (Word *)value + has_count + element * new_words; int first_is_place = 0; uint32_t first_target = 0; Word given = to[change->at], right = compute_number(make_word(number, has_count + element * words + change->read));
+            for (Word word = 0; word < words; word++) {
+                int is_place = 0; for (uint32_t k = 0; k < old->place_count; k++) is_place |= old->places[k] == word;
+                if (word == 0) first_is_place = is_place;
+                if (is_place) { FOLLOW(pointers[at], to[word + (more && word >= change->at)]); if (word == 0) first_target = pointers[at]; at++; }
+                else if ((more || word != change->at) && to[word + (more && word >= change->at)] != make_word(number, has_count + element * words + word)) fail("a field that stayed changed");
+            }
+            if (!change->is_made) { if (given != right) fail("the expression gave another number"); }
+            else {
+                if (read_type(given) != made_type || !is_marked(given) || *(Word *)given != right) fail("the value that the expression made is lost");
+                if (first_is_place) FOLLOW(first_target, ((Word *)given)[1]);         // the expression stored an old pointer
+            }
+        }
+    }
+    if (last != value_count) fail("the walk does not reach each value");
+}
+
+// Three structs of the editor with together about 10,000 values: one with many values, one inside of an array, and one large struct, as one that holds a struct.
+static void choose_changes(void) {
+    Word *counts = calloc(type_count, 8), *elements = calloc(type_count, 8); uint32_t chosen[MOST_CHANGES] = {0}, most = 0;
+    for (Word i = 0; i < value_count; i++) { counts[value_table[3 * i]]++; elements[value_table[3 * i]] += value_table[3 * i + 1]; }
+#define IS_NEARER(numbers, wanted, t, best) (!(best) || labs((long)(numbers)[t] - (wanted)) < labs((long)(numbers)[best] - (wanted)))
+    for (uint32_t t = 1; t < type_count; t++) {
+        const Type *type = &types[t]; int starts_with_place = 0; if (type->place_count >= type->size / 8) continue;      // no word with a number
+        for (uint32_t k = 0; k < type->place_count; k++) starts_with_place |= type->places[k] == 0;
+        if (type->kind == STRUCT && counts[t] > counts[most]) most = t;
+        if (type->kind == STRUCT && type->size >= 40 && type->size <= 80 && starts_with_place && IS_NEARER(counts, 8000, t, chosen[0])) chosen[0] = t;
+        if (type->kind == ELEMENTS && type->size >= 24 && type->size % 8 == 0 && type->place_count && IS_NEARER(elements, 10000, t, chosen[1])) chosen[1] = t;
+        if (type->kind == STRUCT && type->size >= 96 && IS_NEARER(counts, 2300, t, chosen[2])) chosen[2] = t;
+    }
+    changes[0] = (Change){chosen[0], types[chosen[0]].size / 16, 1, 1, 0}; changes[1] = (Change){chosen[1], types[chosen[1]].size / 16, 1, 0, 0}; changes[2] = (Change){chosen[2], types[chosen[2]].size / 16, 1, 0, 0};
+    change_count = 3;
+    if (is_most) { changes[0] = (Change){most, types[most].size / 16, 1, 0, 0}; change_count = 1; }
+    for (int i = 0; i < change_count; i++) {
+        uint32_t t = changes[i].type;
+        printf("    type %u, %s of %u bytes: %lu values%s", t, types[t].kind == ELEMENTS ? "array with elements" : "struct", types[t].size, counts[t], types[t].kind == ELEMENTS ? "" : "\n");
+        if (types[t].kind == ELEMENTS) printf(" with %lu elements\n", elements[t]);
+    }
+}
+// An array with one million structs of three fields: a text, and two numbers. The update keeps two fields, and an expression gives the third. A second variable holds
+// the first struct.
+static void make_million(void) {
+    enum { COUNT = 1000000, TEXTS = 1000 }; static uint32_t first_word[] = {0};
+    type_count = 4; types = calloc(5, sizeof(Type));
+    types[0] = (Type){STRUCT, 24, 1, first_word}; types[1] = (Type){ELEMENTS, 8, 1, first_word}; types[2] = (Type){STRUCT, 24, 1, first_word}; types[3] = types[4] = (Type){TEXT, 1, 0, 0};
+    root_count = 2; value_count = 2 + COUNT + TEXTS; pointer_count = 1 + 2 * COUNT;
+    value_table = calloc(value_count, 12); pointers = malloc(4 * (size_t)pointer_count); order = malloc(4 * (size_t)value_count); addresses = calloc(value_count + 1, 8);
+    for (uint32_t i = 0; i < value_count; i++) { order[i] = i + 1; value_table[3 * i] = i == 0 ? 0 : i <= COUNT ? 2 : i == COUNT + 1 ? 1 : 3; value_table[3 * i + 1] = i <= COUNT ? 1 : i == COUNT + 1 ? COUNT : 24; }
+    pointers[0] = COUNT + 2; for (uint32_t i = 0; i < COUNT; i++) { pointers[1 + i] = 3 + COUNT + i % TEXTS; pointers[1 + COUNT + i] = 2 + i; }
+    changes[0] = (Change){2, 2, 0, makes_values, 0}; change_count = 1;
+}
+
+static double read_shares(pid_t process) {              // megabytes: a page that n processes share counts 1/n for each one
+    char line[256]; snprintf(line, sizeof line, "/proc/%d/smaps_rollup", process); FILE *file = fopen(line, "r"); Word kilobytes = 0;
+    if (!file) fail("cannot read smaps_rollup");
+    while (fgets(line, sizeof line, file)) if (sscanf(line, "Pss: %lu", &kilobytes) == 1) break;
+    fclose(file);
+    return kilobytes / 1024.0;
+}
+static void measure_update(const char *path) {
+    if (path) read_values(path); else make_million();
+    if (path) choose_changes();
+    make_new_types(); old_bits = reserve(REGION / 64); old_values = reserve((size_t)value_count * 8);
+    Word *variables = malloc(8 * (size_t)root_count); enum { COLUMNS = 11 }; double (*numbers)[COLUMNS] = malloc(sizeof(double) * COLUMNS * rounds), *column = malloc(sizeof(double) * rounds); Pass pass = {0}; Report report = {0};
+    static const char *const heads[COLUMNS] = {"all", "copy", "mark", "place", "compute", "correct", "free", "end", "added MB", "page MB", "live MB"};
+    for (int round = 0; round < rounds; round++) {
+        types = old_types; fill_region(chosen_order, gaps, (Word)new_megabytes << 20, build); fill_words();
+        for (uint32_t i = 0; i < root_count; i++) variables[i] = addresses[i + 1];
+        int pipes[2]; if (pipe(pipes)) fail("pipe");
+        double before = read_shares(getpid()), start = get_time();
+        pid_t backup = fork();
+        if (backup == 0) { char byte; close(pipes[1]); if (read(pipes[0], &byte, 1) != 1) _exit(1); _exit(0); }
+        double copy = get_time() - start;
+        pass = run_pass(variables, root_count);
+        double all = get_time() - start, after = read_shares(getpid()) + read_shares(backup);
+        start = get_time(); if (write(pipes[1], "d", 1) != 1) fail("write"); int status; waitpid(backup, &status, 0); double end = get_time() - start;
+        close(pipes[0]); close(pipes[1]);
+        check_update(variables);
+        report = search_in_passes(variables, root_count, 0, 0); check_update(variables);
+        memcpy(numbers[round], (double[]){all, copy, pass.mark, pass.place, pass.compute, pass.correct, pass.free, end, after - before, to_megabytes(report.used * PAGE), to_megabytes(report.live)}, sizeof *numbers);
+    }
+    printf("%u values, %d MB new, order %d, %d %% gaps; %lu old values with %lu structs, %lu pointers corrected; %d rounds, each result right\n", value_count, new_megabytes, chosen_order, gaps, pass.values, pass.elements, pass.corrected, rounds);
+    printf("%-10s", "ms"); for (int i = 0; i < COLUMNS; i++) printf("%10s", heads[i]);
+    for (int line = 0; line < 3; line++) {
+        printf("\n%-10s", (const char *[]){"least", "median", "most"}[line]);
+        for (int i = 0; i < COLUMNS; i++) { for (int r = 0; r < rounds; r++) column[r] = numbers[r][i]; find_median(column, rounds); printf("%10.2f", column[line == 0 ? 0 : line == 1 ? rounds / 2 : rounds - 1]); }
+    }
+    printf("\n");
 }
 
 // ── the pages that a search made free ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -527,11 +760,11 @@ static void measure_example(void) {
 }
 
 int main(int count, char **arguments) {
-    if (count < 2) fail("search-memory editor <file> | shared <file> | example | pages, and <key>=<number>");
-    int is_editor = !strcmp(arguments[1], "editor"), is_copy = !strcmp(arguments[1], "shared"), has_file = is_editor || is_copy;
+    if (count < 2) fail("search-memory editor <file> | shared <file> | update <file> | million | example | pages, and <key>=<number>");
+    int is_editor = !strcmp(arguments[1], "editor"), is_copy = !strcmp(arguments[1], "shared"), is_update = !strcmp(arguments[1], "update"), has_file = is_editor || is_copy || is_update;
     if (has_file && count < 3) fail("the file of values is missing");
     struct { const char *key; int *number; } keys[] = {{"rounds", &rounds}, {"order", &chosen_order}, {"gaps", &gaps}, {"new", &new_megabytes}, {"below", &below}, {"stack", &stack_words},
-                                                       {"huge", &huge}, {"build", &build}, {"group", &group}, {"start", &start_megabytes}};
+                                                       {"huge", &huge}, {"build", &build}, {"group", &group}, {"start", &start_megabytes}, {"most", &is_most}, {"makes", &makes_values}};
     for (int i = 2 + has_file; i < count; i++) {
         char *value = strchr(arguments[i], '='); int is_known = 0;
         if (!value) fail("an argument has the form <key>=<number>");
@@ -544,6 +777,7 @@ int main(int count, char **arguments) {
     if (huge && madvise(region, REGION, MADV_HUGEPAGE)) fail("no pages of 2 MB");
     if (!huge) madvise(region, REGION, MADV_NOHUGEPAGE);
     below_bytes = (Word)PAGE * below / 100;
-    if (is_editor) measure_editor(arguments[2]); else if (is_copy) measure_shared(arguments[2]); else if (!strcmp(arguments[1], "pages")) measure_pages(); else measure_example();
+    if (is_editor) measure_editor(arguments[2]); else if (is_copy) measure_shared(arguments[2]); else if (is_update || !strcmp(arguments[1], "million")) measure_update(is_update ? arguments[2] : 0);
+    else if (!strcmp(arguments[1], "pages")) measure_pages(); else measure_example();
     return 0;
 }
