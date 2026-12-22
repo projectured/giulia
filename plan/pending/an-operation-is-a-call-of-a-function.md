@@ -448,6 +448,22 @@ The number of steps is fixed. Each step ends with its tests green, the documents
     found the same fault for the calls of the language and corrected it in the branch `own-operations`. This branch has the same lines, and three things more: the server in Julia takes a keyword with a
     default value, an expression in the body of a function with keywords has its text, and a run can end there.
   - [x] *Part 2: `invoke`* (2026-12-22), with [decision 145](../../documentation/design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select).
+  - *The tests.* Each rule has a function of [LanguageProgram.gl](../../test/LanguageProgram.gl) that stock Julia runs too, also the ones that throw. 60 rounds of the comparison `language`, with 7,200 calls of random programs
+    that have both forms, gave no difference. Ten planted faults showed one missing test, which is there now.
+  - *The first numbers* of measures 3 and 4 of section 12, on a machine that did other work too. A loop over 1,000 values of an open type calls a method of a small body; the best of 7 runs:
+
+    | Call | ns for each call |
+    |---|---|
+    | `size_of(shape)` | 9.3 |
+    | `size_by(shape)`, where the keyword has its default value | 9.6 |
+    | `size_named(shape; name = "a")` | 9.6 |
+    | `size_by(shape; times = 2)` | 26.8 |
+    | `size_with(shape, 2)`, the same number without a keyword | 27.2 |
+    | `invoke(weigh, Tuple{Shape, Int, Int}, shape, round, 2)`, a direct call | 2.9 |
+
+    So the limit of measure 3, 2 ns more, holds for a value that is a pointer, and it does not hold for a number. The cause is no part of the keywords: a call that selects when the program runs gives
+    each value as one pointer, so a number gets a box, 17 ns, also as an argument without a keyword. **For the owner, with step 7:** an entry can take the number itself when it has the types of the
+    call in its slot, and not the declared types. Then two calls with other types of one keyword do not share an entry.
   *Done when* each rule of the two sections has a test that compares with stock Julia, also the ones that throw. *Needs* no more than `main` has.
 - [ ] **Step 4: two kinds of numbers, with exact types.** Section 5: the operations, the places with a type, the index, and `==` of two arrays with
   different numbers, such as `[1] == [1.0]`.
