@@ -1405,7 +1405,10 @@ Without a measure, a `while` is unknown. A `for` over a range with a `break` end
   | `loop-search`: a binary search in 1,024 numbers, 4,000,000 calls with about 10 passes | 0.072 s | 0.043 s | 1.66 times | 0.7 ns more |
   | `loop-sum`: the sum of 1,000 numbers, 300,000 calls | 0.143 s | 0.134 s | 1.07 times | 0.03 ns more |
 
-- **The checks:** all 41 test files pass, with the budget of step 4 and about 4 % more.
+- **The checks:** all 43 test files pass on the merge with `main` 82d7cc2, with 29,280 checks and about 98 % of their budget. Two tests give room for the new ones.
+  `LanguageTest` searched for free memory at each check of a call that fills the stack: the call reached its time limit of 10 s, and a call that
+  reaches a limit is not compared, so it cost 3 % of the budget and checked nothing. `ExplanationTest` changes one of 8 functions of the compiler in place of
+  one of 4.
 - **The comparisons:** 8 rounds of each of `questions`, `conditions`, `servers`, `store`, `executables`, `builds`, `language` and `binder` show no difference.
   `questions` compared 6,497,936 answers, with 2,833 summaries of a method that ends by a measure, and 689 of them by the measure of a loop. `conditions` compared
   12,443 runs of a test, and 271 of them ended at the measure of a loop.
@@ -1418,4 +1421,4 @@ Without a measure, a `while` is unknown. A `for` over a range with a `break` end
   more often, 60 % in place of 25 %. Such a declaration counts only behind such a call, so the small round of `QuestionTest` reaches its limits with
   more start numbers. The round now has the start number 1. The random texts of `BinderTest` and `WholeTextTest` can have a loop with a measure, so these rounds
   have other start numbers too, and keep their limits. The round of `BinderTest` has 1,300 edits in place of 1,800, because it reaches each limit with them.
-- **The seed** is new: 2,316 functions and 1,824,827 bytes of code. A second round of its build gives the same bytes.
+- **The seed** is new: 2,387 functions and 1,876,987 bytes of code, on the merge with `main` 82d7cc2. A second round of its build gives the same bytes.
