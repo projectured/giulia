@@ -1,6 +1,6 @@
 # A program opens a window
 
-> **Status (2026-12-22):** written on the word of the owner, and not approved yet. No step started. Step 1 needs no other plan. Step 4 needs the type
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). No step started. Step 1 needs no other plan. Step 4 needs the type
 > parameters, which are step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
 
 ## 1. The goal
@@ -30,7 +30,7 @@ too. Steps 2 and 3 give them.
 ## 2. What is decided
 
 The owner decided the goal, and agreed on 2026-12-22 to a plan with two parts: the forms of Julia for addresses and for the types of C, and the program of
-the probe as a test. All other choices are proposals of the assistant.
+the probe as a test. All other choices are proposals of the assistant. The owner approved them with the plan on 2026-12-22.
 
 | | Proposal | Rejected |
 |---|---|---|

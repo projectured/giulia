@@ -201,10 +201,10 @@
 <!-- W1 -->
 <g id="node9" class="node">
 <title>W1</title>
-<path fill="#f7d3e3" stroke="#a83f6f" stroke-width="1.6" d="M122.78,-550.92C122.78,-550.92 16.12,-550.92 16.12,-550.92 10.12,-550.92 4.12,-544.92 4.12,-538.92 4.12,-538.92 4.12,-513.78 4.12,-513.78 4.12,-507.78 10.12,-501.78 16.12,-501.78 16.12,-501.78 122.78,-501.78 122.78,-501.78 128.78,-501.78 134.78,-507.78 134.78,-513.78 134.78,-513.78 134.78,-538.92 134.78,-538.92 134.78,-544.92 128.78,-550.92 122.78,-550.92"/>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M122.78,-550.92C122.78,-550.92 16.12,-550.92 16.12,-550.92 10.12,-550.92 4.12,-544.92 4.12,-538.92 4.12,-538.92 4.12,-513.78 4.12,-513.78 4.12,-507.78 10.12,-501.78 16.12,-501.78 16.12,-501.78 122.78,-501.78 122.78,-501.78 128.78,-501.78 134.78,-507.78 134.78,-513.78 134.78,-513.78 134.78,-538.92 134.78,-538.92 134.78,-544.92 128.78,-550.92 122.78,-550.92"/>
 <text xml:space="preserve" text-anchor="middle" x="69.45" y="-536.15" font-family="Helvetica,sans-Serif" font-size="11.00">Window 1 · a window</text>
 <text xml:space="preserve" text-anchor="middle" x="69.45" y="-522.65" font-family="Helvetica,sans-Serif" font-size="11.00">as a test</text>
-<text xml:space="preserve" text-anchor="middle" x="69.45" y="-509.15" font-family="Helvetica,sans-Serif" font-size="11.00">(waits for the owner)</text>
+<text xml:space="preserve" text-anchor="middle" x="69.45" y="-509.15" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
 </g>
 <!-- W2 -->
 <g id="node22" class="node">

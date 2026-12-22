@@ -16,6 +16,7 @@ digraph plan_map {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P [label="The port of the editor\n0 of 6 steps\n(step 1 can start now)"];
+  W [label="Window, C libraries\n0 of 4 steps\n(step 1 can start now)"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n0 of 7 steps\n(step 1 can start now)"];
   S7 [label="Stage 7 · the copy between\ntwo stores\n0 of 6 steps\n(step 1 can start now)"];
 
@@ -23,7 +24,6 @@ digraph plan_map {
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
   S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(waits for the owner)"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 5 of 8, holder 3 of 5,\nno Julia 3 of 6 steps\n(waits for the owner)"];
-  W [label="Window, C libraries\n0 of 4 steps\n(waits for the owner)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];

@@ -21,10 +21,7 @@ digraph plan_map_language {
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P1 [label="Port 1 · the converter\n(can start now)", group=P];
-
-  // waits for a decision of the owner
-  node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  W1 [label="Window 1 · a window\nas a test\n(waits for the owner)", group=W];
+  W1 [label="Window 1 · a window\nas a test\n(can start now)", group=W];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
