@@ -673,14 +673,14 @@ end
 
 # A small round. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "a kept answer is the one of a new computation" begin
-    counts = compare_questions(MersenneTwister(43), 100)
+    counts = compare_questions(MersenneTwister(62), 100)
     @test counts.different == 0
     # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
     @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
     @test counts.changes >= 10 && counts.effects >= 30 && counts.unknown >= 30 && counts.functions >= counts.unknown + 500
     @test counts.declared_yes >= 8 && counts.declared_no >= 5
     # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
-    @test counts.field_changes >= 8 && counts.declared_reads >= 5 && counts.declared_writes >= 8
+    @test counts.field_changes >= 10 && counts.declared_reads >= 5 && counts.declared_writes >= 15
 end
 
 "The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."

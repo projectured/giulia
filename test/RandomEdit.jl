@@ -57,6 +57,8 @@ function make_random_definition(random, program; operation_chance = 0.0)
         choice = rand(random)
         if choice < 0.6 && !isempty(functions)
             callee = rand(random, functions)
+            # An assignment gives no value.
+            callee.name == "setindex!" && return "missing(1)"
             return write_call(callee.name, [make_value(argument.type, 1) for argument in callee.arguments]) * (rand(random) < 0.1 ? ".x1" : "")
         end
         return choice < 0.97 ? make_value(type(), 2) : "missing(1)"

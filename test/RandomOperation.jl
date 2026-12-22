@@ -17,6 +17,7 @@ write_method_name(name, language_names) = is_operator_name(name) ? "Base.:($name
 "A call of a function or an operator with some values, as a value that a `.` or a `[` can follow."
 function write_call(name, values, keywords = "")
     name == "getindex" && return "$(first(values))[$(join(values[2:end], ", "))]"
+    name == "setindex!" && return "$(values[1])[$(join(values[3:end], ", "))] = $(values[2])"
     is_operator_name(name) || return "$name($(join(values, ", "))$keywords)"
     return length(values) == 1 ? "($name($(only(values))))" : "($(values[1]) $name $(values[2]))"
 end

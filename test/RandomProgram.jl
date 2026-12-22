@@ -61,7 +61,7 @@ function make_random_program(random; struct_count = rand(random, 0:4), function_
 end
 
 "The head of an own method of an operator or of a function of the language. A struct is at one place or more."
-function make_operation(generator)
+function make_operation(generator::ProgramGenerator)
     random = generator.random
     name, count = rand(random, rand(random) < 0.5 ? OPERATORS : OPERATION_FUNCTIONS)
     struct_name() = first(rand(random, generator.structs))

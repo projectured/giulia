@@ -206,7 +206,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "(a, a)" => "", "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
                 "f(a; b = 1, b = 2)" => "the keyword b two times", "typeof(a; b = 1)" => "`typeof` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
                 ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
-                "f{Int}(a)" => "", "true(1)" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
+                "f{Int}(a)" => "", "true(1)" => "write `*`", "2true" => "write `*`", "1.5false" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
                 "\"\$a\"" => "", "1:3" => "", "length()" => "`length` needs a value", "Int()" => "`Int` needs a value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "ccall((:f, LIBC), Row, ())" => "a struct only by its address", "ccall((:f, LIBC), Int, (Row,), a)" => "a struct only by its address",
