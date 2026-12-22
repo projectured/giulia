@@ -1483,3 +1483,24 @@ end
 **Part 4: the proof of step 5.** The comparison `questions` compares the fact and its declaration; `conditions` has a method that declares `same_result` and
 reaches `getppid` and `objectid` through a call that selects its method, against stock Julia at level 2; measure 1 and measure 3; a new seed; the documents with
 one decision; and a test that the rule for a kept result did not change.
+
+**The results of step 5.** Built 2026-12-22 on the branch `facts`, on top of `loop-measure`.
+
+- **The comparisons:** `questions` shows no difference in 4 rounds with 3,532,710 answers: 4,510 summaries have another result, 41 have the yes from `same_result`,
+  and the order of the two facts holds for each function. `conditions` shows no difference in 8 rounds with 14,663 outcomes, in Giulia at three levels and in
+  stock Julia: 203 runs ended at a `same_result`.
+- **A limit of these rounds:** no run ended at the `no_outside_effect` of a method, because the random edits now give this word less often. The test in
+  `LanguageTest` has this case beside a `same_result`, with fixed programs. More rounds come after the merge with `main`.
+- **Measure 1 holds:** the check of each definition of the compiler takes 0.644 s, the local facts 0.171 s and the summaries 0.173 s, which is 0.53 times, and the
+  memory is 0.31 times. `answers_differ 0` in three orders.
+- **Measure 3 holds:**
+
+  | Program | Level 2 | Level 0 | Level 2 against level 0 |
+  | --- | --- | --- | --- |
+  | `selects`: 100,000,000 calls of a method with `no_outside_effect`, which now looks at the word of its caller too | 1.644 s | 1.596 s | 1.03 times |
+  | `same-nested`: the same calls inside of a method with `same_result` | 2.446 s | 2.314 s | 1.06 times |
+  | `number`: 200,000,000 calls of `objectid` with a struct that can change, no declaration | 0.301 s | 0.303 s | 0.99 times |
+
+- **The kept results have the same rule:** no code that decides about a kept result reads this fact.
+- **Checked:** `CheckerTest`, `QuestionTest`, `LanguageTest`, `NewServerTest`, `BuildTest` and `DocumentationTest` pass, with 6,223 checks.
+- **Open:** a new seed, all test files and the exact measures. They come after the merge with `main`, because each merge needs a new seed.
