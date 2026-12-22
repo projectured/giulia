@@ -116,7 +116,7 @@ once too. Both programs can list the same version, or two different ones:
 |---|---|---|
 | at the start | `get_document` version 1 | `get_document` version 1 |
 | after a fix in the main program | version 1 | version 2 |
-| after `giulia take agent-a/macro get_document` | version 2 | version 2 |
+| after `giulia merge agent-a agent-a/macro --only get_document` | version 2 | version 2 |
 
 The macro program takes the fix only when an agent asks for it, because the main program names an exact version of its
 macro program. The answer to the fix says that the macro program lists another version. A function can call a thing that
@@ -125,7 +125,7 @@ the macro program does not list. This is then an error that names the thing, and
 | Command | What it does |
 |---|---|
 | `giulia set agent-a/macro` | puts definitions into the macro program, and makes it when there is none |
-| `giulia take agent-a/macro <thing>...` | lets the macro program list the version that the program above it lists |
+| `giulia merge agent-a agent-a/macro --only <thing>...` | brings the version that the program above it lists into the macro program ([a small merge](a-merge-brings-single-definitions.md)) |
 | `giulia show agent-a wrap` | prints what the agent wrote, so the call |
 | `giulia plain agent-a wrap` | prints the code that the compiler gets, and which macro made each part |
 | `giulia test agent-a` | as today, and it also gives the results of the tests of the macro program |
@@ -328,7 +328,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* text with macros gives the same tree and the same bytes again for 10,000 random programs, and each rule of
   section 5 has a test. The rules for a field that a macro adds need the macro step, so step 4 tests them.
 - [ ] **Step 3: the macro program.** A program names its macro program. The path `/macro` works in each command, and in
-  `merge`, `save`, `load` and `collect`. The command `take` is new.
+  `merge`, `save`, `load` and `collect`. The small merge of
+  [its plan](a-merge-brings-single-definitions.md) brings one function into a macro program.
   *Done when* the six programs of section 3 come from the real commands, two stores exchange them through git, and the
   table of `get_document` in section 4 holds with one stored copy of each version.
 - [ ] **Step 4: the macro step.** The calls run in copies of a process, with their records. The binder finds the fields that
