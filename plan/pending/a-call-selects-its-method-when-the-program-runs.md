@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 124). Part 6.2, the programs with tests and the edits of the servers, has its generators with open types. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). Two faults on `main` wait for a rule of the owner: the method that a call with open values names as its obstacle depends on the long numbers of the store, and a method without a `return` gives `nothing` to a call with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 128). Part 6.2, the programs with tests and the edits of the servers, has its generators with open types. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). Two faults on `main` wait for a rule of the owner: the method that a call with open values names as its obstacle depends on the long numbers of the store, and a method without a `return` gives `nothing` to a call with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -386,6 +386,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   Section 17 has the design of this step and its six parts.
 - [ ] **Step 3: closures.** Section 8.
   *Done when* the rows of section 10 with closures hold, and each rule of section 8 has a test that compares with stock Julia.
+  [Section 18](#18-the-design-of-step-3) has the design of this step and its five parts.
 - [ ] **Step 4: type parameters.** The last rows of section 4, the general code, and the exact codes that the text names.
   *Done when* each test gives the same result with exact codes and with only general codes, and the report has the new rows
   of section 10.
@@ -1072,7 +1073,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit.
 
-- [x] **6.1: the random programs of the language.** Done on 2026-12-20, with decision 124. `make_language_program` gets:
+- [x] **6.1: the random programs of the language.** Done on 2026-12-20, with decision 128. `make_language_program` gets:
   - zero to two abstract types, the second one sometimes below the first, and a supertype for some structs;
   - the types `Any`, each abstract type, `Union{Nothing,S}` and `Union{S1,S2}` for structs, and arrays of these, for fields, arguments,
     results, elements and keywords;
@@ -1132,7 +1133,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     the product the flags `nnan ninf`. This is the fault of part 5 of the plan of the values (llvm/llvm-project#246503), there with a product of
     two such quotients, here with a constant and one quotient. Stock Julia 1.14 gives `0.0` too when it compiles the function; the
     comparison runs the program of Julia in the interpreter, which gives `NaN`. No marker and no filter: the owner keeps this fault open.
-  - **The names in a selection that stops (decision 124).** A test run shows `the call h1(Any) fits h1(Any) and h1(Union{S2,S3})`, because the
+  - **The names in a selection that stops (decision 128).** A test run shows `the call h1(Any) fits h1(Any) and h1(Union{S2,S3})`, because the
     server changes each stored name with `show_names`. An executable and the run of a program write the reason themselves, from the texts of
     the block of the selection, so they showed `the call ~uq8bt2p1xw(Any) fits ~uq8bt2p1xw(Any) and ~uq8bt2p1xw(Union{~gh0hy4ltps,~rdhc61ws9j})`.
     Their files had the names of the types only (part 5.3). All 85 differences of `executables` in 20 rounds had this cause. **The owner**
@@ -1338,6 +1339,20 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
   - **The check at the end of 6.2** (2026-12-22). All 39 test files pass with 70,835 checks, and the documents with 171. All 21 comparisons give no difference, with
     2 to 20 rounds each; `proof` has seeds 1000 to 1003. `QuestionTest.jl` needs 3,200 MB, before the change too, so it ran with the limit of
     3,500 MB that `main` has.
+  - **The merge of `main` f65125c** (2026-12-22), with the exceptions and the text of the closures. Decision 124 of this branch is decision 128 now, because
+    `main` has a decision 124 of its own and another branch uses 125 to 127. The merge joined three things:
+    1. *The rule for a branch that never runs, with a `try`.* Each block of a `try` can hold such a branch, a `throw` and a `rethrow` end a path, and a
+       `try` whose blocks all leave ends the path too. Tests: "a branch whose test can never hold has no check and no result" of `CheckerTest.jl`, and
+       `run_without_dead_code` of `LanguageProgram.gl`.
+    2. *The comparison `instances`* of `main` gets programs with open types now. It counts a call that no method fits as a stop, and a
+       call where only Julia finds a winner as a `no_winner`.
+    3. *The round of `conditions`* has 30 edits in place of 100. With the programs of both branches, a round of 100 edits took 46 to 192 s, and a round can
+       take 120 s. Of this time, 52 % is the run of the tests in stock Julia, and 36 % the start of servers with an empty store.
+  - **One more fault of `main`, corrected.** In a `finally`, the checker kept the narrow type of a variable that the block of the `try` changed. After
+    `x === nothing && return 0`, a `try` with `x = nothing` and a `finally` with `x + 1` had no error, and the code read `nothing` as an `Int`. The checker
+    now gives such a variable its whole type there. Test: "a value of an open type needs a test with `isa`" of `CheckerTest.jl`.
+  - **The check of the merge.** All 41 test files pass with 28,718 checks. All 22 comparisons give no difference, with 2 to 20 rounds each. `main` made the
+    rounds of three tests smaller, so two of them have other seeds: `QuestionTest.jl` 148 and `ProgramRunTest.jl` 41.
 
 - [ ] **6.3: the rows of section 10 from the real server.** A test of `NewServerTest.jl` makes the seven rows without closures in the
   server in the language, with 3 callers of each thing, and compares the names that each edit compiles and runs with the names that the rows
@@ -1354,3 +1369,204 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
 
   Measures 3, 4 and 7 need closures, type parameters and `codes`, which come with steps 3 to 5. The results go into section 13 as a report.
   When a limit does not hold, the report names its cause, and the owner decides how to continue.
+
+## 18. The design of step 3
+
+Written on 2026-12-22, before the code. These points are proposals of the assistant, but for one decision of the owner in [the type of a value](#the-type-of-a-value). They follow section 8 and
+[decision 20](../../documentation/design/architecture-decisions.md#20-a-closure-is-named-by-its-place).
+
+### What the editor uses
+
+[count-closures.jl](../../probe/count-closures.jl) read the 934 source files of the editor on 2026-12-22. It reads the text, so the closures that the macros make are not in
+these numbers.
+
+| Form | Count |
+|---|---|
+| closures: `x -> ...` / a `do` block | 3,060 / 406 |
+| local functions: `name(x) = ...` / `function name(x) ... end` inside a function | 391 / 270 |
+| of these 4,127, without an argument | 1,976 |
+| of the 2,151 with arguments: no argument has a type / some have one / each has one | 2,118 / 5 / 28 |
+| use no variable from outside / one or two / three or more | 508 / 2,685 / 934 |
+| assign a variable from outside | 164 |
+| have keywords / default values / a variable number of arguments / a tuple of names as an argument | 9 / 3 / 3 / 14 |
+| local functions that name themselves / that have two methods | 22 / 2 |
+| a call of a variable / of a field of a variable, as `cell.compute(x)` / of another expression, as `make(1)(2)` | 2,264 / 190 / 25 |
+| a function of the editor as an argument / a function of Julia | 457 / 320 |
+| `value::Type` with a value, as in `is_match(item)::Bool` | 648 |
+
+**The main result: 98 % of the closures with arguments write no type.** Such an argument has the type `Any`, as each argument without a type. So its closure can give it to a
+method, and `item.size` in it waits for [plan D](a-field-is-found-by-its-name.md).
+
+### How a call finds the code of a value
+
+[closure-costs.c](../../probe/closure-costs.c) and [closure-costs.jl](../../probe/closure-costs.jl) call 10,000 closures `item -> item.size + limit` from an array, in an order by
+chance. The numbers are ns for each call, the best of 300 rounds, on a machine that did other work too:
+
+| Closures in the array | 1 | 2 | 16 | 400 |
+|---|---|---|---|---|
+| by the description of the type of the closure | 2.5 | 8.4 | 13.1 | 15.3 |
+| by the table of selections | 2.6 | 8.5 | 13.1 | 15.4 |
+| Julia 1.14, an array of `Function` | 6.3 | 6.4 | 32.9 | 63.0 |
+
+A direct call needs 0.9 ns in the C program. A call in Julia that knows the type of the closure needs 0.2 ns, because Julia copies the closure into the loop. **The two ways cost the
+same, so the cost of an edit decides,** and the description wins: a new closure adds a description and changes no list. As with methods, two closures in one array are slower than in Julia.
+
+### The text
+
+| Form | In the tree |
+|---|---|
+| `x -> value`, `(x, y::Int) -> value`, `() -> value` | a new kind of node, a *closure*: its arguments, its written result type, its block |
+| `function (x) ... end`, `x -> begin ... end` | the same. The printer writes a block that is not one short statement as `function (x) ... end`. |
+| `map(items) do item ... end` | the call with the closure as its first argument. The printer writes `do` for such a longer block, when the closure has no written result type. |
+| `function name(x) ... end` and `name(x) = value` inside a function | a *local function*: a closure with a name |
+| `f(x)` where `f` is a variable, `cell.compute(x)`, `make(1)(2)` | a new kind of node, the *call of a value*: the value, and its arguments |
+| `value::Type` | a new kind of node: the value, and the type |
+| `width` in the place of a value, where no variable has this name | the name, as today. It is a use of the function, so a rename and `uses` find it. |
+
+- **The numbers of the new kinds of nodes** are 41 for a closure, 42 for the call of a value and 43 for the type of a value.
+- **The variables of a closure** follow Julia: a name that the function around it assigns or has as an argument is that variable. Each other name that the closure assigns is its own.
+- **A block needs a `return` to give a value,** as a method does. The value after `->` needs none. When a call of a value uses the result of a function without one, the run stops with a
+  message that says so. In Julia, this result is the value of the last statement, so a silent `nothing` would be a wrong result.
+  A call that selects its method has this fault on `main`, found on 2026-12-22: with `visit(sizes, shape::Box)`, whose only statement is `push!(sizes, shape.size)`, and
+  `visit(sizes, shape::Label)`, which returns 3, the test `visit(sizes, shape) === nothing` is `true` for a `Box`. In stock Julia it is `false`.
+- **Refused, with a message:** keywords, default values, `...` and a tuple of names as arguments of a closure; two methods of one local function; a use of a local function before its
+  definition; a second assignment to its name; `requires`, `provides` and `declares` in a closure.
+- **In the store,** nothing changes. A closure is a part of the content of its method.
+
+### The types
+
+- **`Function`** is a new abstract type of the language, below `Any`. The type of each closure and of each function is below it. So `compute::Function`, `Vector{Function}`,
+  `Union{Nothing,Function}` and `f isa Function` need no other rule.
+- **The type of a closure** is `Closure{1, count_wide(Vector{Item}, Int)}`: its number in the text of its method, and the slot of the method. An answer shows it as "closure 1 of
+  `count_wide(Vector{Item}, Int)`". The braces hide the parentheses and commas of the slot from the functions that read the types in a slot. So these functions must skip what stands in
+  braces also when they look for the first `(` and for the `;` of the keywords.
+- **It is an exact type,** a struct that can not change. Its fields are the variables that it uses, in the order of their first use. A place of an open type gets it in a box. A
+  closure that uses no variable is a constant, as `nothing` is, and makes no value in memory.
+- **The type of `width` as a value** is a struct without fields. Its text is `Typeof{width}`, for the same reason, and an answer shows it as `typeof(width)`, as Julia does.
+
+### The compiler
+
+1. **The check of the method checks the body of each closure in place,** with the types that the variables have there. So the result type of a closure is known at once when the method calls
+   it, and no two questions wait for each other. When the type of a variable grows later, the check runs again, as it does today for a loop. An error in a closure is an error of the method.
+2. **A new question, `ASK_CLOSURES`,** gives for each closure of a method the variables that it uses, their types, and which of them are shared. It is a part of the answer about the body.
+3. **The code of a closure has a slot of its own,** `Closure{1, f(Int)}(Any)`. Its tree is that part of the tree of the method, and its first argument is the closure itself. It reads
+   only its own tree and `ASK_CLOSURES`. So a new body of a closure is looked at in two functions and compiles one, as section 10 says.
+4. **A direct call,** where the compiler knows the closure, calls this slot, and a small closure is copied into its caller, as a small function is.
+
+**A call of a value of an open type.** The description of a type gets a list of its calls: for each number of arguments, the slot of an entry.
+
+| Slot | What it does | Who names it |
+|---|---|---|
+| `called Closure{1, f(Int)}(Any)` | gets the closure and each argument as a pointer, tests the types that the closure writes, reads the values, calls the closure, and gives the result in a box | the description of the closure |
+| `called width(Any)` | gives its arguments to `select width(Any)`, and gives the result in a box | the description of `Typeof{width}`, one for each number of arguments that a method of `width` takes |
+
+- **The result of such a call is `Any`,** as in Julia. `is_match(item)::Bool` makes it a `Bool` again ([the type of a value](#the-type-of-a-value)).
+- **Faults:** a value that is no function, a wrong number of arguments, and an argument that does not fit its written type stop the run with a message. Julia gives a `MethodError` in each case.
+- **The record of a test** needs no new kind of row. The entry and the closure set their marks, and `select width(Any)` adds its rows. A call that finds no entry marks the slot of the type, so
+  a new method with this number of arguments runs the test again.
+- **A function as a value reaches all its methods.** So they compile before a test that uses `map(width, items)` runs, and an executable holds them.
+- **The facts of a method** are unknown after a call of a value of an open type, as after a call that selects. A direct call reads the summary of the closure.
+
+**Rejected:** a slot for each type of a function that gets a closure. Each new closure then changes the list of the methods behind it. **Rejected:** the check of a closure as a question of
+its own, which asks for the types of the variables. The method asks for the result of the closure, so the two wait for each other in the most common form of a local function.
+**Rejected:** a type for an argument without one, from the calls of the closure. The closure then has more than one code, against point 1 of section 2. Step 4 gives the exact codes.
+
+### A variable that changes after the closure was made
+
+- **A closure copies each variable** that gets no value after the closure was made. In all other cases the variable is *shared*: it lies in a small value of its own that can change,
+  `Shared{Int}`, and the function and its closures hold its address.
+- **The compiler decides from the text:** a variable is shared when a closure assigns it, when an assignment stands after the closure, or when a loop around both can run the assignment
+  again. A variable that belongs to one pass of a loop is a new one in each pass, as in Julia.
+- **Its type** comes from all its assignments, also those in closures. Behind a test with `isa`, a shared variable keeps its whole type, because a call can change it. The message then says
+  to copy it into another variable first.
+- **It has a value on each path** at the place where a closure that uses it is made. Julia also takes a later first assignment. This is a limit.
+- **A local function that names itself** calls its own slot with its own value, so it needs no shared variable. It needs a written result type, as each method that calls itself.
+
+### An instance
+
+- **An update** compares the closures of both programs, as it compares the structs. A closure is an old type when it uses other variables, or when it is gone.
+- **The numbers of the closures can move.** With a new closure before two others, a value of closure 1 would run the code of the new one. So a closure also counts as old when its text
+  now has another number, and the update is refused when a variable can hold it.
+- **A request with a closure** is refused until part 4. The value can stay in a variable after the request, so part 4 must first keep its code. If this does not work, the refusal stays.
+
+### The parts
+
+The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
+
+- [x] **Part 1: the text.** Done on 2026-12-22, see [what part 1 decided](#what-part-1-decided). The parser, the reader with the variables of a closure, the printer, the uses, the merge, and the messages. *Done when* each form of the table above comes back from the
+  printer with the same tree, and the comparison of the readers has closures.
+- [ ] **Part 2: closures and functions as values.** `Function`, the check in place, `ASK_CLOSURES`, the slots, the descriptions, a direct call, a call of a value of an open type, and
+  `value::Type`. *Done when* each rule above without shared variables has a test that compares with stock Julia, also for the faults.
+- [ ] **Part 3: shared variables and local functions.** *Done when* closures that change one variable, closures from a loop, and a local function that calls itself give the result of stock Julia.
+- [ ] **Part 4: the servers.** The record of a test, the facts, the report of a fault, an instance with its update, a request, and an executable. *Done when* both servers give the same answers, and an
+  update with a moved closure is refused.
+- [ ] **Part 5: the proof and the measures.** Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
+
+**The order with the other branches.** Part 2 starts when `open-types-proof` is on
+`main`, because both change the same places of `Checker.gl`, `Selection.gl` and `SelectionCode.gl`. The session that works on `open-types-proof` asked for this on 2026-12-22. In part 1,
+the checker only refuses each new kind of node with a message.
+
+### What part 1 decided
+
+The owner said on 2026-12-22 to start part 1. The branch took `exceptions` in before it was on `main`. These points are decisions of the assistant.
+
+**The tree**
+
+- **A closure has the children of a function:** the list of its arguments, its result type and its block. A closure with a name is a local function, and it is a statement.
+- **The parser does not know the variables.** It makes `f(x)` a call, and the reader turns it into a call of a value when `f` is a variable there. In the same way, the reader turns the
+  `name::Type` of the parser into the type of a value where a value stands.
+- **`x -> value` is a block with `return value`.** So `function (x) return x end` prints as `x -> x`. Julia has one tree for `x -> f(x)` and `x -> begin f(x) end`, and the language has
+  two, because the second one gives no value. The comparison of the readers takes the two as equal.
+- **Statements behind `->`:** an assignment, `if`, `for`, `while`, `try`, a function of the language without a value, such as `push!` and `throw`, and a guard that ends in one of them.
+- **A program of before can get an error.** On `main`, `f(x)` in a method with a variable `f` called the function `f`. In stock Julia it calls the variable, and so it does here. Until part 2,
+  the checker refuses it.
+- **For part 2:** a closure `x -> show!(x)` returns a call of a method that gives no value. The checker must take it as a closure without a value.
+
+**The print**
+
+- **A short block** is one short statement without a comment. An assignment there stands in parentheses: `() -> (a = 1)`. A block whose one statement is another call is a long one,
+  because `x -> f(x)` gives the value of the call.
+- **A comment** in the block of a closure stays there. The comment behind its head belongs to the closure, and the comment behind its `end` belongs to the statement around it.
+
+**What the reader refuses, beyond the list above**
+
+- **A closure in a `requires`, a `provides` or a `declares`.** A merge gives new names to the arguments there, and the names in a closure could then mean other variables.
+- **A local function with the name of a variable that has a value**, also in two loops of one function that do not touch each other.
+- **`rethrow()` in a closure** inside a `catch`, because the closure can run after the `catch`.
+- **Keywords in a call of a value,** a named function in the place of a value, and a use of a variable that has no value at the place of the closure.
+
+**The names that an agent sees.** A thing gets its number in a text when one closure of the method has a variable with its name, also at a use outside of this closure. The rule is simple, and
+the text always leads back to the same things.
+
+**The checks.** Each form of the table comes back from the printer with the same tree. The comparison of our reader with that of Julia has closures in its random texts, and four seeds
+of 15,000 texts gave no difference. The tests of the binder and the merge rename a function that a closure calls. The reader of the tests also takes a method inside a struct now. Before, it
+gave no answer about the program of the language, so the comparison of the printer said nothing about it.
+
+**The cost for a text without closures,** counted in instructions over the 916 KB of the compiler of `main`, by the compiled compiler of each side: the read needs 631 M against 618 M,
+and the print 115 M against 109 M. The first version of the printer looked for a closure in each value that it tried in one line. Now it looks one time for each definition.
+
+### The type of a value
+
+**The owner, 2026-12-22:** step 3 also adds `value::Type`. Section 4 did not name it. The result of `is_match(item)` is `Any`, and the language refuses a value of an open type as a
+condition. So a program writes `if is_match(item)::Bool`. The editor writes a type behind a value in 648 places. Without this form, a program must write:
+
+```julia
+is_wide = is_match(item)
+is_wide isa Bool || error("no Bool")
+if is_wide
+```
+
+These points are proposals of the assistant:
+
+- **`value::Type` has the type `Type`,** and it is an expression of its own kind in the tree. When the compiler knows that the value fits, it makes no code.
+- **For a value of an open type,** the code tests the type as `isa` does. When the value does not fit, the run stops with a message that names both types. Julia gives a `TypeError`.
+- **A type that no such value can have** is an error in the answer to the edit.
+- **`name::Type = value`,** which gives a variable a type for all its values, is another form of Julia. It is not in step 3.
+
+### Not in step 3
+
+- **`map`, `filter`, `any` and the other functions of Julia that take a function.** They come with the library, step 5 of
+  [plan A](the-language-gets-the-values-of-julia.md). Until then a program has its own.
+- **A function of the language as a value,** such as `length`. The message says to write `text::String -> length(text)`.
+- **A type as a function,** as in `map(Label, texts)`. It comes with the types as values in step 4. Until then, a program writes `text -> Label(text)`.
+- **The names that Julia gives to closures.** They hold a counter, so the print and `objectid` of a closure differ from Julia.

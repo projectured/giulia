@@ -62,7 +62,7 @@ process reads the block that the compiler wrote: a method fits when it accepts t
 types than each other one that fits ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When no method fits, or two fit without a winner, the run stops with a reason that
 names the call and the methods. Without a winner, these are the first two methods that fit and that no other method that fits beats, as
 the compiler names them for exact types. A run process that prints for the person itself keeps these names beside its table, as the program shows them
-([decision 124](../../design/architecture-decisions.md#124-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
+([decision 128](../../design/architecture-decisions.md#128-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
 
 `===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type.
 
@@ -90,7 +90,7 @@ outcomes:
 | `passed`, `failed` | The test gave `true` or `false`. |
 | `stack_full` | The program calls too deep. Each test has a stack of 8 MB. |
 | `time_over` | The test used more processor time than the request gives. Both servers give each test 1 s. |
-| `stopped` | The program ended its run, such as with `error`, with an index outside of an array, with a call for which no method fits, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The server writes the reason from it, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
+| `stopped` | The program ended its run, such as with a throw that no `catch` takes, with an index outside of an array, with a call for which no method fits, with a broken condition, or when a search left no free page in its 4 GB of memory. The answer has the fault: its kind, two numbers and a text. The reason of a throw is the text of an `ErrorException`, as for `error(text)`, and the print of another value. The server writes the reason from the fault, with the names of now ([decision 104](../../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). |
 | `crashed` | The test ended with a signal. The fault is in the compiler, in the machine or in a C function. |
 
 The marks lie in memory that the copy shares with the run process, so they are known after each outcome. Each new row of the table of selections

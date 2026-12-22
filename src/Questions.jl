@@ -46,8 +46,9 @@ end
 
 get_used_size(questions::Questions) = CompilerMemory.get_used_size(CompilerMemory.get_region(questions.program))
 
-# What is in the memory of the first check stays, and what the edits add is for the most part not used again.
-set_size_limit!(questions::Questions) = questions.size_limit == typemax(Int) && (questions.size_limit = 2 * get_used_size(questions) + 1 << 28)
+# What is in the memory of the first check stays, and what the edits add is for the most part not used again. The room for the edits is a quarter of
+# the first check and 256 MB: with the program of the compiler, whose first check takes about 1.4 GB, a new start costs less than the memory.
+set_size_limit!(questions::Questions) = questions.size_limit == typemax(Int) && (questions.size_limit = 5 * get_used_size(questions) ÷ 4 + 1 << 28)
 
 # The programs of the chain then give their definitions again.
 limit_size!(questions::Questions) = get_used_size(questions) > questions.size_limit && restart!(questions)

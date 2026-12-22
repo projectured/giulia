@@ -4,14 +4,15 @@
 load_helpers("Example", "JuliaReader", "LanguageRun", "LanguageText", "RandomEdit", "RandomLanguageProgram", "RandomProgram")
 
 # The new reader knows more rules than the syntax. These are parts of the messages of these rules.
-const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function) of the language|there are two|number of values|C takes and gives|empties the array"
+const LANGUAGE_RULES = r"before it has a value|can never run|two times|ends without|is a variable here|needs (a|one|two|\d) value|no loop is around|gives no value|no definition|nothing uses this value|can not be a name|Julia uses it|is a (type|function) of the language|there are two|number of values|C takes and gives|empties the array|a local function|stands only at the start of the body"
 # It also rejects some forms on purpose: a name with other letters than those of ASCII, a text or a character with other signs after `\\`, a
 # symbol that is no `:name`, `const` before a new line, a name in parentheses after `for`, a bracket after the head of a construct in the same
-# line, and a value right after a number or a text, which Julia reads as a product.
-const FORM_RULES = r"takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between"
+# line, and a value right after a number or a text, which Julia reads as a product. A closure has only plain arguments, and stands in no condition.
+const FORM_RULES = r"write each argument as|write a function (as|inside)|an argument of a closure|hold no closure|takes no keyword|a name holds only the letters|a text has the form|a character has the form|a symbol has the form|write a loop as|write a constant as|missing before this bracket|missing after this text|write `\*` between"
 # `in`, `isa` and `where` are no names, a keyword is no type, a name after a `.` has no `:` and stands after one new line at most, a product
-# has its `*`, `!` stands in the line of its value and before no list, and no line in an array starts with an operator.
-const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function|global)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\n\s*[-+*/^%<>=!&|]"
+# has its `*`, `!` stands in the line of its value and before no list, no line in an array starts with an operator, no value follows an `end` directly,
+# and an operator stands before no closure with a list in two parentheses.
+const STRICTER_TEXTS = r"\b(in|isa|where)\b|::\s*(break|return|continue|function|global)\b|\.\s*(:|\n\s*\n)|\d[a-zA-Z_(]|([)\]}]|true|false)[\w(]|!\s*\n|!\(.*,\s*\)|\bend\(|[-+!]\(\(.*,.*\)\)\s*->|\n\s*[-+*/^%<>=!&|]"
 
 is_stricter(text, messages) = occursin(STRICTER_TEXTS, text) || any(message -> occursin(LANGUAGE_RULES, message) || occursin(FORM_RULES, message), messages)
 find_messages(text) = Compiler.read_definitions(text, Compiler.make_names()).error_messages
@@ -53,6 +54,7 @@ const JULIA_TOKENS = [
     "\n# c\n"; "\r"; "\t"; "end end"; "9223372036854775808"; "-9223372036854775808"; "- 1"; "x ? 1 : 2";
     "for x in" ; "while x"; "for i in 1:2"; "break"; "continue"; "\"\""; "\"\\n\""; "\"\\\$\\\\\""; "\"a\$b\""; "\"\"\"a\"\"\""; "\"é\\x\""; "'a'"; "x[1]"; "x[1] ="; "x.y ="; "Int[]";
     "Vector{Int}[]"; "[1, 2]"; "[x -1]"; "[x - 1]"; "Vector{"; "Ptr{UInt8}"; "const x ="; "mutable struct"; "xor"; "push!(x, 1)"; "error(\"a\")";
+    "x -> x"; "x ->"; "() -> 1"; "(x, y) ->"; "f(x) do y"; "do\n"; "do x, y\n"; "function (x)"; "function g(x)"; "g(x) ="; "x.f(1)"; "f(1)(2)"; "x::Int"; "begin\n";
     ">>>"; "<<"; ">>"; "!="; "!x"; "x:y"; "ccall((:f, L), Int, (Int,), 1)"; "(:f, L)"; "(Int,)"; "end"; "function f()"; "return"]
 
 """
@@ -61,7 +63,7 @@ Read `count` random programs, and ten times as many random changes of texts. Bot
 function compare_random_texts(random, count)
     programs = compare_readers(make_random_program(random) for _ in 1:count)
     long_definitions = filter(text -> ncodeunits(text) > 200 && !startswith(text, "const"), read_compiler_definitions())
-    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions]]
+    sources = [split_tokens(text) for text in [split(EXAMPLE, "\n\n"); long_definitions; repeat(split(CLOSURE_PROGRAM, "\n\n"), 10)]]
     (; accepted, rejected, stricter, different) = compare_readers(mutate(random, rand(random, sources); extra_tokens = JULIA_TOKENS) for _ in 1:10count)
     return (; accepted, rejected, stricter, different = different + count - programs.accepted)
 end
@@ -152,7 +154,7 @@ layout. The reader must accept each random program.
 """
 function compare_random_prints(random, count)
     programs = [first(make_language_program(random)) for _ in 1:count]
-    definitions = read_compiler_definitions()
+    definitions = [read_compiler_definitions(); repeat(split(CLOSURE_PROGRAM, "\n\n"), 20)]
     changed_texts = [[change_layout(random, program) for program in programs]; [change_layout(random, rand(random, definitions)) for _ in 1:20count]]
     printed, changed = compare_printed(programs), compare_printed(changed_texts)
     return (; changed.accepted, different = printed.different + changed.different + count - printed.accepted)
@@ -191,15 +193,16 @@ and both methods, and `which` of Julia finds a winner for it, which can be a thi
 selection: for some pairs of methods, only Julia finds a winner. Julia then continues its run, so its outcome tells nothing. Where Julia finds no
 winner for each such list, it stops at the same call, and the outcomes must be the same.
 """
-function is_no_winner(program_module, result::CallResult)
-    result.outcome == Giulia.stopped || return false
-    found = match(r"^the call (\w+)\((.*)\) fits (.+?\)) and (.+\)) with the types of its values, and none of them accepts fewer types$", result.text)
+is_no_winner(program_module, result::CallResult) = result.outcome == Giulia.stopped && is_no_winner(program_module, result.text)
+
+function is_no_winner(program_module, reason::AbstractString)
+    found = match(r"^the call (\w+)\((.*)\) fits (.+?\)) and (.+\)) with the types of its values, and none of them accepts fewer types$", reason)
     found === nothing && return false
     return Base.invokelatest() do
         function_value = getglobal(program_module, Symbol(found[1]))
         named = Set(normalize_signature.(found.captures[3:4]))
         pair = [method for method in methods(function_value) if write_julia_signature(found[1], method) in named]
-        length(pair) == 2 || error("stock Julia has not the two methods of the text: $(result.text)")
+        length(pair) == 2 || error("stock Julia has not the two methods of the text: $reason")
         call_types = [Core.eval(program_module, Meta.parse(type)) for type in split_top_level(found[2])]
         choices = [filter(type -> type <: call_type, list_exact_types(program_module)) for call_type in call_types]
         for types in Iterators.product(choices...)

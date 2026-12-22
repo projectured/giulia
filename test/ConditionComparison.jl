@@ -1,25 +1,100 @@
-# The proof of the conditions: random programs with conditions get random edits in the server in the language, and each test gives the outcome
-# that the plan of the conditions says, at the three safety levels.
+# The proof of the conditions and of the declarations `no_outside_effect`, `reads_only` and `writes`: random programs with conditions and
+# declarations get random edits in the server in the language, and each test gives the outcome that the plans of the conditions and of the facts
+# say, at the three safety levels.
 
 load_helpers("NewServerUse", "NamedProgram", "RandomEdit", "SystemComparison")
 
 const SAFETY_LEVELS = (2, 1, 0)
 const OUTCOME_PATTERN = r"\"test\": \"([^\"]+)\", \"outcome\": \"(\w+)\"(?:, \"reason\": \"((?:[^\"\\]|\\.)*)\")?"
 
+# The part of each program that no edit changes. `read_parent` calls a C function without the pure declaration, so the compiler finds its effect.
+# The call in `read_first` selects its method when the program runs, so the compiler can not say what it reaches: `read_first(1)` reaches the C
+# function, and a call with another number does not. The call in `change_first` selects its method too: `change_first(1, tally)` changes the
+# field `total` of the tally, the number 2 changes the field `calls`, the number 3 changes the memory of the run, and each other number only
+# reads. An edit gives `use_tally` a declaration of what it changes.
+const OUTSIDE_PROGRAM = """
+    const LIBC = "libc.so.6"
+    abstract type Source end
+    struct Fixed <: Source
+        number::Int
+    end
+    struct Parent <: Source
+        scale::Int
+    end
+    function read_source(source::Fixed)
+        return source.number
+    end
+    function read_source(source::Parent)
+        return read_parent() + source.scale
+    end
+    function read_parent()
+        return Int(ccall((:getppid, LIBC), Int32, ())) * 0
+    end
+    function read_first(kind::Int)
+        sources = Source[]
+        if kind == 1
+            push!(sources, Parent(0))
+        else
+            push!(sources, Fixed(0))
+        end
+        return read_source(sources[1])
+    end
+    mutable struct Tally
+        total::Int
+        calls::Int
+    end
+    function change_tally!(source::Fixed, tally::Tally)
+        if source.number == 1
+            tally.total = tally.total + 1
+        elseif source.number == 2
+            tally.calls = tally.calls + 1
+        elseif source.number == 3
+            if objectid(tally) == objectid(source)
+                return 0
+            end
+        end
+        return tally.total + tally.calls
+    end
+    function change_tally!(source::Parent, tally::Tally)
+        return tally.total
+    end
+    function change_first(kind::Int, tally::Tally)
+        sources = Source[]
+        push!(sources, Fixed(kind))
+        return change_tally!(sources[1], tally)
+    end
+    function use_tally(kind::Int, tally::Tally)
+        return change_first(kind, tally)
+    end
+    """
+const OUTSIDE_NAMES = ("LIBC", "Source", "Fixed", "Parent", "read_source", "read_parent", "read_first", "Tally", "change_tally!", "change_first",
+                       "use_tally")
+# What `use_tally` can declare about its changes. The compiler can not say what the method changes, so each declaration counts.
+const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(reads_only)\n", "    declares(writes, tally)\n",
+                            "    declares(writes, Tally.total)\n", "    declares(writes, Tally.calls)\n")
+
+"Whether a definition is one of the part that no edit changes."
+is_fixed(definition) = definition.name in OUTSIDE_NAMES
+
+"Whether an outcome is the reason of a run that a condition or a declaration ended, or a call that selects no method."
+is_stopped(outcome) = is_broken_condition(outcome) || is_broken_declaration(outcome) || is_missing_method(outcome)
+
 """
-Make random edits of a program with conditions in two branches of the server in the language. After each edit, five things must hold:
+Make random edits of a program with conditions and declarations in two branches of the server in the language. After each edit, five things
+must hold:
 
 1. At each level, each test has the outcome that a server with an empty store gives at this level.
-2. At level 2, each test has the outcome of stock Julia, and a run that a condition ends ends there at the same condition.
-3. A test that no condition and no missing method ends at level 2 has the same outcome at the levels 1 and 0.
+2. At level 2, each test has the outcome of stock Julia, and a run that a condition or a declaration ends ends there with the same reason.
+3. A test that no condition, no declaration and no missing method ends at level 2 has the same outcome at the levels 1 and 0.
 4. The text that `show` gives, sent back with `set --whole`, makes no new program.
-5. One edit in ten is a pair: one branch changes the body of a method with a condition, another one changes a condition of the method, and the
-   merge of the two has no conflict and has both changes.
+5. One edit in ten is a pair: one branch changes the body of a method with a side statement, another one changes a side statement of the
+   method, and the merge of the two has no conflict and has both changes.
 
 Return what happened.
 """
 function compare_conditions(random, edit_count)
-    counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :no_end, :pairs, :levels_differ))
+    counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared,
+                                        :writes_declared, :no_end, :pairs, :levels_differ))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -30,7 +105,12 @@ function compare_conditions(random, edit_count)
         return false
     end
     try
-        first(send("set", "main"; input = make_tested_program(random; condition_chance = 0.5))) == 0 || error("the first program was refused")
+        first(send("set", "main"; input = make_tested_program(random; condition_chance = 0.5) * "\n" * OUTSIDE_PROGRAM)) == 0 || error("the first program was refused")
+        # The first program has no declaration and reaches no C function, so some edits of the declarations come first.
+        for _ in 1:8
+            input, arguments = make_declaration_edit(random, "main", read_shown_program(last(send("show", "main"))))
+            arguments === nothing || send(arguments...; input)
+        end
         send("branch", "other", "main")
         while counts[:edits] < edit_count && counts[:different] == 0
             branch = rand(random, ("main", "other"))
@@ -86,10 +166,10 @@ function check_branch!(counts, send, twin_folder, branch, check)
     julia_outcomes = run_condition_tests_in_julia(program, keys(outcomes[2]))
     compared(outcomes) = Dict(test => make_compared_form(outcome) for (test, outcome) in outcomes)
     check(compared(julia_outcomes) == compared(outcomes[2]), "at level 2, the outcomes $(outcomes[2]) differ from those of stock Julia $julia_outcomes, for\n$text")
-    # 3. The levels 1 and 0, for each test that no condition ends at level 2.
+    # 3. The levels 1 and 0, for each test that no condition and no declaration ends at level 2.
     for level in (1, 0), (test, outcome) in outcomes[2]
         # A call in a condition can select no method, and then the condition ends the test.
-        (is_broken_condition(outcome) || is_missing_method(outcome)) && continue
+        is_stopped(outcome) && continue
         check(outcomes[level][test] == outcome, "at level $level, $test gives $(outcomes[level][test]), and at level 2 $outcome, for\n$text")
     end
     counts[:levels_differ] += count(((test, outcome),) -> outcomes[0][test] != outcome, outcomes[2])
@@ -99,7 +179,12 @@ function check_branch!(counts, send, twin_folder, branch, check)
     again = match(r"^# program (\d+)", last(send("show", branch)))[1]
     check(again == number, "the text of `show` made the program $again from $number:\n$text")
     counts[:outcomes] += length(outcomes[2])
-    foreach(outcome -> counts[is_broken_condition(outcome) || is_missing_method(outcome) ? :stopped : outcome == "no end" ? :no_end : Symbol(outcome)] += 1, values(outcomes[2]))
+    # The run of a test ends at the declaration of a method, or at the one that the test has without a statement. A declaration of what a method
+    # changes has a count of its own.
+    count_declaration(outcome) = startswith(outcome, "the test `") ? :test_declared : is_broken_writes(outcome) ? :writes_declared : :declared
+    count_outcome(outcome) = is_broken_condition(outcome) || is_missing_method(outcome) ? :stopped : is_broken_declaration(outcome) ? count_declaration(outcome) :
+                             outcome == "no end" ? :no_end : Symbol(outcome)
+    foreach(outcome -> counts[count_outcome(outcome)] += 1, values(outcomes[2]))
 end
 
 """
@@ -140,7 +225,7 @@ function run_condition_tests_in_julia(program, tests)
         catch exception
             exception isa NoEndException && return "no end"
             exception isa MethodError && return "no method"
-            exception isa ErrorException && is_broken_condition(exception.msg) || rethrow()
+            exception isa ErrorException && is_stopped(exception.msg) || rethrow()
             return exception.msg
         end
     end
@@ -150,13 +235,13 @@ end
 # The edits.
 
 """
-The first line of a method, the text of each of its conditions, and the lines of the rest of its body. A long condition can have more than one line,
-so a condition ends where its brackets close.
+The first line of a method, the text of each of its side statements, and the lines of the rest of its body. A side statement is a condition or a
+declaration. A long condition can have more than one line, so a side statement ends where its brackets close.
 """
 function split_conditions(text)
     lines = split(text, '\n')
     conditions, index = String[], 2
-    while index <= length(lines) && occursin(r"^ +(requires|provides)\(", lines[index])
+    while index <= length(lines) && occursin(r"^ +(requires|provides|declares)\(", lines[index])
         condition, depth = "", 0
         while true
             line = lines[index]
@@ -170,18 +255,18 @@ function split_conditions(text)
     return lines[1], conditions, lines[index:end]
 end
 
-"A random function of a program with a result, and its text."
-function choose_method(random, program; has_condition = false)
-    slots = sort!([slot for (slot, definition) in program.definitions if definition isa FunctionDefinition && !Giulia.is_test(program, slot) &&
-                   (!has_condition || !isempty(split_conditions(definition.text)[2]))])
+"A random function of a program with a result, and its text. `has_condition` asks for one with a side statement, and `is_test_usable` takes a test too."
+function choose_method(random, program; has_condition = false, is_test_usable = false)
+    slots = sort!([slot for (slot, definition) in program.definitions if definition isa FunctionDefinition && !is_fixed(definition) &&
+                   (is_test_usable || !Giulia.is_test(program, slot)) && (!has_condition || !isempty(split_conditions(definition.text)[2]))])
     isempty(slots) && return nothing
     slot = rand(random, slots)
     return slot, program.definitions[slot].text
 end
 
 """
-The text of a method with a new body, which keeps the signature and the conditions. The body calls only the functions that do not reach the
-method, so each call ends.
+The text of a method with a new body, which keeps the signature and the side statements. The body calls only the functions that do not reach
+the method, so each call ends.
 """
 function make_new_body(random, program, slot, text)
     checks = check_program(program)
@@ -189,11 +274,11 @@ function make_new_body(random, program, slot, text)
     definition = program.definitions[slot]
     # The checks also have the types that a condition makes the checker add, such as `String` for its reason.
     usable = filter(((other, check),) -> other != slot && haskey(program.definitions, other) && check isa FunctionCheck && is_valid(check) &&
-                                         !Giulia.is_test(program, other) &&
+                                         !Giulia.is_test(program, other) && !is_fixed(program.definitions[other]) &&
                                          !(slot in find_reached_slots(checks, [other])), checks)
     functions = [RandomFunction(program.definitions[other].name, [argument.type for argument in program.definitions[other].arguments], check.result_type)
                  for (other, check) in sort!(collect(usable); by = first)]
-    generator = make_program_generator(random, program.definitions, functions)
+    generator = make_program_generator(random, filter(((_, other),) -> !is_fixed(other), program.definitions), functions)
     types = [argument.type for argument in definition.arguments]
     new_text = make_function(generator, definition.name, types, checks[slot].result_type)
     head, conditions, _ = split_conditions(text)
@@ -202,11 +287,15 @@ function make_new_body(random, program, slot, text)
     return join([replace(head, r"\(.*\)" => "(" * join(("a$index::$type" for (index, type) in enumerate(types)), ", ") * ")"); conditions; body], '\n')
 end
 
-"The text of a method with one condition more, one less, or another level of one."
+"The place of a side statement in the order of the language: each `requires`, then each `provides`, then each `declares`."
+get_side_order(statement) = occursin("requires(", statement) ? 1 : occursin("provides(", statement) ? 2 : 3
+
+"The text of a method with one condition more, one side statement less, or another level of one condition."
 function change_condition(random, program, slot, text)
     head, conditions, body = split_conditions(text)
     definition = program.definitions[slot]
     choice = rand(random)
+    with_level = findall(statement -> get_side_order(statement) < 3, conditions)
     if choice < 0.35 || isempty(conditions)
         checks = check_program(program)
         variables = Dict(argument.name => argument.type for argument in definition.arguments)
@@ -217,32 +306,68 @@ function change_condition(random, program, slot, text)
             added = make_conditions(generator, variables, result_type, 0.7)
         end
         conditions = [conditions; split(chomp(added), '\n')]
-        sort!(conditions; by = line -> !occursin("requires(", line))
-    elseif choice < 0.7
+        sort!(conditions; by = get_side_order)
+    elseif choice < 0.7 || isempty(with_level)
         deleteat!(conditions, rand(random, eachindex(conditions)))
     else
-        index = rand(random, eachindex(conditions))
+        index = rand(random, with_level)
         line = replace(conditions[index], r", [12]\)$" => ")")
         conditions[index] = string(line[1:end-1], ", ", rand(random, 1:2), ")")
     end
     return join([head; conditions; body], '\n')
 end
 
+"""
+The text of a method or of a test with other declarations, or with one call more at the start of its body. The call `read_first(1)` reaches a C
+function, and the compiler can not say so; `read_first(2)` does not reach it; and the compiler finds the effect of `read_parent()`. A call of
+`use_tally` changes a field of its tally or the memory of the run, or only reads, and the compiler can not say which.
+"""
+function change_declaration(random, text)
+    head, side_statements, body = split_conditions(text)
+    if rand(random) < 0.5
+        filter!(statement -> get_side_order(statement) < 3, side_statements)
+        word = rand(random, ("no_outside_effect", "no_outside_effect", "outside_effect", ""))
+        isempty(word) || push!(side_statements, "    declares($word)")
+        rand(random) < 0.3 && push!(side_statements, "    declares(reads_only)")
+    elseif rand(random) < 0.6
+        body = ["    " * rand(random, ("read_first(1)", "read_first(1)", "read_first(1)", "read_first(2)", "read_first(2)", "read_parent()")); body]
+    else
+        body = ["    use_tally($(rand(random, (1, 2, 3, 3, 4))), Tally(0, 0))"; body]
+    end
+    return join([head; side_statements; body], '\n')
+end
+
+"""
+The input and the arguments of a random edit of a declaration in a branch, or `nothing` for the arguments. One edit in five gives `use_tally`
+another declaration of what it changes. Of the others, two in three are of a method.
+"""
+function make_declaration_edit(random, branch, program)
+    if rand(random) < 0.2
+        return "function use_tally(kind::Int, tally::Tally)\n$(rand(random, TALLY_DECLARATIONS))    return change_first(kind, tally)\nend", ["set", branch]
+    end
+    found = choose_method(random, program; is_test_usable = rand(random) < 0.33)
+    found === nothing && return "", nothing
+    return change_declaration(random, last(found)), ["set", branch]
+end
+
 "The input and the arguments of a random edit of a branch, or `nothing` for the arguments."
 function make_condition_edit(random, branch, program)
     choice = rand(random)
-    if choice < 0.3
+    if choice < 0.25
         found = choose_method(random, program)
         found === nothing && return "", nothing
         text = make_new_body(random, program, found...)
         return something(text, ""), text === nothing ? nothing : ["set", branch]
-    elseif choice < 0.55
+    elseif choice < 0.45
         found = choose_method(random, program)
         found === nothing && return "", nothing
         return change_condition(random, program, found...), ["set", branch]
+    elseif choice < 0.6
+        return make_declaration_edit(random, branch, program)
     elseif choice < 0.75
-        slot = get_random_key(random, program.definitions)
-        return make_edit(random, program.definitions[slot]), ["set", branch]
+        slots = sort!([slot for (slot, definition) in program.definitions if !is_fixed(definition)])
+        isempty(slots) && return "", nothing
+        return make_edit(random, program.definitions[rand(random, slots)]), ["set", branch]
     elseif choice < 0.85
         # A new test of a function.
         found = choose_method(random, program)
@@ -273,8 +398,8 @@ function make_condition_edit(random, branch, program)
 end
 
 """
-Property 5: two branches from a branch with a program, one with a new body of a method with a condition and one with a changed condition of it.
-The merge of the second into the first has no conflict, and has both. Return whether the pair was made.
+Property 5: two branches from a branch with a program, one with a new body of a method with a side statement and one with a changed side statement
+of it. The merge of the second into the first has no conflict, and has both. Return whether the pair was made.
 """
 function check_pair!(random, send, branch, program, check)
     found = choose_method(random, program; has_condition = true)

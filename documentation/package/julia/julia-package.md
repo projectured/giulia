@@ -29,8 +29,8 @@ when the package runs:           the server ──> Reader, Questions, CheckedPr
 Each function of the compiler marks its slot when it starts, as each function of a program. The compiler reads these marks as an array, and so
 it knows which of its functions an answer used. The marks are in one place, so the compiler does the work of one task at a time.
 
-The questions about a program have a region of memory, which grows with each edit. When it has two times the size of the first check and 256 MB
-more, the questions start again in a new region. Each use of the questions holds the lock of the compiler and keeps no value of the old region
+The questions about a program have a region of memory, which grows with each edit. When the edits added a quarter of the size of the first check
+and 256 MB, the questions start again in a new region. Each use of the questions holds the lock of the compiler and keeps no value of the old region
 after the new start, so `restart!` gives its memory back to the system at once. The addresses of the old region stay taken, with no access, until
 Julia holds no value of it: a value that a fault keeps stops the process when it reads, and it reads no value of another region. The compiler has no store here: [NoStore.gl](../../../compiler/NoStore.gl) keeps each thing and
 each answer in this memory ([questions.md](../compiler/questions.md#a-program-with-a-store-and-without-one)).
@@ -86,7 +86,7 @@ answer says that only the server in the language has them
 | File | What it does |
 | --- | --- |
 | [Giulia.jl](../../../src/Giulia.jl) | the module, and the order of its files |
-| [ConditionChecks.jl](../../../src/ConditionChecks.jl) | the checks of the conditions of a method, for a text of the language that Julia runs: the source of the compiler, and a program in stock Julia |
+| [ConditionChecks.jl](../../../src/ConditionChecks.jl) | the checks of the conditions of a method and of its declaration `no_outside_effect`, for a text of the language that Julia runs: the source of the compiler, and a program in stock Julia |
 | [CompilerInJulia.jl](../../../src/CompilerInJulia.jl) | the source of the compiler as Julia functions, with the checks of their conditions, which run only to compile the compiler |
 | [CompilerCode.jl](../../../src/CompilerCode.jl) | compiles the compiler, with Julia or with its own machine code. The result runs on each x86-64 processor. |
 | [Compiler.jl](../../../src/Compiler.jl) | a Julia function for each function of the compiler, which calls the machine code |

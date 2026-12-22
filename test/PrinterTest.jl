@@ -154,19 +154,71 @@ const BROKEN_TEXT = """
     end
     """
 
+const WRITTEN_CLOSURES = """
+    function f(a, b)
+        # above
+        x = map(function (y) # first head
+              # in the first
+              return y end, #= between =# a, function (z) # second head
+              # in the second
+              return z end) # behind
+        g(x) = x # short
+        h(x) = begin f(x) # head of h
+            return x end # last of h
+        map(a) do y; return y; end # one value
+        long_name_of_a_function(a, b, function (first_argument::Vector{Int}, second_argument::Vector{Int}, third::Int) f(a) end)
+        a[1].size > 100 && long_name_of_a_function(a, b, "a long text that needs much room") do first, second; f(a) end
+        return nothing
+    end
+    """
+const PRINTED_CLOSURES = """
+    function f(a, b)
+        # above
+        # between
+        x = map(a, function (z)                  # second head
+            # in the second
+            return z
+        end) do y                                # first head
+            # in the first
+            return y
+        end                                      # behind
+        g(x) = x                                 # short
+        function h(x)
+            f(x)                                 # head of h
+            return x                             # last of h
+        end
+        map(y -> y, a)                           # one value
+        long_name_of_a_function(a, b, function (first_argument::Vector{Int},
+                                                second_argument::Vector{Int}, third::Int)
+            f(a)
+        end)
+        a[1].size > 100 && long_name_of_a_function(a, b, "a long text that needs much room") do first,
+                second
+            f(a)
+        end
+        return nothing
+    end
+    """
+
 # The printer gives these back as they are, or in the form after the `=>`.
 const EXPRESSIONS = ["f(a; b = 1)", "f(a, b = 1)" => "f(a; b = 1)", "f(a; b)", "f(a; b = b)" => "f(a; b)", "f(; b = 1, c = d)",
     "(a + b) * c", "a + b * c", "a - (b - c)", "a - b - c", "a + b - c", "(a || b) || c", "a || b || c", "a || (b || c)" => "a || b || c", "a || (b || c) || d", "a || ((b || c) || d)" => "a || (b || c) || d",
     "a && b || c && d", "a && (b || c)", "(a == b) == c", "a == (b == c)", "a + 1 == b * 2", "a == b && !c", "!(a && b)", "!(a == b)", "!a.b", "(!a).b", "!!a", "!f(a)", "(a + b).c",
     "(a + b)[c]", "f(a).b[c].d", "A(1).b", "(-1).a", "(5).a", "(true).a", "(\"a\").b", "-1 + -2", "a - -1", "(a & 1) == 0", "a & b & c", "a & (b & c)", "(a | b) & c", "a | (b & c)", "(a << 1) + b",
     "a << (b + 1)", "(a >>> 1) * 2", "xor(a, b) & 1", "[a, b][1]", "Int[][1]", "a[b[1] + 1]", "ccall((:f, L), Int, ()).a", "ccall((:f, L), Int, (Int,), a)", "ccall((:f, L), Int, (Int, Ptr{UInt8}), a, b)",
-    "a.b.c", "((a))" => "a", "(a * b) + c" => "a * b + c", "+(a, b, c)" => "a + b + c", "Vector{ Int }[]" => "Vector{Int}[]"]
+    "a.b.c", "((a))" => "a", "(a * b) + c" => "a * b + c", "+(a, b, c)" => "a + b + c", "Vector{ Int }[]" => "Vector{Int}[]",
+    "x -> x", "(x)->x" => "x -> x", "(x::Int) -> x", "x::Int -> x" => "(x::Int) -> x", "() -> 1", "(::Int, y) -> y", "x -> y -> x + y", "f(x -> x, 1)", "[x -> x, y -> y]", "(x -> x)(1)", "(x -> x).a", "a + (x -> x)", "!(x -> x)", "-(x -> x)", "f(1; a = x -> x)",
+    "function (x) return x end" => "x -> x", "x -> begin return x end" => "x -> x", "f(() -> push!(a, 1))", "f(() -> a.b = 1)" => "f(() -> (a.b = 1))", "f(x -> x || error(\"a\"), 1)", "f(x -> x && (a.b = 1), 1)",
+    "a.b(1)", "f(1)(2)", "a[1](2)", "(a + b)(1)", "f(a)::Int", "a::Int", "(a::Int)::Int", "(-1)::Int", "-1::Int" => "(-1)::Int", "-a::Int", "!f(a)::Bool", "(a + b)::Int", "(a::Int).b", "a::Int ^ 2", "f(a)::Vector{Int} == b", "(x -> x)::Function",
+    # A call without a value stays a statement, so its closure is no `x -> f(x)`.
+    "f(x -> begin f(x) end, 1)" => "f(1) do x\n        f(x)\n    end", "f(1, function (x) f(x) end)" => "f(1, function (x)\n        f(x)\n    end)"]
 
 # Functions whose line with the name `N` has a place for a new line. An `é` is one letter of two bytes.
 const LINES = ["function f(first::Int, second::N)" => "    return 1"; "function f(first::Int, second::Int)::N" => "    return 1";
     "function f()" .=> "    " .* ["return f(1, N)", "return f(N, \"é\")", "return f(1, 2).N", "return f(1, 2)[N]", "return N[f(1, 2)]", "return [1, N]", "return 1 + N", "return N + 1",
         "return N == 1 || true || false", "return !(1 == N)", "return f((1 + N) * 2)", "x = 1 + N", "N = 1 + 2", "f(N, 1)", "ccall((:f, N), Int, (Int,), 1)",
-        "ccall((:f, LIBRARY), Int, (Int, N), 1, 2)", "ccall((:f, LIBRARY), N, ())", "return f(ccall((:f, LIBRARY), Int, (Int,), N))", "if N == 1", "while N == 1", "for x in f(N, 1)", "for x in 1:f(1, N)"]]
+        "ccall((:f, LIBRARY), Int, (Int, N), 1, 2)", "ccall((:f, LIBRARY), N, ())", "return f(ccall((:f, LIBRARY), Int, (Int,), N))", "if N == 1", "while N == 1", "return f(1, x -> N)", "return f(1, x -> 1 + N)", "return f(1, (x::Int, y::N) -> 1)", "return f(1, x -> x || error(N))", "g(x::Int, y::N) = 1", "g(x) = f(1, N)", "return a.b(1, N)", "return N.b(1, 2)", "return f(1, 2)::N", "return f(1, N)::Int",
+        "for x in f(N, 1)", "for x in 1:f(1, N)"]]
 
 "The functions of `LINES` in which the line with the name `N` has some length, and which are broken too early or too late."
 function find_wrong_limits(length)
@@ -202,14 +254,22 @@ end
     # A level that is not the default is a second argument, and the printer writes no default.
     @test print_text("function f(a::Int) requires(a>0,2); requires(a>1,1); provides(r->r>a,1); provides(a>0,2); return a+1 end") ==
           "function f(a::Int)\n    requires(a > 0, 2)\n    requires(a > 1)\n    provides(r -> r > a, 1)\n    provides(a > 0)\n    return a + 1\nend\n"
-    # A `declares` is a statement after the conditions, with its comments. Each value has its name.
+    # A `declares` is a statement after the conditions, with its comments. A value without a name stands before each value with a name.
     declarations = "function f(a::Int)::Int\n    requires(a > 0)\n    # why it ends\n    declares(terminates, decreases = a + 1, bound = 2)\n    declares(pure)\n    return a + 1\nend\n"
     @test print_text(declarations) == declarations
     @test print_text("function f(a::Int) declares( terminates,decreases=a+1 ) ; declares(pure); return a+1 end") ==
           "function f(a::Int)\n    declares(terminates, decreases = a + 1)\n    declares(pure)\n    return a + 1\nend\n"
+    written = "function f(counter::Counter, a::Int)\n    declares(writes, counter, Counter.total)\n    declares(terminates, a + 1, decreases = a)\n    return a\nend\n"
+    @test print_text(written) == written
+    @test print_text("function f(c::Counter) declares( writes,c ,Counter.total ) ; return 1 end") ==
+          "function f(c::Counter)\n    declares(writes, c, Counter.total)\n    return 1\nend\n"
+
+    @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
+    # The comments in the block of a closure stay there. The closure that a call gets first goes behind its other values.
+    @test print_text(WRITTEN_CLOSURES) == PRINTED_CLOSURES
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 3, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 5, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000

@@ -3,7 +3,7 @@
 const USE_OWNER = 1                          # the name of the definition itself; for a method, that of its function
 const USE_MEMBER = 2                         # the name of a field in its struct
 const USE_TYPE = 3                           # a type of the program in a type, such as `State` in `Vector{State}`
-const USE_NAME = 4                           # a constant, a type as a value, or the function of `hasmethod`
+const USE_NAME = 4                           # a constant, a type or a function as a value, or the function of `hasmethod`
 const USE_CALL = 5                           # a function, or a struct whose value the call makes
 const USE_FIELD = 6                          # a field of an object
 
@@ -29,6 +29,30 @@ function collect_definition_variables(tree::Node)
         collect_variables!(variables, tree.children[3])
     end
     return variables
+end
+
+# The variables of a closure: those that it sees around it, its arguments, and each other name that gets a value in it.
+function collect_closure_variables(node::Node, outer::Vector{Int})
+    variables = copy(outer)
+    for argument in node.children[1].children
+        if get_argument(argument).name != 0
+            push!(variables, get_argument(argument).name)
+        end
+    end
+    collect_variables!(variables, node.children[3])
+    return variables
+end
+
+# Add the variables of each closure in a node.
+function add_closure_variables!(variables::Vector{Int}, node::Node)
+    if node.kind == NODE_CLOSURE
+        for name in collect_closure_variables(node, Int[])
+            push!(variables, name)
+        end
+    end
+    for child in node.children
+        add_closure_variables!(variables, child)
+    end
 end
 
 # The names that the conditions of a method give to its result. Each one is a variable only in its condition.
@@ -108,7 +132,16 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         end
     elseif node.kind == NODE_FIELD
         push!(uses, make_use(node, USE_FIELD))
-    elseif node.kind == NODE_CALL && node.name == NAME_ISA
+    elseif node.kind == NODE_CLOSURE
+        for argument in node.children[1].children
+            add_type_uses!(uses, names, get_argument(argument).children[1])
+        end
+        if node.children[2].kind != NODE_NONE
+            add_type_uses!(uses, names, node.children[2])
+        end
+        collect_block_uses!(uses, names, node.children[3], collect_closure_variables(node, variables))
+        return
+    elseif node.kind == NODE_TYPED_VALUE || node.kind == NODE_CALL && node.name == NAME_ISA
         collect_block_uses!(uses, names, node.children[1], variables)
         add_type_uses!(uses, names, node.children[2])
         return

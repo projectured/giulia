@@ -1455,3 +1455,294 @@ function run_keywords(text::String)
     push!(texts, wrap_mark(text; mark = "-"))
     return join_texts([describe(numbers), join_texts(texts, ",")], " / ")
 end
+
+# -------------------------------------------------------------------------------------------------------------------- exceptions
+# A `try` keeps a handler in the frame, and a throw jumps to the handler of the last `try` that waits. A variable that gets a value in the `try`
+# keeps its last value in the `catch`. Without a `catch`, the type of the exception gives the reason: the text of an `ErrorException`, and the
+# print of another value.
+
+struct NotFound <: Exception
+    key::String
+end
+
+mutable struct Tally
+    count::Int
+end
+
+function throw_for_text(text::String)
+    if text == "error"
+        error("a reason")
+    elseif text == "custom"
+        throw(NotFound("the key"))
+    elseif text == "number"
+        throw(7)
+    end
+    return text
+end
+
+function run_catch(text::String)
+    try
+        return throw_for_text(text)
+    catch exception
+        if exception isa ErrorException
+            return exception.msg
+        elseif exception isa NotFound
+            return exception.key
+        end
+        return "other"
+    end
+end
+
+function run_changed_in_try(text::String)
+    count = 0
+    try
+        count = 1
+        throw_for_text(text)
+        count = 2
+    catch
+        count = count + 10
+    end
+    return describe(count)
+end
+
+function run_finally(text::String)
+    tally = Tally(0)
+    try
+        tally.count = 1
+        throw_for_text(text)
+    catch
+        tally.count = tally.count + 10
+    finally
+        tally.count = tally.count + 100
+    end
+    return describe(tally.count)
+end
+
+function count_and_return(tally::Tally, text::String)
+    try
+        tally.count = 1
+        return throw_for_text(text)
+    finally
+        tally.count = tally.count + 100
+    end
+end
+
+function run_finally_return(text::String)
+    tally = Tally(0)
+    result = ""
+    try
+        result = count_and_return(tally, text)
+    catch exception
+        result = "caught"
+    end
+    return join_texts([describe(tally.count), result], ",")
+end
+
+function run_finally_loop(text::String)
+    total = 0
+    for number in 1:5
+        try
+            if number == 2
+                continue
+            elseif number == 4
+                break
+            end
+            total = total + number
+        finally
+            total = total + 100
+        end
+    end
+    return describe(total)
+end
+
+function run_rethrow(text::String)
+    try
+        try
+            throw_for_text(text)
+        catch exception
+            exception isa NotFound && return "inner"
+            rethrow()
+        end
+    catch outer
+        outer isa ErrorException || return "outer other"
+        return outer.msg
+    end
+    return "none"
+end
+
+function run_throw_in_finally(text::String)
+    try
+        throw_for_text(text)
+    finally
+        error("in finally")
+    end
+end
+
+function run_without_catch(text::String)
+    return throw_for_text(text)
+end
+
+function run_rethrow_after_throw(text::String)
+    try
+        throw_for_text(text)
+    catch exception
+        try
+            error("second")
+        catch
+        end
+        rethrow()
+    end
+    return "none"
+end
+
+function run_throw_again(text::String)
+    try
+        throw_for_text(text)
+    catch exception
+        try
+            error("second")
+        catch
+        end
+        throw(exception)
+    end
+    return "none"
+end
+
+function run_made_error(text::String)
+    text == "" && return "none"
+    throw(ErrorException(text))
+end
+
+# An argument can get values of other types than the one of the signature. At the start, it has the type of the signature.
+function clear_large(number::Int, limit::Int)
+    sum = number + limit
+    if number > limit
+        number = nothing
+    end
+    if number isa Int
+        return sum + number
+    end
+    return 0 - sum
+end
+
+function fill_missing(number::Nothing)
+    for index in 1:2
+        if number isa Int
+            return number + index
+        end
+        number = index * 10
+    end
+    return 0
+end
+
+function run_wider_argument(text::String)
+    numbers = [clear_large(1, 2), clear_large(3, 2), fill_missing(nothing)]
+    return join_texts([make_number_text(numbers[1]), make_number_text(numbers[2]), make_number_text(numbers[3])], " ")
+end
+
+# The `catch` gives the argument the exception.
+function catch_into_argument(text::String)
+    try
+        throw_for_text(text)
+    catch text
+        if text isa ErrorException
+            return text.msg
+        end
+    end
+    if text isa String
+        return text
+    elseif text isa NotFound
+        return text.key
+    end
+    return "other"
+end
+
+function run_catch_argument(text::String)
+    return catch_into_argument(join_texts([text, ""], ""))
+end
+
+# The function assigns `result` and `exception` after the loop, so the blocks of the `try` use the variables of the function.
+function run_catch_scopes(text::String)
+    for index in 1:2
+        try
+            result = throw_for_text(text)
+            only_here = 1
+        catch exception
+            result = "caught"
+            only_here = "a text"
+        end
+    end
+    result = "none"
+    exception = 5
+    try
+        result = join_texts([throw_for_text(text), "no exception"], ": ")
+    catch exception
+    end
+    if exception isa Int
+        return result
+    elseif exception isa ErrorException
+        return join_texts([result, exception.msg], ": ")
+    end
+    return "other"
+end
+
+function catch_deep(depth::Int, text::String)::Int
+    if depth == 0
+        throw_for_text(text)
+        return 0
+    end
+    try
+        return catch_deep(depth - 1, text) + 1
+    catch
+        return 100 + depth
+    end
+end
+
+function run_deep_catch(text::String)
+    return describe(catch_deep(10, text))
+end
+
+# The types decide some of the tests around and in the blocks of a `try`, so the code of these branches is not written.
+function catch_without_dead_code(box::Box, text::String)
+    lines = String[]
+    result = "start"
+    if box isa Circle
+        try
+            result = box.missing_field
+        catch exception
+            throw(exception)
+        finally
+            result = 1
+        end
+    end
+    try
+        if box isa Shape
+            result = join_texts([result, throw_for_text(text)], ", ")
+        else
+            throw(box.missing_field)
+        end
+        box isa Circle && throw(NotFound("never"))
+    catch exception
+        if box isa Circle
+            rethrow()
+        end
+        exception isa ErrorException || exception isa NotFound || rethrow()
+        result = join_texts([result, "caught"], ", ")
+    finally
+        box isa Circle || push!(lines, result)
+        while box isa Circle
+            result = 2
+        end
+        push!(lines, "finally")
+    end
+    return join_texts(lines, "; ")
+end
+
+function run_without_dead_code(text::String)
+    try
+        return catch_without_dead_code(Box(1, 2), text)
+    catch exception
+        exception isa Int && return describe(exception)
+    end
+    return "other"
+end

@@ -131,12 +131,15 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
     end
 end
 
-"The reason of a fault, as a server writes it: a broken condition gets the text of its condition. `slots` has the slot of each number."
+"""
+The reason of a fault, as a server writes it: a broken condition gets the text of its condition, and a broken declaration names the method that
+declares. `slots` has the slot of each number.
+"""
 function describe_fault(program::CompiledProgram, slots, kind, first, text)
-    Compiler.is_condition_fault(kind) || return text
+    Compiler.has_fault_method(kind) || return text
     slot = slots[mod(first, Compiler.CONDITION_PLACE_UNIT)]
     definition = get_answer(program.questions, Compiler.ASK_SOURCE, slot)
-    return Compiler.describe_broken_condition(program.questions, definition, slot, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
+    return Compiler.describe_method_fault(program.questions, definition, slot, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
 end
 
 "What stock Julia gives for a call, in the form of a `CallResult`: the outcome and the text."
@@ -156,7 +159,8 @@ function run_in_julia(program_module::Module, name, argument)
         # The message reads the functions of the program, which are newer than the world of a test set.
         exception isa MethodError && return Giulia.stopped, occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
         exception isa StackOverflowError && return Giulia.stack_full, ""
-        rethrow()
+        # Another exception is a value of the program, and the reason is its print.
+        return Giulia.stopped, repr(exception; context = :module => program_module)
     end
 end
 

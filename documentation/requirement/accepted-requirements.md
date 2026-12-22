@@ -182,11 +182,15 @@ a condition is data of the store, a field of a thing, and that a method has it.
   ([decision 103](../design/architecture-decisions.md#103-the-conditions-of-a-method-are-two-parts-of-its-thing)). Each run checks each condition, and a
   broken condition ends the run with a reason that has the names of now
   ([decision 104](../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). A condition only reads: the
-  compiler refuses one that can change a value that existed before it, or that can have an effect outside of the program
+  compiler refuses one that can change a value that existed before it or the memory of the run, or that can have an effect outside of the program
   ([decision 105](../design/architecture-decisions.md#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)).
   A run has a safety level from 0 to 2, and each condition has a level of its own: `test`, `explain`, `run`, `start` and `build` take
   `--safety <level>`, and an executable has the texts of its conditions
   ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
+- A method declares that it has no effect outside of the program, and a test declares it without a statement. The compiler refuses a
+  declaration against an effect that it finds, so a test with an effect does not run unless it declares `outside_effect`. At the safety level 2,
+  the run ends when such a method or test reaches a C function without the pure declaration
+  ([decision 122](../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
 - The compiler checks 79 conditions of its own source
   ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in

@@ -93,7 +93,9 @@ the reads into the holder itself.
   ([StoreWrite.gl](../../../server/StoreWrite.gl)). When another agent moved the branch first, the request merges its edit into the new program and
   writes again.
 - **A check names its compiler.** A request that opens a program with another compiler checks it again
-  ([decision 78](../../design/architecture-decisions.md#78-a-check-is-apart-from-its-program)).
+  ([decision 78](../../design/architecture-decisions.md#78-a-check-is-apart-from-its-program)). The new check has only the answers that this
+  request brings into the memory. So each thing brings its inputs: its name, its source, and for a method the list of the methods of its name.
+  A method of a struct has no thing of a function name, and without this step a later call of the struct would read an empty list.
 - **The libraries of C.** When a request opens a program, it compares the version of each library with the file of now. A new version gives the
   program a check of its own ([Library.gl](../../../server/Library.gl)).
 - **The machine code.** A request that needs machine code makes a copy of itself for each processor, and each copy compiles a share of the
@@ -126,8 +128,8 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 
 | Fact | What a `yes` says |
 | --- | --- |
-| `reads_only` | The method changes no object of its arguments. With a `no`, `changes` has the arguments that the method can change. |
-| `no_outside_effect` | The method has no effect outside of the program, such as a call of a C function. |
+| `reads_only` | The method changes no object of its arguments, and not the memory of the run. With a `no`, `changes` has what the method can change: the name of an argument for the object of the argument, `the parts of` with the name for the objects that the argument holds, and `the memory of the run` when the method reaches `GC.gc`, `fix_address!`, `free_address!`, or `objectid` of a value that can change. `fields` has each field that the method can change in these objects, as `Counter.total`. An assignment to a field gives a field. A write of an array gives none: an assignment to an element, `push!`, `pop!`, and a C function without the pure declaration, which can change each array that it gets. Where the compiler can not say and the method declares `reads_only` or `writes`, the fact has the declared changes and `"from": "the declaration"`. A declared field can be in each object that the method reaches, so `changes` then has each argument that holds an object. |
+| `no_outside_effect` | The method has no effect outside of the program: it reaches no C function without the pure declaration. A call that shows an effect makes the fact a `no`, also when nothing more is known about the method. Where the compiler can not say and the method has a `declares`, the value is that of the declaration. The fact then has `"from": "the declaration"`, and its `cause` says why the compiler can not find the value. |
 
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
 line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without

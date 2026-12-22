@@ -52,7 +52,10 @@ find_struct_of(generator, type) = (index = findfirst(other -> other.name == type
 has_chance(generator, part) = rand(generator.random) < part
 choose(generator, values) = rand(generator.random, values)
 
-"A random program as a text, without the functions of `Text.gl`, and the names of its functions that get a text and give a text."
+"""
+A random program as a text, without the functions of `Text.gl`, the names of its functions that get a text and give a text, and the generator, which
+knows the structs, the constants and the functions of the program.
+"""
 function make_language_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:8))
     types = [NUMBER_TYPES; FLOAT_TYPES; "Int"; "Int"; "Bool"; "Bool"; "String"; "Char"; "Symbol"; "Vector{Int}"; "Vector{UInt8}"; "Vector{String}";
              "Vector{Vector{Int32}}"; "Vector{Float64}"; "Vector{Char}"; "Vector{Symbol}"; "Any"]
@@ -85,7 +88,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     runs = ["run_$index" for index in 1:3]
     append!(parts, (make_run(generator, name) for name in runs))
     foreach(type -> is_array(type) && push!(types, get_element(type)), types)          # it also comes to the types that it adds
-    return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) * OPEN_DESCRIPTIONS, runs
+    return join(parts, "\n") * join(make_description(generator, type) for type in unique(filter(!is_open, types))) * OPEN_DESCRIPTIONS, runs, generator
 end
 
 # A value of an open type has the description of its type, which the call selects when the program runs, and `nothing` has one too.
@@ -330,25 +333,48 @@ function make_function(generator, name, index)
     result_type = has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
     generator.call_count = 3
     variables = Dict{String,String}()
-    arguments = String[]
-    for (place, type) in enumerate(argument_types)
-        default = place > length(argument_types) - default_count ? " = $(make_value(generator, variables, type, 2))" : ""
-        push!(arguments, "$(write_typed_name(generator, "a$place", type))$default")
-        variables["a$place"] = type
-    end
-    keyword_texts = String[]
-    for keyword in keywords
-        default = keyword.has_default ? " = $(make_value(generator, variables, keyword.type, 2))" : ""
-        push!(keyword_texts, "$(keyword.name)::$(keyword.type)$default")
-        variables[keyword.name] = keyword.type
-    end
-    text = join(arguments, ", ") * (isempty(keywords) ? "" : "; " * join(keyword_texts, ", "))
+    text = make_arguments_text(generator, callee, variables)
     body, _ = make_statements(generator, variables, result_type, 1, true, false)
     # A function that always ends with an error has no result, except a written one. A function of an open type has it written, because
     # its values can have more than one exact type.
     written = result_type != "" && (is_open(result_type) || has_chance(generator, 0.3) || !occursin("return ", body)) ? "::$result_type" : ""
     push!(generator.functions, LanguageFunction(name, argument_types, default_count, keywords, result_type))
     return "function $name($text)$written\n$(body)end\n"
+end
+
+"""
+The text of the arguments and the keywords of a function, with a new default value for each one that has one. It adds each argument and each
+keyword to the variables, because a later default value and the body can use them.
+"""
+function make_arguments_text(generator, callee, variables)
+    arguments = String[]
+    for (place, type) in enumerate(callee.argument_types)
+        default = place > length(callee.argument_types) - callee.default_count ? " = $(make_value(generator, variables, type, 2))" : ""
+        push!(arguments, "$(write_typed_name(generator, "a$place", type))$default")
+        variables["a$place"] = type
+    end
+    keyword_texts = String[]
+    for keyword in callee.keywords
+        default = keyword.has_default ? " = $(make_value(generator, variables, keyword.type, 2))" : ""
+        push!(keyword_texts, "$(keyword.name)::$(keyword.type)$default")
+        variables[keyword.name] = keyword.type
+    end
+    return join(arguments, ", ") * (isempty(callee.keywords) ? "" : "; " * join(keyword_texts, ", "))
+end
+
+"""
+A new text of a function of the program, with the same arguments, keywords and result type, so it has the same methods. Its default values are new.
+It calls only the functions before it with other names, so no call reaches it again, also when the call selects its method when it runs.
+"""
+function make_new_text(generator, index)
+    callee = generator.functions[index]
+    functions = filter(other -> other.name != callee.name, generator.functions[1:index-1])
+    before = LanguageGenerator(generator.random, generator.structs, generator.constants, functions, generator.types, 3, generator.count, generator.abstracts)
+    variables = Dict{String,String}()
+    text = make_arguments_text(before, callee, variables)
+    body, _ = make_statements(before, variables, callee.result_type, 1, true, false)
+    generator.count = before.count
+    return "function $(callee.name)($text)$(callee.result_type == "" ? "" : "::$(callee.result_type)")\n$(body)end\n"
 end
 
 "A function that calls another one and describes its result, and also its arguments, because the call can change them."
