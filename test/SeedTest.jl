@@ -1,34 +1,8 @@
-# The seed: the compiler that a clone makes from the seed of the build compiles itself to the same bytes, `write-seed` writes the code of the store, and
-# only the program of a server gives a seed.
+# The seed: only the program of a server gives a seed. `CloneTest` starts a clone from the seed in git.
 
 load_helpers("CloneUse")
 
 @testset "the seed" begin
-    @testset "a clone starts from a seed, and its compiler compiles itself to the same bytes" begin
-        mktempdir() do folder
-            build_seed = joinpath(dirname(get_server_program()), "seed")
-            clone = joinpath(folder, "clone")
-            make_clone(clone, build_seed)
-            second_seed = joinpath(folder, "second-seed")
-            fault = with_clone_server(clone) do store, round
-                # The seed of the build has another maker, so the new compiler compiled the server again, and got the same code.
-                @test round == 2
-                @test isfile(joinpath(store, "server", "source"))
-                @test send_command(store, "branch", "x", "main") == (0, "{\"branch\": \"x\", \"program\": 1}\n")
-                code, answer = send_command(store, "write-seed", "server", second_seed)
-                @test code == 0
-                @test contains(answer, "\"functions\": ")
-                @test read_seed_files(second_seed) == read_seed_files(joinpath(store, "server"))
-                again = joinpath(folder, "again")
-                @test first(send_command(store, "write-seed", "server", again)) == 0
-                @test read_seed_files(again) == read_seed_files(second_seed)
-            end
-            @test fault == ""
-            # The store has its own server now, so a new start compiles nothing.
-            @test with_clone_server((store, round) -> (@test round == 1), clone) == ""
-        end
-    end
-
     @testset "only the program of a server gives a seed" begin
         mktempdir() do folder
             with_new_server(folder) do send

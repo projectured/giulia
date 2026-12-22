@@ -391,7 +391,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 7. Not in this plan
 
-- **A try on a copy of the live program, and the way back after an update that gave a wrong result.** They are stage 5 of the roadmap.
+- **A try on a copy of the live program, and the way back after an update that gave a wrong result.** They are stage 5 of the roadmap, with
+  [a plan of its own](an-agent-works-on-a-copy-of-a-live-program.md).
 - **An expression that calls a function of the old program with an old value.** The old code fits the old bytes, and the process has both tables
   during the pass, so it is possible later. The probe says how many of the 50 changes need it.
 - **A default value for a field.** The language has none. When it gets one, the default value can take the place of an expression.
