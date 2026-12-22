@@ -91,7 +91,10 @@ const BREAK_TOKENS = [",", "+", "-", "*", "<", ">", "<=", ">=", "==", "!=", "&&"
 "The tokens of a text, each with its kind as a text, such as `Comment`, `String`, `(` or `\"`."
 split_kinds(text) = [(String(codeunits(text)[token.range]), string(JuliaSyntax.kind(token))) for token in JuliaSyntax.tokenize(text)]
 
-"The lines of code that are too long and have a place for a new line. The code in a text has none."
+"""
+The lines of code that are too long and have a place for a new line. The code in a text has none. The target of an assignment has a place only when the
+target itself is too long, because the value after it is on its own.
+"""
 function find_wrong_lines(text)
     wrong_lines, line, has_place, previous = String[], "", false, ""
     open_signs = String[]                    # the quotes and the parentheses around the token
@@ -99,6 +102,9 @@ function find_wrong_lines(text)
         kind == "Comment" && continue
         has_place |= previous in BREAK_TOKENS && token == " " && !("\"" in open_signs)
         previous = token
+        if kind == "=" && isempty(open_signs) && length(line) <= Compiler.LINE_LIMIT
+            has_place = false
+        end
         if kind == "\"" && !isempty(open_signs) && last(open_signs) == "\"" || kind == ")" && !isempty(open_signs)
             pop!(open_signs)
         elseif kind in ("\"", "(")
