@@ -23,7 +23,7 @@ digraph plan_map_progress {
   L [label="Update of a live program\n1 of 7 done", group=L];
   V [label="Copy of a live program\n1 of 6 done", group=V];
   O [label="Copy between two stores\n1 of 6 done", group=O];
-  Q [label="Small merge\n0 of 6 done", group=Q];
+  Q [label="Small merge\n1 of 6 done", group=Q];
   U [label="Common program\nof a team\n0 of 6 done", group=U];
   Z [label="Test results between\ntwo stores\n0 of 5 done", group=Z];
   F [label="Facts of a method\n3 of 12 done", group=F];
@@ -43,6 +43,7 @@ digraph plan_map_progress {
   W1 [label="1 · window\nas a test", group=W];
   M1 [label="1 · probe", group=M];
   O1 [label="1 · probe", group=O];
+  Q1 [label="1 · probe", group=Q];
   V1 [label="1 · probe", group=V];
   X1 [label="1 · probe", group=X];
   X2 [label="2 · build\nand start", group=X];
@@ -93,7 +94,6 @@ digraph plan_map_progress {
   Y5 [label="5 · two counts of\nthe comparisons\n(in work)", group=Y];
   T7 [label="7 · comparison\nwith agents\n(in work)", group=T];
   H4 [label="4 · reads in\nthe holder\n(in work)", group=H];
-  Q1 [label="1 · probe\n(in work)", group=Q];
   U1 [label="1 · probe\n(in work)", group=U];
   Z1 [label="1 · probe\n(in work)", group=Z];
 
@@ -104,6 +104,7 @@ digraph plan_map_progress {
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  Q2 [label="2 · origin of each\ndefinition\n(owner decides)", group=Q];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -163,7 +164,6 @@ digraph plan_map_progress {
   O4 [label="4 · copy", group=O];
   O5 [label="5 · what stays,\nand ssh", group=O];
   O6 [label="6 · proof", group=O];
-  Q2 [label="2 · origin of each\ndefinition", group=Q];
   Q3 [label="3 · what is\nmissing, a library", group=Q];
   Q4 [label="4 · git", group=Q];
   Q5 [label="5 · proof", group=Q];

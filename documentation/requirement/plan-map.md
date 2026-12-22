@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 12:52. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 13:10. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 22 open plans in [plan/pending/](../../plan/pending/) have 137 steps: 38 are done and on `main`, and 99 are open. The port of the editor is a
+The 22 open plans in [plan/pending/](../../plan/pending/) have 137 steps: 39 are done and on `main`, and 98 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -102,7 +102,7 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 | Name | Plan |
 | --- | --- |
 | Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
-| Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md) |
+| Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md). Its probe found that a merge can start from a wrong version after a `collect`. Six corrections of the design wait for the owner. |
 | Team | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md) |
 | Results | [the test results go with a version](../../plan/pending/the-test-results-go-with-a-version.md) |
 
@@ -136,7 +136,6 @@ those of `main`.
 | `addresses` | Window 2 | Built: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. The last tests before the land are open. |
 | `live-copy` | Live copy 2 | Built: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. The last tests before the land run. |
 | `holder-reads` | Holder 4 | Started: a holder answers a read itself, without a copy of its process. |
-| `small-merge` | Small merge 1 | Started: the probe of the origin of each definition, and of what a definition needs from its program. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 | `result-probe` | Results 1 | Started: the probe of a second kind of processor, of the size of the results, and of the tests that reach a C function. |
 

@@ -1,7 +1,10 @@
 # A merge brings single definitions
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). No step started. It is the plan of stage 9 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan. Step 4 waits for step 6
-> of [the plan of the compiler](the-compiler-compiles-itself.md), and step 6 for step 4 of
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
+> [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
+> version after a `collect`, so the plan stopped by its own rule. **Six corrections wait for the owner** ([section 9.5](#95-the-corrections)), and
+> sections 2 to 7 do not have them. Steps 2 and 3 need no other plan. Step 4 waits for step 6 of
+> [the plan of the compiler](the-compiler-compiles-itself.md), and step 6 for step 4 of
 > [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
@@ -252,7 +255,7 @@ These limits stay:
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. A step that finds a fault of the design
 stops the plan and asks the owner.
 
-- [ ] **Step 1: the probe.** It changes no server. It has four parts, in the folder `probe/`.
+- [x] **Step 1: the probe.** Done on 2026-12-22 ([section 9](#9-the-results-of-the-probe)). It changes no server. It has four parts, in the folder `probe/`.
   1. *The model.* Programs are lists of definitions with versions. Three branches get random edits, small merges, full merges and `collect`, for
      10,000 histories. The model finds the common version of each definition in two ways: by the graph of section 3.2, and by a slow search through
      the whole history. Test the rule of section 3.2, and count the conflicts that are no question, with the entries and without them.
@@ -302,6 +305,8 @@ and `exchange` get small merges too.
 | 6 | the time that `missing`, `differ`, `tests` and `still_open` add to it | 20 ms |
 | 7 | differences in 100,000 random steps of `merges` | 0 |
 
+[Section 9](#9-the-results-of-the-probe) has the results of the measures 1 to 4.
+
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 
 ## 6. What changes in other plans and documents
@@ -336,3 +341,154 @@ If a limit does not hold, the report names the cause. The owner then decides how
 - **A program that names the libraries that it uses,** with their versions. A library stays a branch that a program merges.
 - **A mark that says that a change of a library function is private.** `--only` names what goes back.
 - **The public:** a library of a person that nobody knows (decision 17 of the roadmap).
+
+## 9. The results of the probe
+
+The four parts of step 1 ran on 2026-12-22, with the design of the same day. **The plan stops here by its own rule,** because one of the two stop
+conditions of step 1 holds. The corrections of section 9.5 remove the fault in the model. They wait for the owner, so sections 2 to 7 do not have them.
+
+| Stop condition of step 1 | What the probe found |
+|---|---|
+| a history breaks the rule of section 3.2 | **holds.** With proposal 10, 7 to 30 of about 60,000 tests of the rule break. With the search as section 3.2 describes it, 29 to 81 break. With corrections 1 and 3, none does. |
+| the median definition misses more than 20 others | does not hold. It misses 0 or 1. |
+
+| | Measure | Limit | Result |
+|---|---|---|---|
+| 1 | histories that break the rule | 0 of 10,000 | does not hold with the design of 2026-12-22. 0 with corrections 1 and 3. |
+| 2 | the time of 1,000 entries with a list in a full merge | 10 ms | 2.2 to 4.5 ms with correction 2, on a machine with a load of 21. At least 1,800 ms with one search for each entry, as section 3.2 describes it. |
+| 3 | conflicts that are no question | not more than with only full merges | 5.5 % against 8.1 % |
+| 4 | what the median definition misses | 5 | 0 or 1 |
+
+### 9.1 The version from which a merge starts
+
+[probe/small-merge-model.jl](../../probe/small-merge-model.jl) ran 10,000 histories with 60 steps each, for three worlds. Each cell has three numbers:
+the branches stay / branches go away and new ones come / the same, and git has some of the programs. A *wrong start* is another common version of one
+definition than in a store that deletes nothing. There were about 340,000 to 360,000 searches in each world.
+
+| Design | tests that break the rule | wrong starts | more conflicts | lost changes | programs after a `collect` |
+|---|---|---|---|---|---|
+| entries, and `collect` as today | 1,299 / 1,065 / 757 | 40,437 / 31,166 / 24,969 | 7,599 / 5,848 / 4,427 | 1,510 / 1,050 / 482 | 4.25 / 4.02 / 7.68 |
+| **entries, and proposal 10** | **7 / 27 / 30** | **374 / 1,281 / 861** | 44 / 203 / 156 | 7 / 51 / 32 | 6.78 / 5.97 / 9.32 |
+| corrections 1 and 3 | **0 / 0 / 0** | **0 / 0 / 0** | 0 / 0 / 0 | 0 / 0 / 0 | 5.22 / 4.78 / 8.64 |
+| correction 3 without correction 1 | 81 / 79 / 29 | 7,142 / 6,343 / 5,195 | 1,345 / 1,220 / 924 | 279 / 190 / 156 | 5.22 / 4.78 / 8.64 |
+
+The first three rows have correction 1. So the plan has two faults, and each one alone breaks the rule. The model did not run both together.
+Correction 3 also keeps fewer programs than proposal 10.
+
+**The smallest example** has both faults. Bob changes nothing after he took `wrap`, so the merge must not ask:
+
+```
+1 ── 2 ── 3 ───── 5      Alice     3 changes another function, and 5 merges the library
+│    └─── 4 ─────┘       library   2 has wrap = x + 2, and 4 has wrap = x + 3
+└──────── 6              Bob       giulia merge alice bob --only wrap, when Alice had program 3
+
+giulia merge library bob
+   expected          wrap starts from program 2, so x + 3 comes
+   section 3.2       the library does not have program 3, so no search starts for wrap: a conflict
+   proposal 10       `collect` keeps program 3, which the entry names, and deletes program 2: a conflict
+```
+
+**A wrong start can also lose a change, without a word.** This happens when an old text comes back: Bob takes a fix, and then goes back to the text
+from before it. From a start that is too old, only the other side changed the function, so the fix comes again. A variant of the model ran
+3,000 histories without `--replace`, in which each edit and each decision makes a new text, and no change was lost. Section 3.6 says "it never gives a
+wrong result", and this is false.
+
+**The conflicts that are no question:**
+
+| What an agent does who needs some definitions of another branch | part of all conflicts |
+|---|---|
+| nothing, until the next full merge | 2.7 % / 2.4 % / 2.4 % |
+| a full merge, as today | 8.1 % / 7.4 % / 7.2 % |
+| a small merge without entries | 28.3 % / 27.7 % / 27.6 % |
+| a small merge with corrections 1 and 3 | 5.5 % / 5.0 % / 4.8 % |
+
+With the corrections, all but 4 of 4,546 of them come from more than one last common version, which is the known cost of
+[decision 12](../../documentation/design/architecture-decisions.md#12-a-merge-uses-each-last-common-program).
+
+### 9.2 The time
+
+[probe/small-merge-time.jl](../../probe/small-merge-time.jl) has a program of 10,000 functions and 1,000 edits. The times are the median of 20 runs in
+Julia, in milliseconds. **The load of the machine was about 21, and not below 2 as section 5 says,** so measure 2 must run again in step 5.
+
+| | 1,000 small merges | one `--known` with 1,000 definitions | 1,000 small merges before a full merge |
+|---|---|---|---|
+| the search of today | 0.99 | 1.02 | 3.15 |
+| one more search for each definition, as section 3.2 describes it (3 runs) | 1,817 | 1,998 | 3,257 |
+| one sweep for all definitions together | 2.41 | 2.22 | 2.43 |
+| read the line of each start | 2.09 | 0.01 | 0.01 |
+| find what `collect` keeps with correction 3, for 40 branches, after the entries are read | 9.93 | 10.37 | 10.29 |
+
+**The sweep** reads the entries behind both programs with one query. Then a loop goes one time over the programs, from the newest one to the oldest
+one, and has one bit for each of 64 definitions. It gave the same starts as the single searches. The search of today stays beside it for all other
+definitions, so an entry adds the sweep and the read of the lines.
+
+### 9.3 What a definition needs
+
+[probe/small-merge-needs.jl](../../probe/small-merge-needs.jl) took 200 definitions by chance from the new and the changed ones of the compiler and the
+server in the language, and brought each one alone into an older version.
+
+| Time between the two versions | 10 hours | 40 hours | 64 hours | 94 hours |
+|---|---|---|---|---|
+| commits | 3d3619c, 638df2b | d7f8082, 1712c41 | 4699883, 1712c41 | 9d7e530, 1712c41 |
+| new and changed definitions | 155 + 219 | 291 + 345 | 798 + 474 | 1,115 + 463 |
+| `missing`: median, 90 %, largest | 0, 3, 23 | 0, 2, 11 | 1, 6, 31 | 1, 6, 32 |
+| `differ`: median, 90 %, largest | 0, 2, 24 | 1, 4, 16 | 1, 4, 25 | 1, 5, 11 |
+| `--with-used` brings: median, 90 %, largest | 0, 6, 26 | 0, 8, 25 | 1, 15, 95 | 1, 22, 393 |
+| a field is missing, and its struct is in both versions | 4 of 200 | 28 of 200 | 16 of 200 | 16 of 200 |
+| **no new error:** the definition alone | 123 of 200 | 92 of 200 | 65 of 200 | 74 of 200 |
+| **no new error:** with `--with-used` | 184 of 200 | 144 of 200 | 162 of 200 | 148 of 200 |
+| no new error: also with all that differs | 158 of 200 | 103 of 200 | 92 of 200 | 92 of 200 |
+
+- **`--with-used` is worth its place.** With it, 72 to 92 % of the definitions fit into the older version without a new error.
+- **Proposal 4 holds.** When the definitions that differ come too, there are more errors, and up to 1,323 definitions come for one.
+- **A field can be missing, and `--with-used` can not bring it,** because the struct is in both versions. The answer of section 3.4 does not name it.
+- **A struct alone can break other definitions,** although nothing is missing and nothing differs. This is so for 1 to 4 of each 200, such as `Parser`.
+  The field `errors` of the answer shows it.
+- **The merge of today took each list.** `merge_things!` of [Merge.gl](../../compiler/Merge.gl) refused none of them.
+
+### 9.4 Git
+
+[probe/small-merge-git.jl](../../probe/small-merge-git.jl) ran two servers with two agents each, 400 steps and 2 seeds for each row. *Found* means that the
+store that loads a commit has a program with the hash of the line.
+
+| Edits for each commit | an entry about a branch of the same store: found at the load | found when all commits are there | git has a program with the same version of the definition | an entry about a commit of the other store |
+|---|---|---|---|---|
+| 1 | 42 of 90 | 90 of 90 | 90 of 90 | 198 of 198 |
+| 3 | 18 of 83 | **30 of 83** | 67 of 83 | 205 of 205 |
+| 10 | 7 of 86 | **9 of 86** | 44 of 86 | 173 of 173 |
+
+- **The limit of section 3.6 is the normal case, and not a rare one.** Two agents in one store take from each other before a commit. Git then never gets
+  the program of the entry.
+- **`collect` changes the file `origins` of a program that nobody edited.** In the three worlds of the model, proposal 10 does this for
+  0 / 10 / 6 % of the branches with such a file, and correction 3 for 20 / 26 / 14 %. The file `hash` then changes too. With corrections 3 and 4 it is
+  0 of 61,311.
+- Each commit had the same hash in both stores.
+
+### 9.5 The corrections
+
+These are proposals of the assistant. **They wait for the owner.**
+
+| | Correction | What it changes |
+|---|---|---|
+| 1 | **A merge searches again for each definition that an entry behind one of the two sides names,** also when the other side does not have the program of the entry. | section 3.2 |
+| 2 | **One sweep finds the starts of all these definitions together.** | section 3.2, which has one search for each entry |
+| 3 | **`collect` keeps each program from which a merge of one definition can start.** This is the rule of today, in the graph of each definition. An entry whose program goes away names the nearest programs that stay. | proposal 10 |
+| 4 | **The file `origins` names the nearest programs behind the entry that git has,** and never one that nobody committed. `save` then computes no hash of such a program, and a load finds each program whose commit is there. | proposal 11, section 3.6 |
+| 5 | **The sentence "it never gives a wrong result" goes away.** A start that is too old can ask a question that is no question, and it can lose a change when an old text came back. | section 3.6 |
+| 6 | **`missing` also names a field that the struct of the target does not have.** The agent then names the struct with `--only`. | section 3.4 |
+
+**The limits of correction 4:**
+
+- When git has no program with the same version of the definition, the start is an older one: in 16 of 83 entries with 3 edits for each commit, and in
+  42 of 86 with 10. The model did not count the conflicts that this adds in a clone.
+- Two saves of one program can write two different files, when git got a nearer program between them. The probe did not test this.
+
+### 9.6 What this means for the other steps
+
+| Step | What changes with the corrections |
+|---|---|
+| 2, the small merge | It has corrections 1 to 3. Each thing needs the versions of its own bases. `merge_things!` takes them for each thing already, but with one number of bases for all, so a thing with fewer bases can repeat one. The smallest example of section 9.1 becomes a test. Its condition "a `collect` between any two commands changes no answer" can not hold with proposal 10. |
+| 3, the answer and the options | It has correction 6. The answer must say how many definitions `--with-used` brings, because it can be 393. |
+| 4, git | It has corrections 4 and 5. |
+| 5, the proof | The random comparison needs texts that come back and a `collect` between two merges, because only these show the faults. Measure 2 runs again on a quiet machine. |
+| 6, another store | A copy also computes the versions from which a merge can start. So it needs the graph of each definition too. The model of stage 7 has no entry with a list, so it must get them before step 6. This comes from the design, and the probe did not test it. |

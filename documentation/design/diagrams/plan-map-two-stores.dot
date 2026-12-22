@@ -8,21 +8,24 @@ digraph plan_map_two_stores {
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
   V1 [label="Copy 1 · the probe", group=V];
+  M1 [label="Small merge 1 · the probe", group=M];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  M1 [label="Small merge 1 · the probe\n(in work)", group=M];
   T1 [label="Team 1 · the probe\n(in work)", group=T];
   R1 [label="Results 1 · the probe\n(in work)", group=R];
 
+  // waits for a decision of the owner
+  node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  M2 [label="Small merge 2 · the origin\nof each definition\n(waits for the owner)", group=M];
+
   // waits for the steps that its arrows come from
-  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
+  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   V2 [label="Copy 2 · the identifier\nof a store"];
   V3 [label="Copy 3 · the name\nof a version"];
   V4 [label="Copy 4 · the copy"];
   V5 [label="Copy 5 · what stays,\nand ssh"];
   V6 [label="Copy 6 · proof\n(end of stage 7)"];
-  M2 [label="Small merge 2 · the origin\nof each definition", group=M];
   M3 [label="Small merge 3 · what is\nmissing, and a library", group=M];
   M4 [label="Small merge 4 · git", group=M];
   M5 [label="Small merge 5 · proof", group=M];

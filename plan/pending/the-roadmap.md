@@ -477,8 +477,8 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
   conflict, the second one passes after a decision. A version with a new failed test does not become the common program, git has one commit for
   each move, and a member sees no branch that is not shared.
 - [ ] **Stage 9: a part of a program.** Section 5.9.
-  *Plans:* [a merge brings single definitions](a-merge-brings-single-definitions.md), approved by the owner on 2026-12-22. It starts with a probe of
-  the origins, of their time, and of what a definition needs.
+  *Plans:* [a merge brings single definitions](a-merge-brings-single-definitions.md), approved by the owner on 2026-12-22. Its probe is done: the
+  median definition misses 0 or 1 others, and six corrections of the design wait for the owner.
   *Done when* Bob takes two functions of Alice without the rest of her program, a take names each thing that is missing, a fix of a function of
   a library goes from a program into the branch of the library without another thing, and the next merge of the library into this program has
   no conflict.
