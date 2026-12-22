@@ -5,19 +5,15 @@
 const CODE_FILE_START = "code-"
 const AFFINITY_SIZE = 128                    # bytes for the processors that this process can use
 
-# What makes the machine code and what runs it. A block holds only for the same text. `block_source` is the hash of the code that makes a block.
-function describe_machine(processor::Processor, block_source::String)
-    return combine_texts(["LLVM ", check_llvm_version(0), "\n", processor.name, "\n", processor.features, "\nrun process ", find_runtime_version(),
-                          "\nblocks ", block_source])
+# What makes the machine code and what runs it, on each processor: the versions of LLVM and of the run process, and the hash `block_source` of the code
+# that makes a block. The result of a test holds only for the same text.
+function describe_maker(block_source::String)
+    return combine_texts(["LLVM ", check_llvm_version(0), "\nrun process ", read_c_text(ccall((:get_runtime_version, RUNTIME), Int, ())), "\nblocks ", block_source])
 end
 
-# The version of the run process. A run process that a person compiled without a version has the hash of its file.
-function find_runtime_version()
-    version = read_c_text(ccall((:get_runtime_version, RUNTIME), Int, ()))
-    if version == ""
-        return compute_text_sha256(read_file("/proc/self/exe"))
-    end
-    return version
+# The same with the processor. A block holds only for the same text.
+function describe_machine(processor::Processor, block_source::String)
+    return combine_texts([describe_maker(block_source), "\n", processor.name, "\n", processor.features])
 end
 
 # The machine code that a request makes: the number of the text of its machine in the store, and the processor that LLVM makes the code for.

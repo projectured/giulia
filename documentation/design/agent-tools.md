@@ -16,7 +16,7 @@ An agent repeats a few steps. Each step is one command, and no step needs a file
 | 2 | change the code | `set`, `set --whole`, `rename`, `move`, `delete`, `bind` | built |
 | 3 | know whether the change is good | the answer of the edit, which has the results of the tests | built |
 | 4 | find why a test fails | `explain` | built |
-| 5 | try code on values that took long to make | `start`, `evaluate`, `copy-instance`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
+| 5 | try code on values that took long to make | `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop`, `instances` | built in the server in the language |
 | 6 | change many definitions with code | the functions of the tools, called from code in an instance | built in the server in the language |
 
 `merge` brings the work of a branch into another one, and `compare` shows what changed. `save` writes the program into git, and `load` reads it back.
@@ -131,6 +131,9 @@ giulia stop work
 - **A copy of an instance tries an edit on the values of now.** `copy-instance work try` makes an instance `try` with all variables of `work`, in
   milliseconds. `update try --branch <branch>` gives it the program of another branch. So five versions of a function run on one table that took 3 s to
   make, and `work` does not change ([instance.md](../package/runtime/instance.md#a-copy)). A copy lives until `giulia stop`.
+- **A copy is also the way back.** An agent makes a copy `before` of `work` before an update. When the result is wrong, `exchange-instances work before` lets the two
+  processes change places: `work` has the values from before the update again, and `before` has the newer ones, which the agent can read
+  ([instance.md](../package/runtime/instance.md#a-change-of-places)). It also works when the update ended `work`.
 - **An update changes no value.** `update` gives the instance the newest program of its branch. It is refused when a variable is or holds a struct that
   changed, and the answer names the variable and the way to the struct, such as `table.rows[...]`. The agent then moves the data to the new struct with
   requests of its own. After a `set`, each answer of `evaluate` has the field `newer`, with the newest program of the branch and the functions that it
