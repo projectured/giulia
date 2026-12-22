@@ -3,8 +3,9 @@
 > **Status (2026-12-22):** approved by the owner on 2026-12-20, with its proposals 1 to 15 (section 2). It is the plan of stage 7 of
 > [the roadmap](the-roadmap.md), which the owner approved on the same day as a roadmap of two stores. Step 1, the probe, is done
 > ([section 8](#8-the-results-of-the-probe)). It found that a merge could start from a wrong version, and the owner approved nine corrections on
-> 2026-12-22 ([section 8.5](#85-the-corrections)). Sections 2 to 7 have them. Steps 2 to 6 change the form of the store, so they start after step 6
-> of [the plan of the compiler](the-compiler-compiles-itself.md), as section 7 of the roadmap says.
+> 2026-12-22 ([section 8.5](#85-the-corrections)). Sections 2 to 7 have them. Steps 2 to 6 add tables to the store, so they start after step 6
+> of [the plan of the compiler](the-compiler-compiles-itself.md), as section 7 of the roadmap says, and after steps 1 and 2 of
+> [the plan of a new version](a-store-takes-a-new-version-of-giulia.md). The owner approved that plan on 2026-12-22, and its four rules changed sections 3.1 and 3.5 here.
 
 ## 1. The goal
 
@@ -53,7 +54,7 @@ approved the corrections of [section 8.5](#85-the-corrections). They are in the 
 | 7 | **A thing has a new part: the store that made it.** The store writes it one time, with the thing. A thing from a file of git that names no store does not have this part. The count stays the part that it is today. | One part with both numbers. The value of a part is one number of SQLite, and the two numbers do not fit together. |
 | 8 | **The text shows the identifier only where it must** (proposal 26 of the roadmap), and then only its first digits, below the line and between two marks: `wrap₄₁₃₍₈₀₂₎`. The reader accepts each count of first digits that fits one thing. | Letters, because a name is not allowed to look like a name with a number ([decision 44](../../documentation/design/architecture-decisions.md#44-a-name-has-its-number-only-where-the-name-is-not-enough)), and only the digits have a complete set of signs below the line. |
 | 9 | **A branch of another store has the name `<store>:<branch>`,** such as `alice:main`. The person gives the name of the store with the first copy. | `alice/main`. The plan of [the macros](the-macros-are-a-program-of-their-own.md) uses `agent-a/macro` for the macro program of a branch, so `alice:agent-a/macro` must be possible. |
-| 10 | **A copy is one request and one answer.** The request names the version of each branch and of each record of the store, and each version that the store has in common with any other store. The answer is a stream with the number of its form. It also has the origins of the versions that the request named. | A request with only the versions of the branches and of the records: 7 of 100 merges of the model then start from a wrong version. Also rejected: a request with only the newest common versions. It is equally exact, but an answer has 4.7 versions in place of 1.3. Also rejected: a talk in more rounds, as git has it. One round is exact with two stores and with three. |
+| 10 | **A copy is one request and one answer.** The request names the version of each branch and of each record of the store, and each version that the store has in common with any other store. The answer is a stream whose rows say their kind. It also has the origins of the versions that the request named. | A request with only the versions of the branches and of the records: 7 of 100 merges of the model then start from a wrong version. Also rejected: a request with only the newest common versions. It is equally exact, but an answer has 4.7 versions in place of 1.3. Also rejected: a talk in more rounds, as git has it. One round is exact with two stores and with three. |
 | 11 | **The stream has no version that only one store needs.** It has the version of each branch, and each version from which a merge can start. The changes of the versions between them are joined, as `collect` joins them ([store.md](../../documentation/package/server/store.md#what-collect-deletes)). | Each edit as a version of its own. One copy then brings thousands of versions that no merge needs, and all of them must stay (proposal 12). |
 | 12 | **A version that two stores have stays in both,** as the program of a commit of git stays today. Each store records which versions another store has, and `collect` keeps them. A merge whose origins are all such versions counts as one of them, because the other store can make it too. | Only a rule that `collect` keeps the version of each record. Section 3.4 shows a merge that then starts from a wrong version, and gives a conflict that no person made. Also rejected: each edit of such a version counts too. A request then names 14.1 versions in place of 6.6. |
 | 13 | **A store gives all its branches** in this plan. The branches that a person shares are a part of [stage 8](a-team-has-a-common-program.md#35-the-branches-that-a-store-shares). | A list of shared branches now. One person with two computers shares all of them. |
@@ -71,12 +72,12 @@ The design starts from the store. The text of a command comes last (section 3.6)
 | Thing | New field | Where it is in the store |
 |---|---|---|
 | the store | its identifier | a new table with one row |
-| a thing | the store that made it | a new part of a thing in `changes`; its version is the identifier |
-| a version | its name, the hash of its state, and the hash of the names that its name was made from | three new columns of `programs` |
+| a thing | the store that made it | a new part of a thing in `changes`, with a number from 100 on, so an older server skips it; its value is the identifier as a text |
+| a version | its name, the hash of its state, and the hash of the names that its name was made from | a new table with a row for each version |
 | a line of versions | the sum of its newest version | a new table |
 | another store | the name that the person gives, the address, and its identifier | a new table `stores` |
 | a branch of another store | the store, the name of the branch, and the version that the last copy found | a new table |
-| a version that another store has | the store and the version | a new table `known` |
+| a version that another store has | the store and the version | a new table `known`, and a row of `kept`, so the `collect` of an older server keeps the version too |
 | a version that the store had | an origin that another store knows | a new row of `origins` |
 
 **New mechanisms** that this plan adds:
@@ -86,14 +87,18 @@ The design starts from the store. The text of a command comes last (section 3.6)
 3. A request that writes versions which no branch of the store has.
 4. The server runs the command `giulia` of another store, as it runs `git` today
    ([LoadAnswer.gl](../../server/LoadAnswer.gl)).
-5. A stream of bytes with a form of its own between two stores.
+5. A stream of bytes between two stores. It has the rows of the tables that somebody made, and each row says its kind and its length.
 6. `collect` keeps versions for a reason outside of its own store, and it goes through the versions in the order of their origins. Today it goes from the largest number
    to the smallest one, because an origin always has a smaller number ([Collect.gl](../../server/Collect.gl)). A copy ends this: an origin that comes later has a larger
    number than the version that was made from it.
 7. A version gets a new origin after its row is written. Its name does not change (section 3.2).
 
-The store gets a new form. A store has no way from one form to the next one, so each store starts in a new folder and loads its programs from
-git ([store.md](../../documentation/package/server/store.md#limits-of-today)). So no old row needs a name or an identifier.
+**A store that exists keeps its folder** ([the four rules](a-store-takes-a-new-version-of-giulia.md#2-what-is-decided)). Its new tables are empty first, and an
+empty place means "not known yet":
+
+- The store draws its identifier when the table has none.
+- A version gets its name when somebody needs it, after the versions that it was made from. An older server also writes versions without a name.
+- A thing that is older than the identifier has no store that made it, as a thing from a file of git that names no store (proposal 7).
 
 ### 3.2 The name of a version
 
@@ -116,7 +121,7 @@ an edit of one part:         sum(new) = sum(old) - term(old value) + term(new va
   of them. It goes with a copy. A version without one has the name above.
 - **Each way that writes a row of `programs` gives it a name:** an edit, a merge, a load of a commit, the merge of the tools, and a copy.
 - **The origins of a name never change.** `collect` deletes versions and gives the rows that stay the nearest versions that stay as their
-  origins ([Collect.gl](../../server/Collect.gl)). So a row keeps the hash of the names that its name was made from, and the name comes from this
+  origins ([Collect.gl](../../server/Collect.gl)). So the row of a name keeps the hash of the names that it was made from, and the name comes from this
   hash. The table `origins` stays what it is today: the way to the versions that the store has. A copy can add a row to it (section 3.5).
 - **The index on the names** has only the first 8 bytes of a name. The three hashes of a version then need 117 bytes, and with an index on the whole
   name 142.
@@ -216,7 +221,7 @@ time.
 
 **What the store that gets the stream does.**
 
-1. It reads the number of the form, and refuses a form that it does not know.
+1. It skips each row of a kind that it does not know. A definition with a part that it does not know comes too, and gives an error at its use.
 2. For each version that it does not have, it takes the sum of the first origin, applies the changes, and makes the name. A name that differs
    refuses the whole copy.
 3. It writes the texts, the versions with numbers of its own, their origins and their changes, the record of each branch, and the rows of
@@ -270,7 +275,7 @@ design stops the plan and asks the owner.
 
   *Done on 2026-12-22.* [Section 8](#8-the-results-of-the-probe) has the numbers. The function of the name is fixed (section 3.2). Two of the stop
   conditions held, and the owner approved the corrections of section 8.5.
-- [ ] **Step 2: the identifier of a store, and the store of a thing.** Section 3.3: the new form of the store, the identifier, the new part of
+- [ ] **Step 2: the identifier of a store, and the store of a thing.** Section 3.3: the new tables, the identifier, the new part of
   a thing, the merge with the rule of proposal 17, the file `numbers`, and the text of proposal 8 with its reader.
   *Done when* the comparison `exchange` runs with two stores that have two identifiers, and no merge gives a thing a new small number, but for a group
   that both sides made. Two merges of the same two versions in both directions, with no decision or with the same decisions, keep the same thing
@@ -280,7 +285,7 @@ design stops the plan and asks the owner.
   *Done when* two servers that get the same commands have the same name for each version, also after a merge, a load and a `collect` in one
   of them. A change of one part of one thing gives another name. The name that the store makes for a whole program from nothing is equal to
   the name that followed its edits, for each program of the random comparisons. The measures 1 and 2 of section 5 hold.
-- [ ] **Step 4: the copy.** Sections 3.5 and 3.6: `giulia give`, `giulia copy`, `giulia stores`, the stream with its form 1, the check of each
+- [ ] **Step 4: the copy.** Sections 3.5 and 3.6: `giulia give`, `giulia copy`, `giulia stores`, the stream, the check of each
   name, the records, the table `known`, and `<store>:<branch>` in the commands. The two stores are two folders of one machine.
   *Done when* a copy brings each version that the other store needs to give, with the same name and the same data. A second copy with no new
   version writes nothing. The rows that the store had are equal before and after each copy, and a version that it had has only more origins. A program that came by git and by a copy counts as one version in a merge. The case
@@ -325,16 +330,16 @@ functions where the row names none.
 - **A part of a program, and the results of another store.** They are stages 9 and 10, and each has a plan of its own:
   [the small merge](a-merge-brings-single-definitions.md) and [the test results](the-test-results-go-with-a-version.md).
 - **A way to forget the versions that another store no longer builds on,** and a store that is gone. The rows of `known` only grow in this plan.
-- **A file as the way of a copy.** The stream has a form with a number, so a file can carry it. No command of this plan reads or writes one.
+- **A file as the way of a copy.** Each row of the stream says its kind, so a file can carry it. No command of this plan reads or writes one.
 - **The name of a version as an argument of a command.** A command names a branch, or a branch of another store.
 - **A talk in more rounds.** With three stores, a stream can describe a version that the store has from the third one. The store finds it by
   its name, and adds only the origins that it does not have.
-- **A way from one form of a store to the next one.**
+- **What a store does with a new version of Giulia.** It has [a plan of its own](a-store-takes-a-new-version-of-giulia.md).
 
 ## 7. Risks
 
 - **The function of the name can not change.** Another function gives each old version another name. So step 1 fixed it before a store has a
-  name, and the name and the stream both have the number of their form.
+  name, and the name has the number of its form.
 - **Two merges of the same two versions can differ** with no decision of a person. After proposal 17, the probe leaves 3 of 419 pairs. In 1 of them, both
   sides moved one thing to two places, and each store keeps its own place without a conflict.
 - **The names do not cover the origins in a stream, and not the branches.** The origins of a stream are the nearest versions that stay, and the hash of
@@ -351,7 +356,7 @@ functions where the row names none.
   folder. Stage 8 limits the branches.
 - **The first copy of a large program is one answer in memory,** because the server reads the whole output of a program that it runs
   ([System.gl](../../server/System.gl)).
-- **Other plans change the same files.** The form of the store has one number, so each plan that changes it takes the next one.
+- **Other plans change the same files.**
   [The plan of the holder](a-holder-keeps-the-program-of-a-branch.md) gives each branch a process: step 4 must say what a record of another
   store gets.
 

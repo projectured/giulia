@@ -1,0 +1,41 @@
+# The parts that each program of the measure shares: the count of the rounds from the command line, and the number that the program writes.
+# Giulia and stock Julia run the same text, and they must write the same number.
+
+const MEASURE_LIBC = "libc.so.6"
+
+# The count of the rounds: the first argument, which has only digits. Without an argument, one round.
+function read_round_count(arguments::Vector{String})::Int
+    if length(arguments) == 0
+        return 1
+    end
+    text = arguments[1]
+    count = 0
+    for index in 1:ncodeunits(text)
+        digit = Int(codeunit(text, index)) - 48
+        if digit < 0 || digit > 9
+            error("the count of the rounds has a sign that is no digit")
+        end
+        count = count * 10 + digit
+    end
+    return count
+end
+
+# Write a number that is not negative, and a new line, to the standard output.
+function write_number(number::Int)
+    digits = UInt8[]
+    rest = number
+    while true
+        push!(digits, UInt8(48 + rem(rest, 10)))
+        rest = div(rest, 10)
+        if rest == 0
+            break
+        end
+    end
+    bytes = UInt8[]
+    for index in 1:length(digits)
+        push!(bytes, digits[length(digits) + 1 - index])
+    end
+    push!(bytes, UInt8(10))
+    ccall((:write, MEASURE_LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), bytes, length(bytes))
+    return
+end

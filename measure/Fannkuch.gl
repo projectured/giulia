@@ -1,0 +1,84 @@
+# Whole numbers and small arrays, after fannkuch of BaseBenchmarks. A round goes through the 5,040 permutations of 7 numbers, flips the first
+# numbers of each as long as the first is not 1, and gives the greatest count of flips and a checksum.
+
+const FANNKUCH_SIZE = 7
+
+# Change the array to the next permutation in the lexicographic order. It gives false at the last one.
+function advance_permutation!(permutation::Vector{Int})::Bool
+    pivot = FANNKUCH_SIZE - 1
+    while pivot >= 1 && permutation[pivot] > permutation[pivot + 1]
+        pivot = pivot - 1
+    end
+    if pivot < 1
+        return false
+    end
+    other = FANNKUCH_SIZE
+    while permutation[other] < permutation[pivot]
+        other = other - 1
+    end
+    swapped = permutation[pivot]
+    permutation[pivot] = permutation[other]
+    permutation[other] = swapped
+    low = pivot + 1
+    high = FANNKUCH_SIZE
+    while low < high
+        swapped = permutation[low]
+        permutation[low] = permutation[high]
+        permutation[high] = swapped
+        low = low + 1
+        high = high - 1
+    end
+    return true
+end
+
+# The count of the flips of the first numbers until the first is 1. The work array gets a copy of the permutation.
+function count_flips!(permutation::Vector{Int}, work::Vector{Int})::Int
+    for index in 1:FANNKUCH_SIZE
+        work[index] = permutation[index]
+    end
+    flips = 0
+    while work[1] != 1
+        low = 1
+        high = work[1]
+        while low < high
+            swapped = work[low]
+            work[low] = work[high]
+            work[high] = swapped
+            low = low + 1
+            high = high - 1
+        end
+        flips = flips + 1
+    end
+    return flips
+end
+
+function run_fannkuch(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    permutation = Int[]
+    work = Int[]
+    total = 0
+    for turn in 1:rounds
+        permutation = Int[]
+        work = Int[]
+        for index in 1:FANNKUCH_SIZE
+            push!(permutation, index)
+            push!(work, index)
+        end
+        maximum_flips = 0
+        checksum = 0
+        sign = 1
+        more = true
+        while more
+            flips = count_flips!(permutation, work)
+            if flips > maximum_flips
+                maximum_flips = flips
+            end
+            checksum = checksum + sign * flips
+            sign = -sign
+            more = advance_permutation!(permutation)
+        end
+        total = rem(total * 31 + maximum_flips * 1000 + checksum + 100000, 1_000_000_007)
+    end
+    write_number(total)
+    return 0
+end

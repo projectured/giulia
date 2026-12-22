@@ -1,0 +1,69 @@
+# Calls with values of open types. A round makes an array of 300 shapes of three structs below one abstract type, and calls the method of
+# each one for its area and its sides.
+
+abstract type Shape end
+
+struct Circle <: Shape
+    radius::Float64
+end
+
+struct Square <: Shape
+    side::Float64
+end
+
+struct Rectangle <: Shape
+    width::Float64
+    height::Float64
+end
+
+function compute_area(shape::Circle)::Float64
+    return 3.0 * shape.radius * shape.radius
+end
+
+function compute_area(shape::Square)::Float64
+    return shape.side * shape.side
+end
+
+function compute_area(shape::Rectangle)::Float64
+    return shape.width * shape.height
+end
+
+function count_sides(shape::Circle)::Int
+    return 0
+end
+
+function count_sides(shape::Square)::Int
+    return 4
+end
+
+function count_sides(shape::Rectangle)::Int
+    return 4
+end
+
+function run_shapes(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    total = 0
+    for turn in 1:rounds
+        shapes = Shape[]
+        for index in 1:300
+            size = Float64(rem(index + turn, 10) + 1)
+            if rem(index, 3) == 0
+                push!(shapes, Circle(size))
+            elseif rem(index, 3) == 1
+                push!(shapes, Square(size))
+            else
+                push!(shapes, Rectangle(size, size + 1.0))
+            end
+        end
+        area = 0.0
+        sides = 0
+        for index in 1:length(shapes)
+            shape = shapes[index]
+            area = area + compute_area(shape)
+            sides = sides + count_sides(shape)
+        end
+        total = rem(total * 31 + round(Int, area) + sides, 1_000_000_007)
+    end
+    write_number(total)
+    return 0
+end
