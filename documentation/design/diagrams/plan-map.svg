@@ -110,9 +110,9 @@
 <!-- B&#45;&gt;R -->
 <g id="edge29" class="edge">
 <title>B&#45;&gt;R</title>
-<path fill="none" stroke="#555555" d="M334.46,-534.67C370.56,-528.6 415.6,-519.1 454.2,-505.09 671.5,-426.23 806.3,-395.8 851.2,-169.03 852.17,-164.13 854.66,-161.39 851.2,-157.78 836.75,-142.75 496.67,-146.74 476.2,-142.78 464.2,-140.46 451.62,-136.73 439.93,-132.68"/>
-<polygon fill="#555555" stroke="#555555" points="440.84,-130.4 433.43,-130.35 439.19,-135.02 440.84,-130.4"/>
-<text xml:space="preserve" text-anchor="middle" x="824.9" y="-316.31" font-family="Helvetica,sans-Serif" font-size="9.00">step 3</text>
+<path fill="none" stroke="#555555" d="M334.46,-534.67C370.56,-528.6 415.6,-519.1 454.2,-505.09 639.68,-437.78 688.55,-397.98 815.2,-246.67 835.53,-222.38 830.25,-209.41 849.2,-184.03 854.84,-176.48 860.59,-177.74 864.2,-169.03 866.11,-164.41 867.67,-161.38 864.2,-157.78 849.24,-142.23 497.38,-146.87 476.2,-142.78 464.2,-140.46 451.62,-136.75 439.93,-132.69"/>
+<polygon fill="#555555" stroke="#555555" points="440.84,-130.42 433.42,-130.36 439.19,-135.03 440.84,-130.42"/>
+<text xml:space="preserve" text-anchor="middle" x="793.57" y="-316.31" font-family="Helvetica,sans-Serif" font-size="9.00">step 3</text>
 </g>
 <!-- C&#45;&gt;S1 -->
 <g id="edge17" class="edge">
@@ -174,14 +174,14 @@
 <!-- S2 -->
 <g id="node6" class="node">
 <title>S2</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M985.53,-246.67C985.53,-246.67 872.88,-246.67 872.88,-246.67 866.88,-246.67 860.88,-240.67 860.88,-234.67 860.88,-234.67 860.88,-196.03 860.88,-196.03 860.88,-190.03 866.88,-184.03 872.88,-184.03 872.88,-184.03 985.53,-184.03 985.53,-184.03 991.53,-184.03 997.53,-190.03 997.53,-196.03 997.53,-196.03 997.53,-234.67 997.53,-234.67 997.53,-240.67 991.53,-246.67 985.53,-246.67"/>
-<text xml:space="preserve" text-anchor="middle" x="929.2" y="-231.9" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 2 · the compiler</text>
-<text xml:space="preserve" text-anchor="middle" x="929.2" y="-218.4" font-family="Helvetica,sans-Serif" font-size="11.00">in its own cycle</text>
-<text xml:space="preserve" text-anchor="middle" x="929.2" y="-204.9" font-family="Helvetica,sans-Serif" font-size="11.00">tools 6 of 7 steps</text>
-<text xml:space="preserve" text-anchor="middle" x="929.2" y="-191.4" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M981.53,-246.67C981.53,-246.67 868.88,-246.67 868.88,-246.67 862.88,-246.67 856.88,-240.67 856.88,-234.67 856.88,-234.67 856.88,-196.03 856.88,-196.03 856.88,-190.03 862.88,-184.03 868.88,-184.03 868.88,-184.03 981.53,-184.03 981.53,-184.03 987.53,-184.03 993.53,-190.03 993.53,-196.03 993.53,-196.03 993.53,-234.67 993.53,-234.67 993.53,-240.67 987.53,-246.67 981.53,-246.67"/>
+<text xml:space="preserve" text-anchor="middle" x="925.2" y="-231.9" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 2 · the compiler</text>
+<text xml:space="preserve" text-anchor="middle" x="925.2" y="-218.4" font-family="Helvetica,sans-Serif" font-size="11.00">in its own cycle</text>
+<text xml:space="preserve" text-anchor="middle" x="925.2" y="-204.9" font-family="Helvetica,sans-Serif" font-size="11.00">tools 6 of 7 steps</text>
+<text xml:space="preserve" text-anchor="middle" x="925.2" y="-191.4" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- P -->
-<g id="node11" class="node">
+<g id="node10" class="node">
 <title>P</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M176.4,-239.92C176.4,-239.92 12,-239.92 12,-239.92 6,-239.92 0,-233.92 0,-227.92 0,-227.92 0,-202.78 0,-202.78 0,-196.78 6,-190.78 12,-190.78 12,-190.78 176.4,-190.78 176.4,-190.78 182.4,-190.78 188.4,-196.78 188.4,-202.78 188.4,-202.78 188.4,-227.92 188.4,-227.92 188.4,-233.92 182.4,-239.92 176.4,-239.92"/>
 <text xml:space="preserve" text-anchor="middle" x="94.2" y="-225.15" font-family="Helvetica,sans-Serif" font-size="11.00">The port of the editor</text>
@@ -197,22 +197,22 @@
 <!-- S1&#45;&gt;S2 -->
 <g id="edge18" class="edge">
 <title>S1&#45;&gt;S2</title>
-<path fill="none" stroke="#555555" d="M677.69,-291.37C681.58,-290.2 685.43,-289.05 689.2,-287.92 743.64,-271.63 805.04,-253.32 852.11,-239.3"/>
-<polygon fill="#555555" stroke="#555555" points="852.67,-241.69 858.68,-237.34 851.28,-236.99 852.67,-241.69"/>
+<path fill="none" stroke="#555555" d="M677.63,-291.2C730.75,-275.14 797.43,-254.98 848.2,-239.63"/>
+<polygon fill="#555555" stroke="#555555" points="848.77,-242.02 854.76,-237.65 847.35,-237.33 848.77,-242.02"/>
 </g>
 <!-- S7 -->
 <g id="node22" class="node">
 <title>S7</title>
-<path fill="#eeeeee" stroke="#777777" d="M799.53,-239.92C799.53,-239.92 656.88,-239.92 656.88,-239.92 650.88,-239.92 644.88,-233.92 644.88,-227.92 644.88,-227.92 644.88,-202.78 644.88,-202.78 644.88,-196.78 650.88,-190.78 656.88,-190.78 656.88,-190.78 799.53,-190.78 799.53,-190.78 805.53,-190.78 811.53,-196.78 811.53,-202.78 811.53,-202.78 811.53,-227.92 811.53,-227.92 811.53,-233.92 805.53,-239.92 799.53,-239.92"/>
-<text xml:space="preserve" text-anchor="middle" x="728.2" y="-225.15" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 7 · the copy between</text>
-<text xml:space="preserve" text-anchor="middle" x="728.2" y="-211.65" font-family="Helvetica,sans-Serif" font-size="11.00">two stores</text>
-<text xml:space="preserve" text-anchor="middle" x="728.2" y="-198.15" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 6 steps</text>
+<path fill="#eeeeee" stroke="#777777" d="M795.53,-239.92C795.53,-239.92 652.88,-239.92 652.88,-239.92 646.88,-239.92 640.88,-233.92 640.88,-227.92 640.88,-227.92 640.88,-202.78 640.88,-202.78 640.88,-196.78 646.88,-190.78 652.88,-190.78 652.88,-190.78 795.53,-190.78 795.53,-190.78 801.53,-190.78 807.53,-196.78 807.53,-202.78 807.53,-202.78 807.53,-227.92 807.53,-227.92 807.53,-233.92 801.53,-239.92 795.53,-239.92"/>
+<text xml:space="preserve" text-anchor="middle" x="724.2" y="-225.15" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 7 · the copy between</text>
+<text xml:space="preserve" text-anchor="middle" x="724.2" y="-211.65" font-family="Helvetica,sans-Serif" font-size="11.00">two stores</text>
+<text xml:space="preserve" text-anchor="middle" x="724.2" y="-198.15" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 6 steps</text>
 </g>
 <!-- S1&#45;&gt;S7 -->
 <g id="edge23" class="edge">
 <title>S1&#45;&gt;S7</title>
-<path fill="none" stroke="#555555" stroke-dasharray="5,2" d="M630.58,-287.39C649.08,-273.93 670.63,-258.25 688.78,-245.04"/>
-<polygon fill="#555555" stroke="#555555" points="689.85,-247.29 694.07,-241.19 686.97,-243.33 689.85,-247.29"/>
+<path fill="none" stroke="#555555" stroke-dasharray="5,2" d="M629.37,-287.39C647.18,-274.05 667.91,-258.52 685.44,-245.39"/>
+<polygon fill="#555555" stroke="#555555" points="686.89,-247.36 691.02,-241.21 683.95,-243.44 686.89,-247.36"/>
 </g>
 <!-- S8 -->
 <g id="node9" class="node">
@@ -222,15 +222,6 @@
 <text xml:space="preserve" text-anchor="middle" x="1059.2" y="-114.51" font-family="Helvetica,sans-Serif" font-size="11.00">program of a team</text>
 <text xml:space="preserve" text-anchor="middle" x="1059.2" y="-101.01" font-family="Helvetica,sans-Serif" font-size="11.00">0 of 6 steps</text>
 <text xml:space="preserve" text-anchor="middle" x="1059.2" y="-87.51" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
-</g>
-<!-- S10 -->
-<g id="node10" class="node">
-<title>S10</title>
-<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M795.78,-142.78C795.78,-142.78 660.62,-142.78 660.62,-142.78 654.62,-142.78 648.62,-136.78 648.62,-130.78 648.62,-130.78 648.62,-92.14 648.62,-92.14 648.62,-86.14 654.62,-80.14 660.62,-80.14 660.62,-80.14 795.78,-80.14 795.78,-80.14 801.78,-80.14 807.78,-86.14 807.78,-92.14 807.78,-92.14 807.78,-130.78 807.78,-130.78 807.78,-136.78 801.78,-142.78 795.78,-142.78"/>
-<text xml:space="preserve" text-anchor="middle" x="728.2" y="-128.01" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 10 · the test results</text>
-<text xml:space="preserve" text-anchor="middle" x="728.2" y="-114.51" font-family="Helvetica,sans-Serif" font-size="11.00">go with a version</text>
-<text xml:space="preserve" text-anchor="middle" x="728.2" y="-101.01" font-family="Helvetica,sans-Serif" font-size="11.00">0 of 5 steps</text>
-<text xml:space="preserve" text-anchor="middle" x="728.2" y="-87.51" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- M -->
 <g id="node18" class="node">
@@ -259,7 +250,7 @@
 <polygon fill="#555555" stroke="#555555" points="79.71,-50.7 82.91,-44.01 76.24,-47.24 79.71,-50.7"/>
 </g>
 <!-- S5 -->
-<g id="node12" class="node">
+<g id="node11" class="node">
 <title>S5</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M286.9,-142.78C286.9,-142.78 173.5,-142.78 173.5,-142.78 167.5,-142.78 161.5,-136.78 161.5,-130.78 161.5,-130.78 161.5,-92.14 161.5,-92.14 161.5,-86.14 167.5,-80.14 173.5,-80.14 173.5,-80.14 286.9,-80.14 286.9,-80.14 292.9,-80.14 298.9,-86.14 298.9,-92.14 298.9,-92.14 298.9,-130.78 298.9,-130.78 298.9,-136.78 292.9,-142.78 286.9,-142.78"/>
 <text xml:space="preserve" text-anchor="middle" x="230.2" y="-128.01" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 5 · the copy</text>
@@ -274,13 +265,22 @@
 <polygon fill="#555555" stroke="#555555" points="139.26,-45.74 132.09,-43.83 136.5,-49.79 139.26,-45.74"/>
 </g>
 <!-- S9 -->
-<g id="node13" class="node">
+<g id="node12" class="node">
 <title>S9</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M962.65,-142.78C962.65,-142.78 835.75,-142.78 835.75,-142.78 829.75,-142.78 823.75,-136.78 823.75,-130.78 823.75,-130.78 823.75,-92.14 823.75,-92.14 823.75,-86.14 829.75,-80.14 835.75,-80.14 835.75,-80.14 962.65,-80.14 962.65,-80.14 968.65,-80.14 974.65,-86.14 974.65,-92.14 974.65,-92.14 974.65,-130.78 974.65,-130.78 974.65,-136.78 968.65,-142.78 962.65,-142.78"/>
-<text xml:space="preserve" text-anchor="middle" x="899.2" y="-128.01" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 9 · a merge brings</text>
-<text xml:space="preserve" text-anchor="middle" x="899.2" y="-114.51" font-family="Helvetica,sans-Serif" font-size="11.00">single definitions</text>
-<text xml:space="preserve" text-anchor="middle" x="899.2" y="-101.01" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 6 steps</text>
-<text xml:space="preserve" text-anchor="middle" x="899.2" y="-87.51" font-family="Helvetica,sans-Serif" font-size="11.00">(step 2 can start now)</text>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M787.65,-142.78C787.65,-142.78 660.75,-142.78 660.75,-142.78 654.75,-142.78 648.75,-136.78 648.75,-130.78 648.75,-130.78 648.75,-92.14 648.75,-92.14 648.75,-86.14 654.75,-80.14 660.75,-80.14 660.75,-80.14 787.65,-80.14 787.65,-80.14 793.65,-80.14 799.65,-86.14 799.65,-92.14 799.65,-92.14 799.65,-130.78 799.65,-130.78 799.65,-136.78 793.65,-142.78 787.65,-142.78"/>
+<text xml:space="preserve" text-anchor="middle" x="724.2" y="-128.01" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 9 · a merge brings</text>
+<text xml:space="preserve" text-anchor="middle" x="724.2" y="-114.51" font-family="Helvetica,sans-Serif" font-size="11.00">single definitions</text>
+<text xml:space="preserve" text-anchor="middle" x="724.2" y="-101.01" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 6 steps</text>
+<text xml:space="preserve" text-anchor="middle" x="724.2" y="-87.51" font-family="Helvetica,sans-Serif" font-size="11.00">(step 2 can start now)</text>
+</g>
+<!-- S10 -->
+<g id="node13" class="node">
+<title>S10</title>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M962.78,-142.78C962.78,-142.78 827.62,-142.78 827.62,-142.78 821.62,-142.78 815.62,-136.78 815.62,-130.78 815.62,-130.78 815.62,-92.14 815.62,-92.14 815.62,-86.14 821.62,-80.14 827.62,-80.14 827.62,-80.14 962.78,-80.14 962.78,-80.14 968.78,-80.14 974.78,-86.14 974.78,-92.14 974.78,-92.14 974.78,-130.78 974.78,-130.78 974.78,-136.78 968.78,-142.78 962.78,-142.78"/>
+<text xml:space="preserve" text-anchor="middle" x="895.2" y="-128.01" font-family="Helvetica,sans-Serif" font-size="11.00">Stage 10 · the test results</text>
+<text xml:space="preserve" text-anchor="middle" x="895.2" y="-114.51" font-family="Helvetica,sans-Serif" font-size="11.00">go with a version</text>
+<text xml:space="preserve" text-anchor="middle" x="895.2" y="-101.01" font-family="Helvetica,sans-Serif" font-size="11.00">1 of 5 steps</text>
+<text xml:space="preserve" text-anchor="middle" x="895.2" y="-87.51" font-family="Helvetica,sans-Serif" font-size="11.00">(step 2 can start now)</text>
 </g>
 <!-- A&#45;&gt;P -->
 <g id="edge8" class="edge">
@@ -346,23 +346,23 @@
 <!-- S7&#45;&gt;S8 -->
 <g id="edge24" class="edge">
 <title>S7&#45;&gt;S8</title>
-<path fill="none" stroke="#555555" d="M811.78,-193.07C861.64,-179.81 925.97,-161.72 982.2,-142.78 982.29,-142.75 982.37,-142.72 982.46,-142.69"/>
-<polygon fill="#555555" stroke="#555555" points="983.24,-145.02 989.05,-140.41 981.63,-140.39 983.24,-145.02"/>
-<text xml:space="preserve" text-anchor="middle" x="956.63" y="-160.48" font-family="Helvetica,sans-Serif" font-size="9.00">steps 4, 5</text>
-</g>
-<!-- S7&#45;&gt;S10 -->
-<g id="edge25" class="edge">
-<title>S7&#45;&gt;S10</title>
-<path fill="none" stroke="#555555" d="M728.2,-190.46C728.2,-178.98 728.2,-164.91 728.2,-151.9"/>
-<polygon fill="#555555" stroke="#555555" points="730.65,-152.05 728.2,-145.05 725.75,-152.05 730.65,-152.05"/>
-<text xml:space="preserve" text-anchor="middle" x="750.7" y="-160.48" font-family="Helvetica,sans-Serif" font-size="9.00">steps 4, 5</text>
+<path fill="none" stroke="#555555" d="M808.01,-193.69C856.98,-181.03 919.98,-163.72 982.17,-143.05"/>
+<polygon fill="#555555" stroke="#555555" points="982.85,-145.41 988.71,-140.86 981.29,-140.76 982.85,-145.41"/>
+<text xml:space="preserve" text-anchor="middle" x="956.73" y="-160.48" font-family="Helvetica,sans-Serif" font-size="9.00">steps 4, 5</text>
 </g>
 <!-- S7&#45;&gt;S9 -->
 <g id="edge26" class="edge">
 <title>S7&#45;&gt;S9</title>
-<path fill="none" stroke="#555555" d="M768.29,-190.46C789.58,-177.77 816.17,-161.93 839.81,-147.85"/>
-<polygon fill="#555555" stroke="#555555" points="840.98,-150 845.74,-144.31 838.47,-145.79 840.98,-150"/>
-<text xml:space="preserve" text-anchor="middle" x="833.08" y="-160.48" font-family="Helvetica,sans-Serif" font-size="9.00">step 6</text>
+<path fill="none" stroke="#555555" d="M724.2,-190.46C724.2,-178.98 724.2,-164.91 724.2,-151.9"/>
+<polygon fill="#555555" stroke="#555555" points="726.65,-152.05 724.2,-145.05 721.75,-152.05 726.65,-152.05"/>
+<text xml:space="preserve" text-anchor="middle" x="738.45" y="-160.48" font-family="Helvetica,sans-Serif" font-size="9.00">step 6</text>
+</g>
+<!-- S7&#45;&gt;S10 -->
+<g id="edge25" class="edge">
+<title>S7&#45;&gt;S10</title>
+<path fill="none" stroke="#555555" d="M764.29,-190.46C785.58,-177.77 812.17,-161.93 835.81,-147.85"/>
+<polygon fill="#555555" stroke="#555555" points="836.98,-150 841.74,-144.31 834.47,-145.79 836.98,-150"/>
+<text xml:space="preserve" text-anchor="middle" x="837.33" y="-160.48" font-family="Helvetica,sans-Serif" font-size="9.00">steps 4, 5</text>
 </g>
 </g>
 </svg>

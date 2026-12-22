@@ -1,7 +1,7 @@
 # The test results go with a version
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 11 (section 2). Step 1 is in work: its three parts ran on one computer, and the run on a second
-> processor is open. Section 9 has the results, with six corrections that wait for the owner. It is the plan of stage 10 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store alone. Step 4 waits for
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 11 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its
+> results, and six corrections that wait for the owner. It is the plan of stage 10 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store alone. Step 4 waits for
 > step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
 
 ## 1. The goal
@@ -184,7 +184,7 @@ $ giulia test main --again 'test_round_price()'
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. A step that finds a fault of the design stops the plan
 and asks the owner.
 
-- [ ] **Step 1: the probe.** It changes no server. It has three parts, in the folder `probe/`. Parts 2 and 3 are done, and part 1 waits for its run on GitHub ([section 9](#9-the-results-of-the-probe)).
+- [x] **Step 1: the probe.** Done on 2026-12-22 ([section 9](#9-the-results-of-the-probe)). It changes no server. It has three parts, in the folder `probe/`.
   1. *Another processor.* 1,000 random programs with 6,000 calls run on this computer and on a runner of GitHub, which has a processor of Intel. Each call
      writes its outcome and the bits of its result, and the two lists are compared.
   2. *The size and the time.* Two stores with a program of 10,000 functions and 2,000 tests, where some tests reach 1,000 functions. Measure the bytes of the results in
@@ -273,12 +273,12 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 9. The results of the probe
 
-Step 1 ran on 2026-12-22, on a machine with an AMD Ryzen AI MAX+ 395 (`znver5`), Ubuntu 26.04, glibc 2.43 and LLVM 22.1.2. All times are from a machine with a load of about 20, and not below
+Step 1 ran on 2026-12-22 with `main` b1cddcc, on a machine with an AMD Ryzen AI MAX+ 395 (`znver5`), Ubuntu 26.04, glibc 2.43 and LLVM 22.1.2. All times are from a machine with a load of about 20, and not below
 2 as section 5 says. The load makes a time longer.
 
 | | Measure | Limit | Result |
 |---|---|---|---|
-| 1 | calls that give another result on the second processor | 0 | 0 of 5,994 for the code of four other processors. **Open:** the run on a second processor. |
+| 1 | calls that give another result on the second processor | 0 | **0 of 5,994** on each of three other kinds of processors, one of them of Intel |
 | 2 | the bytes of the results of one test in a stream, median | 200 | **51, and 171 with a share of the table of names.** With the names as text in each result, it is 205. |
 | 3 | the time that the results add to a copy after one edit | 10 ms | **97 ms with SHA-256, 30 ms with BLAKE2b,** when the copy makes the hash of each code text. About 1 ms when the store keeps these hashes, computed from the times of section 9.2. |
 | 4 | the time that the results add to the first `giulia test` | 1 s | **1.1 s with SHA-256,** 0.33 s with BLAKE2b |
@@ -287,7 +287,20 @@ Step 1 ran on 2026-12-22, on a machine with an AMD Ryzen AI MAX+ 395 (`znver5`),
 ### 9.1 Another processor
 
 [probe/calls-on-two-processors.jl](../../probe/calls-on-two-processors.jl) has two kinds of programs: 1,000 random programs with 6 calls each, and 52 programs that do one operation with floats
-on 1,000,000 values in each of 2 calls. LLVM made the code for five processors, and all code ran on the processor of this machine. The table compares each one with the code for `znver5`:
+on 1,000,000 values in each of 2 calls.
+
+**On other processors.** GitHub ran the calls on six machines with four kinds of processors. The table compares each kind with this machine:
+
+| Processor | Machines | Random programs with other machine code | Calls with another result | Operations with another result | With other bits in a `NaN` |
+|---|---|---|---|---|---|
+| Intel Xeon Platinum 8573C, `emeraldrapids` | 1 | 999 of 1,000 | 0 of 5,994 | 0 of 52 | 0 |
+| AMD EPYC 7763, `znver3` | 3 | 999 | 0 | 0 | 0 |
+| AMD EPYC 9V74, `znver4` | 1 | 0 | 0 | 0 | 0 |
+| AMD EPYC 9V45, `znver5` | 1 | 0 | 0 | 0 | 0 |
+
+The machines had the same LLVM 22.1.2 and the same C library, but Julia 1.14.0-rc1 in place of 1.14.0-beta2.37. The Intel machine and a `znver3` machine also gave no difference between them.
+
+**Code for other processors, on this machine.** It adds three kinds that GitHub did not give. The table compares each one with the code for `znver5`:
 
 | Code for | Random programs with other machine code | Calls with another result | Operations with another result | Operations with other bits only in a `NaN` |
 |---|---|---|---|---|
@@ -296,7 +309,7 @@ on 1,000,000 values in each of 2 calls. LLVM made the code for five processors, 
 | `znver3`, AMD with AVX2 | 999 | 0 | 0 | 0 |
 | `x86-64`, a processor without AVX | 999 | 0 | 0 | **2 of 52** |
 
-- **The bits of a `NaN` can differ on a processor without AVX.** The two operations are `a * b - c * a` and `sqrt(a * a + b * b)` with `Float32`. Code without AVX writes the product over one operand, so LLVM
+- **The bits of a `NaN` can differ on a processor without AVX.** The probe had no such processor, only code for it. The two operations are `a * b - c * a` and `sqrt(a * a + b * b)` with `Float32`. Code without AVX writes the product over one operand, so LLVM
   swaps `a` and `b` to save a move. When both are a `NaN`, the processor takes the bits of the first operand. Decision 58 allows other bits in a `NaN`, and it names this swap.
 - **A test sees this only when it looks at the bits,** for example with `reinterpret(UInt32, x)`. Its result then can differ between two processors, although the program has no C function.
 - **LLVM refuses the text of one of the 1,000 programs** (seed 1251), for each processor. The text of a function calls `combine_texts(Vector{String})` and does not declare it. This is a fault of the compiler
