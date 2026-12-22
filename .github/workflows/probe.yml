@@ -10,20 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  documents:
+  crash:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: '1.14.0-rc1'
-      - name: The check of the documents
-        run: julia test/DocumentationTest.jl
-
-  tests:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
@@ -33,19 +22,16 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libsqlite3-0 libllvm22 bubblewrap
-      - name: The machine
+      - name: The settings of a crash
         run: |
-          nproc; free -m; lscpu | grep -E 'Model name|Flags' | cut -c1-600
-          cc --version | head -1; ldconfig -p | grep -E 'LLVM|sqlite3'
-          sysctl kernel.perf_event_paranoid kernel.apparmor_restrict_unprivileged_userns vm.overcommit_memory || true
-          bwrap --ro-bind / / true && echo 'bwrap makes a container' || true
-      - name: The build
-        run: time julia --project -e 'include("test/Workers.jl"); build_package()'
-      - name: All test files
+          cat /proc/sys/kernel/core_pattern; ulimit -c; ulimit -Hc; which apport systemd-coredump || true
+      - name: The crash with the setting of the runner
         run: |
-          set -o pipefail
-          time julia --project test/runtests.jl --limit 600 --memory 5000 2>&1 | tee tests.txt
-      - name: The summary
-        if: always()
+          julia --project test/runtests.jl probe/instance-crash-time.jl --limit 170 | grep -E 'CRASH-TIME|limit' || true
+          for i in 1 2; do julia --project test/runtests.jl InstanceCommandTest --limit 170 || true; done
+          ls -la /var/crash /var/lib/systemd/coredump 2>/dev/null | head; journalctl -t systemd-coredump --no-pager 2>/dev/null | cut -c1-200 | tail -5 || true
+      - name: The crash without a core dump
         run: |
-          { echo '```'; grep -E '^\w+Test +|files (passed|did not pass)|budget' tests.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          sudo sysctl -w kernel.core_pattern=core
+          julia --project test/runtests.jl probe/instance-crash-time.jl --limit 170 | grep -E 'CRASH-TIME|limit' || true
+          for i in 1 2; do julia --project test/runtests.jl InstanceCommandTest --limit 170 || true; done
