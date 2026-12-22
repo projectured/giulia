@@ -1329,8 +1329,8 @@
 <title>B3</title>
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M488.4,-1447.2C488.4,-1447.2 408,-1447.2 408,-1447.2 402,-1447.2 396,-1441.2 396,-1435.2 396,-1435.2 396,-1416 396,-1416 396,-1410 402,-1404 408,-1404 408,-1404 488.4,-1404 488.4,-1404 494.4,-1404 500.4,-1410 500.4,-1416 500.4,-1416 500.4,-1435.2 500.4,-1435.2 500.4,-1441.2 494.4,-1447.2 488.4,-1447.2"/>
 <text xml:space="preserve" text-anchor="middle" x="448.2" y="-1435.22" font-family="Helvetica,sans-Serif" font-size="10.00">3 · closures</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1422.47" font-family="Helvetica,sans-Serif" font-size="10.00">1 of 5 parts done</text>
-<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1409.72" font-family="Helvetica,sans-Serif" font-size="10.00">(2 to 4 on a branch)</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1422.47" font-family="Helvetica,sans-Serif" font-size="10.00">4 of 5 parts done</text>
+<text xml:space="preserve" text-anchor="middle" x="448.2" y="-1409.72" font-family="Helvetica,sans-Serif" font-size="10.00">(5, the proof, later)</text>
 </g>
 <!-- B2&#45;&gt;B3 -->
 <g id="edge30" class="edge">
@@ -1344,7 +1344,7 @@
 <path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M604.8,-1395.2C604.8,-1395.2 524.4,-1395.2 524.4,-1395.2 518.4,-1395.2 512.4,-1389.2 512.4,-1383.2 512.4,-1383.2 512.4,-1364 512.4,-1364 512.4,-1358 518.4,-1352 524.4,-1352 524.4,-1352 604.8,-1352 604.8,-1352 610.8,-1352 616.8,-1358 616.8,-1364 616.8,-1364 616.8,-1383.2 616.8,-1383.2 616.8,-1389.2 610.8,-1395.2 604.8,-1395.2"/>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-1383.22" font-family="Helvetica,sans-Serif" font-size="10.00">4 · scoped values,</text>
 <text xml:space="preserve" text-anchor="middle" x="564.6" y="-1370.47" font-family="Helvetica,sans-Serif" font-size="10.00">dictionaries</text>
-<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1357.72" font-family="Helvetica,sans-Serif" font-size="10.00">(part 1 on a branch)</text>
+<text xml:space="preserve" text-anchor="middle" x="564.6" y="-1357.72" font-family="Helvetica,sans-Serif" font-size="10.00">(part 2 can start)</text>
 </g>
 <!-- C5 -->
 <g id="node111" class="node">

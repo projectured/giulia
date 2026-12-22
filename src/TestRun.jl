@@ -47,8 +47,9 @@ function describe_run_fault(checked::CheckedProgram, fault::RunFault)
         questions = use_questions!(checked)
         (; bound) = questions
         (; names) = questions.program
-        slot = Compiler.get_positional_slot(names, Compiler.get_number!(names, fault.slot))
-        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, slot))
+        code_slot = Compiler.get_number!(names, fault.slot)
+        slot = Compiler.get_positional_slot(names, code_slot)
+        definition = Compiler.show_definition(bound, Compiler.find_code_thing(bound, code_slot))
         Compiler.describe_method_fault(questions.program, definition, names.texts[slot], fault.kind, fault.place, fault.text)
     end
 end
