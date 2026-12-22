@@ -15,9 +15,9 @@ digraph plan_map_two_stores {
   T1 [label="Team 1 · the probe\n(in work)", group=T];
   R1 [label="Results 1 · the probe\n(in work)", group=R];
 
-  // waits for a decision of the owner
-  node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  M2 [label="Small merge 2 · the origin\nof each definition\n(waits for the owner)", group=M];
+  // can start now, and nobody works on it
+  node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  M2 [label="Small merge 2 · the origin\nof each definition\n(can start now)", group=M];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];

@@ -21,7 +21,7 @@ digraph plan_map_progress {
   N [label="No Julia\n3 of 6 done", group=N];
   T [label="Tools of an agent\n6 of 7 done", group=T];
   L [label="Update of a live program\n1 of 7 done", group=L];
-  V [label="Copy of a live program\n1 of 6 done", group=V];
+  V [label="Copy of a live program\n2 of 6 done", group=V];
   O [label="Copy between two stores\n1 of 6 done", group=O];
   Q [label="Small merge\n1 of 6 done", group=Q];
   U [label="Common program\nof a team\n0 of 6 done", group=U];
@@ -45,6 +45,7 @@ digraph plan_map_progress {
   O1 [label="1 · probe", group=O];
   Q1 [label="1 · probe", group=Q];
   V1 [label="1 · probe", group=V];
+  V2 [label="2 · instance\nof an agent", group=V];
   X1 [label="1 · probe", group=X];
   X2 [label="2 · build\nand start", group=X];
   X3 [label="3 · ends\nof a run", group=X];
@@ -87,7 +88,6 @@ digraph plan_map_progress {
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
   C3 [label="3 · exceptions\n2 of 6 parts done\n(part 3 in work)", group=C];
   W2 [label="2 · addresses,\nnames of C\n(in work)", group=W];
-  V2 [label="2 · instance\nof an agent\n(in work)", group=V];
   F4 [label="4 · it ends\nbuilt, not landed\n(in work)", group=F];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
@@ -99,12 +99,13 @@ digraph plan_map_progress {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  Q2 [label="2 · origin of each\ndefinition\n(can start now)", group=Q];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
   K6 [label="6 · server\nof the agents\n(can start now)", group=K];
+  V3 [label="3 · change\nof places\n(can start now)", group=V];
 
   // waits for a decision of the owner
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
-  Q2 [label="2 · origin of each\ndefinition\n(owner decides)", group=Q];
 
   // waits for a step before it, or for another plan
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -155,7 +156,6 @@ digraph plan_map_progress {
   L5 [label="5 · expressions", group=L];
   L6 [label="6 · tasks and C", group=L];
   L7 [label="7 · proof", group=L];
-  V3 [label="3 · change\nof places", group=V];
   V4 [label="4 · tasks and\nthe outside", group=V];
   V5 [label="5 · program\nof a person", group=V];
   V6 [label="6 · proof", group=V];

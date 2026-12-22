@@ -2,8 +2,8 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). It is the plan of stage 9 of
 > [the roadmap](the-roadmap.md). Step 1, the probe, is done ([section 9](#9-the-results-of-the-probe)). It found that a merge can start from a wrong
-> version after a `collect`, so the plan stopped by its own rule. **Six corrections wait for the owner** ([section 9.5](#95-the-corrections)), and
-> sections 2 to 7 do not have them. Steps 2 and 3 need no other plan. Step 4 waits for step 6 of
+> version after a `collect`, so the plan stopped by its own rule. The owner approved six corrections on 2026-12-22
+> ([section 9.5](#95-the-corrections)), and sections 2 to 7 have them. Step 2 is the next one. Steps 2 and 3 need no other plan. Step 4 waits for step 6 of
 > [the plan of the compiler](the-compiler-compiles-itself.md), and step 6 for step 4 of
 > [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
@@ -61,8 +61,8 @@ All other choices are proposals of the assistant. The owner approved them with t
 | 7 | **`--replace` lets the version of the source hold in each case,** only together with `--only`. | No such option. Bob then copies the old text by hand. |
 | 8 | **An entry with a list counts only for its definitions.** Each rule that asks "has this program all edits of that one?" counts only the entries for all. | An entry with a list counts as a merge. The next full merge then finds nothing new, or deletes what the small merge left out. |
 | 9 | **The table `origins` gets a column `definition`,** with 0 for all definitions. | A second table. The two then say the same thing in two ways, against decision B. |
-| 10 | **`collect` keeps a program that an entry names, as long as another program that stays has all its edits.** Else no merge can start from it, and the entry goes away. | `collect` keeps each named program. Each deleted branch then leaves a program. Also rejected: no change. The conflict of section 1 then comes back after a `collect`. |
-| 11 | **An entry in git names a program by the hash of its files,** which is the content of its file `hash`. A store keeps an entry whose program it does not have yet. | The number of the program, which is another one in each store. |
+| 10 | **`collect` keeps each program from which a merge of one definition can start.** This is the rule of today, in the graph of each definition. An entry whose program goes away names the nearest programs that stay. Correction 3 of the probe made this rule. | `collect` keeps a program that an entry names, as long as another program that stays has all its edits. This was the rule until the probe: a merge could start from a version that is too old, and more programs stayed. Also rejected: it keeps each named program. Each deleted branch then leaves a program. Also rejected: no change. The conflict of section 1 then comes back after a `collect`. |
+| 11 | **An entry in git names a program by the hash of its files,** which is the content of its file `hash`. It names the nearest programs behind the entry that git has, and never one that nobody committed (correction 4 of the probe). A store keeps an entry whose program it does not have yet. | The number of the program, which is another one in each store. Also rejected: the program of the entry itself, also when nobody saved it. With 3 edits for each commit, a store then found 30 of 83 entries between two agents of one store. |
 | 12 | **Only the server in the language gets this plan.** The part for git comes when it is the server of the agents. | Both servers. The server in Julia goes away. |
 | 13 | **The name of a version in stage 7 has the entries with a list too** (section 3.6). | Only the entries for all. Two versions with one name then merge in two ways. |
 | 14 | **The command `take` of [the macros](the-macros-are-a-program-of-their-own.md) becomes a small merge:** `giulia merge agent-a agent-a/macro --only get_document`. | Two commands that do the same. |
@@ -99,7 +99,8 @@ giulia merge library alice
 
 1. An origin that counts for some definitions.
 2. A merge that starts from another common program for each definition.
-3. A file `origins` in git, and an origin that a store knows only by its hash.
+3. A `collect` that looks at the graph of each definition.
+4. A file `origins` in git, and an origin that a store knows only by its hash.
 
 ### 3.2 The common version of a definition
 
@@ -107,8 +108,16 @@ For each definition, the programs of a store make a graph of their own: **an ent
 graphs of its definitions.** The common programs of a definition are the last common ones in its graph. All other rules of a merge stay
 ([decision 12](../../documentation/design/architecture-decisions.md#12-a-merge-uses-each-last-common-program)).
 
-Most definitions are in no list. So a merge finds the common programs for all definitions one time, as today, and then once more for each entry with a
-list that one of the two sides has and the other one can reach.
+Most definitions are in no list. So a merge finds the common programs for all definitions one time, as today. **It searches again for each definition
+that an entry behind one of the two sides names,** also when the other side does not have the program of the entry. The library of section 9.1 does not have
+the program from which Bob took `wrap`, and without this search the merge asks a question that is no question.
+
+**One sweep finds the common programs of all these definitions together.** One query reads the entries behind both programs. Then a loop goes one time over
+the programs, each one before its origins, and it has one bit for each of 64 definitions. One query for each definition gives the same programs, and it
+needs at least 1,800 ms for 1,000 definitions in place of 2.4 ms (section 9.2).
+
+**`collect` uses the same graphs.** It keeps each program from which a merge of one definition can start, for each two branches or commits that stay. When
+the program of an entry goes away, the entry names the nearest programs behind it that stay. So a `collect` changes no common version.
 
 **The rule that this gives:**
 
@@ -130,7 +139,8 @@ and full merges, without `collect` and git. A conflict is *no question* when one
 
 So the entries remove the conflicts that the small merges add. The 7 to 10 % that stay are the known cost of
 [decision 12](../../documentation/design/architecture-decisions.md#12-a-merge-uses-each-last-common-program): after merges in both directions, a definition has
-more than one common version. This plan does not change it. Step 1 writes the model as a probe, with `collect`, and step 5 tests the real server.
+more than one common version. This plan does not change it. The probe has the model with `collect` ([section 9.1](#91-the-version-from-which-a-merge-starts)),
+and step 5 tests the real server.
 
 ### 3.3 What a small merge does
 
@@ -165,6 +175,7 @@ giulia merge alice main --only wrap
 {"program": 9,
  "only": [{"definition": "wrap(Int)", "result": "from alice"}, {"definition": "scale(Int)", "result": "main has a newer version"}],
  "missing": [{"definition": "clamp_low", "used_by": ["wrap(Int)"]}],
+ "with_used": 1,
  "differ": [{"definition": "LIMIT", "used_by": ["wrap(Int)"]}],
  "tests": ["test_wrap_at_zero()"],
  "still_open": 14,
@@ -174,7 +185,8 @@ giulia merge alice main --only wrap
 | Field | What it says |
 |---|---|
 | `only` | what occurred to each named definition |
-| `missing` | what a merged definition uses and the target does not have, also a method that the source selects for a call. `--with-used` brings these, and what they use. |
+| `missing` | what a merged definition uses and the target does not have, also a method that the source selects for a call. `--with-used` brings these, and what they use. A field that the struct of the target does not have is here too. `--with-used` does not bring it, because the struct is in both versions, so the agent names the struct with `--only`. |
+| `with_used` | the number of definitions that `--with-used` brings. In the probe it was 393 for one function. |
 | `differ` | what a merged definition uses and both sides have in two versions. It did not change. |
 | `tests` | the tests of the source that reach a merged definition, and that the target does not have |
 | `still_open` | the number of definitions that a full merge would still change |
@@ -202,13 +214,15 @@ giulia merge main library --known                  # the fixes of the program go
 412(Int)  9c1e40d2…7b
 ```
 
-- **The first word** names the definition as the file `numbers` does. **The second one** is the hash of the files of the program from which it came.
-  `save` computes this hash also when nobody saved that program.
+- **The first word** names the definition as the file `numbers` does. **The second one** is the hash of the files of a program that git has: the program of
+  the entry, or the nearest programs behind it in the graph of the definition. So `save` computes no hash of a program that nobody saved, and a `collect`
+  does not change the file, because it keeps each program that git has.
 - **The file `hash`** covers `origins` as it covers each other file.
 - **`giulia load`** gives the program the same entries. When the store does not have a program with this hash, the entry keeps the hash. When a later
   load brings the program, a merge uses the entry.
-- **A limit:** git must have this very version as a commit. If Alice made one more edit before her commit, no program has the hash. The merge then
-  starts from an older common program, as today. It can ask a question that is no question, and it never gives a wrong result.
+- **A limit:** when git has no program with the same version of the definition, the merge in the other clone starts from an older one. It can then ask a
+  question that is no question. It can also lose a change without a word, when a side brought back an old text (section 9.1).
+- **A second limit:** two saves of one program can write two different files, when git got a nearer program between them.
 
 **The store of another computer.** The plan of stage 7 gives each version a name that is equal in each store. The name is computed from the origins,
 so it must have the entries with a list too:
@@ -266,22 +280,28 @@ stops the plan and asks the owner.
 
   *Done when* this plan has the numbers of the measures 1 to 4 of section 5, and the owner saw what the probe found. The probe stops the plan when the
   rule of section 3.2 has a history that breaks it, or when the median definition of part 3 misses more than 20 others.
-- [ ] **Step 2: the small merge.** The column `definition`, the common programs of a definition, `--only`, and `collect`.
+- [ ] **Step 2: the small merge.** The column `definition`, the sweep that finds the common programs of each definition, `--only`, and `collect` with the graph
+  of each definition.
   *Done when* the three rows of the test of section 1 give one function, no conflict, and `x + 3`. Each row of the table of section 3.3 has a test,
-  also for a struct, a field, a constant, a group, a condition, a new name and a deletion. A `collect` between any two commands changes no answer.
-- [ ] **Step 3: the answer and the options.** Sections 3.4 and 3.5: `missing`, `differ`, `tests`, `still_open`, `--with-used`, `--replace` and
-  `--known`.
+  also for a struct, a field, a constant, a group, a condition, a new name and a deletion. A `collect` between any two commands changes no answer. The
+  smallest example of section 9.1 is a test, with and without a `collect`.
+- [ ] **Step 3: the answer and the options.** Sections 3.4 and 3.5: `missing`, `with_used`, `differ`, `tests`, `still_open`, `--with-used`,
+  `--replace` and `--known`.
   *Done when* the sentence of stage 9 of the roadmap holds inside one store: Bob takes two functions of Alice without the rest of her program, the
   answer names each thing that is missing, a fix of a function of a library goes from a program into the branch of the library without another thing,
   and the next merge of the library into this program has no conflict.
 - [ ] **Step 4: git.** Section 3.6: the file `origins` in `save` and `load`.
   *Done when* two servers that exchange through git give the same answer to each merge as one server with the same commands, where git has each
-  version. A program without an entry has the same files as before.
+  version. A program without an entry has the same files as before. A `collect` changes no file of a program, and the file `origins` names no program that
+  git does not have.
   *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md). This is a choice and not a need: then only one server writes these
   files.
 - [ ] **Step 5: the proof and the measures.** Section 5, and the documents.
-  *Done when* the comparison `merges` with small merges has no difference in 100,000 random steps, and the measures hold.
-- [ ] **Step 6: another store.** The entries in the name of a version and in a copy, and `alice:main` as the source of a small merge.
+  *Done when* the comparison `merges` with small merges has no difference in 100,000 random steps, and the measures hold. Measure 2 runs again, on a
+  machine with a load below 2.
+- [ ] **Step 6: another store.** The entries in the name of a version and in a copy, and `alice:main` as the source of a small merge. A copy looks at the
+  graph of each definition when it computes from which versions a merge can start. The model of stage 7 gets entries with a list before this step.
+  After a copy, the order of the numbers is not the order of the origins, so the sweep of section 3.2 must take its order from the origins.
   *Done when* the sentence of step 3 holds with two stores in two containers, and each version has the same name in both.
   *Needs* step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
 
@@ -289,8 +309,9 @@ stops the plan and asks the owner.
 
 **The proof.** The random comparison `merges` ([testing-guide.md](../../documentation/guide/testing-guide.md#the-random-comparisons)) has a second
 description of the rules, which says for each part which version must hold. It gets the graph of section 3.2 and random small merges. It also tests
-the rule of section 3.2: a second branch gets one full merge in the place of the small ones, and both programs must be equal. The comparisons `store`
-and `exchange` get small merges too.
+the rule of section 3.2: a second branch gets one full merge in the place of the small ones, and both programs must be equal. The random steps bring back
+old texts, and they have a `collect` between two merges, because only these show a wrong start. The comparisons `store` and `exchange` get small merges
+too.
 
 **The measures.** The limits are proposals of the assistant. Each time is the median of 20 runs on a machine with a load below 2, with a program of
 10,000 functions.
@@ -302,7 +323,7 @@ and `exchange` get small merges too.
 | 3 | the part of the conflicts that are no question, in the model with small merges and `collect` | not more than with only full merges |
 | 4 | the definitions that the median definition of part 3 of the probe misses | 5 |
 | 5 | the time of a small merge of one function, against an edit of this function with `set` | 2 times |
-| 6 | the time that `missing`, `differ`, `tests` and `still_open` add to it | 20 ms |
+| 6 | the time that `missing`, `with_used`, `differ`, `tests` and `still_open` add to it | 20 ms |
 | 7 | differences in 100,000 random steps of `merges` | 0 |
 
 [Section 9](#9-the-results-of-the-probe) has the results of the measures 1 to 4.
@@ -323,8 +344,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 7. Risks
 
-- **A definition pulls half a program with it.** `--with-used` then brings hundreds of definitions. Part 3 of the probe measures this on real
-  programs.
+- **A definition pulls half a program with it.** `--with-used` then brings hundreds of definitions. In the probe, the median definition
+  brings 0 or 1, 90 % of them at most 22, and the largest one 393. The answer says the number before the agent uses the option.
 - **The entries grow.** `--known` for a library of 1,000 functions writes 1,000 rows. A full merge replaces them. A program that never makes a full
   merge keeps them, and measure 2 has this case.
 - **Agents make only small merges.** Two branches then come apart, because nobody sees the rest. The field `still_open` shows its size.
@@ -344,8 +365,9 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 9. The results of the probe
 
-The four parts of step 1 ran on 2026-12-22, with the design of the same day. **The plan stops here by its own rule,** because one of the two stop
-conditions of step 1 holds. The corrections of section 9.5 remove the fault in the model. They wait for the owner, so sections 2 to 7 do not have them.
+The four parts of step 1 ran on 2026-12-22, with the design of the same day. **The plan then stopped by its own rule,** because one of the two stop
+conditions of step 1 holds. It goes on with the corrections of section 9.5, which remove the fault in the model. The owner approved them on the same day.
+In this section, "proposal 10" and "section 3.2" are the texts from before the corrections.
 
 | Stop condition of step 1 | What the probe found |
 |---|---|
@@ -390,8 +412,8 @@ giulia merge library bob
 
 **A wrong start can also lose a change, without a word.** This happens when an old text comes back: Bob takes a fix, and then goes back to the text
 from before it. From a start that is too old, only the other side changed the function, so the fix comes again. A variant of the model ran
-3,000 histories without `--replace`, in which each edit and each decision makes a new text, and no change was lost. Section 3.6 says "it never gives a
-wrong result", and this is false.
+3,000 histories without `--replace`, in which each edit and each decision makes a new text, and no change was lost. Section 3.6 said "it never gives a
+wrong result", and this was false.
 
 **The conflicts that are no question:**
 
@@ -441,7 +463,7 @@ server in the language, and brought each one alone into an older version.
 
 - **`--with-used` is worth its place.** With it, 72 to 92 % of the definitions fit into the older version without a new error.
 - **Proposal 4 holds.** When the definitions that differ come too, there are more errors, and up to 1,323 definitions come for one.
-- **A field can be missing, and `--with-used` can not bring it,** because the struct is in both versions. The answer of section 3.4 does not name it.
+- **A field can be missing, and `--with-used` can not bring it,** because the struct is in both versions. The answer of section 3.4 did not name it.
 - **A struct alone can break other definitions,** although nothing is missing and nothing differs. This is so for 1 to 4 of each 200, such as `Parser`.
   The field `errors` of the answer shows it.
 - **The merge of today took each list.** `merge_things!` of [Merge.gl](../../compiler/Merge.gl) refused none of them.
@@ -466,9 +488,10 @@ store that loads a commit has a program with the hash of the line.
 
 ### 9.5 The corrections
 
-These are proposals of the assistant. **They wait for the owner.**
+These were proposals of the assistant. **The owner approved the six corrections on 2026-12-22:** "yes, I approve the six corrections, land and push it".
+Sections 2 to 7 have them.
 
-| | Correction | What it changes |
+| | Correction | What it changed |
 |---|---|---|
 | 1 | **A merge searches again for each definition that an entry behind one of the two sides names,** also when the other side does not have the program of the entry. | section 3.2 |
 | 2 | **One sweep finds the starts of all these definitions together.** | section 3.2, which has one search for each entry |
@@ -485,7 +508,7 @@ These are proposals of the assistant. **They wait for the owner.**
 
 ### 9.6 What this means for the other steps
 
-| Step | What changes with the corrections |
+| Step | What changed with the corrections |
 |---|---|
 | 2, the small merge | It has corrections 1 to 3. Each thing needs the versions of its own bases. `merge_things!` takes them for each thing already, but with one number of bases for all, so a thing with fewer bases can repeat one. The smallest example of section 9.1 becomes a test. Its condition "a `collect` between any two commands changes no answer" can not hold with proposal 10. |
 | 3, the answer and the options | It has correction 6. The answer must say how many definitions `--with-used` brings, because it can be 393. |

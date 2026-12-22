@@ -37,10 +37,10 @@
 <!-- M2 -->
 <g id="node5" class="node">
 <title>M2</title>
-<path fill="#f7d3e3" stroke="#a83f6f" stroke-width="1.6" d="M614.78,-445.14C614.78,-445.14 481.13,-445.14 481.13,-445.14 475.13,-445.14 469.13,-439.14 469.13,-433.14 469.13,-433.14 469.13,-408 469.13,-408 469.13,-402 475.13,-396 481.13,-396 481.13,-396 614.78,-396 614.78,-396 620.78,-396 626.78,-402 626.78,-408 626.78,-408 626.78,-433.14 626.78,-433.14 626.78,-439.14 620.78,-445.14 614.78,-445.14"/>
+<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M614.78,-445.14C614.78,-445.14 481.13,-445.14 481.13,-445.14 475.13,-445.14 469.13,-439.14 469.13,-433.14 469.13,-433.14 469.13,-408 469.13,-408 469.13,-402 475.13,-396 481.13,-396 481.13,-396 614.78,-396 614.78,-396 620.78,-396 626.78,-402 626.78,-408 626.78,-408 626.78,-433.14 626.78,-433.14 626.78,-439.14 620.78,-445.14 614.78,-445.14"/>
 <text xml:space="preserve" text-anchor="middle" x="547.95" y="-430.37" font-family="Helvetica,sans-Serif" font-size="11.00">Small merge 2 · the origin</text>
 <text xml:space="preserve" text-anchor="middle" x="547.95" y="-416.87" font-family="Helvetica,sans-Serif" font-size="11.00">of each definition</text>
-<text xml:space="preserve" text-anchor="middle" x="547.95" y="-403.37" font-family="Helvetica,sans-Serif" font-size="11.00">(waits for the owner)</text>
+<text xml:space="preserve" text-anchor="middle" x="547.95" y="-403.37" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
 </g>
 <!-- M1&#45;&gt;M2 -->
 <g id="edge14" class="edge">

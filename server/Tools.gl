@@ -6,6 +6,7 @@
 const TOOLS_BRANCH = "tools"
 const TOOLS_GROUPS_FILE = "tools/groups"     # in the folder of the program `giulia`
 const PROGRAM_FUNCTION = "get_program"       # the tool that gives the variable `program` its value
+const PROGRAM_STRUCT = "BranchProgram"       # and the type of this value
 
 # The program of the branch `tools`. A store without this branch gets it from the files beside the program `giulia`.
 function find_tools_program(store::Store)
@@ -63,13 +64,17 @@ end
 # The code of the first request of an instance, which gives it the variable `program`. It names the tool by the number of its thing, so a function of the
 # agent with the same name does not stop it.
 function make_program_request(store::Store, tools::Int, branch::String)
+    return combine_texts(["program = var\"", find_tool(store, tools, PROGRAM_FUNCTION), "\"(\"", branch, "\")"])
+end
+
+# The long number of a function or a struct of the tools, as a text.
+function find_tool(store::Store, tools::Int, name::String)
     bound = open_program(store, tools)
-    found = find_things(bound, PROGRAM_FUNCTION)
+    found = find_things(bound, name)
     if length(found) != 1
-        refuse_request(store, combine_texts(["the branch ", TOOLS_BRANCH, " has no one function ", PROGRAM_FUNCTION]))
+        refuse_request(store, combine_texts(["the branch ", TOOLS_BRANCH, " has not exactly one ", name]))
     end
-    number = get_text(bound.program.names, load_thing!(bound, found[1]).number)
-    return combine_texts(["program = var\"", number, "\"(\"", branch, "\")"])
+    return get_text(bound.program.names, load_thing!(bound, found[1]).number)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- the questions of the code
