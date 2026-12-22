@@ -1,0 +1,310 @@
+# The name of a version of a program, which is equal in each store: the function that step 1 of
+# plan/pending/a-store-copies-the-versions-of-another-store.md measures. `version-names.jl` runs it, together with `compiler/Text.gl` and
+# `server/Sha256.gl`.
+#
+# Each part of each thing gives a term, and the state of a version is the sum of its terms. So an edit takes the term of the old value of a part
+# away and adds the one of the new value. Three forms of the sum are here:
+#
+#   the short sum     a term is the SHA-256 of the part, and the sum is a number of 256 bits;
+#   LtHash            a term is 2,048 bytes, which BLAKE2Xb makes from the part, and the sum has 1,024 numbers of 16 bits. This is the function
+#                     lthash16 of "Securing Update Propagation with Homomorphic Hashing", by Lewi, Kim, Maykov and Weis, 2019;
+#   LtHash with SHA   the same sum, where SHA-256 of a counter makes the 2,048 bytes.
+
+const NAME_FORM = "1"
+const LANE_WORDS = 256                       # the words of 64 bits of a sum of LtHash
+const LANE_SIZE = 2048                       # its bytes
+const LOW_LANES = 9223231297218904063        # each lane of 16 bits without its highest bit
+const FIRST_LANES = 281479271743489          # the lowest bit of each lane
+
+# The start of BLAKE2b, and the order of the words of a message in its rounds.
+const BLAKE_START = "6a09e667f3bcc908bb67ae8584caa73b3c6ef372fe94f82ba54ff53a5f1d36f1510e527fade682d19b05688c2b3e6c1f1f83d9abfb41bd6b5be0cd19137e2179"
+const BLAKE_ORDER = "0123456789abcdefea489fd61c02b753b8c052fdae3671947931dcbe265a40f8905724afe1bc683d2c6a0b834d75fe19c51fed4a0763928bdb7ec13950f4862a6fe9b308c2d714a5a2847615fb9e3cd0"
+
+function get_all_bits()
+    return UInt64(0) - UInt64(1)
+end
+
+# What the hash functions read and write, so that a term makes no new lists.
+mutable struct HashWork
+    sha_start::Vector{UInt64}
+    sha_numbers::Vector{UInt64}
+    sha_words::Vector{UInt64}
+    blake_start::Vector{UInt64}
+    blake_order::Vector{Int}
+    values::Vector{UInt64}                   # the 16 numbers that a round of BLAKE2b changes
+    message::Vector{UInt64}                  # one block of 128 bytes
+    hash::Vector{UInt64}
+end
+
+function make_words(count::Int)
+    words = UInt64[]
+    for index in 1:count
+        push!(words, UInt64(0))
+    end
+    return words
+end
+
+function make_hash_work()
+    halves = read_hex_numbers(BLAKE_START)
+    start = UInt64[]
+    for index in 1:8
+        push!(start, halves[2 * index - 1] << 32 | halves[2 * index])
+    end
+    order = Int[]
+    for index in 1:ncodeunits(BLAKE_ORDER)
+        push!(order, read_hex_digit(get_byte(BLAKE_ORDER, index)) + 1)
+    end
+    return HashWork(read_hex_numbers(START_NUMBERS), read_hex_numbers(ROUND_NUMBERS), make_words(64), start, order, make_words(16), make_words(16), make_words(8))
+end
+
+# The bytes that give the term of a part: the long number of the thing, the number of the part, and the value. The first two have no space, so
+# two parts never give the same bytes.
+function make_part_bytes(thing::String, part::Int, value::String)
+    bytes = UInt8[]
+    append_text!(bytes, thing)
+    push!(bytes, UInt8(32))
+    append_number!(bytes, part)
+    push!(bytes, UInt8(32))
+    append_text!(bytes, value)
+    return bytes
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- SHA-256
+
+# The SHA-256 of some bytes, as 8 numbers of 32 bits in `work.hash`.
+function compute_sha_words!(work::HashWork, bytes::Vector{UInt8})
+    hash = work.hash
+    for index in 1:8
+        hash[index] = work.sha_start[index]
+    end
+    size = length(bytes)
+    block_count = div(size, 64)
+    for block in 1:block_count
+        add_hash_block!(hash, work.sha_numbers, work.sha_words, bytes, 64 * block - 63)
+    end
+    rest = UInt8[]
+    for index in (64 * block_count + 1):size
+        push!(rest, bytes[index])
+    end
+    push!(rest, UInt8(128))
+    while rem(length(rest), 64) != 56
+        push!(rest, UInt8(0))
+    end
+    for place in 0:7
+        push!(rest, UInt8(((8 * size) >>> (56 - 8 * place)) & 255))
+    end
+    for block in 1:div(length(rest), 64)
+        add_hash_block!(hash, work.sha_numbers, work.sha_words, rest, 64 * block - 63)
+    end
+end
+
+# Add the term of a part to the short sum, or take it away. The sum has 8 numbers of 32 bits, and the last one is the lowest.
+function change_short_sum!(work::HashWork, sum::Vector{UInt64}, bytes::Vector{UInt8}, is_added::Bool)
+    compute_sha_words!(work, bytes)
+    carry = UInt64(0)
+    if !is_added
+        carry = UInt64(1)
+    end
+    index = 8
+    while index > 0
+        word = work.hash[index]
+        if !is_added
+            word = xor(word, UInt64(LOW_BITS))
+        end
+        total = sum[index] + word + carry
+        sum[index] = total & UInt64(LOW_BITS)
+        carry = total >>> 32
+        index = index - 1
+    end
+end
+
+# -------------------------------------------------------------------------------------------------------------------------------- BLAKE2b
+
+function turn_word(word::UInt64, count::Int)
+    return word >>> count | word << (64 - count)
+end
+
+function mix_words!(values::Vector{UInt64}, first::Int, second::Int, third::Int, fourth::Int, word::UInt64, other::UInt64)
+    a = values[first]
+    b = values[second]
+    c = values[third]
+    d = values[fourth]
+    a = a + b + word
+    d = turn_word(xor(d, a), 32)
+    c = c + d
+    b = turn_word(xor(b, c), 24)
+    a = a + b + other
+    d = turn_word(xor(d, a), 16)
+    c = c + d
+    b = turn_word(xor(b, c), 63)
+    values[first] = a
+    values[second] = b
+    values[third] = c
+    values[fourth] = d
+end
+
+# Take the block `work.message` into the hash. `size` counts all bytes of the message until now.
+function add_blake_block!(work::HashWork, size::Int, is_last::Bool)
+    values = work.values
+    message = work.message
+    order = work.blake_order
+    for index in 1:8
+        values[index] = work.hash[index]
+        values[index + 8] = work.blake_start[index]
+    end
+    values[13] = xor(values[13], UInt64(size))
+    if is_last
+        values[15] = xor(values[15], get_all_bits())
+    end
+    for round in 0:11
+        start = 16 * rem(round, 10)
+        mix_words!(values, 1, 5, 9, 13, message[order[start + 1]], message[order[start + 2]])
+        mix_words!(values, 2, 6, 10, 14, message[order[start + 3]], message[order[start + 4]])
+        mix_words!(values, 3, 7, 11, 15, message[order[start + 5]], message[order[start + 6]])
+        mix_words!(values, 4, 8, 12, 16, message[order[start + 7]], message[order[start + 8]])
+        mix_words!(values, 1, 6, 11, 16, message[order[start + 9]], message[order[start + 10]])
+        mix_words!(values, 2, 7, 12, 13, message[order[start + 11]], message[order[start + 12]])
+        mix_words!(values, 3, 8, 9, 14, message[order[start + 13]], message[order[start + 14]])
+        mix_words!(values, 4, 5, 10, 15, message[order[start + 15]], message[order[start + 16]])
+    end
+    for index in 1:8
+        work.hash[index] = xor(xor(work.hash[index], values[index]), values[index + 8])
+    end
+end
+
+# Start a hash with the first three words of its parameters. The other ones are 0.
+function start_blake!(work::HashWork, first::UInt64, second::UInt64, third::UInt64)
+    for index in 1:8
+        work.hash[index] = work.blake_start[index]
+    end
+    work.hash[1] = xor(work.hash[1], first)
+    work.hash[2] = xor(work.hash[2], second)
+    work.hash[3] = xor(work.hash[3], third)
+end
+
+# The BLAKE2b of some bytes, as 8 words in `work.hash`.
+function add_blake_bytes!(work::HashWork, bytes::Vector{UInt8})
+    size = length(bytes)
+    place = 0
+    is_last = false
+    while !is_last
+        is_last = size - place <= 128
+        for index in 1:16
+            work.message[index] = UInt64(0)
+        end
+        count = 128
+        if is_last
+            count = size - place
+        end
+        for index in 0:(count - 1)
+            word = div(index, 8) + 1
+            work.message[word] = work.message[word] | UInt64(bytes[place + index + 1]) << (8 * rem(index, 8))
+        end
+        place = place + count
+        add_blake_block!(work, place, is_last)
+    end
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- LtHash
+
+# Add 8 words to the sum, or take them away, each lane of 16 bits for itself. `start` is the place before the first one.
+function change_lane!(sum::Vector{UInt64}, place::Int, word::UInt64, is_added::Bool)
+    low = UInt64(LOW_LANES)
+    high = low + UInt64(FIRST_LANES)
+    old = sum[place]
+    if is_added
+        sum[place] = xor((old & low) + (word & low), xor(old, word) & high)
+    else
+        sum[place] = xor((old | high) - (word & low), xor(xor(old, word), get_all_bits()) & high)
+    end
+end
+
+# The 8 words from which BLAKE2Xb makes `size` bytes for a message.
+function compute_blake_root(work::HashWork, bytes::Vector{UInt8}, size::Int)
+    # 64 bytes of output, one leaf and one level.
+    start_blake!(work, UInt64(64 + 65536 + 16777216), UInt64(size) << 32, UInt64(0))
+    add_blake_bytes!(work, bytes)
+    root = UInt64[]
+    for word in work.hash
+        push!(root, word)
+    end
+    return root
+end
+
+# The 64 bytes with the number `block` of the output, which counts from 0, as 8 words in `work.hash`.
+function make_blake_block!(work::HashWork, root::Vector{UInt64}, block::Int, size::Int)
+    # 64 bytes of output, no leaf and no level, leaves of 64 bytes, the number of the block, and 64 bytes from the level below.
+    start_blake!(work, UInt64(64) | UInt64(64) << 32, UInt64(block) | UInt64(size) << 32, UInt64(64) << 8)
+    for index in 1:8
+        work.message[index] = root[index]
+        work.message[index + 8] = UInt64(0)
+    end
+    add_blake_block!(work, 64, true)
+end
+
+# Add the term of a part to a sum of LtHash, or take it away. BLAKE2Xb makes the 2,048 bytes of the term.
+function change_sum!(work::HashWork, sum::Vector{UInt64}, bytes::Vector{UInt8}, is_added::Bool)
+    root = compute_blake_root(work, bytes, LANE_SIZE)
+    for block in 0:31
+        make_blake_block!(work, root, block, LANE_SIZE)
+        for index in 1:8
+            change_lane!(sum, 8 * block + index, work.hash[index], is_added)
+        end
+    end
+end
+
+# The same, where the SHA-256 of the part and of a counter makes the bytes.
+function change_sum_with_sha!(work::HashWork, sum::Vector{UInt64}, bytes::Vector{UInt8}, is_added::Bool)
+    compute_sha_words!(work, bytes)
+    block = UInt8[]
+    for word in work.hash
+        for place in 0:3
+            push!(block, UInt8((word >>> (24 - 8 * place)) & UInt64(255)))
+        end
+    end
+    push!(block, UInt8(0))
+    push!(block, UInt8(128))
+    while length(block) < 62
+        push!(block, UInt8(0))
+    end
+    # 33 bytes are 264 bits.
+    push!(block, UInt8(1))
+    push!(block, UInt8(8))
+    for counter in 0:63
+        block[33] = UInt8(counter)
+        for index in 1:8
+            work.hash[index] = work.sha_start[index]
+        end
+        add_hash_block!(work.hash, work.sha_numbers, work.sha_words, block, 1)
+        for index in 1:4
+            change_lane!(sum, 4 * counter + index, work.hash[2 * index - 1] << 32 | work.hash[2 * index], is_added)
+        end
+    end
+end
+
+# ----------------------------------------------------------------------------------------------------------------------------------- names
+
+# The hash of the state of a version, from its sum with words of some bytes each.
+function compute_state_hash(sum::Vector{UInt64}, word_size::Int)
+    bytes = UInt8[]
+    for word in sum
+        for place in 0:(word_size - 1)
+            push!(bytes, UInt8((word >>> (8 * place)) & UInt64(255)))
+        end
+    end
+    return compute_sha256(bytes)
+end
+
+# The hash of the names that a version was made from. Their order does not count.
+function compute_origins_hash(names::Vector{String})
+    sorted = String[]
+    for name in names
+        push!(sorted, name)
+    end
+    sort_texts!(sorted)
+    return compute_text_sha256(join_texts(sorted, "\n"))
+end
+
+function compute_version_name(state_hash::String, origins_hash::String)
+    return compute_text_sha256(combine_texts([NAME_FORM, "\n", state_hash, "\n", origins_hash]))
+end
