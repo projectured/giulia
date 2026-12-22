@@ -28,6 +28,10 @@ function compute_copy(program::Program, slot::Int)
     if tree.kind != NODE_FUNCTION || number_nodes!(tree, 1) - count_unchecked_nodes(program, tree) > limit + 1
         return ""
     end
+    # The run finds the calls that an exception leaves by the places of their frames, so a method with a record in its frame has no copies.
+    if has_active_measure(program, tree) || has_active_throws(program, tree)
+        return ""
+    end
     text = ask(program, ASK_FUNCTION, slot)
     if program.needed != 0 || !is_function_valid(read_function_answer(program, text))
         return ""
@@ -36,20 +40,27 @@ function compute_copy(program::Program, slot::Int)
 end
 
 # The nodes of the side statements of a method that have no code at the safety level of the run: a condition whose check does not run, and a
-# `declares` that the run does not check. The side statements stand at the start of the body. So a statement without code does not change
-# which functions hold a copy of the method.
+# `declares` that the run does not check, at the start of the body or of a loop. So a statement without code does not change which functions hold
+# a copy of the method.
 function count_unchecked_nodes(program::Program, tree::Node)
     body = tree.children[3]
-    if length(body.children) == 0 || !is_side_statement(body.children[1])
+    loops = list_measured_loops(tree)
+    if length(loops) == 0 && (length(body.children) == 0 || !is_side_statement(body.children[1]))
         return 0
     end
     level = get_safety_level(program)
     count = 0
+    for loop in loops
+        if level < 2
+            count = count + count_nodes(loop.children[2].children[1])
+        end
+    end
     place = 1
     while place <= length(body.children) && is_side_statement(body.children[place])
         statement = body.children[place]
         if statement.kind == NODE_DECLARES
-            if level < 2 || get_text(program.names, statement.name) == OUTSIDE_EFFECT_WORD || find_declared_fact(get_text(program.names, statement.name)) == 0
+            word = get_text(program.names, statement.name)
+            if level < 2 || word == OUTSIDE_EFFECT_WORD || find_declared_fact(word) == 0
                 count = count + count_nodes(statement)
             end
         elseif get_condition_level(statement) > level

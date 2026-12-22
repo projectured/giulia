@@ -308,11 +308,16 @@ function find_code_definition(program::Program, slot::Int)
     if ask(program, ASK_SOURCE, call) == ""
         return 0
     end
-    keywords = list_keywords(ask_tree(program, call))
-    if has_keyword_part(names, slot) == (length(keywords) > 0) && has_each_keyword(names, slot, keywords)
+    if has_body_code(names, slot, ask_tree(program, call))
         return call
     end
     return 0
+end
+
+# Whether the slot of a method, or one that names some of its keywords, has the code of the body of the method in `tree`.
+function has_body_code(names::TextTable, slot::Int, tree::Node)
+    keywords = list_keywords(tree)
+    return has_keyword_part(names, slot) == (length(keywords) > 0) && has_each_keyword(names, slot, keywords)
 end
 
 # The tree of a small code: the arguments before the `;` and the keywords that a call gives, an assignment of each other keyword with its default

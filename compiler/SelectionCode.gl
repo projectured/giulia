@@ -39,7 +39,7 @@ end
 # A writer of the code of a slot. Traced code tells the machine the start and the end of its call.
 function make_slot_writer(checker::FunctionChecker, is_traced::Bool)
     return LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], is_traced, make_request_layout(), Node[], Int[], 0, "",
-                      false, false, "", "", make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[])
+                      false, false, "", "", make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], "", "", "", "", "", "")
 end
 
 # The result type of a call or of a method, or 0 while it is not known.
