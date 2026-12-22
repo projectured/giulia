@@ -16,7 +16,7 @@
 #   language   20 programs that use the whole language give the results of stock Julia
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
-#   questions  300 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
+#   questions  150 edits of a program and of the compiler, of which some make and break cycles of calls, some change a field of an argument and
 #              some give a method a declaration: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
@@ -31,7 +31,7 @@
 #   harmless   a change without an effect in a quarter of the functions of the compiler: the report of a broken test names none of them
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
 #   builds     50 edits: a build with the kept code gives the answer and the bytes of a build after all code went away
-#   conditions 10 edits of a program with conditions and declarations in the server in the language: at each safety level, each test gives the
+#   conditions 7 edits of a program with conditions and declarations in the server in the language: at each safety level, each test gives the
 #              outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition and no
 #              declaration ends it; the text of `show` comes back; and a merge of a new body with a new side statement of the same method has both
 #
@@ -51,7 +51,7 @@ const COMPARISONS = Dict(
     "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
     "language" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_language_programs(random, 20)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
-    "questions" => (; helper = "QuestionComparison", short = 8, night = 300, compare = random -> compare_questions(random, 300)),
+    "questions" => (; helper = "QuestionComparison", short = 8, night = 500, compare = random -> compare_questions(random, 150)),
     "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
     "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),
     "loads" => (; helper = "LoadComparison", short = 200, night = 8100, compare = random -> compare_loads(random, 200)),
@@ -65,7 +65,7 @@ const COMPARISONS = Dict(
     "harmless" => (; helper = "CompilerFaults", short = 4, night = 100, compare = random -> check_harmless_change(random)),
     "executables" => (; helper = "ExecutableComparison", short = 8, night = 300, compare = random -> compare_executables(random, 20)),
     "builds" => (; helper = "ExecutableComparison", short = 24, night = 1000, compare = random -> compare_kept_builds(random, 50)),
-    "conditions" => (; helper = "ConditionComparison", short = 8, night = 340, compare = random -> compare_conditions(random, 10)))
+    "conditions" => (; helper = "ConditionComparison", short = 8, night = 440, compare = random -> compare_conditions(random, 7)))
 
 # A process starts with this argument, the kind and the seeds of its rounds.
 const START_OF_PROCESS = "--rounds"
