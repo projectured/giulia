@@ -1756,8 +1756,8 @@ static void clear_marks(void) {
         if (memory.pages[page].state != PAGE_UNUSED) memset(&memory.marks[page * (PAGE_SIZE / 512)], 0, PAGE_SIZE / 64);
 }
 
-// Marks each value that the run can reach, empties the weak references to the others, frees each page without a marked value, moves the values of the nearly empty pages, and frees these
-// pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
+// Marks each value that the run can reach, empties the weak references to the others, frees each page without a marked value, moves the values of
+// the nearly empty pages, and frees these pages too. The registers that a caller keeps lie on the stack then, where `find_held_values` reads them.
 static __attribute__((noinline)) void search_pages(char **table) {
     __builtin_unwind_init();
     close_room(get_machine(table));
