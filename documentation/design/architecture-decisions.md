@@ -2531,7 +2531,7 @@ the plan, which the owner approved on 2026-12-22. The other points are proposals
 - **The names of C**, such as `Cint`, are other names of the types of numbers. The reader puts the type into the program, so `show` prints `Int32`.
   `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia.
 - **The operations** are those of Julia: `address + n` counts bytes for each type, `==` compares two addresses of two types, and `Ptr{T}(address)` changes only
-  the type. `===` of addresses of two types is always `false`, and the checker refuses it with the way around it.
+  the type. `Int(address)` gives its bits without a check. `===` of addresses of two types is always `false`, and the checker refuses it with the way around it.
 - **Why only from C:** the store keeps the result of a test that reached no C function without the pure declaration. An own array has another address in each
   run. So `pointer(values)` could give such a test another result each time, and the store would keep the first one. With this rule, the record of a test
   needs no new part.

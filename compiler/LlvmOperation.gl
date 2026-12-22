@@ -311,6 +311,10 @@ function write_conversion!(writer::LlvmWriter, node::Node)
     from = node.children[1].type
     value = write_value!(writer, node.children[1])
     note_node!(writer, node)
+    if is_address_type(writer.checker.program.names, from)
+        # `Int(address)` and `UInt64(address)` are the bits of the address, as in Julia, so each address fits.
+        return write_wide!(writer, from, value, false)
+    end
     return write_number_conversion!(writer, value, from, node.name)
 end
 

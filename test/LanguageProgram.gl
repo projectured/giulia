@@ -1148,7 +1148,7 @@ function run_addresses(text::String)
              describe(count_bytes(start, place - UInt8(2))), describe(count_bytes(start, place + Int16(-1))), describe(numbers == place),
              describe(numbers != place + 1), describe(nowhere == C_NULL), describe(C_NULL != start), describe(Ptr{UInt8}(place) === start + 5 - 3),
              describe(nowhere === C_NULL), describe(Ptr{Ptr{UInt8}}(C_NULL) == C_NULL), describe(Int(C_NULL + 40)), describe(UInt64(C_NULL)),
-             describe(Int(C_NULL - 8 + 16))]
+             describe(Int(C_NULL - 8 + 16)), describe(Int(C_NULL - 8)), describe(UInt64(C_NULL - 8))]
     return join_texts(parts, ",")
 end
 

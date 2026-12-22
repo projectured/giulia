@@ -234,6 +234,10 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   - `n + address` and `address - address` get the message of `address + n`. Julia has both, and the editor uses neither.
   - `address === other` with two types is an error with the way around it. Julia gives `false`.
   - The names of C are those of Linux on an x86-64 processor: `Cchar` is `Int8`, and `Clong` is `Int`.
+  - The names of C are no names of definitions and of variables, because the reader puts the type into their place.
+  - `Int(address)` and `UInt64(address)` are the bits of the address without a check, as in Julia. The random programs of the language have addresses now, and
+    they found that `Int` of an address over the largest `Int` ended the run. This fault was older than this step.
+  - The server in Julia made the start code of a run without the struct behind an address of the state. An edit of this struct refuses no program that runs.
   - The state of `giulia run` found a fault that was older than this step: the server in the language read past the end of a list of sizes for a state with a
     `Symbol`. The list has a size for each type now, and a test runs such a state in both servers.
 - [ ] **Step 3: the memory of C.** Sections 5.3 and 5.4, plain structs, and the forms of step 3.
