@@ -9,8 +9,8 @@ digraph parts {
 
   subgraph cluster_servers {
     label="a server: one for each store"; style="rounded,filled"; fillcolor="#f3f3f3"; color="#666666";
-    julia [label="src/\nthe Julia package:\nthe server that agents use today", fillcolor="#dbe9ff"];
-    server [label="server/\nthe server in the language:\nit needs no Julia", fillcolor="#dbe9ff"];
+    julia [label="src/\nthe Julia package:\na second server,\nonly for the tests", fillcolor="#dbe9ff"];
+    server [label="server/\nthe server that agents use,\nin the language", fillcolor="#dbe9ff"];
   }
 
   compiler [label="compiler/\nthe compiler, in its own language:\na text to things, to answers,\nto the text for LLVM", fillcolor="#d2ecd2"];

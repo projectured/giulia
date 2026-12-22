@@ -151,13 +151,17 @@ on its arguments. Only then is the result of a test that calls it kept.
 **In part**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **The owner.** The
 compiler is in the language that it compiles, so stock Julia can run it. Julia does this one time, when it builds the
 package. This run compiles the compiler, and all other work uses the machine code that it gave. This code
-compiles the same source to the same bytes. A second server is a program of the language, and a clone starts it from a seed without Julia
-([decision 81](#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)). The server that agents use is still the one in Julia.
+compiles the same source to the same bytes. The server that agents use is a program of the language too, and a clone starts it from a seed without Julia
+([decision 81](#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)). The server in Julia serves only the tests and the comparisons.
 
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
 - **The server in Julia calls the machine code in its own process** (a proposal). So each test of the compiler and of the server
   is a test of this code, and a test can read the records of the compiler.
 - **Shown by:** [SelfCompileTest.jl](../../test/SelfCompileTest.jl).
+- **Agents use the server in the language although it does not hold each limit of the measures.** The owner, 2026-12-22. In the first comparison with agents,
+  in a small program, 95 % of the time was the model.
+- **Rejected:** agents use the server in Julia until the other one holds each limit. A person then needs Julia for this time, and the work with the
+  server in the language, which finds its faults, starts later.
 - **Rejected:** a second compiler in Julia beside it (a proposal). Each feature of the language then needs two
   implementations, and the store of the bound database needs the reader and the printer of this one.
 - **Rejected:** Rust or C++. Then no edit of the compiler has the cycle of Giulia. Also a process of its own for the compiler
@@ -990,7 +994,8 @@ branch uses.
 
 - **Why:** a new server does not check the whole program again, and its memory holds only what it needs now.
 - **Rejected:** only the answers that cost much time. The others are made again after each restart, and somebody must keep the list correct.
-- **Cost:** space on the disk. Nobody measured it.
+- **Cost:** space on the disk. After an edit of 10,000 functions and 20 edits, the answers and their index hold 9.2 MB of a store of 47.6 MB,
+  on 2026-12-20 ([store.md](../package/server/store.md#the-disk-space)).
 - **Shown by:** the random comparison `store`: the compiler makes no answer that its search finds in the store, and a new store gives each
   answer of the kept one.
 
@@ -1388,10 +1393,10 @@ each. A search marks each fixed value, and its page does not move.
 
 ## 94. A holder keeps the newest program of a branch
 
-**Built in** [Holder.gl](../../server/Holder.gl), with each read in a copy of the holder. [The plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md)
-moves the reads into the holder itself. **The owner**, who decided that each request of a branch starts from the program of a holder, that the
+**Built in** [Holder.gl](../../server/Holder.gl), with [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
 request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read
-itself while each edit runs in a copy of it. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its
+itself while each edit runs in a copy of it. The owner also agreed that `test` and `explain` run in a copy, that an agent that leaves
+during a read ends the holder, and when a holder searches for free memory. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its
 branch in memory, as [decision 7](#7-a-holder-exists-for-what-it-prepared) says for what a holder prepared. The server reads the command and the branch of a
 request with `MSG_PEEK`, and gives the connection to the holder of the branch with `SCM_RIGHTS`. A holder makes the copy for an edit with
 `clone(CLONE_PARENT | CLONE_PIDFD)`, so the server watches each copy as each request now.
@@ -1400,6 +1405,13 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
   plan measured the requests with 10,000 functions as copies of a holder: `show main` took 18.7 ms in place of 192.9 ms, and `list main` 8.6 ms in place of 90.3 ms.
 - **Why each read in the holder itself:** a copy of a process with 170 MB takes 1.6 ms. With the pages that the read writes, the copy had about 70 % of the 16.5 ms
   of `list main position`. And what a read keeps in memory, such as the printed text of each definition, stays for the next read.
+  With 10,000 functions and a machine with 55 busy tasks on 32 hardware threads, `list main` took 93.5 ms in a copy of the holder and 2.6 ms in the holder itself.
+- **Why `test` and `explain` in a copy:** they run code of the program, which can run for a long time, and all other requests of the branch would wait for it.
+- **Why a holder waits for no agent:** one agent that sends or reads slowly would stop the requests of all others. A copy of the holder answers a request
+  whose arguments are not there yet, and it sends the rest of an answer that the agent does not take.
+- **Why an agent that leaves ends the holder:** a read without an end must stop nothing else. The next request makes a new holder, which took about 340 ms
+  with 10,000 functions.
+- **Why a fault in a read drops the program of the holder:** the fault can leave the program in memory half changed.
 - **Why each edit in a copy:** a request takes effect completely or not at all. A refused edit ends its copy, and the holder does not change. An edit in the
   holder itself would have to undo what it changed in memory, and an edit with errors is common.
 - **Why the readers and the marks of the answers in memory:** as a copy of a holder that an edit made, an edit of a function that all others reach took 35.2 ms,
@@ -1418,22 +1430,26 @@ request with `MSG_PEEK`, and gives the connection to the holder of the branch wi
 - **Why a holder keeps no connection to the store:** a copy of a process in a transaction of SQLite has the counts of its locks in memory, but not the
   locks of the system, so a new connection in the copy can read without a lock. And each connection that a copy left open stayed in each next holder.
 - **Why `run` in a copy of the server:** a run lasts long, and a copy of a holder would keep the memory of the program of the holder for that time.
-- **Why a refused read throws:** today a refused request ends its own process. A holder must go on after a refused read, so it catches the exception of
-  [plan C](../../plan/pending/the-program-gets-its-memory-back.md).
+- **Why a refused request throws:** a holder must go on after a refused read, so `end_request` throws a `RequestRefusal` with the answer, from any depth of
+  the calls.
 - **The ends:** a holder ends after 10 minutes without a request, and the holder that waited longest ends when a new one would be one more than N. The
   variables `GIULIA_HOLDERS` (N, 8 if not set, 0 for no holders) and `GIULIA_HOLDER_PAUSE` (600 s if not set) change them.
-- **Memory:** a holder of 10,000 functions has 165 MB, and a copy for an edit shares it. Without a search for free memory, a holder had 221 MB after 100 edits.
-  The search of plan C gives back what the requests leave.
+- **Memory:** a holder of 10,000 functions has 57 MB when no request ran in it yet, 158 MB after the edit that made its program, and about 60 MB after a search for free memory. A
+  copy for an edit shares it. A holder searches when no request came for 100 ms and no copy of it runs, because a search moves no value out of a shared page
+  ([decision 97](#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). The next holder of an edit searches before its first
+  request when it has 128 MB more than after the last search, because an agent that makes one edit after the other leaves no pause. Before a search the
+  holder drops the texts of the answers that no question names: 210 edits, half of them by code, left 562 MB without this, and 65 MB with it.
 - **Rejected:** the server as the holder. Each copy for a request would copy the table of pages of all programs: 1.6 ms for 170 MB, and 40 to 59 ms for 1,320 MB,
   which is 8 programs of 10,000 functions. And the runtime starts the memory of the server again at each event (`start_run` in `runtime/Machine.c`), so a
   holder waits inside one call. **Rejected:** each read in a copy of the holder, an edit in the holder itself, a holder for each program, and a holder that reads
   the changes of each edit from the store.
 - **What a holder does not change:** the report of a failed test spends its time in the traced runs, and `save` spends 25 % of its time in the SHA-256 of the language.
 - **Shown by:** [HolderTest.jl](../../test/HolderTest.jl): each command gives the answer that it gives without holders, an edit makes the next holder, two
-  edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. The kinds `servers` and `store` of
+  edits at the same time both hold, a request reads the program that a `load` gave, and the two ends. A read after a refused read and after a fault, an
+  agent that does not take its answer or leaves, and the memory after many edits and after 1,000 reads. The kinds `servers` and `store` of
   [run-comparisons.jl](../../test/run-comparisons.jl) find no difference with N = 2 and a pause of 1 s. The probes
   [holder-server.patch](../../probe/holder-server.patch), [holder-times.jl](../../probe/holder-times.jl), [holder-pass.c](../../probe/holder-pass.c) and
-  [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers above.
+  [holder-profile.jl](../../probe/holder-profile.jl) gave the numbers of steps 1 and 2, and [holder-memory.jl](../../probe/holder-memory.jl) the memory.
 
 ## 95. `GC.gc()` starts a search, and a search gives free pages back to the system
 
@@ -1485,7 +1501,9 @@ value does not move any more. It still becomes free when nothing holds it. `free
 - **Why the bit in a region too, where nothing moves:** `free_address!` of a value that C saw must give the same outcome in a traced run as in a run
   with pages.
 - **Cost:** one field of the machine, and a call of it for each text or array at each `ccall`. A page with a value that C saw does not move while the
-  value lives, so more pages can stay part empty.
+  value lives, so more pages can stay part empty. Each text of a program that the server gave to SQLite kept its page of 64 KB, and a holder grew to
+  1,055 MB after 100 edits of 100 definitions. SQLite copies the text during the call, so `bind_text!` of [Database.gl](../../server/Database.gl) ends the
+  mark after it. The holder then has 129 MB.
 - **Shown by:** the test "C functions" of [LanguageTest.jl](../../test/LanguageTest.jl). `keep_address_as_in_julia` gives C the address of 1,000 bytes
   without `fix_address!`, and the elements lie in another page than the array. Each search moves each page that can move. Without this rule, Giulia
   gave the sum 0 and stock Julia 99500. Now both give 99500. `free_after_c` gives C a constant text and an array, frees the array, and its second free
@@ -1502,7 +1520,7 @@ itself, both share each page until one of them writes it, gives it back, or ends
 its 16 pages is, and that page is not the page of zeros of the kernel. The search moves no value out of a shared page, and no value that a value in a
 shared page points to.
 
-- **Why:** a move writes into the old page, and the kernel then makes a second copy of it. A holder makes a copy of itself for each request.
+- **Why:** a move writes into the old page, and the kernel then makes a second copy of it. A holder makes a copy of itself for each edit.
 - **Why the kernel, and not the moment of the copy:** the machine does not learn that a copy was made, because the holder makes it with `clone3`
   through a `ccall`. A rule for all pages until the copy ends would stop the moves of all older pages for the whole life of a copy, such as the next
   holder. With the kernel, the rule ends for each page when it stops being shared, also in the parent.
@@ -1568,7 +1586,7 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
 - **Rejected:** a second file beside `giulia`, which each place that copies `giulia` must copy too. **Rejected:** a `Makefile`, because a person then
   needs `make` too. **Rejected:** a compile of the small run process at the build, because then a build needs a C compiler
   ([decision 68](#68-an-executable-is-the-run-process-with-a-program-behind-its-end)).
-- **Cost:** `giulia` carries 45,232 more bytes. The small run process exports no names, so a program that calls a function of the run process by name
+- **Cost:** `giulia` carries the small run process: 114,472 more bytes on 2026-12-22. The small run process exports no names, so a program that calls a function of the run process by name
   stops in an executable with the fault of a missing C function. The old line `cc ... runtime/*.c` does not link any more, because two files have a
   `main`.
 - **Shown by:** [BuildTest.jl](../../test/BuildTest.jl): an executable starts with the bytes that `giulia` carries, has the names of a run and no name of
@@ -2592,6 +2610,53 @@ of its own, and each command of an instance works on it. `giulia update <name> -
 - **Shown by:** the tests of [InstanceTest.jl](../../test/InstanceTest.jl) with a copy, one of them with a kill at each point, and the test "five copies of an
   instance run the programs of five branches, and the instance stays as it was" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
+## 126. A measure is a row of one table in git, and an exact row keeps its record
+
+**Built** by steps 2 to 5 of [the system is as good as Julia](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md).
+**That an exact run guards each land and a run of the times each day: the owner (decision 3 of the plan). The table, the kinds, the record and
+the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner approved with the plan.**
+
+- **The table:** [record.tsv](../../measure/record.tsv) has a row for each number: its name, unit, kind, limit, step, record and reason. A
+  smaller value is better in each row.
+- **The kinds:** an `exact` row has a count of instructions in user mode, a size in bytes or in kB, or a count. Each other row is a `time`. An
+  exact run gives the counted server and each executable fixed addresses, gives each server 8 processors, and runs three groups at a time. The
+  instructions of a request are the least of its runs, in different states of the holder, so that they contain no search for free memory.
+- **The record** moves in one direction without a word: a value better than the record by more than the step must become the new record, and
+  a worse one needs the word of the owner and a reason.
+- **The history** of each result is outside of git, in `~/.local/state/giulia-measures/`.
+- **Each plan that states a limit** adds its measure to the table in the step that builds it.
+- **Why:** a count of instructions holds under the load of the machine, so an agent can check it before each land. A record in git shows each
+  move of a number in the diff of the branch.
+- **Rejected:** times before a land, because the load moves a time. A run of `main` beside each branch, which takes two times as long. A record
+  outside of git, which a branch can not show. The history in git, which each land changes and each merge must join.
+- **Cost:** about 90 s for each land on 8 cores. A record holds for one configuration: the processor and the versions of LLVM, of the C
+  compiler, of the C library and of Julia. A new version is a commit of its own with the new records.
+- **Shown by:** [MeasureTableTest.jl](../../test/MeasureTableTest.jl), which checks each rule with made rows, and the proof of step 5 of the
+  plan: 20 exact runs of one commit, and ten changes with a known cost.
+
+## 127. The programs of the measure run in Giulia and in stock Julia, and a round costs the difference of two runs
+
+**Built** by step 3 of [the system is as good as Julia](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md).
+**That the programs are the compiler of Giulia and about ten small ones, and that stock Julia gives the numbers: the owner (decision 2 of the
+plan). The sources of the programs, the cost of a round and the rule of the target: proposals P1, P5 and P6 of the plan, which the owner
+approved with the plan.**
+
+- **The programs** are in [measure/](../../measure/). Each one does one kind of work a given number of rounds, and writes a number that
+  depends on each result. The micro benchmarks of Julia, `BaseBenchmarks.jl` and `GCBenchmarks` are their models. `CompilerRounds.gl`
+  compiles the source of the compiler.
+- **Stock Julia runs the same files,** with the checks of the conditions, and must write the same number.
+- **The cost of a round** is the cost of a run with 2R rounds, less that of a run with R rounds, divided by R. The start of a process and the
+  compile in Julia drop out. **The memory of the work** is the largest memory of a run with R rounds, less that of a run with no round.
+- **The target** is a processor time and a memory of the work of at most those of stock Julia. The count of instructions keeps the state
+  between two runs of the times.
+- **Why:** both systems do the same work, so the ratio says how far Giulia is from Julia. The difference of two runs needs no clock inside
+  the program and no harness that only Julia has.
+- **Rejected:** only programs of our own design; the projectured editor as a program of the measure, because the measures must not depend on
+  it (decision 2 of the plan); the count of instructions as the target, because two programs with equal counts can need different times.
+- **Cost:** a run of the times runs each program 15 times in each system. The 11 programs need about 35 s in an exact run.
+- **Shown by:** [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl), which checks that each program writes the same number in both
+  systems, and the check of each run of the times that a round from 2R to 4R costs what a round from R to 2R costs.
+
 ## 128. An address comes only from C, and `Ptr{T}` is a type as `Vector{T}` is
 
 **Built** in step 2 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([Type.gl](../../compiler/Type.gl),
@@ -2620,6 +2685,23 @@ the plan, which the owner approved on 2026-12-22. The other points are proposals
   give the results of stock Julia, the test "an address comes only from C, and `===` of two types of addresses is always false" of
   [CheckerTest.jl](../../test/CheckerTest.jl), the test "a struct behind an address of C" of [BinderTest.jl](../../test/BinderTest.jl), and
   [WindowTest.jl](../../test/WindowTest.jl).
+
+## 129. An executable reports its searches for free memory when a variable of the environment names a file
+
+**Built in [Machine.c](../../runtime/Machine.c) and [Executable.c](../../runtime/Executable.c)** by step 4 of
+[the system is as good as Julia](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md). **That the run process writes
+the count of its searches and the longest one at its end, when a variable of the environment asks for it: the owner, 2026-12-22. The name of the
+variable, the file and the line: a proposal.** With `GIULIA_SEARCH_REPORT=<path>`, an executable adds the line `searches 14 longest_ns 1873201` to the
+file at its end ([memory.md](../package/runtime/memory.md#the-report-about-the-searches)).
+
+- **Why:** a search stops the program, and nothing outside of the process can see it. The longest search is what a user of an editor notices.
+- **Why a file, and not the error output:** the output and the error output belong to the program.
+- **Why at the end, through `atexit`:** each end of a run writes the line, also a fault, and no exit code changes. A crash in C writes nothing.
+- **Rejected:** a function of the language that gives the times, because each program of the measure must then ask for them. **Rejected:** a report of
+  each run process of the server, because the programs of the measure are executables.
+- **Cost:** without the variable, one comparison for each search. The code and its four C functions need about 1,100 bytes in each executable.
+- **Shown by:** "each end of a run has its exit code and its lines" in [BuildTest.jl](../../test/BuildTest.jl), with a run that ends well, a run that
+  breaks, and a file that the process can not write.
 
 ## 130. A run process that prints for the person itself keeps the names of each block of methods beside its table
 

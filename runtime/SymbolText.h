@@ -350,7 +350,7 @@ static const uint32_t operator_suffix_ranges[][2] = {
     {0x1e6ee, 0x1e6ef}, {0x1e6f5, 0x1e6f5}, {0x1e8d0, 0x1e8d6}, {0x1e944, 0x1e94a}, {0xe0100, 0xe01ef},
 };
 typedef struct {
-    const char *text;
+    char text[7];                       // in the entry, because a pointer needs 24 more bytes in the file for its correction at the start
     bool takes_suffix;
 } Operator;
 static const Operator operators[] = {

@@ -6,9 +6,8 @@ The folder [server/](../../../server/) holds a server that is a program of the l
 names, in `compiler/` and `server/`. It needs no Julia. This document says which processes it has, how a request goes through them, and what
 each file does.
 
-The agents still use the server of the Julia package ([julia-package.md](../julia/julia-package.md)). The server in the language answers each
-command, and the proof of its store holds. It does not hold each limit of the measures yet, so the change of the default waits
-([delivery-roadmap.md](../../requirement/delivery-roadmap.md)).
+This is the server that agents use. The Julia package has a second one, which serves only the tests and the comparisons
+([julia-package.md](../julia/julia-package.md)).
 
 ## The processes
 
@@ -21,10 +20,10 @@ command, and the proof of its store holds. It does not hold each limit of the me
           a command of a      │    │  each other command
           branch              ▼    ▼
                  holder of the branch     a copy of the server ── one request
-                    │  keeps the newest program in memory
+                    │  keeps the newest program in memory, and answers each read
                     ▼
-               a copy of the holder ── one request ──> copies for the machine code, one for each processor
-                    │                              └─> a copy for the tests ──> giulia run-tests ──> a copy for each test
+               a copy of the holder ── one edit ──> copies for the machine code, one for each processor
+                    │                           └─> a copy for the tests ──> giulia run-tests ──> a copy for each test
                     └─ an edit that wrote the new program is the next holder
 ```
 
@@ -32,15 +31,15 @@ command, and the proof of its store holds. It does not hold each limit of the me
 | --- | --- | --- |
 | the server | waits for events, and gives each request to a holder or to a copy of itself. It keeps no program. | [Server.gl](../../../server/Server.gl), [Server.c](../../../runtime/Server.c) |
 | the keeper | holds the store open while the server runs, so a request opens it in 0.1 ms | [Keeper.gl](../../../server/Keeper.gl) |
-| a holder | keeps the newest program of one branch in memory | [Holder.gl](../../../server/Holder.gl) |
-| a request | a copy of the server or of a holder. It opens the store, answers, and ends. | [Command.gl](../../../server/Command.gl) |
+| a holder | keeps the newest program of one branch in memory, and answers the reads of the branch | [Holder.gl](../../../server/Holder.gl) |
+| a request that is no such read | a copy of the server or of a holder. It opens the store, answers, and ends. | [Command.gl](../../../server/Command.gl) |
 | a compile process | a copy of a request that compiles a share of the functions | [Code.gl](../../../server/Code.gl) |
 | a test process | a copy of a request that starts `giulia run-tests` | [TestRun.gl](../../../server/TestRun.gl) |
 | an instance | `giulia run-instance`, with the variables of an agent | [Instance.gl](../../../server/Instance.gl), [instance.md](../runtime/instance.md) |
 
-Each request has a process of its own
+Each request that is no read of a holder has a process of its own
 ([decision 77](../../design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store)). So a fault in a request,
-or a request without an end, stops nothing else. The server sends the reason of the fault to the agent, also for a `SIGKILL` of the system. When
+or a request without an end, stops nothing else. When a read in a holder has a fault or its agent leaves, only this branch gets a new holder. The server sends the reason of the fault to the agent, also for a `SIGKILL` of the system. When
 an agent does not wait for its answer, the server ends the process.
 
 ## The server is a loop
@@ -68,8 +67,14 @@ A holder is a copy of the server that keeps the newest program of a branch in me
 this program, and reads from the store only what the holder does not have.
 
 - **The way of a request.** The server reads the command and the branch of a request with `MSG_PEEK`, and gives the connection to the holder of the
-  branch through a socket pair with `SCM_RIGHTS`. The holder makes a copy for the request with `clone(CLONE_PARENT)`, so the server is the parent
-  of the copy and watches it as each request.
+  branch through a socket pair with `SCM_RIGHTS`. The holder answers `show`, `uses`, `list`, `compare` and `save` itself, one after the other. For each
+  other request it makes a copy with `clone(CLONE_PARENT)`, so the server is the parent of the copy and watches it as each request.
+- **A read in the holder.** What the read brings into the memory stays for the next one. After a refused read the holder goes on. After a fault in a
+  read, a copy of the holder ends with the fault, so the agent gets the usual answer, and the holder reads its program again. When the agent leaves,
+  the server ends the holder with the signal 9, and the next request makes a new one.
+- **A holder waits for no agent.** A copy answers a read whose arguments did not come with its first 1,056 bytes. And a copy sends the rest of an
+  answer when the agent takes no byte for 100 ms.
+- **`test` and `explain` run in a copy,** because they run code of the program, which can take long.
 - **Which commands go to a holder.** `show`, `test`, `uses`, `list`, `compare`, `explain`, `save`, each edit, `start`, `merge` for its target, and
   `evaluate`, `copy-instance` and `update` for the branch of their instance. Each other command goes to a copy of the server: `branch`, `delete-branch`, `run`,
   `load`, `collect`, `forget`, `stop`, `instances`, `write-seed` and `build`.
@@ -78,12 +83,12 @@ this program, and reads from the store only what the holder does not have.
   [StoreWrite.gl](../../../server/StoreWrite.gl)), because the answer of the edit reads the program before the edit.
 - **A holder keeps no connection to the store.** It closes its connection after it read its program. Each copy connects again. A copy takes the
   program of its holder only when the branch still has it with its newest check, and no `collect` changed the store since. Else it reads from the
-  store, and the server ends the holder.
+  store, and the server ends the holder. For a read, the holder takes the newest program itself, and stays.
+- **Its memory.** A holder searches for free memory when no request came for 100 ms, no copy of it runs, and the requests took 64 MB since the last
+  search. The next holder of an edit also searches before its first request, when it has 128 MB more than after the last search. Before the search the
+  holder drops the texts of the answers that no question names, and after it the holder gives its free pages back to the system.
 - **How many.** A holder ends after 10 minutes without a request. The holder that waited longest ends when a new one would be one more than 8.
   A branch with a name longer than 200 bytes gets no holder.
-
-A read is a copy of the holder today. Step 4 of [the plan of the holder](../../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) moves
-the reads into the holder itself.
 
 ## A request
 
@@ -212,7 +217,9 @@ The random comparisons `servers`, `store` and `exchange` compare this server wit
 ## Limits of today
 
 - The first request of a branch, and the first one after a `collect`, waits while a new holder reads each thing from the store: with 10,000
-  functions, `show main` takes 193 ms without a holder. Each read is a copy of the holder.
+  functions, `show main` takes 193 ms without a holder.
+- The reads of one branch wait for each other. An edit waits for the reads before it, and then runs beside them.
+- `list main <text>` with 10,000 functions takes 8 to 21 ms, and its goal is 10 ms.
 - The server does not start a new keeper when the keeper ends.
 - The line of an error in the source of a clone is the line in the text of all files of the server together, and not the line of its file.
 - The server holds some limits of the measures only in part. Section 8.6 of

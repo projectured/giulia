@@ -1,4 +1,4 @@
-// The steps of the facts of a method, of the restrictions, of the measures and of the short tests, which stand outside of the roadmap.
+// The steps of the facts of a method, of the restrictions, of the same answers in each store, of the measures and of the short tests, which stand outside of the roadmap.
 digraph plan_map_quality {
   rankdir=TB;
   graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
@@ -8,23 +8,28 @@ digraph plan_map_quality {
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
   F3 [label="Facts of a method\nsteps 1 to 3", group=F];
+  G4 [label="Measures\nsteps 1 to 4", group=G];
   Y1 [label="Short tests\nstep 1", group=Y];
   Y3 [label="Short tests 3 · the probe\non GitHub", group=Y];
   Y4 [label="Short tests 4 · the run\nafter each push", group=Y];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
-  G4 [label="Measures\nsteps 1 to 4\n(done on a branch)", group=G];
+  Y5 [label="Short tests 5 · two counts\nof the comparisons\n(done on a branch)", group=Y];
+  F4 [label="Facts 4 · it ends\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  F4 [label="Facts 4 · it ends\nall 4 parts are built\non a branch\n(in work)", group=F];
+  Y6 [label="Short tests 6 · the\nnight run\n(in work)", group=Y];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
   Y2 [label="Short tests 2 · the budget\non main; the quiet runs\nare open\n(in work)", group=Y];
-  Y5 [label="Short tests 5 · two counts\nof the comparisons\n(in work)", group=Y];
+
+  // can start now, and nobody works on it
+  node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
+  S1 [label="Same answers 1 · the probe\n(can start now)", group=S];
 
   // waits for the steps that its arrows come from
-  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
+  node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   F5 [label="Facts 5 · the same\nresult each time", group=F];
   F6 [label="Facts 6 · faults", group=F];
   F7 [label="Facts 7 · allocation", group=F];
@@ -37,20 +42,24 @@ digraph plan_map_quality {
   R2 [label="Restrictions 2 · a set\non a function", group=R];
   R3 [label="Restrictions 3 · a function\nas an argument", group=R];
   R4 [label="Restrictions 4 · the sets of\na condition and a test", group=R];
+  S2 [label="Same answers 2 · the compiler\nnames all", group=S];
+  S3 [label="Same answers 3 · the guard", group=S];
   G6 [label="Measures 6 · the guard\nof each day", group=G];
   G7 [label="Measures 7 · the rounds\nto the target", group=G];
-  Y6 [label="Short tests 6 · the\nnight run", group=Y];
 
   // a step that another picture shows
   node [style="filled", fillcolor="#ffffff", color="#bbbbbb", fontcolor="#666666"];
   E2 [label="E2 · tasks on one thread"];
   B3 [label="B3 · closures"];
+  B2 [label="B2 · abstract types"];
 
   // a step -> a step that needs it
   F3 -> F4 -> F5 -> F6 -> F7 -> F8 -> F9 -> F10 -> F11 -> F12;
   F4 -> R1 -> R2 -> R3;
   R1 -> R4;
   B3 -> R3;
+  S1 -> S2 -> S3;
+  B2 -> S2;
   G4 -> G5 -> G6 -> G7;
   Y1 -> Y2 -> Y3 -> Y4 -> Y5 -> Y6;
   E2 -> F11;

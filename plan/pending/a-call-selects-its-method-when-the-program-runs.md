@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, has its generators with open types. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). Two faults on `main` wait for a rule of the owner: the method that a call with open values names as its obstacle depends on the long numbers of the store, and a method without a `return` gives `nothing` to a call with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, is done. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). A call by name gives no value when a method that can fit comes back without one (decision 131). The method that a call with open values names as its obstacle depends on the long numbers of the store, and [a plan of its own](the-compiler-names-all-and-never-picks-one.md) corrects this. Parts 6.3 and 6.4 are open. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -492,6 +492,25 @@ Three rules make the way short:
 3. **The large proofs come later.** The last step of each plan has 10,000 random edits and the measures. It comes after the JSON editor. Each other step has its own tests, which compare with stock Julia.
    **The owner, 2026-12-22:** this holds for the branch `open-types-proof` too. It lands without its parts 6.3, the rows of section 10 from the real server, and 6.4, the limits of
    section 13. The closures need neither, so both parts come later, on a branch of their own.
+
+### What goes first while many sessions work
+
+One chain decides when the JSON editor is ready, and each step of it needs the one before it: abstract types, closures, type parameters, scoped values and tuples, the cells, the JSON
+editor. More sessions can not make this chain shorter, but they can slow it: on 2026-12-22 at 14:55, the tests of the exceptions waited for free processors while seven jobs of other
+plans ran.
+
+**The owner, 2026-12-22,** agreed to three more rules. No session stops because of them:
+
+1. **Processors.** A job for the JSON editor goes first. Each other session runs one job at a time during the day. Its large proofs run in the evening or on GitHub, and not from 02:00 to
+   08:00, when the quiet measures run.
+2. **Lands.** When two branches change the same code, the one for the JSON editor lands first, and the other one merges it.
+3. **Proofs.** The last parts of the closures and of the exceptions, which are proofs and reports, come after the JSON editor: part 5 of
+   [step 3 of this plan](#the-parts), and parts 5 and 6 of [step 3 of plan C](the-program-gets-its-memory-back.md#17-the-design-of-step-3).
+
+**The steps for the JSON editor** are those that lead to "Port 4" in
+[the picture of the language plans](../../documentation/requirement/plan-map.md#the-language-up-to-the-json-editor): steps 2 to 5 of this plan, steps 3 and 4 of plan C, steps 2 to 5 of
+[plan A](the-language-gets-the-values-of-julia.md), steps 2 to 4 of [plan D](a-field-is-found-by-its-name.md), steps 2 to 6 of
+[the operations](an-operation-is-a-call-of-a-function.md), steps 3 and 4 of [the window](a-program-opens-a-window.md), and part 2 of the converter in the repository of projectured.
 
 ## 17. The design of step 2
 
@@ -1161,7 +1180,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     `printer` 20 rounds give no difference. Of 12 random faults in `CodeText.gl`, `Checker.gl`, `Selection.gl` and `Question.gl`, the tests
     find 9. One missed fault was a gap: `x !== y` with two variables narrowed `x`, and a case of `CheckerTest.jl` now finds it. The other two
     change no result: `fits_types` gets only lists of one length, and `find_node` never meets a first child with a larger number.
-- [x] **6.2: the programs with tests and the edits of the servers.** Done on 2026-12-22, with two questions for the owner open. `make_random_program` gets an abstract type, supertypes, and arguments
+- [x] **6.2: the programs with tests and the edits of the servers.** Done on 2026-12-22, with one open fault that has a plan of its own. `make_random_program` gets an abstract type, supertypes, and arguments
   and fields of open types. `make_random_definition` sometimes adds a method of a function for a type below the type of a method that it has,
   so the edit changes a selection, and `make_tested_program` calls the functions with open values. `make_random_text` gets `abstract type`,
   `<:`, `Any`, `Union` and `nothing`, so the comparisons of the servers reach the slots `select`, `methods`, `open`, `boxed` and `has`, the
@@ -1321,7 +1340,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     42 and `CollectTest.jl` 43. No round of about 30 other seeds gave a difference.
   - **One fault of the reader, corrected** (`reader`, seed 1000). Julia reads `a *==(b)` as `a * ==(b)`, because an assignment such as `*=` has no `=` after
     it. The reader read `*=` there. The fault is on `main`.
-  - **An open fault, for the owner (`proof`, seed 1002).** A call with open values that two methods with an error can fit:
+  - **An open fault (`proof`, seed 1002). It has [a plan of its own](the-compiler-names-all-and-never-picks-one.md).** A call with open values that two methods with an error can fit:
     `f4(S2, Union{Bool,S2}, Union{S1,S2})` and `f4(S2, Union{Bool,S2}, S1)`. `find_select_obstacle` of `Checker.gl` names the first
     method with an error in the order of `ASK_METHODS`, and that is the order of the texts of the slots, which hold the long numbers of the
     types. So the store named the first method, and a new store with the same program the second. Both servers order the other obstacles
@@ -1378,6 +1397,8 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     1. *`reader`:* `C_NULL` as the name of a function, a keyword as a type after a new line, and a text after a condition in its line. The language refuses each one.
     2. *`instances`:* a program that throws a value that is no exception, and a last value `nothing` of an open type, which the answer shows
        ([instance.md](../../documentation/package/runtime/instance.md) has this difference from the REPL of Julia).
+  - **The merge of `main` 7636742** (2026-12-22), with the measures and the reads in the holder. All 43 test files pass, and 13 comparisons that use the server give no
+    difference, with 2 to 8 rounds each.
 
 - [ ] **6.3: the rows of section 10 from the real server.** A test of `NewServerTest.jl` makes the seven rows without closures in the
   server in the language, with 3 callers of each thing, and compares the names that each edit compiles and runs with the names that the rows
@@ -1534,7 +1555,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [ ] **Part 3: shared variables and local functions.** *Done when* closures that change one variable, closures from a loop, and a local function that calls itself give the result of stock Julia.
 - [ ] **Part 4: the servers.** The record of a test, the facts, the report of a fault, an instance with its update, a request, and an executable. *Done when* both servers give the same answers, and an
   update with a moved closure is refused.
-- [ ] **Part 5: the proof and the measures.** Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
+- [ ] **Part 5: the proof and the measures.** After the JSON editor ([section 16](#what-goes-first-while-many-sessions-work)). Closures in the random programs, the two rows of section 10 with closures from the real server, the cost of a call against the table above, and a new seed.
 
 **The order with the other branches.** Part 2 starts when `open-types-proof` is on
 `main`, because both change the same places of `Checker.gl`, `Selection.gl` and `SelectionCode.gl`. The session that works on `open-types-proof` asked for this on 2026-12-22. In part 1,

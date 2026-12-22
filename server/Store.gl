@@ -212,13 +212,13 @@ function connect_to_store()
     return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[])
 end
 
-# Close the connection of this process. A holder keeps no connection, so a copy of it has no connection of another process, and no locks of SQLite
-# that the system does not give the copy.
+# Close the connection of this process, with each statement that is still open, also after a request that did not end its work. A holder keeps no connection
+# between two requests, so a copy of it has no connection of another process, and no locks of SQLite that the system does not give the copy.
 function disconnect_store!(store::Store)
-    for statement in store.statements
-        if statement != 0
-            ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
-        end
+    statement = ccall((:sqlite3_next_stmt, SQLITE), Int, (Int, Int), store.database, 0)
+    while statement != 0
+        ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+        statement = ccall((:sqlite3_next_stmt, SQLITE), Int, (Int, Int), store.database, 0)
     end
     ccall((:sqlite3_close, SQLITE), Int32, (Int,), store.database)
     store.database = 0

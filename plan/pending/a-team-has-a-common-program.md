@@ -65,13 +65,16 @@ The design starts from the store. The text of a command comes last (section 3.7)
 
 | Thing | New field | Where it is in the store |
 |---|---|---|
-| a branch | what its tests must show: nothing, `no-worse` or `all-pass` | a column of `branches` |
-| a branch | the git branch that follows it: a repository, a branch, and a folder in it | columns of `branches` |
-| a branch | who can use it: only this store, `read` or `write` | a column of `branches` |
-| a branch | the other store that asked to make it, if one did | a column of `branches` |
-| the store | if another store can make a branch here | a column of the table that has the identifier of the store (stage 7) |
+| a branch | what its tests must show: nothing, `no-worse` or `all-pass` | a row of a new table `branch_settings`, which names the branch by its number |
+| a branch | the git branch that follows it: a repository, a branch, and a folder in it | rows of the same table |
+| a branch | who can use it: only this store, `read` or `write` | a row of the same table |
+| a branch | the other store that asked to make it, if one did | a row of the same table |
+| the store | if another store can make a branch here | a row of the same table, with the number 0 for the store itself |
 | a version that waits for its tests | the branch and the version | a new table `candidates` |
 | a commit that waits | the branch, the version, the author, the time, the text, and the parent in git | a new table `waiting_commits` |
+
+The tables that exist do not change ([the four rules](a-store-takes-a-new-version-of-giulia.md#2-what-is-decided)). A server that is older than this plan skips the settings, so it
+moves a branch without its tests. A team therefore uses one version of Giulia for the store of its common program.
 
 **New mechanisms** that this plan adds:
 
@@ -340,8 +343,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
   `git gc` joins them.
 - **The code of a member runs on the computer of the team,** because its tests run there. A test can call each C function. This is trust in persons (decision 17 of the roadmap).
 - **Two clocks.** The time of a commit is that of the store of the team.
-- **Other plans change the same files.** Stages 7 and 9 change the store, the merge and `collect`. The form of the store has one number, so each plan that changes it takes the
-  next one.
+- **Other plans change the same files.** Stages 7 and 9 change the store, the merge and `collect`.
 
 ## 8. Not in this plan
 
