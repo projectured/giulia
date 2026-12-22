@@ -128,9 +128,9 @@ Each push of a step, also one to a branch `queue/*`, needs the word of the owner
 
 - [x] **Step 1: the workflow.** The start for `queue/**`, the three parts, the job for the comparisons, no second run on `main`, and the limit of the night. Proof: one push to a
   branch `queue/0-try` shows the time of each part, and the parts together have all test files and all checks. On `main` since 2026-12-22 (56c9e782); section 11 has the results.
-- [ ] **Step 2: the command.** `.github/land.sh` and the test file `LandTest`. The test uses a git repository in a temporary folder in place of GitHub, and a file in place of
+- [x] **Step 2: the command.** `.github/land.sh` and the test file `LandTest`. The test uses a git repository in a temporary folder in place of GitHub, and a file in place of
   the results. It has one test for each row of section 4: a conflict, a red entry, a red entry before this one, a green chain, a `main` that moved, a script that stopped, and
-  a GitHub without an answer. Its limit is 0.3 % of the budget.
+  a GitHub without an answer. Its limit is 0.3 % of the budget. On `main` since 2026-12-22 (2538fa36); section 12 has the results.
 - [ ] **Step 3: the proof on GitHub.** Three branches at the same time, then a planted fault between two good branches. Then the owner decides about P10, and a push
   of a commit without a green run must be refused. This step gives the measures 1 to 4.
 - [ ] **Step 4: the rules.** `CLAUDE.md`, the testing guide, decision 146 and the requirement `GR-BOUNDED-TESTS` describe the new way. A message tells the other sessions.
@@ -170,3 +170,16 @@ The branch `queue/0-try` had the merge of step 1 with `main`, and the comparison
 - **A comparison is the longest job.** `proof` takes 30 s with 8 free cores here, and 201 s on a runner with 4 cores.
 - **The push of the tested commit to `main`** started only the check of the documents, and the delete of the branch started nothing.
 - **The number of an entry** is the count of the commits in its history, so no place must keep the last number.
+
+## 12. What step 2 gave
+
+The command landed its own branch as the entry `queue/986-land-command`.
+
+- **The time from the command to `main` was 4 minutes 40 s,** with three parts and no comparison. The limit of measure 1 is 6 minutes.
+- **The processor time on this machine was 1.1 s.** The limit of measure 4 is 10 s.
+- **`LandTest` has 24 checks** and needs 0.3 % of the budget. Four planted faults in the command, one at a time, did not pass: a red entry that stays in the queue, a
+  green entry that lands before an older one without a result, an entry that starts from `main` and not from the end of the queue, and a good branch that
+  counts as red because of the branch before it.
+- **The command lands each green entry before its own.** So it does not fit with entries that a person makes by hand and wants to land later.
+- **A check of `WorkersTest` failed by chance** in one run on GitHub. Julia has two ways to show the calls of a task that waits, and the test knew only one of them. It now
+  knows both.
