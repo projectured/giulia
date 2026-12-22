@@ -163,7 +163,7 @@ function run_in_julia(program_module::Module, name, argument)
     try
         return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String, ""
     catch exception
-        exception isa StackOverflowError && return Giulia.stack_full, "", ""
+        exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
         type = replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
         return Giulia.stopped, describe_in_julia(exception, program_module), type
     end

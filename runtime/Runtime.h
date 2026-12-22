@@ -18,6 +18,7 @@ typedef struct {
     int code_file;
     const char *code;
     int64_t code_size;                  // what the process knows; the file can be larger now
+    size_t code_space;                  // the size of the range of addresses that is for the code
     char **table;
     int64_t slot_count;
     char *marks;                        // the first page of the marks
@@ -188,7 +189,8 @@ typedef struct {
 // `catch` took, whose print is the reason. The fault that a run gives has the number of its type in place of the address.
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
-             FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT };
+             FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
+             FAULT_STACK };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -228,11 +230,13 @@ void grow_table(Program *program, int64_t slot_count);
 void read_entries(Program *program, int file, int64_t entry_count);
 void set_name(Program *program, int64_t slot, Text *name);
 void read_names(Program *program, int file);
+bool is_program_code(const Program *program, const char *address);
 bool has_code(Program *program, int64_t offset);
 const char *get_code(Program *program, int64_t offset);
 
 void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
+bool was_stack_full(void);
 int64_t read_processor_time(void);
 
 Machine make_machine(size_t size, void (*leave)(void));
@@ -243,6 +247,10 @@ void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
 void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
+void set_stack_limit(const char *page, const char *limit);
+bool is_full_stack_access(const char *instruction);
+const Handler *take_full_stack_handler(const Program *program);
+void note_full_stack(void);
 void start_run(Program *program, const char *stack_end);
 void keep_region(void);
 void search_kept_region(Program *program);
@@ -286,6 +294,9 @@ int64_t compute_whole_power(int64_t x, int64_t p);
 void compare_test_runs(const char *code_path);
 int run_client(int argument_count, char **arguments);
 _Noreturn void run_program(int connection, const char *folder);
+// The server puts the fault of a process after all that the process sent: a zero byte, and the answer with the error. A comment of a program can have a zero
+// byte too, so the first bytes of the error belong to the mark.
+#define FAULT_START "\0" "1{\"error"
 _Noreturn void start_server(const char *folder);
 void run_executable(int argument_count, char **arguments);
 const char *get_executable_run_process(int64_t *size);

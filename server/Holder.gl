@@ -362,10 +362,13 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ a copy of the holder
 
-# Make the copy for a request, and tell the server its process. Return in the holder, and in a next holder that the copy made.
+# Make the copy for a request, and tell the server its process. Return in the holder, and in a next holder that the copy made. When the holder ends between the
+# two, the copy goes on and the server does not know it. So the holder first puts a line end into the file of the fault, and then no other process answers the
+# request again. The reason of a fault takes the place of this byte.
 function start_request_copy!(holder::Holder, message::HolderMessage, compiler::Int)
     connection = message.files[1]
     fault = message.files[2]
+    write_at(fault, 0, [UInt8(10)])
     process = copy_beside_parent()
     if process == 0
         name_process("request")
@@ -797,12 +800,16 @@ function close_holder_socket(state::ServerState, socket::Int)
 end
 
 # The holder of a request ended. When it did not start with the request, a copy of the server answers the request, as without holders. So a holder that can
-# not read its program gives the agent the answer of a new request.
+# not read its program gives the agent the answer of a new request. When it started to make the copy for the request, the agent gets the fault.
 function finish_waiting_request(state::ServerState, connection::Int, fault::Int, waiting::Int, socket::Int)
     if has_message_about(state, socket, waiting)
         return
     end
     remove_event!(state.events, waiting)
+    if read_memory_file(fault) != ""
+        finish_request(connection, fault, waiting)
+        return
+    end
     close_file(waiting)
     close_file(fault)
     start_request(state, connection)

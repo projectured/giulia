@@ -1,4 +1,4 @@
-load_helpers("Example", "GitUse", "NewServerUse")
+load_helpers("Example", "GitUse", "HolderKills", "NewServerUse")
 
 using Sockets
 
@@ -10,11 +10,15 @@ list_holders(server) = [process.id for process in list_process_tree(getpid(serve
 
 """
 Whether a server has one holder and no next one. The next holder is a copy of the process of the request that made it, and it has the name `request` until
-it runs. So a server with a process of this name can still get another holder.
+it runs. So a server with a process of this name can still get another holder. A holder has its name before it reads its program, and it waits for a request
+after it closed the store.
 """
 function has_one_holder(server)
-    names = [process.name for process in list_process_tree(getpid(server))]
-    return count(==("holder"), names) == 1 && !("request" in names)
+    processes = filter(process -> process.name in ("holder", "request"), list_process_tree(getpid(server)))
+    length(processes) == 1 && only(processes).name == "holder" || return false
+    holder = only(processes).id
+    is_waiting = contains(try read("/proc/$holder/stat", String) catch; "" end, ") S ")
+    return is_waiting && !any(file -> contains(file, "store.sqlite"), list_open_files(holder))
 end
 
 """
@@ -160,7 +164,9 @@ end
             count_files() = length(list_open_files(getpid(server)))
             before = count_files()
             slow = start_request(folder, "show", "main")
-            @test contains(last(send("show", "main", "wrap")), "function wrap") && list_holders(server) == [holder]
+            @test contains(last(send("show", "main", "wrap")), "function wrap")
+            # The copy of the holder that waits for the slow agent has the name `holder` until it runs.
+            @test wait_until(() -> list_holders(server) == [holder])
             @test String(read(slow)) == "0" * shown
             for request in (("show", "main"), ("list", "main"), ("show", "main", "wrap"))
                 close(start_request(folder, request...))
@@ -168,6 +174,41 @@ end
             end
             # An agent that leaves in its read ends the holder, and the next request makes a new one.
             @test wait_until(() -> first(send("show", "main", "wrap")) == 0 && has_one_holder(server) && count_files() == before)
+        end
+    end
+
+    @testset "a holder that gets SIGKILL before a system call gives the agent one answer, and the store one edit or none" begin
+        # Only one call of a read lies between the last byte of its answer and the word that it is done, so the test takes each call.
+        for case in ("read", "copy")
+            (; counts, differences) = check_kills(case)
+            @test differences == String[]
+            @test counts["the fault"] > 0 && counts["a good answer"] > 0
+        end
+    end
+
+    @testset "the command takes the fault after a part of an answer, also when the server closes the connection early" begin
+        mktempdir() do folder
+            cp(get_server_program(), joinpath(folder, "giulia"))
+            listener = Sockets.listen(joinpath(folder, "socket"))
+            # A server that takes a connection, sends an answer, and closes the connection before it reads the request.
+            function answer_command(answer, arguments...; input = "")
+                server = @async (connection = accept(listener); write(connection, answer); close(connection))
+                result = send_request(folder, collect(arguments), input)
+                wait(server)
+                return result
+            end
+            fault = "1{\"error\": \"a fault\"}\n"
+            @test answer_command("0{\"a\": 1}\n", "show", "main") == (0, "{\"a\": 1}\n")
+            @test answer_command("\0" * fault, "show", "main") == (1, chop(fault; head = 1, tail = 0))
+            # A comment of a program can have a zero byte.
+            @test answer_command("0# program 2\n# a\0b\n", "show", "main") == (0, "# program 2\n# a\0b\n")
+            for start in ("0# a\0b\n", "0{\"a\": 1}\n", "0{\"a\": ")
+                @test answer_command(start * "\0" * fault, "show", "main") == (1, chop(fault; head = 1, tail = 0))
+            end
+            # The request is larger than what a connection holds, so the server closes it before the command sent all.
+            @test answer_command("\0" * fault, "set", "main"; input = "#"^1_000_000) == (1, chop(fault; head = 1, tail = 0))
+            @test answer_command("0{\"a\": ", "show", "main") == (100, "")
+            close(listener)
         end
     end
 

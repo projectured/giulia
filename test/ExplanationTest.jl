@@ -246,7 +246,7 @@ const LETTER_PROGRAM = """
         answer = explain_edits("test_half()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "div(number, 2)" => "number + 0"); time_limit = 0.1)
         @test contains(answer, "\"call\": \"halve(40)\", \"expression\": null")
         answer = explain_edits("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "if count == 0" => "if count == 11"))
-        @test contains(answer, "\"outcome\": \"stack_full\"") && contains(answer, "\"reason\": \"the stack is full\"")
+        @test contains(answer, "\"outcome\": \"stack_full\"") && contains(answer, "\"exception\": \"StackOverflowError\", \"reason\": \"the stack is full\"")
         @test read_difference(answer) == ("add_up(0)", nothing, "0", "the stack is full")
         # The C function `abort` is an effect outside of the program, so the test declares it.
         letters = replace(LETTER_PROGRAM, "function test_absolute()\n" => "function test_absolute()\n    declares(outside_effect)\n")
