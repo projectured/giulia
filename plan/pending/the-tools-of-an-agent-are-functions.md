@@ -331,7 +331,8 @@ agreed that the table leaves this plan, because it needs functions as values (10
   `list` in measure 1 and of measure 5 do not hold. The owner kept both on 2026-12-22, and step 4 of
   [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. The ten tasks of part 4 are written, see
   10.11, and so are the command that runs the agents and the texts for them, see 10.12. A trial with four runs of a model worked, see 10.13. The 60 runs are done, see 10.14: each one
-  is solved, and in this small program the tools cost a little more than text files. A comparison in a large program is open.
+  is solved, and in this small program the tools cost a little more than text files. The design of the comparison in a large program is in
+  10.15. It waits for the approval of the owner.
 
 ### 10.1 What step 1 gave
 
@@ -1512,7 +1513,119 @@ text of the program, and not the queries.
 **What the comparison does not show.** The program has 38 KB, and an agent reads it as a whole in two requests. The queries exist for a program where this is not possible. So the
 question of this plan, if the tools make the cycle faster, is open for a large program.
 
-**The proposal of the assistant:** the same ten tasks in a program of about 50 times this size, with a design that the owner sees first.
+**The proposal of the assistant:** the same ten tasks in a program of about 50 times this size, see 10.15.
+
+### 10.15 The design of the comparison in a large program
+
+On 2026-12-22 the owner asked for this design. Its decisions are proposals of the assistant until the owner approves them.
+
+**The question.** Does an agent need less time and less text with the tools than with text files, in a program that it can not read as a whole? The shop has 38 KB, so 10.14 could not
+answer this.
+
+#### What both ways can hold
+
+A probe made a program from 50 copies of the shop with other names, and ran the commands of an agent in it, without a model. It has 1.7 MB, 49,280 lines, 6,777
+definitions and 2,250 tests. An agent needs at least 57 commands to read it, because the shell shows at most 30 KB of an output.
+
+| Giulia | Time | Stock Julia | Time |
+|---|---|---|---|
+| `uses` of `compute_part` | 0.02 s | `grep` | 0.0 s |
+| `list` with a text | 0.3 s | load the program | 0.9 s |
+| `set` of a function and its test | 0.4 s | one test | 1.1 s |
+| `set` of `compute_part` | 0.6 s | print an invoice | 1.3 s |
+| start an instance | 0.9 s | all tests | 36.6 s |
+| `set --whole`, with a change of each error text | 5.7 s | | |
+
+- **Both ways work at this size,** so 50 times is the size of the comparison. A program of 10 times the size has 340 KB, and an agent can still read it with 12 commands.
+- **A run can start from a prepared store.** To store the whole program takes 17 s. A copy of the store and the start of its server take 0.1 s.
+- **Two answers of Giulia have no limit.** After an edit that breaks 550 tests, the answers of `set` and `test` have 853 KB, because each problem names the functions that the
+  test used. An agent then sees only the first 2 KB. `list`, `uses` and `compare` have a limit of 10,000 characters already.
+
+#### Decision 1: a generator writes the program around the shop
+
+The shop stays as it is, with its 13 groups. A generator adds about 60 other areas of the same company, such as vehicles, suppliers, repairs, contracts and staff. Each area has three
+groups: its data, its rules and its reports. Together they have about 1.7 MB, 6,700 definitions and 2,000 tests.
+
+- **A table has a row for each area:** the name of its thing, the fields with their kinds, and the areas that it uses. A kind is a text, an amount, a count, a day, a state, or
+  a thing of another area. Each kind gives functions and tests, and most of them have two or three forms, as the code of a person has.
+- **The areas use the shop and each other.** All of them use `text.gl`, some use `date.gl`, `money.gl` and `customer.gl`, and calls go through up to four areas.
+- **The names follow the rule of the shop,** a verb and a thing, such as `find_vehicle_place`. So a search with `grep` for the name of a function is as exact as in the shop.
+  Fields such as `code` and `day` are in many structs, as in the shop.
+- **No random number.** The same table always gives the same text. The repository has the table and the generator, and not the 1.7 MB.
+
+| The other way | Why not |
+|---|---|
+| copies of the shop with other names | each search finds 50 equal places, and no real program has that |
+| a model writes the areas | 1.7 MB of text to check and to keep, and a new size needs a new text |
+| a real program of Julia | Giulia does not have all of the language yet, and the model can know the program |
+
+**What this can not show:** code of a generator is more regular than code of people. The ten tasks have their places in the shop, which a person can read, so the regular part is
+mostly what an agent must search through.
+
+#### Decision 2: the ten tasks stay, and five of them grow
+
+The text, the solution and the check of a task stay. Five tasks get more places, because a large program has more of them:
+
+| Task | What grows |
+|---|---|
+| 1, find-callers | 8 areas use `compute_part`, so the answer has about 70 names in place of 17 |
+| 2, find-change | 40 definitions of other areas changed too, and none of them reaches an invoice |
+| 5, currency | 6 areas show amounts, so about 40 functions more get the argument |
+| 6, customer-number | 3 areas use a customer, and about 50 other structs have a field `code` |
+| 8, error-names | each error of the program, about 900 places |
+
+Tasks 3 and 10 get 40 changes in other areas in their history, so a search in it has more to read. Tasks 4, 7 and 9 only get the larger program around them. The generator knows tasks 5, 6 and
+8: it can write the areas also in the form of the solution.
+
+The check runs only the tests that reach a changed definition, because all tests take 37 s in stock Julia.
+
+#### Decision 3: the answers of an edit and of `test` get the limit that `list` has
+
+An answer shows at most 10,000 characters of its changes, problems and blocked definitions. `left_out` is the number of those that did not fit, and `--all` gives each one. It is the rule of
+`list`, `uses` and `compare`, now also for `set`, `rename`, `delete`, `merge` and `test`. Without it, the comparison measures a fault that we know already.
+
+**Nothing else in Giulia changes before the runs.** 10.14 names other costs, such as the long JSON and the functions that a failed test used. The runs show which of them count in a large
+program, and the same command then measures each improvement.
+
+#### Decision 4: the texts for the agents say only what the size needs
+
+- `both.md` says that the program has about 1.7 MB and 60 areas, that it is too large to read as a whole, and that the rest of an output of more than 30 KB is lost.
+- `tools.md` names the whole program in a file only for an edit of many definitions, and not as a way to read. It names `--all`.
+- `files.md` stays. An agent knows `grep` and git.
+
+#### Decision 5: 100 runs, and the rule for the result is fixed before them
+
+- **All ten tasks, both ways, 5 runs each,** with the model, the effort and the tools of 10.14. A trial with 4 runs comes first: tasks 3 and 5, one time in each way.
+- **The numbers:** solved or not, the requests, the characters sent and read, the time of the model, and the time of the commands.
+- **The comparison of a number** is the mean of the ratio tools / files over the ten tasks, with each task of the same weight. It is a geometric mean, so 2 times and half give
+  1. An interval comes from new samples of the runs. The 60 runs of 10.14 show what 5 runs can give: an interval of about 10 % to each side.
+
+| The interval of a ratio | What the report says |
+|---|---|
+| all of it below 1 | the tools need less |
+| 1 is inside | no difference is shown |
+| all of it above 1 | the text files need less |
+
+- **A way is less safe** when Fisher's exact test of the solved runs gives less than 5 %. If one way solves all 50 runs, this is 44 or fewer in the other one.
+- **Two parts of the report have no rule:** which commands the agents used, and why a task cost more in one way.
+
+#### What the comparison does not show
+
+- **Stock Julia is what an agent finds,** a command that starts Julia each time. A session that stays open with Revise is faster. An agent has no such session here.
+- **The model knows Julia, git and `grep` from its training,** and Giulia only from the text. So the result is about agents of today.
+
+#### The steps
+
+| | Step | Done when | Model |
+|---|---|---|---|
+| 1 | the limit of the answers | the tests of these commands pass, and the edit of the probe gives an answer that the shell shows as a whole | no |
+| 2 | the generator and its table | all tests pass in stock Julia and in Giulia, and the sizes are those of decision 1 | no |
+| 3 | the ten tasks in the large program | `check-agent-tasks.jl` accepts each solution and refuses each wrong one | no |
+| 4 | the command with `--program large`, the texts and the numbers | the script without a model solves 20 of 20 runs, each one with a start of less than 2 s | no |
+| 5 | the trial with 4 runs | the four runs come to their end, and the counts are right | yes |
+| 6 | the 100 runs and the report | the table and the rule of decision 5 are in this plan | yes |
+
+Steps 5 and 6 each wait for the word of the owner. The trial says how long the 100 runs take.
 
 ## 11. The proof and the measures
 
