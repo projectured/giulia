@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 18:50. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 19:00. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 48 are done and on `main`, and 101 are open. The port of the editor is a
+The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 49 are done and on `main`, and 100 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 9 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -27,7 +27,8 @@ Nobody works on these steps, and they wait for no other step:
 | two kinds of numbers in one operation, such as `1.5 + 1`, and a number that converts at a place with a type | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 4 |
 | the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. The type parameters are not needed for it | [the values](../../plan/pending/the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5), part 4.1 |
 
-Each other step is in work, or it waits for another step or for a decision of the owner.
+Each other step is in work, or it waits for another step or for a decision of the owner. Step 2 of [the common program](../../plan/pending/a-team-has-a-common-program.md)
+waits for the owner: its probe found seven corrections.
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
 The scoped values, part 2 of step 4 of plan C, wait only for part 2 of the closures.
@@ -147,7 +148,6 @@ those of `main`.
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
 | `agent-tasks` | Tools 7, part 4 | 60 runs of agents in a small program are done. All runs solved their task, and the tools cost a little more than text files there. The owner approved the 100 runs in a program of about 45 times the size. They start on 2026-12-22 at 20:00. |
 | `live-copy` | Live copy 3 | Done: an instance and its copy change places, with the command `exchange-instances`. The owner approved the proposals 22 to 25. The land is open. |
-| `common-program` | Team 1 | In work: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 | `c-memory` | Window 3 | Done: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The last tests run before the land. |
 | `output-of-a-test` | Print 1 | Done: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |
 | `result-key` | Results 3 | Done: the key of a test result holds no processor, and a rule covers the C functions that take or give a float. |

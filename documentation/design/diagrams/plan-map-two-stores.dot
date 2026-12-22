@@ -10,6 +10,7 @@ digraph plan_map_two_stores {
   V1 [label="Copy 1 · the probe", group=V];
   M1 [label="Small merge 1 · the probe", group=M];
   M2 [label="Small merge 2 · the origin\nof each definition", group=M];
+  T1 [label="Team 1 · the probe", group=T];
   R1 [label="Results 1 · the probe", group=R];
   R2 [label="Results 2 · a test\nruns again", group=R];
 
@@ -21,7 +22,10 @@ digraph plan_map_two_stores {
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   M3 [label="Small merge 3 · what is\nmissing, and a library\n(in work)", group=M];
   I1 [label="New version 1 · the two\nkinds of tables\n(in work)", group=I];
-  T1 [label="Team 1 · the probe\n(in work)", group=T];
+
+  // waits for a decision of the owner
+  node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  T2 [label="Team 2 · the git branch\nthat follows\n(waits for the owner)", group=T];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
@@ -35,7 +39,6 @@ digraph plan_map_two_stores {
   M4 [label="Small merge 4 · git", group=M];
   M5 [label="Small merge 5 · proof", group=M];
   M6 [label="Small merge 6 · another store\n(end of stage 9)", group=M];
-  T2 [label="Team 2 · the git branch\nthat follows", group=T];
   T3 [label="Team 3 · what the\ntests must show", group=T];
   T4 [label="Team 4 · the shared\nbranches", group=T];
   T5 [label="Team 5 · the request\nfor a move", group=T];

@@ -474,8 +474,8 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
   a merge finds its common versions after a `collect` in both stores.
 - [ ] **Stage 8: the common program of a team.** Section 5.8: the git branch that follows a branch, what the tests must show before a move, the
   branches that a store shares, and the request for a move.
-  *Plans:* [a team has a common program](a-team-has-a-common-program.md), approved by the owner on 2026-12-22. It starts with a probe of git after a
-  crash, of tests with two outcomes, and of the time of a move.
+  *Plans:* [a team has a common program](a-team-has-a-common-program.md), approved by the owner on 2026-12-22. Its probe is done: git loses no commit
+  after a kill, no test has two outcomes, and the plan has seven corrections that wait for the owner.
   *Done when* two members ask the store of the common program for a move at the same time, and both moves pass without work of a member. With a
   conflict, the second one passes after a decision. A version with a new failed test does not become the common program, git has one commit for
   each move, and a member sees no branch that is not shared.
