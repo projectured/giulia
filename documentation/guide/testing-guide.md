@@ -312,7 +312,8 @@ its kind, its limit, its step and its record.
 | `julia --project test/run-measures.jl times` | each number, with many runs. Run it on a quiet machine. |
 | `julia --project test/run-measures.jl report` | each row, with its limit, its record and the values of the last 30 days |
 | `julia --project test/run-measures.jl record <measure>...` | the newest exact value of this commit becomes the record of the row |
-| `... record <measure>... --reason <text>` | the same for a worse value, or the reason of a row of a time; a worse record needs the word of the owner |
+| `... record <measure>... --reason <text>` | the same for a worse value, or the reason of a row of a time |
+| `... record <measure>... --reason <text> --owner` | the same for a value that is worse than the record on `main` by more than 2 %, with the word of the owner |
 | `julia --project test/run-measures.jl record --new` | the record of each exact row that has none, such as a new row |
 
 The instructions of a request are the least of its runs, and a time is the median. The server still works after an answer: the process of a request ends,
@@ -344,9 +345,10 @@ The exact run is the guard of the numbers before a land, as the test files are t
 
 1. Run `julia --project test/run-measures.jl exact` in a job with 8 cores. It takes about one minute.
 2. If a value is better than its record by more than the step, write the new record: `run-measures.jl record <measure>`. Then the gain stays.
-3. If a value is worse than its record by more than the step, correct the change. If the loss is the price of the change, ask the owner. With
-   the word of the owner, write `record <measure> --reason <text>`.
-4. Name each record that moved in the report of the land.
+3. If a value is worse than its record by more than the step, correct the change. If the loss is the price of the change, write
+   `record <measure> --reason <text>`. A loss of more than 2 % against the record on `main`, or one that goes over a limit which holds on `main`, needs
+   the word of the owner first, and then `--owner`. The losses of one branch count together.
+4. The end of the run lists each record that the branch makes worse. Name these records and the gains in the report of the land.
 5. After a merge of `main` into the branch, run the exact run again. A conflict in `measure/record.tsv` says that two branches moved one number,
    so measure the merged code again and write the record of the merged code.
 

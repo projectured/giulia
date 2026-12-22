@@ -6,7 +6,7 @@
 # kind     `exact`: the same commit gives the same value, so each land compares it with its record; `time`: only the run of each day sees it
 # limit    the largest value that the plans allow; empty when no plan gives one
 # step     how far a value can be from its record without a word: a share in %, and at least a number of units
-# record   the best value that a commit on `main` gave; only `record` changes it, and a worse one needs the word of the owner
+# record   the best value that a commit on `main` gave; only `record` changes it; a worse one needs a reason, and above 2 % in one land the word of the owner
 # reason   why the limit does not hold, or why the record is worse than before
 # configuration	processor znver5; LLVM 23.0.0; C compiler 15.2.0; C library 2.43; Julia 1.14.0-beta2.37
 measure	unit	kind	limit	step	record	reason

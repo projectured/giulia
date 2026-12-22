@@ -2640,11 +2640,14 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
   exact run gives the counted server and each executable fixed addresses, gives each server 8 processors, and does six parts of the groups at a time.
   The instructions of a request are the least of its runs, and each counted request waits until the server is quiet, so that they contain no other work.
 - **The record** moves in one direction without a word: a value better than the record by more than the step must become the new record, and
-  a worse one needs the word of the owner and a reason.
+  a worse one needs a reason. One land can make a row up to 2 % worse than on `main`. A larger loss, or one over a limit that holds on `main`, needs the
+  word of the owner: `record --reason <text> --owner`.
 - **The history** of each result is outside of git, in `~/.local/state/giulia-measures/`.
 - **Each plan that states a limit** adds its measure to the table in the step that builds it.
 - **Why:** a count of instructions holds under the load of the machine, so an agent can check it before each land. A record in git shows each
   move of a number in the diff of the branch.
+- **Why 2 %:** the owner decided it on 2026-12-22. The questions about small losses stopped the queue of the lands, and nearly each new function of the
+  compiler costs a part of a percent.
 - **Rejected:** times before a land, because the load moves a time. A run of `main` beside each branch, which takes two times as long. A record
   outside of git, which a branch can not show. Three edits of 125 functions before each counted request, which bring the holder into other states: a wait for a
   quiet server gives a smaller spread and costs no processor time. The history in git, which each land changes and each merge must join.
