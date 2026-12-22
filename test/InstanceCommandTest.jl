@@ -896,12 +896,92 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, newest)
             @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==
-                  [("add", "add", "closure 1 of make_adder(Int)"), ("cell", "cell.compute", "Function")]
+                  [("add", "add", "closure 1 of make_adder(Int)"), ("cell", "cell.compute", "closure 1 of make_adder(Int)"),
+                   ("cell", "cell.compute", "closure 1 of make_growing_cell(Vector{Int})")]
             @test ask_json(send, "evaluate", "a", "add(1)")["value"] == "3"
             @test sort(ask_json(send, "forget", "a", "add", "cell")["forgotten"]) == ["add", "cell"]
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "make_adder(5)(1) + twice(count)")["value"] == "14"
+        end
+    end
+
+    @testset "a function that a value of an instance holds has the code of the program of now" begin
+        text = """
+            abstract type Holder end
+            struct Cell <: Holder
+                compute::Function
+            end
+            struct Link <: Holder
+                action::Union{Nothing, Function}
+            end
+            function double(value::Int)
+                return 2 * value
+            end
+            function triple(value::Int)
+                return 3 * value
+            end
+            function call(f::Function, value::Int)
+                return f(value)
+            end
+            function call_holder(holder::Holder, value::Int)
+                if holder isa Cell
+                    return holder.compute(value)
+                end
+                return nothing
+            end
+            function make_cell()
+                return Cell(double)
+            end
+            function make_holder(value::Int)::Holder
+                if value > 1
+                    return Cell(double)
+                end
+                return Link(double)
+            end
+            function make_link()
+                return Link(double)
+            end
+            function make_any(value::Any)
+                return value
+            end
+            function call_any(value::Any, count::Int)
+                if value isa Function
+                    return value(count)
+                end
+                return nothing
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_value(code) = (answer = ask_json(send, "evaluate", "a", code); get(answer, "value", answer))
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "cell = make_cell()\nother = Cell(triple)\nactions = Function[]\npush!(actions, double)\npush!(actions, triple)\nholder = make_holder(2)\n" *
+                                            "link = make_link()\nvalue = make_any(double)\ntwice = double\ncount = 4")
+            # The request says nothing about the function in a field, in an array, below an abstract type, in a union or in `Any`.
+            calls = ["cell.compute(4)", "other.compute(4)", "actions[1](4)", "actions[2](4)", "call(actions[2], 4)", "call_holder(holder, 4)", "call_any(value, 4)",
+                     "call_any(link.action, 4)", "twice(4)"]
+            @test ask_value.(calls) == ["8", "12", "8", "12", "12", "8", "8", "8", "8"]
+            set_program!(send, replace(text, "2 * value" => "20 * value", "3 * value" => "30 * value"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            @test ask_value.(calls) == ["80", "120", "80", "120", "120", "80", "80", "80", "80"]
+            # A function with an error stops each request that can call it, and no other one.
+            set_program!(send, replace(text, "3 * value" => "3 * other"))
+            @test ask_json(send, "update", "a")["code"] == 0
+            answer = ask_json(send, "evaluate", "a", "cell.compute(4)")
+            @test (answer["code"], answer["error"]) == (1, "a variable of the request can hold typeof(triple), and triple(Int) has an error")
+            @test ask_value("count + 1") == "5" && ask_value("twice(4)") == "8"
+            # A function that is gone refuses the update as long as a variable can hold it.
+            @test ask_json(send, "delete", "main", "triple(Int)")["code"] == 0
+            newest = set_program!(send, replace(text, "function triple(value::Int)\n    return 3 * value\nend\n" => ""))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && allunique(answer["old_values"])
+            # The answer names the first way from a variable to the function: `holder` and `value` also reach it through `Link.action`.
+            @test Set((value["way"], value["struct"]) for value in answer["old_values"]) ==
+                  Set((way, "typeof(triple)") for way in ("cell.compute", "other.compute", "actions[...]", "holder.compute", "link.action", "value", "value.compute"))
+            ask_json(send, "forget", "a", "cell", "other", "actions", "holder", "link", "value")
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_value("cell = Cell(twice)\ncell.compute(4)") == "8" && ask_value("cell.compute(4)") == "8"
         end
     end
 

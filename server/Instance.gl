@@ -44,6 +44,7 @@ struct InstanceState
     origin::String                           # the name of the instance that this one is a copy of, or ""
     names::Vector{String}
     types::Vector{String}
+    function_types::Vector{Int}              # the numbers of the slots of the types of functions that its code reached: a variable can hold only such a function
 end
 
 # The bytes of an answer of an instance, and the place of the next part, counted from 0.
@@ -439,8 +440,9 @@ function answer_update(store::Store, holder::Holder, name::String, new_branch::S
     use_safety_level!(bound, state.safety_level)
     newest = open_program(store, merged)
     old_values = OldValue[]
+    old_functions = list_old_functions(bound.program, state, newest.program)
     for index in 1:length(state.names)
-        find_old_values!(old_values, String[], bound, newest.program, state.names[index], state.types[index], state.names[index])
+        find_old_values!(old_values, String[], bound, newest.program, old_functions, state.names[index], state.types[index], state.names[index])
     end
     if length(old_values) > 0
         close_file(connection)
@@ -520,18 +522,19 @@ function run_instance_code(store::Store, bound::BoundProgram, state::InstanceSta
     end
 end
 
-# A struct that changed in a newer program, and the way from a variable of an instance to it.
+# A struct that changed in a newer program, or a function that a value of the instance can not call there, and the way from a variable of an instance to it.
 struct OldValue
     variable::String
     way::String
-    type::String                             # the struct, as the program of the instance names it
+    type::String                             # the struct or the type of the function, as the program of the instance names it
 end
 
 # Walk a type of a variable in the program of an instance and in a newer program, and add each struct that changed, with the way from the variable to
 # it. `walked` has each type that the walk went into, so a struct that holds itself ends the walk. A place of an open type can hold each struct
-# below its type, so the walk goes into each of them with the same way. A closure of the program of the instance has only its number in the text of its
-# method, so a value of it could run the code of another closure of the newer program. So each place that can hold a closure counts as one that changed.
-function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound::BoundProgram, new::Program, variable::String, type::String, way::String)
+# below its type, so the walk goes into each of them with the same way. `old_functions` has the types of the functions of the instance that no value may
+# have in the newer program.
+function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound::BoundProgram, new::Program, old_functions::Vector{Int}, variable::String,
+                          type::String, way::String)
     if has_text(walked, type)
         return
     end
@@ -540,18 +543,22 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
     old_type = get_number!(old.names, type)
     if is_vector_type(old.names, old_type)
         element = get_text(old.names, get_element_type(old.names, old_type))
-        find_old_values!(found, walked, bound, new, variable, element, combine_texts([way, "[...]"]))
+        find_old_values!(found, walked, bound, new, old_functions, variable, element, combine_texts([way, "[...]"]))
         return
     elseif is_open_type(old, old_type)
         for below in list_types_below!(bound, old_type)
-            find_old_values!(found, walked, bound, new, variable, get_text(old.names, below), way)
+            find_old_values!(found, walked, bound, new, old_functions, variable, get_text(old.names, below), way)
         end
-        if is_subtype(old, NAME_FUNCTION_TYPE, old_type) && !is_union_type(old.names, old_type) && has_program_closure(bound)
-            push!(found, OldValue(variable, way, type))
+        if is_place_of_functions(old, old_type)
+            for function_type in old_functions
+                push!(found, OldValue(variable, way, get_text(old.names, function_type)))
+            end
         end
         return
-    elseif is_closure_type(old.names, old_type)
-        push!(found, OldValue(variable, way, type))
+    elseif is_function_type(old.names, old_type)
+        if is_old_function(old, old_type, new)
+            push!(found, OldValue(variable, way, type))
+        end
         return
     end
     if is_plain_type(old_type) || old_type == NAME_STRING || !has_layout(old, old_type)
@@ -565,15 +572,108 @@ function find_old_values!(found::Vector{OldValue}, walked::Vector{String}, bound
     end
     for index in 1:length(layout.field_types)
         field_way = combine_texts([way, ".", get_text(old.names, layout.field_names[index])])
-        find_old_values!(found, walked, bound, new, variable, get_text(old.names, layout.field_types[index]), field_way)
+        find_old_values!(found, walked, bound, new, old_functions, variable, get_text(old.names, layout.field_types[index]), field_way)
     end
 end
 
-# Whether a method of a program has a closure.
-function has_program_closure(bound::BoundProgram)
-    for index in 1:load_things!(bound)
-        thing = bound.things[index]
-        if thing.kind == NODE_FUNCTION && thing.slot != 0 && has_closure(ask_tree(bound.program, thing.slot))
+# Whether each function can be in a place of an open type: `Function`, or `Any`.
+function is_place_of_functions(program::Program, type::Int)
+    return !is_union_type(program.names, type) && is_subtype(program, NAME_FUNCTION_TYPE, type)
+end
+
+# Whether no value can have the type of a function of the program of an instance in a newer program. A closure has only its number in the text of its method,
+# so a value of it could run the code of another closure of the newer program. A function with a name is old when it has no method any more.
+function is_old_function(old::Program, type::Int, new::Program)
+    return is_closure_type(old.names, type) || !has_function(new, get_number!(new.names, get_text(old.names, type)))
+end
+
+# Whether a program has the function of a type, such as `Typeof{width}` or `Closure{1, f(Int)}`.
+function has_function(program::Program, type::Int)
+    if is_closure_type(program.names, type)
+        method = get_closure_method(program.names, type)
+        return has_number(list_methods(program, find_function_name(program, method)), method) && find_question_text!(program, ASK_CLOSURE, type) != ""
+    end
+    return length(list_methods(program, get_named_function(program.names, type))) > 0
+end
+
+# The types of the functions that a variable of an instance can hold and that are old in a newer program.
+function list_old_functions(old::Program, state::InstanceState, new::Program)
+    types = Int[]
+    for number in state.function_types
+        type = get_slot_type(old.names, find_slot_of_number(old, number))
+        if has_function(old, type) && is_old_function(old, type, new)
+            push!(types, type)
+        end
+    end
+    return types
+end
+
+# Add the types of the functions that the variables of a request can hold to the slots that it reaches. An older request made such a value, and the code of
+# this request says nothing about it. So the instance also gets the code that these functions have in the program of now.
+function add_held_functions!(slots::Vector{Int}, store::Store, bound::BoundProgram, state::InstanceState, request::RequestAnswer)
+    program = bound.program
+    if length(state.function_types) == 0 || !can_hold_function(bound, state, request)
+        return
+    end
+    obstacles = find_obstacles(bound, list_faults(bound))
+    for number in state.function_types
+        slot = find_slot_of_number(program, number)
+        type = get_slot_type(program.names, slot)
+        if has_function(program, type) && !has_number(slots, slot)
+            reason = find_function_obstacle(program, obstacles, type)
+            if reason != ""
+                refuse_request(store, show_names(bound, combine_texts(["a variable of the request can hold ", show_function_types(get_text(program.names, type)), ", and ", reason])))
+            end
+            push!(slots, slot)
+        end
+    end
+end
+
+# Why a function can not run, or "". Each of its methods must run.
+function find_function_obstacle(program::Program, obstacles::Obstacles, type::Int)
+    if is_closure_type(program.names, type)
+        return find_run_obstacle(program, obstacles, get_closure_method(program.names, type))
+    end
+    for method in list_methods(program, get_named_function(program.names, type))
+        reason = find_run_obstacle(program, obstacles, method)
+        if reason != ""
+            return reason
+        end
+    end
+    return ""
+end
+
+# Whether a variable that a request uses can hold a function in a place of an open type.
+function can_hold_function(bound::BoundProgram, state::InstanceState, request::RequestAnswer)
+    walked = Int[]
+    for index in request.arguments
+        if can_type_hold_function(walked, bound, get_number!(bound.program.names, state.types[index]))
+            return true
+        end
+    end
+    return false
+end
+
+# The same for a value of a type. `walked` has each type that the walk went into.
+function can_type_hold_function(walked::Vector{Int}, bound::BoundProgram, type::Int)::Bool
+    program = bound.program
+    if has_number(walked, type)
+        return false
+    end
+    push!(walked, type)
+    parts = Int[]
+    if is_vector_type(program.names, type)
+        parts = [get_element_type(program.names, type)]
+    elseif is_open_type(program, type)
+        if is_place_of_functions(program, type)
+            return true
+        end
+        parts = list_types_below!(bound, type)
+    elseif is_function_type(program.names, type) || !is_plain_type(type) && type != NAME_STRING && has_layout(program, type)
+        parts = ask_layout(program, type).field_types
+    end
+    for part in parts
+        if can_type_hold_function(walked, bound, part)
             return true
         end
     end
@@ -925,7 +1025,9 @@ function make_evaluation(store::Store, bound::BoundProgram, state::InstanceState
     for index in 2:length(code.slots)
         push!(used, code.slots[index])
     end
-    reached = find_reached_slots(program, used)
+    starts = copy(used)
+    add_held_functions!(starts, store, bound, state, request)
+    reached = find_reached_slots(program, starts)
     use = use_code!(program, reached, String[])
     if use.fault != ""
         error(use.fault)
@@ -1115,7 +1217,11 @@ function read_instance_state(answer::Vector{UInt8})
         push!(names, take_instance_text!(reader))
         push!(types, take_instance_text!(reader))
     end
-    return InstanceState(process, memory, program, code_file, age, has_backup, safety_level, name, branch, origin, names, types)
+    function_types = Int[]
+    for index in 1:take_instance_number!(reader)
+        push!(function_types, take_instance_number!(reader))
+    end
+    return InstanceState(process, memory, program, code_file, age, has_backup, safety_level, name, branch, origin, names, types, function_types)
 end
 
 # Send a request to an instance and read its answer. Return no bytes when the instance ended before its whole answer.
