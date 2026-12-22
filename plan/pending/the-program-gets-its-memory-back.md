@@ -741,7 +741,7 @@ shows. Without a setting, a search starts as section 5 says.
 ## 17. The design of step 3
 
 These points are proposals of the assistant. The sections above do not decide them. The owner said yes to the start of step 3 on 2026-12-20. The owner answered
-the questions 1 and 2 at the end of this section, and the question 3 is open.
+the three questions at the end of this section.
 
 **The map of the faults now.** A check of the code calls `@stop` of [LlvmHelper.gl](../../compiler/LlvmHelper.gl) with the kind of the fault and two numbers. `stop` of
 [Machine.c](../../runtime/Machine.c) writes the reason, and the run goes back to its caller with `setcontext` and the outcome `stopped`. Some C functions of the machine call
@@ -805,9 +805,9 @@ have, a record with too many selections, an exponent of a float that Julia compu
 **The reason without a `catch`.** The text of the reason stays as now. From part 2, the answer of a run that stopped also names the type of the exception, in a field of
 its own.
 
-**A full stack.** The handler of the signal throws a `StackOverflowError` when the instruction of the fault is in a block of the code file. In a C function, the run ends
-as now. The handler unblocks the signal before its jump. The run keeps a mark that its stack was full, and the store keeps no result of a test with this mark, also when a
-`catch` took the exception.
+**A full stack.** The handler of the signal throws a `StackOverflowError` when the instruction of the fault is in a block of the code file, or in the entry of a function of the
+machine. In a function of a C library, the run ends as now. Part 3 below has the design as it was built. The run keeps a mark that its stack was full, and the store keeps
+no result of a test with this mark, also when a `catch` took the exception.
 
 **The table of the calls.** Each call that can throw gets the number of its expression as the line of its place in the text for LLVM. The server reads the line table of the
 object file, and keeps beside the block the return address of each call and the text of its expression. The table that the store keeps has no lines and no files, so decision
@@ -926,8 +926,41 @@ call that it leaves. An exception that only one of the two runs has is a differe
         print and the reason.
     - **The report of a fault in the server in Julia did not know the types of the compiler.** An exception as an argument of a changed call was an array for it, and the run process ended with a
       signal. This was so since part 1. It now takes their fields from the compiler.
-- [ ] **Part 3: a full stack throws a `StackOverflowError`.** *Done when* a test catches it and goes on, a full stack in a C function ends the run, and the store keeps no
+- [x] **Part 3: a full stack throws a `StackOverflowError`.** *Done when* a test catches it and goes on, a full stack in a C function ends the run, and the store keeps no
   result of either test.
+  - **Built on 2026-12-22.** What the work decided and found, all proposals of the assistant:
+    - **The signal handler changes the registers of the signal and returns,** in place of a jump out of the handler. So the system gives the signal mask back itself, and the
+      handler unblocks nothing. The processor then continues at the last handler, as after a `throw`.
+    - **A function of the machine starts only with 128 KB of stack or more.** The section above says that a full stack in a C function ends the run. With this rule alone,
+      a recursion that makes an array or a text can end its run, because the stack can become full in such a function. Now the code calls each function of the
+      machine through an entry in assembler that uses no stack. Near the end of the stack, the entry throws the exception before the function starts. So "a full stack
+      in a C function" stays only for a C library that needs more than the reserve, such as `regcomp` with 100,000 parentheses in the test.
+    - **Rejected:** a page that opens for the functions of the machine and closes after them. The innermost `catch` left it open, and the next recursion then ended inside a C
+      function.
+    - **The exception is one value for the process,** outside of the region. So a throw needs no memory. A program can not see that two full stacks give the same value, but for
+      `===`, which gives `true` for two values without fields in stock Julia too.
+    - **The mark of a full stack** goes with the result of a test to both servers, as a tenth number of the answer of `run-tests`.
+    - **A fault of the exceptions, also on main since part 1:** the call of `llvm.eh.sjlj.setjmp` had no attribute `returns_twice`. So LLVM could give one place of the frame to two
+      values, and the body of a `try` in a loop changed a value that the code after the throw reads: the address of an array moved by 8 bytes at each exception. The run then
+      crashed, or the exception held a wrong array. The random programs have no `try` yet, so no comparison found it. The test "the values of a function are the same after each
+      throw" fails without the attribute.
+    - **Stock Julia is no guide here.** It infers that an endless recursion throws nothing, because it does not count a full stack, and then it removes the `catch`. It also warns that a full
+      stack can damage its state, and one run of the comparison ended the test process with the signal 11. So the tests of a full stack have fixed results and run no stock Julia.
+      By hand, stock Julia 1.14 gives the same for a `catch` and a `finally` in each call of a recursion, and it throws the exception from `===` and `objectid` of a chain of
+      1,000,000 values too.
+    - **The tests.** 14 ways to a full stack, such as an array, a text, a power, a call that selects its method, a search and a C function, each three times in one run;
+      `===` and `objectid` of a long chain; a `catch` and a `finally` in each call; the end of a run without a `catch` and after a `rethrow()`; and both servers.
+    - **A cost that the work found, not of this part:** a search with a deep stack needs about 10 µs for each waiting call that holds an address in a new page, 0.4 s with 40,000 calls,
+      because it goes through the values of the page from its start for each address. The search could write the starts of the values of such a page one time. Part 6
+      measures it first.
+    - **Measures 5 and 6 hold:** a throw that a `catch` 10 calls up takes needs 22.9 ns, and a `try` 2.5 ns. Before this part they were 21.9 ns and 1.9 ns. The attribute
+      `returns_twice` keeps more values apart in the frame, and `throw` and `take_exception` have an entry now.
+    - **The exact measures found two costs before the land,** and both are corrected. The slow path of `allocate_memory` had two calls, so the C compiler no longer put this function
+      into `grow_array`, `make_text` and `copy_array`. The slow path is a function of its own now. And an entry had three instructions, with one jump to the function and one to the
+      end. Now it has two: the comparison, and one conditional jump to the function. Before the corrections, the program `TextWork` had 5.0 % more instructions and the compiler
+      2.1 %. After them, `TextWork` has 0.9 % more, and the compiler less than 0.5 %. The two instructions for each call of the machine stay: they are the price of the rule that such a
+      function never stops in the middle.
+    - **A limit until part 5:** a full stack ends a traced run also when a `try` waits. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
 - [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
   *Done when* the list names the function and the expression of each call, in both servers.
 - [ ] **Part 5: the report of a fault compares exceptions.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). *Done when* a random fault that throws in one of two runs gives a report that names the changed function or

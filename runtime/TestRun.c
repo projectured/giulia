@@ -3,9 +3,10 @@
 // The request and the answers are 64-bit numbers:
 //   request: the header, then a slot and an offset for each entry, then the names of the types among them (their count, and the slot, the
 //   size and the bytes of each name), then the slot of each test
-//   answer, one for each test when it ends: slot, outcome, signal, the kind of the fault and its two numbers, size of the text of the fault,
-//   number of marks, number of the numbers of the selections, marked slots, the selections, and then the text of the fault, as bytes that
-//   fill whole numbers. A test that did not stop has no fault, of the kind 0.
+//   answer, one for each test when it ends: slot, outcome, signal, 1 when its stack was full, the kind of the fault and its two numbers, size of
+//   the text of the fault, number of marks, number of the numbers of the selections, marked slots, the selections, and then the text of the
+//   fault, as bytes that fill whole numbers. A test that did not stop has no fault, of the kind 0. The stack of a test that passes was full
+//   when a `catch` took the exception.
 //
 // A selection is a row that a call with values of open types added to the table of selections: the slot of `select`, the number of the
 // places of the call, and the type at each place.
@@ -26,6 +27,7 @@ typedef struct {
     int64_t copy_count;                 // the number of tests that run at the same time
 } RequestHeader;
 
+enum { ANSWER_HEADER_COUNT = 10 };      // the numbers before the marked slots
 enum { FAULT_TEXT_LIMIT = 1024 };       // a longer text of a fault loses its end
 enum { SELECTION_LIMIT = 1 << 20 };     // the numbers of the selections of one test; a test that needs more stops
 
@@ -36,7 +38,7 @@ typedef struct {
     int64_t slot;
     char *marks;
     int64_t *selections;
-    struct { int64_t kind, first, second, size; char bytes[FAULT_TEXT_LIMIT]; } *fault;
+    struct { int64_t was_stack_full, kind, first, second, size; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
 
 static RequestHeader header;
@@ -50,6 +52,7 @@ _Noreturn static void run_copy(const TestCopy *copy) {
     record_selections(copy->selections, SELECTION_LIMIT);
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
+    copy->fault->was_stack_full = was_stack_full();
     if (outcome == STOPPED) {
         const Fault *fault = get_fault();
         copy->fault->kind = fault->kind;
@@ -84,16 +87,18 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     answer[0] = copy->slot;
     answer[1] = signal ? CRASHED : WEXITSTATUS(status);
     answer[2] = signal;
-    answer[3] = copy->fault->kind;
-    answer[4] = copy->fault->first;
-    answer[5] = copy->fault->second;
-    answer[6] = copy->fault->size;
-    answer[7] = 0;
-    answer[8] = copy->selections[0];
+    answer[3] = copy->fault->was_stack_full;
+    answer[4] = copy->fault->kind;
+    answer[5] = copy->fault->first;
+    answer[6] = copy->fault->second;
+    answer[7] = copy->fault->size;
+    int64_t mark_count = 0;
     for (int64_t slot = 1; slot <= program.slot_count; slot++)
-        if (copy->marks[program.marks_size - slot]) answer[9 + answer[7]++] = slot;
-    write_bytes(STDOUT_FILENO, answer, (9 + answer[7]) * sizeof *answer);
-    write_bytes(STDOUT_FILENO, copy->selections + 1, answer[8] * sizeof *answer);
+        if (copy->marks[program.marks_size - slot]) answer[ANSWER_HEADER_COUNT + mark_count++] = slot;
+    answer[8] = mark_count;
+    answer[9] = copy->selections[0];
+    write_bytes(STDOUT_FILENO, answer, (ANSWER_HEADER_COUNT + mark_count) * sizeof *answer);
+    write_bytes(STDOUT_FILENO, copy->selections + 1, answer[9] * sizeof *answer);
     write_bytes(STDOUT_FILENO, copy->fault->bytes, (copy->fault->size + 7) / 8 * 8);
 }
 
@@ -114,7 +119,7 @@ void run_tests(const char *code_path) {
         copies[index].selections = map_memory(SELECTION_LIMIT * sizeof(int64_t), PROT_READ | PROT_WRITE, MAP_SHARED);
         copies[index].fault = map_memory(sizeof *copies[index].fault, PROT_READ | PROT_WRITE, MAP_SHARED);
     }
-    int64_t *answer = allocate(9 + header.slot_count, sizeof *answer);
+    int64_t *answer = allocate(ANSWER_HEADER_COUNT + header.slot_count, sizeof *answer);
 
     for (int64_t started = 0, ended = 0; ended < header.test_count;) {
         TestCopy *free_copy = find_copy(copies, 0);

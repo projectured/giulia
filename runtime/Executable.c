@@ -184,9 +184,8 @@ void run_executable(int argument_count, char **arguments) {
                                          header.form & TAKES_ARGUMENTS ? &values : NULL, 0);
     if (outcome != COMPLETE) {
         int64_t size;
-        const char *reason = outcome == STACK_FULL ? NULL : describe_method_fault(file, source_place + header.source_size, header.condition_size, &size);
-        if (!reason) reason = outcome == STACK_FULL ? "the stack is full" : get_fault_reason(&size);
-        if (outcome == STACK_FULL) size = (int64_t)strlen(reason);
+        const char *reason = describe_method_fault(file, source_place + header.source_size, header.condition_size, &size);
+        if (!reason) reason = get_fault_reason(&size);
         stop_run(name, reason, (int)size, file, source_place, header.source_size);
     }
     if (!(header.form & GIVES_NUMBER)) exit(0);

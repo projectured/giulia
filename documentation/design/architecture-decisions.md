@@ -225,7 +225,8 @@ the run process makes. The store keeps a result under the keys of the functions 
   ([decision 141](#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
 - **Rejected:** a limit in clock time, which makes a test fail when other agents use the machine. The stack of the
   process, whose size is a setting. A kept `stack_full`: the function that could not start has no mark, so the
-  record of the test would not name it.
+  record of the test would not name it. For the same reason, the store keeps no result of a test that caught a `StackOverflowError`
+  and passed.
 - **Shown by:** [TestRunTest.jl](../../test/TestRunTest.jl). A test reaches the same depth with each setting, and
   20 tests that share one processor pass. [ServerTest.jl](../../test/ServerTest.jl) makes random edits and merges.
   10,000 of them kept 222,970 results, and all were equal to those of an empty store.
@@ -717,8 +718,8 @@ with its type and its first value. Only `with` sets it, for the call inside. A n
 
 ## 50. A fault is an exception
 
-**Built in part** by parts 1 and 2 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
-`finally`, `throw`, `rethrow()`, `error` as a throw, and the exceptions of the faults. A full stack as an exception and the list of the calls are planned
+**Built in part** by parts 1 to 3 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
+`finally`, `throw`, `rethrow()`, `error` as a throw, the exceptions of the faults, and a full stack as an exception. The list of the calls is planned
 there. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
 full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
 
@@ -741,6 +742,10 @@ full stack. Full memory ends the process. An exception holds the list of the cal
 - **The `catch` makes the exception, a proposal:** a check gives the kind of its fault and two numbers to the machine, and the code of the `catch` asks the machine
   for the value. So a check costs what it costs without exceptions, and only a function with a `try` needs the types. **Rejected:** each check
   makes the value, which puts the types into the code of each function with an index.
+- **A full stack is a proposal in its form:** a function of the machine starts only when the stack has 128 KB or more for it, and else the exception comes before its
+  start ([runtime.md](../package/runtime/runtime.md#a-full-stack)). A C library that needs more ends the run. **Rejected:** a jump out of each C function,
+  which can leave a table of the machine half changed or a lock of the library taken. **Rejected:** a page that opens for the functions of the
+  machine and closes after them. The last `catch` left it open, and the next recursion then ended inside a C function.
 - **The reason without a `catch` is a proposal:** the type of the exception and its fields give it: the text of an `ErrorException`, as for `error(text)`,
   the reason of the fault for an exception of a fault, and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first
   throw. The answer of a run that stopped names the type in the field `exception`. `giulia run` and an executable write only the reason.
