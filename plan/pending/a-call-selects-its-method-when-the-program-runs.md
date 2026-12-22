@@ -1622,6 +1622,7 @@ These points are decisions of the assistant. They change or complete the design 
 - **`called width(Any)` has no `select width(Any)` behind it.** It has the code of the selection in itself. For a function with one method of this number of arguments, it only tests the
   types and calls the method.
 - **The description of a type holds the list of its calls:** the place of the list, then for each number of arguments the slot of the entry. A type that is no function has the place 0.
+  This number stands in each description, so the run process can not read the code of an older seed. The branch has a new seed, made from the seed of the build.
 - **A function that gives no value gives the address 0 to its entry.** The caller stops the run only when it uses the result. This stop is no exception, because no program of Julia has it,
   so a `catch` does not take it.
 - **The call of a value that fits no method, or that is no function, throws a `MethodError`,** with a reason that names the function and the types.
