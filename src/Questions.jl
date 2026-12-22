@@ -181,10 +181,10 @@ is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default
-constructor of a struct, a method of default values, or a slot with keywords.
+constructor of a struct, a method of default values, a slot with keywords, or the code of a closure.
 """
 is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) ||
-    startswith(slot, Compiler.DEFAULT_SLOT_START) || occursin(';', slot)
+    startswith(slot, Compiler.DEFAULT_SLOT_START) || startswith(slot, Compiler.CLOSURE_TYPE_START) || occursin(';', slot)
 
 """
 The slots without a definition that the functions in some slots need, and the slots without a definition that the code of these needs in turn, such as

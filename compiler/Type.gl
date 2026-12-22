@@ -10,13 +10,64 @@ function get_element_type(names::TextTable, type::Int)
     return get_number!(names, get_text_part(text, 8, ncodeunits(text) - 1))
 end
 
-# The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Exception end`, and a struct for each exception type
-# with the fields of Julia, such as `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
+# The type of a function as a value, which is below `Function`. A closure has the type `Closure{1, f(Int)}`: its number in the text of its method,
+# and the slot of the method. The function `width` has the type `Typeof{width}`. The values of both are structs that can not change: the fields of a
+# closure are the variables that it uses, and a function has none. The braces hide the slot from the functions that read the types in a slot.
+const CLOSURE_TYPE_START = "Closure{"
+const NAMED_FUNCTION_TYPE_START = "Typeof{"
+
+function is_closure_type(names::TextTable, type::Int)
+    return starts_with(get_text(names, type), CLOSURE_TYPE_START)
+end
+
+# Whether a type is that of a closure or of a function with a name.
+function is_function_type(names::TextTable, type::Int)
+    return is_closure_type(names, type) || starts_with(get_text(names, type), NAMED_FUNCTION_TYPE_START)
+end
+
+function make_closure_type(names::TextTable, number::Int, method::Int)
+    return get_number!(names, combine_texts([CLOSURE_TYPE_START, make_number_text(number), ", ", get_text(names, method), "}"]))
+end
+
+function make_named_function_type(names::TextTable, name::Int)
+    return get_number!(names, combine_texts([NAMED_FUNCTION_TYPE_START, get_text(names, name), "}"]))
+end
+
+# The number of a closure in the text of its method.
+function get_closure_number(names::TextTable, type::Int)
+    text = get_text(names, type)
+    first = ncodeunits(CLOSURE_TYPE_START) + 1
+    return read_integer(text, first, find_comma(text, first) - 1)
+end
+
+# The slot of the method that has a closure.
+function get_closure_method(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return get_number!(names, get_text_part(text, find_comma(text, 1) + 2, ncodeunits(text) - 1))
+end
+
+# The name of the function that has the type `Typeof{width}`.
+function get_named_function(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return get_number!(names, get_text_part(text, ncodeunits(NAMED_FUNCTION_TYPE_START) + 1, ncodeunits(text) - 1))
+end
+
+# The place of the first comma from a place on. There is one.
+function find_comma(text::String, first::Int)
+    place = first
+    while get_byte(text, place) != 44
+        place = place + 1
+    end
+    return place
+end
+
+# The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Function end`, `abstract type Exception end`, and a struct for
+# each exception type with the fields of Julia, such as `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
 # `ConditionError`: `kind` is `:requires` when the caller is wrong and `:provides` when the method is wrong, and `value` is what the method gave, or
 # `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
 function make_defined_type_tree(names::TextTable, name::Int)
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
-    if name == NAME_EXCEPTION
+    if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])
     elseif name == NAME_BOUNDS_ERROR
         add_field!(children, names, "a", NAME_ANY)
@@ -44,6 +95,11 @@ function make_defined_type_tree(names::TextTable, name::Int)
         add_field!(children, names, "kind", NAME_SYMBOL)
         add_field!(children, names, "value", NAME_ANY)
         add_field!(children, names, "condition", NAME_INT)
+    elseif name == NAME_TYPE_ERROR
+        add_field!(children, names, "func", NAME_SYMBOL)
+        add_field!(children, names, "context", NAME_STRING)
+        add_field!(children, names, "expected", NAME_DATA_TYPE)
+        add_field!(children, names, "got", NAME_ANY)
     end
     return make_node(NODE_STRUCT, name, children)
 end
@@ -189,7 +245,7 @@ function make_union_type(names::TextTable, types::Vector{Int})
     return get_number!(names, combine_texts(["Union{", text, "}"]))
 end
 
-# Add the types of a program that a type names, each one time.
+# Add the types of a program that a type names, each one time. No text names the type of a closure or of a function.
 function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
     if is_vector_type(names, type)
         collect_named_types!(found, names, get_element_type(names, type))
@@ -197,7 +253,7 @@ function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
         for member in get_member_types(names, type)
             collect_named_types!(found, names, member)
         end
-    elseif !is_plain_type(type) && !has_number(found, type)
+    elseif !is_plain_type(type) && !is_function_type(names, type) && !has_number(found, type)
         push!(found, type)
     end
 end

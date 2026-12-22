@@ -76,7 +76,7 @@ function compute_request(program::Program, name::Int)
             end
             writer = ModuleWriter(program, [request.tree.name], [""], Int[], UInt8[], UInt8[])
             function_answer = FunctionAnswer(0, Int[], String[], 0, checker.called_slots, write_request_code(checker, answer.layout), Int[], Int[],
-                                             Int[], String[])
+                                             Int[], String[], String[])
             add_function!(writer, function_answer, 1, "define ", " #0 ")
             answer.code = write_code(program, writer.slots, finish_module!(writer))
             if program.needed != 0

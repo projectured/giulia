@@ -282,7 +282,7 @@ const SELECTED_NAME_START = "selected "
 
 function make_selected_name(names::TextTable, select::Int, types::Vector{Int})
     call = get_text(names, get_inner_slot(names, select))
-    texts = [SELECTED_NAME_START, get_text_part(call, 1, find_byte(call, 40))]
+    texts = [SELECTED_NAME_START, get_text_part(call, 1, find_slot_byte(call, 40))]
     for index in 1:length(types)
         if index > 1
             push!(texts, ", ")
