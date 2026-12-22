@@ -1024,6 +1024,8 @@ the file `hash` has the hash of all others.
 **Built. A proposal.** `giulia save` compares the files in the folder with the file `hash`. When they do not fit, it is refused and names the files that changed.
 
 - **Why:** a person can change a file by hand, and git does not have this change yet. A save would destroy it.
+- **A save that does not end:** it first writes into `hash` that it did not end, and the hash at its end. So the next save writes the folder again. An empty `hash` means the same,
+  because a process can end after it opened the file and before it wrote the text.
 - **Rejected:** a save that always writes, because nobody sees the loss. **Rejected:** a list of the saved files in the store, because the files can come from another machine.
 - **Cost:** a save reads all files of the folder. This needs 0.4 ms for 100 files, and their hash needs 4 ms for 2.27 MB.
 - **Shown by:** [SaveTest.jl](../../test/SaveTest.jl).

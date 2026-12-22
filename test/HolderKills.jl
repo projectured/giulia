@@ -10,7 +10,7 @@ using Mmap, Sockets
 @enum KillTarget HOLDER = 1 REQUEST_COPY NEXT_HOLDER SERVER_COPY
 
 "The place of each number that the tests and `KillAtCall.c` share."
-@enum OrderPlace ORDER = 1 TARGET CALL DONE PROCESS KILLED_CALL COUNT FOUND
+@enum OrderPlace ORDER = 1 TARGET CALL DONE PROCESS KILLED_CALL COUNT FOUND FINISHED
 
 const KILL_CASES = [
     "read" => HOLDER,             # the holder answers `show`
@@ -123,14 +123,21 @@ end
 
 "Let the target of the next request get SIGKILL before its system call with the number `call`."
 function order_kill!(server, target, call)
-    foreach(place -> server.orders[Int(place)] = 0, (DONE, PROCESS, KILLED_CALL, COUNT, FOUND))
+    foreach(place -> server.orders[Int(place)] = 0, (DONE, PROCESS, KILLED_CALL, COUNT, FOUND, FINISHED))
     server.orders[Int(TARGET)], server.orders[Int(CALL)] = Int(target), call
     Threads.atomic_fence()
     server.orders[Int(ORDER)] += 1
 end
 
-"Take the order back. Return whether the target got the signal."
-function end_kill_order!(server)
+"""
+Take the order back. Return whether the target got the signal. A holder does a part of its work after the agent has the answer, so an order for it ends with
+its work.
+"""
+function end_kill_order!(server, target)
+    order = server.orders[Int(ORDER)]
+    if target == HOLDER && timedwait(() -> order in (server.orders[Int(DONE)], server.orders[Int(FINISHED)]), KILL_ANSWER_LIMIT; pollint = 0.001) != :ok
+        error("the holder did not end its request")
+    end
     is_killed = server.orders[Int(DONE)] == server.orders[Int(ORDER)]
     server.orders[Int(DONE)] = server.orders[Int(ORDER)]
     return is_killed
@@ -149,8 +156,7 @@ function check_kills(case; first_call = 1, step = 1)
         try
             describe_answer(read_answer_bytes(server, "set", "main", "--from", "1"; input = make_marked_program(0, function_count))) == "a good answer" ||
                 error("the store does not take the program")
-            wait_for_holder(server)
-            file_count, answer_size = count_server_files(server), length(read_answer_bytes(server, "show", "main"))
+            file_count, answer_size = wait_for_holder(server), length(read_answer_bytes(server, "show", "main"))
             program, ended = read_marked_program(server), Set{Int}()
             for (mark, call) in enumerate(Iterators.countfrom(first_call, step))
                 report(text) = push!(differences, "$case, call $call (system call $(server.orders[Int(KILLED_CALL)])): $text")
@@ -161,7 +167,7 @@ function check_kills(case; first_call = 1, step = 1)
                         case == "save" ? read_answer_bytes(server, "save", "main", joinpath(folder, "files")) :
                         read_answer_bytes(server, "show", "main"; pause = is_slow ? 0.15 : 0.0)
                 case == "next" && sleep(0.03)
-                is_killed, answer = end_kill_order!(server), describe_answer(bytes)
+                is_killed, answer = end_kill_order!(server, target), describe_answer(bytes)
                 counts[answer] = get(counts, answer, 0) + 1
                 # The server does not wait for an agent, so an agent that takes no bytes can not get the fault.
                 answer in ("a good answer", "the fault") || is_slow && answer == "a part of an answer" || report(answer)
@@ -189,14 +195,20 @@ function check_kills(case; first_call = 1, step = 1)
     return (; counts, differences)
 end
 
-"Wait for the first holder of the server, and until the store and the server did their work after an edit."
+"""
+Wait for the first holder of the server, and until the store and the server did their work after an edit. Return the number of the open files of the server
+then. On a machine with much work the server can stand still for some time, so the number must stay the same for 200 ms.
+"""
 function wait_for_holder(server)
-    file_count = 0
-    while count(process -> process.name == "holder" && process.state != 'Z', list_server_processes(server)) != 1 ||
-          any(process -> process.name == "request", list_server_processes(server)) || count_server_files(server) != file_count
-        file_count = count_server_files(server)
+    file_count, equal_looks = 0, 0
+    while equal_looks < 10
+        names = [process.name for process in list_server_processes(server) if process.state != 'Z']
+        is_ready = count(==("holder"), names) == 1 && !("request" in names)
+        before, file_count = file_count, count_server_files(server)
+        equal_looks = is_ready && file_count == before ? equal_looks + 1 : 0
         sleep(0.02)
     end
+    return file_count
 end
 
 "End the holders of a server, so that the next request needs a new one."
