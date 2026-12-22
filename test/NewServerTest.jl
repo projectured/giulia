@@ -1475,6 +1475,74 @@ end
         end
     end
 
+    @testset "a run at level 2 ends when an exception leaves a method whose declaration does not name it" begin
+        program = """
+            struct NotFound <: Exception
+                place::Int
+            end
+            struct Refused <: Exception
+                reason::String
+            end
+            function find_part(values::Vector{Int}, index::Int)
+                if index > length(values)
+                    throw(NotFound(index))
+                end
+                return values[index]
+            end
+            function get_half(values::Vector{Int}, index::Int)
+                declares(throws, NotFound)
+                return div(find_part(values, index), 2)
+            end
+            function test_half()
+                return get_half([8], 1) == 4
+            end
+            function test_missing()
+                try
+                    return get_half([8], 2) == 0
+                catch
+                    return true
+                end
+            end
+            """
+        with_others = "function find_part(values::Vector{Int}, index::Int)\n    if index > length(values)\n        throw(Refused(\"no\"))\n    end\n" *
+                      "    return values[index + 1]\nend"
+        threw(name) = "`get_half(Vector{Int}, Int)` declares `throws, NotFound`, and its run threw `$name`"
+        # The reason of each test that stopped.
+        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_others), ask("test", "main"),
+                               ask("explain", "main", "test_half()"), ask("explain", "main", "test_missing()")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
+        # The edit lets a method throw other exceptions. It has no error, and no `catch` takes the broken declaration.
+        @test contains(julia_answers[3], "\"errors\": []")
+        @test list_reasons(julia_answers[4]) == Dict("test_half()" => threw("BoundsError"), "test_missing()" => threw("Refused"))
+        # The run ends at the place of the throw, so the report has the call and the expression that threw.
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$(threw("BoundsError"))\", \"call\": \"find_part([8], 1)\", \"expression\": \"values[index + 1]\"")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[2:6] == julia_answers[2:6]
+                # The levels 1 and 0 have no check, so the exception ends the one test, and the `catch` of the other one takes it.
+                for level in ("1", "0")
+                    @test contains(last(send("test", "main", "--safety", level)), "\"passed\": 1, \"problems\": [{\"test\": \"test_half()\", \"outcome\": \"stopped\", \"exception\": \"BoundsError\"")
+                end
+                # A run that stopped leaves no record for the next request.
+                send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "get_half([8], 1)")), "\"outcome\": \"stopped\", \"reason\": \"$(threw("BoundsError"))\"")
+                @test contains(last(send("evaluate", "first", "find_part([8], 1)")), "\"outcome\": \"stopped\", \"exception\": \"BoundsError\"")
+                send("stop", "first")
+                # New names compile nothing, and the next reason has them.
+                for (old, new) in ("get_half" => "take_half", "NotFound" => "Missing", "Refused" => "Rejected")
+                    send("rename", "main", old, new)
+                end
+                answer = last(send("test", "main"))
+                show_new(reason) = replace(reason, "get_half" => "take_half", "NotFound" => "Missing")
+                @test list_reasons(answer) == Dict("test_half()" => show_new(threw("BoundsError")), "test_missing()" => show_new(threw("Rejected")))
+                @test contains(answer, "\"compiled\": []")
+            end
+        end
+    end
+
     @testset "a run at level 2 ends when a method that declares what it changes writes more" begin
         # A call with a value of an open type selects its method when the program runs. So the compiler can not say what `sum_sources` changes:
         # its declaration counts, and no method has an error.

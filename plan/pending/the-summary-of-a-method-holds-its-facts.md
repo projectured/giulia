@@ -1529,7 +1529,7 @@ one decision; and a test that the rule for a kept result did not change.
 Fact 3 says which exceptions can leave a call of a method. Since 2026-12-22 each fault of a program is an exception with a type, and a `catch` takes it
 ([the exceptions](the-program-gets-its-memory-back.md#17-the-design-of-step-3)). So the kinds of faults of section 8 are types of exceptions. The design below is
 **a proposal** of the assistant, inside section 8. It changes section 8 in one place: a full stack and full memory are no part of the fact (part 1). Step 6 has four parts.
-*Parts 1 and 2 are done (2026-12-22), on the branch `fault-facts`.* In the language tests, each exception that ends a run must be in the list that the compiler
+*Parts 1, 2 and 3 are done (2026-12-22), on the branch `fault-facts`.* In the language tests, each exception that ends a run must be in the list that the compiler
 finds. This check found two faults of the facts since step 1, and the branch of step 4 has their correction: a call that selects a method of a struct counted as a
 plain new value, and the value of `new(...)` counted as a value that holds nothing.
 
@@ -1592,6 +1592,11 @@ end
 - **Rejected: a hidden `try` around the body,** which tests the type and throws the exception again. It needs no new word of the machine, but each call pays for a handler, and the run ends after the throw,
   where the place of the exception is lost.
 - **A full stack** goes by each record without a check, as part 1 says.
+- **As built:** the constant of the code has the slot, a bit for each kind of fault of the language, and the numbers of the declared types. A fault has no value at its throw, so its
+  kind is enough. The record has only the address of this constant and the address of the record before it. A method with a record has no copies in its callers, as a
+  method with a measure. `declares(throws, Any)` has no check.
+- **Stock Julia has the same check:** a `try` around the body and each `provides`. A broken declaration has an exception type of its own there, `DeclarationError`, and each `catch` of the program
+  throws it again, because no `catch` of the language takes a broken declaration.
 
 **Part 4: the proof of step 6.** The comparison `questions` compares the fact and its declaration. The comparison `conditions` gets the proof that the list is complete: each exception that ends a test
 must be under a type of the list of this test. It also gets methods that declare `throws` and `throws_nothing`, against stock Julia at level 2. Then measures 1, 3 and 4, a new seed, and the documents with one decision.

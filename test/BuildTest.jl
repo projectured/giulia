@@ -396,6 +396,23 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 declares(same_result)
                 return read_source(source)
             end
+            struct Refused <: Exception
+                count::Int
+            end
+            function refuse(count::Int)
+                declares(throws, DivideError)
+                if count == 2
+                    throw(Refused(count))
+                end
+                return div(6, count)
+            end
+            function show_division(arguments::Vector{String})::Int
+                try
+                    return refuse(length(arguments))
+                catch
+                    return 9
+                end
+            end
             function show_count(arguments::Vector{String})::Int
                 sources = Source[]
                 push!(sources, Fixed(3))
@@ -431,6 +448,11 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                     @test run_file(`$path $arguments`) ==
                           (1, "", "count-2: `count_source(Source)` declares `same_result`, and its run called the function `$name`\ncount-2: made from program 2 of main\n")
                 end
+                # A `catch` takes the exception that the declaration names, and the other one ends the run.
+                path = joinpath(folder, "division-2")
+                @test first(send("build", "main", "show_division(Vector{String})", path)) == 0
+                @test (run_file(`$path`), run_file(`$path x`)) == ((9, "", ""), (6, "", ""))
+                @test run_file(`$path x x`) == (1, "", "division-2: `refuse(Int)` declares `throws, DivideError`, and its run threw `Refused`\ndivision-2: made from program 2 of main\n")
                 # The file has the names of the program of its build.
                 send("rename", "main", "--from", "2", "sum_sources", "add_sources")
                 @test run_file(`$(joinpath(folder, "sum-2")) x`)[3] == "sum-2: $broken\nsum-2: made from program 2 of main\n"
