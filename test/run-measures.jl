@@ -12,8 +12,8 @@
 #
 # `exact` and `times` add each result to the history, compare it with its row, and end with the exit code 1 when a rule of section 7 of the plan
 # stops a land. The groups are `cycles`, `memory`, `reports`, `renames`, `late-edits`, `git`, `queries`, `whole-texts`, `quiet-edits`,
-# `server-memory`, `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `idle-server`, `clone`,
-# `long-chain` and `work`.
+# `instances`, `executables`, `programs` and `disk`, and the groups of times only, which `exact` leaves out: `server-memory`,
+# `idle-server`, `clone`, `long-chain` and `work`.
 # Run it in a job with 8 cores: `exact` gives each server 8 processors, and stops when the job has fewer. The group `work` runs all test files,
 # so its job needs 24 GB. Other work on the machine makes a time longer, so each result keeps the load of the machine.
 
@@ -38,12 +38,16 @@ const SIGNAL_USER, SIGNAL_KILL, SIGNAL_STOP, SIGNAL_CONTINUE = 10, 9, 19, 18
 const CYCLE_RUNS = IS_EXACT ? (3, 5) : (20, 100)
 const OTHER_RUNS = IS_EXACT ? (2, 5) : (5, 20)
 const SMALL_EDIT_RUNS = IS_EXACT ? (2, 10) : (5, 20)
+# A `load` needs 2 s and more, and its instructions differ by 0.1 % from run to run.
+const LOAD_RUNS = IS_EXACT ? (1, 2) : (5, 20)
 const PROCESS_RUNS = IS_EXACT ? 100 : 1000
 # The server splits a compile among the processors that it can use, and each more compile process counts more instructions: 8.3 million for an edit
 # of 100 functions. So an exact run gives each server the same count.
 const PROCESSOR_COUNT = IS_EXACT ? 8 : Sys.EFFECTIVE_CPU_THREADS
 # The name of a measure is the same in each mode, so the count of the commits that one `load` reads is too.
 const COMMIT_COUNT = 10
+# The parts that an exact run does at the same time.
+const PART_COUNT = 6
 
 "What a measure found wrong in the work of the system, such as a rename that compiles a function."
 const CHECK_FAILURES = String[]
@@ -64,12 +68,14 @@ end
 get_server_process(server::CountedServer) = only(process.id for process in list_process_tree(getpid(server.counter)) if process.depth == 1)
 
 """
-Start a server in a new folder under the counter, call the function with it, and stop the server and each process under it. Each server gets the
-same seed, so each run of an edit gives the same numbers to its new things. An exact run gives the server and each process under it fixed
-addresses, because with random ones the instructions of the edit of the example differ by up to 0.5 % from run to run, and `PROCESSOR_COUNT` processors.
+Start a server in a new folder under the counter, call the function with it, and stop the server and each process under it. With `program`, the folder has a
+store with this program at the start. Each server gets the same seed, so each run of an edit gives the same numbers to its new things. An exact run gives the
+server and each process under it fixed addresses, because with random ones the instructions of the edit of the example differ by up to 0.5 % from run to
+run, and `PROCESSOR_COUNT` processors.
 """
-function with_counted_server(action)
+function with_counted_server(action; program = "")
     folder = mktempdir()
+    isempty(program) || copy_prepared_store(program, folder)
     path = joinpath(folder, "counts")
     options = IS_EXACT ? ["--fixed-addresses", "--processors", string(PROCESSOR_COUNT)] : String[]
     counter = open(pipeline(addenv(`$COUNTER_PATH $options $path $(get_server_program()) start $folder`, "GIULIA_SEED" => "1"); stderr))
@@ -82,6 +88,30 @@ function with_counted_server(action)
         rm(folder; recursive = true, force = true)
     end
 end
+
+"The tasks that make the prepared stores, by their program. The first part that needs a store makes it, and the others wait for it."
+const PREPARED_STORES = Dict{String,Task}()
+
+"""
+Copy a store that has a program on the branch `main` into a folder. The first edit of a program with 10,000 functions needs up to 19 s of processor time, so the
+parts that do not measure it use copies of one store.
+"""
+function copy_prepared_store(program, folder)
+    task = get!(PREPARED_STORES, program) do
+        @async with_counted_server() do server
+            send_edit(server.folder, "set"; input = program)
+            wait_until_quiet!(server)
+            prepared = mktempdir()
+            copy_files(server.folder, prepared)
+            return (; folder = prepared, number = PROGRAM_NUMBERS[server.folder])
+        end
+    end
+    prepared = fetch(task)
+    copy_files(prepared.folder, folder)
+    PROGRAM_NUMBERS[folder] = prepared.number
+end
+
+copy_files(from, to) = foreach(name -> isfile(joinpath(from, name)) && cp(joinpath(from, name), joinpath(to, name)), readdir(from))
 
 "The numbers of the server and each process under it since the start of the server: `instructions`, `processor_ns` and `time_ns`."
 function read_counts!(server::CountedServer)
@@ -119,8 +149,12 @@ function measure_request!(action, samples::RequestSamples, server::CountedServer
     return result
 end
 
-"Run a request. After the runs before the measure, add its time and its instructions to the samples."
-measure_run!(action, samples, server, index, warm_count) = index > warm_count ? measure_request!(action, samples, server) : action()
+"Run a request. After the runs before the measure, add its time and its instructions to the samples. An exact run counts it on a quiet server."
+function measure_run!(action, samples, server, index, warm_count)
+    index > warm_count || return action()
+    IS_EXACT && wait_until_quiet!(server)
+    return measure_request!(action, samples, server)
+end
 
 """
 Wait until the processes of the server need less than 100,000 instructions in 200 ms. After the answer to a request, its process still ends, and a holder
@@ -138,25 +172,11 @@ function wait_until_quiet!(server::CountedServer)
 end
 
 """
-The median of the times of a request, and the least of its instructions. A request runs in a copy of the holder of the branch, and the copy pays for a
-search for free memory when the holder took nearly 256 MB since its last search. With 10,000 functions, a search costs 100 to 450 million
-instructions. So the least is the cost of the request without a search.
+The median of the times of a request, and the least of its instructions. The server can work on beside a request, for example when a holder searches for free
+memory. With 10,000 functions, a search costs 100 to 450 million instructions. So the least is the cost of the request alone.
 """
 make_request_results(name, samples::RequestSamples) =
     [make_median_result(name, samples.times), make_least_result("$name, instructions", samples.instructions)]
-
-"""
-Bring the holder of `main` into another state before the counted run with a number: three edits, each of which gives 125 functions `work_` of the
-program another number. With 10,000 functions, 13 such edits bring the holder from one search to the next one, and in 5 of these 13 states `list` with
-a text has no search. So the 15 edits of five counted runs meet a state without a search. Small edits do not move the holder enough: 31 edits of
-`wrap` left it in one state. A run of the times needs no such edit, because its instructions stop no land.
-"""
-function move_holder(server::CountedServer, number, program)
-    IS_EXACT && number > 0 || return
-    texts = [found.match for found in eachmatch(r"function work_(\d+)\(.*?\nend\n"s, program) if 5000 <= parse(Int, found[1]) < 5125]
-    isempty(texts) && return
-    foreach(edit -> send_edit(server.folder, "set"; input = replace(join(texts), r" \+ \d+\n" => " + $edit\n")), 3number-2:3number)
-end
 
 # The commands of an agent.
 
@@ -208,12 +228,14 @@ end
 
 const LARGE_PROGRAMS = make_large_programs()
 const REACHING_PROGRAM, CALLERS_PROGRAM = last(LARGE_PROGRAMS[1]), last(LARGE_PROGRAMS[2])
+const LABELED_PROGRAMS = ["the example" => EXAMPLE; ["$FUNCTION_COUNT functions, $name" => program for (name, program) in LARGE_PROGRAMS]]
 
 # The groups of measures. Each one gives its results.
 
 """
 Make the edit many times. The results: the time of `set`, which also runs the tests, its instructions, the time of the first edit, and how many
-functions compiled and how many tests ran.
+functions compiled and how many tests ran. The server makes the program itself: after a load of a program with 10,000 functions from the store, each edit
+of it needs up to 52 % more instructions.
 """
 function measure_cycles(label, program)
     with_counted_server() do server
@@ -223,28 +245,19 @@ function measure_cycles(label, program)
         for index in 1:warm_count+counted_count
             answer = measure_run!(() -> send_edit(server.folder, "set"; input = make_edit(1000 + index)), samples, server, index, warm_count)
         end
+        # `wrap`, and the two functions with a copy of it: `advance` and `test_wrap`. The same edit does the same work in a large program.
+        compiled_count = find_count(answer, "compiled_count")
+        compiled_count == 3 || push!(CHECK_FAILURES, "the edit of `wrap` compiles $compiled_count functions, and not 3, $label")
         return [make_request_results("from the edit to its results, $label", samples);
                 MeasureResult("the first edit with its tests, $label", 1000first_time);
-                MeasureResult("functions that the edit compiles, $label", find_count(answer, "compiled_count"));
+                MeasureResult("functions that the edit compiles, $label", compiled_count);
                 MeasureResult("tests that the edit runs, $label", find_count(answer, "ran_count"))]
     end
 end
 
-function measure_all_cycles()
-    results = measure_cycles("the example", EXAMPLE)
-    for (name, program) in LARGE_PROGRAMS
-        append!(results, measure_cycles("$FUNCTION_COUNT functions, $name", program))
-    end
-    # `wrap`, and the two functions with a copy of it: `advance` and `test_wrap`. The same edit does the same work in a large program.
-    counts = [result.value for result in results if startswith(result.name, "functions that the edit compiles")]
-    all(==(3), counts) || push!(CHECK_FAILURES, "the edit of `wrap` compiles $counts functions, and not 3 in each program")
-    return results
-end
-
 "Run a program in many processes. The results: the memory that each one has alone, the copies of the machine code in all of them, and the code file."
 function measure_memory(label, program)
-    with_counted_server() do server
-        send_edit(server.folder, "set"; input = program)
+    with_counted_server(; program = program) do server
         programs = [open(`$(joinpath(server.folder, "giulia")) run main 20`) for _ in 1:PROGRAM_COUNT]
         try
             foreach(process -> foreach(_ -> readline(process), 1:5), programs)
@@ -263,8 +276,6 @@ function measure_memory(label, program)
         end
     end
 end
-
-measure_all_memory() = [measure_memory("the example", EXAMPLE); measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)]
 
 "The numbers in kB of each mapping of a process whose line in `smaps` ends with a text."
 function read_mapping_sizes(process, ending)
@@ -286,8 +297,7 @@ find_code_path(folder) = isfile(joinpath(folder, "code")) ? joinpath(folder, "co
 
 "Make a test fail many times, each time after a program where it passed. The results: the time of `explain`, its instructions, and the time of the first one."
 function measure_reports(label, program)
-    with_counted_server() do server
-        send_edit(server.folder, "set"; input = program)
+    with_counted_server(; program = program) do server
         samples, first_time = RequestSamples(), 0.0
         warm_count, counted_count = OTHER_RUNS
         function explain()
@@ -295,7 +305,6 @@ function measure_reports(label, program)
             occursin("\"first_difference\": {\"call\": \"wrap(", answer) || push!(CHECK_FAILURES, "a report names another call: $(first(answer, 500))")
         end
         for index in 1:warm_count+counted_count
-            move_holder(server, index - warm_count, program)
             send_edit(server.folder, "set"; input = make_edit(1000 + index))
             send_edit(server.folder, "set"; input = make_edit(-index))
             if index == 1
@@ -308,14 +317,6 @@ function measure_reports(label, program)
     end
 end
 
-function measure_all_reports()
-    results = measure_reports("the example", EXAMPLE)
-    for (name, program) in LARGE_PROGRAMS
-        append!(results, measure_reports("$FUNCTION_COUNT functions, $name", program))
-    end
-    return results
-end
-
 "Give `wrap` another name many times, in a program of `FUNCTION_COUNT` functions where `CALLER_COUNT` of them call it. A rename must compile nothing and run no test."
 function measure_renames()
     get_body(index) = index <= CALLER_COUNT ? "wrap(x) + $index" : "x + $index"
@@ -325,7 +326,6 @@ function measure_renames()
         names, samples = ["wrap", "wrap_position"], RequestSamples()
         warm_count, counted_count = SMALL_EDIT_RUNS
         for index in 1:warm_count+counted_count
-            wait_until_quiet!(server)
             measure_run!(() -> send_edit(server.folder, "rename", names...), samples, server, index, warm_count)
             reverse!(names)
             answer = run_command(server.folder, "test", "main")
@@ -337,12 +337,10 @@ end
 
 "Make the edit many times, each time from a program after which another agent made `edit_count` edits."
 function measure_late_edits(edit_count)
-    with_counted_server() do server
-        send_edit(server.folder, "set"; input = REACHING_PROGRAM)
+    with_counted_server(; program = REACHING_PROGRAM) do server
         samples = RequestSamples()
         warm_count, counted_count = OTHER_RUNS
         for index in 1:warm_count+counted_count
-            move_holder(server, index - warm_count, REACHING_PROGRAM)
             from = PROGRAM_NUMBERS[server.folder]
             foreach(number -> send_edit(server.folder, "set"; input = "function work_2(x::Int)\n    return x + $(100index + number)\nend"), 1:edit_count)
             measure_run!(() -> send_edit(server.folder, "set"; input = make_edit(1000 + index), from), samples, server, index, warm_count)
@@ -350,8 +348,6 @@ function measure_late_edits(edit_count)
         return make_request_results("from an edit of an older program to its results, $edit_count edits by others", samples)
     end
 end
-
-measure_all_late_edits() = [measure_late_edits(1); measure_late_edits(20)]
 
 run_git(folder, arguments...) = run(pipeline(addenv(`git -C $folder $(collect(String, arguments))`, "GIT_AUTHOR_NAME" => "agent", "GIT_AUTHOR_EMAIL" => "agent",
                                                     "GIT_COMMITTER_NAME" => "agent", "GIT_COMMITTER_EMAIL" => "agent"); stdout = devnull))
@@ -361,7 +357,7 @@ Save a program after each of many edits, and load each commit into another store
 one more commit, and `load` of `COMMIT_COUNT` commits in one command, for each commit.
 """
 function measure_git()
-    with_counted_server() do saver
+    with_counted_server(; program = REACHING_PROGRAM) do saver
         with_counted_server() do loader
             files = mktempdir()
             run_git(files, "init", "-q")
@@ -375,10 +371,9 @@ function measure_git()
                 answer = measure_run!(() -> run_command(loader.folder, "load", files, "main"), samples, loader, index, 0)
                 occursin("\"commits\": ", answer) || push!(CHECK_FAILURES, "a load gives no program: $(first(answer, 500))")
             end
-            send_edit(saver.folder, "set"; input = REACHING_PROGRAM)
             save_program(saves, 0)
             load_program(first_load, 1)
-            warm_count, counted_count = OTHER_RUNS
+            warm_count, counted_count = LOAD_RUNS
             for index in 1:warm_count+counted_count
                 send_edit(saver.folder, "set"; input = make_edit(1000 + index))
                 save_program(saves, index - warm_count)
@@ -409,8 +404,7 @@ end
 
 "Ask each query many times, about a program with another branch that has 100 other definitions. `list` with a text reads the text of each definition."
 function measure_queries()
-    with_counted_server() do server
-        send_edit(server.folder, "set"; input = CALLERS_PROGRAM)
+    with_counted_server(; program = CALLERS_PROGRAM) do server
         run_command(server.folder, "branch", "other", "main")
         number = edit_other_branch(server, PROGRAM_NUMBERS[server.folder], 0)
         queries = [("show", "main", "wrap"), ("show", "main", "wrap", "State", "work_1"), ("uses", "main", "wrap"), ("list", "main"),
@@ -419,8 +413,6 @@ function measure_queries()
         warm_count, counted_count = OTHER_RUNS
         send_edit(server.folder, "set"; input = make_edit(1000))
         for index in 1:warm_count+counted_count
-            move_holder(server, index - warm_count, CALLERS_PROGRAM)
-            wait_until_quiet!(server)
             for (query, query_samples) in zip(queries, samples)
                 answer = measure_run!(() -> run_command(server.folder, query...), query_samples, server, index, warm_count)
                 occursin("\"error\"", answer) && push!(CHECK_FAILURES, "a query has an error: $(first(answer, 500))")
@@ -430,7 +422,6 @@ function measure_queries()
         late_samples = RequestSamples()
         for index in 1:warm_count+counted_count
             number = edit_other_branch(server, number, index)
-            wait_until_quiet!(server)
             measure_run!(() -> run_command(server.folder, "show", "main", "wrap"), late_samples, server, index, warm_count)
         end
         return [make_request_results("`show main wrap` after an edit of 100 functions of another branch, $FUNCTION_COUNT functions", late_samples);
@@ -441,12 +432,10 @@ end
 
 "Print a program, change one function in its text, and send the whole text back, many times. The results: `set --whole` and `show`."
 function measure_whole_texts()
-    with_counted_server() do server
-        send_edit(server.folder, "set"; input = CALLERS_PROGRAM)
+    with_counted_server(; program = CALLERS_PROGRAM) do server
         shows, sets = RequestSamples(), RequestSamples()
         warm_count, counted_count = OTHER_RUNS
         for index in 1:warm_count+counted_count
-            move_holder(server, index - warm_count, CALLERS_PROGRAM)
             text = measure_run!(() -> run_command(server.folder, "show", "main"), shows, server, index, warm_count)
             changed = replace(text, r"if position < \d+" => "if position < $(1000 + index)"; count = 1)
             answer = measure_run!(() -> send_edit(server.folder, "set", "--whole"; input = changed), sets, server, index, warm_count)
@@ -459,14 +448,12 @@ end
 
 "Make an edit of a function that no test reaches, many times, in a program where all others reach `wrap`. It checks records, and compiles and runs nothing."
 function measure_quiet_edits()
-    with_counted_server() do server
-        send_edit(server.folder, "set"; input = CALLERS_PROGRAM)
+    with_counted_server(; program = CALLERS_PROGRAM) do server
         # Each edit calls another function than the text before it, because an edit that keeps its calls costs only a seventh.
         body(index) = "function work_$(FUNCTION_COUNT ÷ 2 + index)(x::Int)\n    return work_$(FUNCTION_COUNT ÷ 20 + 5 + index % 10)(x) + $index\nend\n"
         samples = RequestSamples()
         warm_count, counted_count = SMALL_EDIT_RUNS
         for index in 1:warm_count+counted_count
-            wait_until_quiet!(server)
             measure_run!(() -> send_edit(server.folder, "set"; input = body(index)), samples, server, index, warm_count)
         end
         return make_request_results("an edit that no test reaches, $FUNCTION_COUNT functions", samples)
@@ -717,8 +704,6 @@ function measure_code_edits()
     end
 end
 
-measure_instances() = [measure_instance_requests(100); measure_instance_requests(1000); measure_instance_memory(); measure_code_edits()]
-
 const FIXED_COMMIT = "2bb1785"
 
 "The source of the compiler in a commit as one text, in the order that this commit gives its files."
@@ -791,11 +776,13 @@ function measure_executables()
         write(fixed_input, read_compiler_source(FIXED_COMMIT))
         fixed_counts = last(count_command(`$compiler $fixed_input`))
         push!(results, MeasureResult("the compiler as a file compiles its source of $FIXED_COMMIT, instructions", fixed_counts["instructions"]))
-        compiled_program = compile_program(CompilerInJulia.SOURCE * COMPILE_TEXT)
-        expected = only(run_calls(compiled_program, [("compile_text", CompilerInJulia.SOURCE)]; memory_limit = 2^32))
-        expected.outcome == Giulia.passed || error("the code of the tests gave $(expected.outcome): $(expected.text)")
-        output == expected.text || push!(CHECK_FAILURES, "the compiler as a file gives other bytes than the code of the tests")
+        # `SelfCompileTest` checks the code of the tests, and the program `CompilerRounds` compares the compiler as an executable with stock Julia. So an
+        # exact run leaves out this check, whose compile takes 12 s in this process and stops the other parts.
         if !IS_EXACT
+            compiled_program = compile_program(CompilerInJulia.SOURCE * COMPILE_TEXT)
+            expected = only(run_calls(compiled_program, [("compile_text", CompilerInJulia.SOURCE)]; memory_limit = 2^32))
+            expected.outcome == Giulia.passed || error("the code of the tests gave $(expected.outcome): $(expected.text)")
+            output == expected.text || push!(CHECK_FAILURES, "the compiler as a file gives other bytes than the code of the tests")
             file_times, test_times = Float64[], Float64[]
             for _ in 1:30
                 push!(file_times, 1000 * @elapsed read(`$compiler $input`))
@@ -856,54 +843,55 @@ largest memory of a run with R rounds, less that of a run with no round. An exac
 times measures both systems with 5 runs at each count, compares the two, and measures the longest search for free memory of a run with R rounds.
 It also checks that a round of Giulia does the same work at each count, with one run at R, 2R and 4R with fixed addresses.
 """
-function measure_programs()
+function measure_programs(programs)
     folder = mktempdir()
     try
-        paths = build_measure_programs(folder)
-        run_count = IS_EXACT ? 1 : 5
-        results = MeasureResult[]
-        for program in MEASURE_PROGRAMS
-            name, rounds = get_program_name(program), program.round_count
-            make_command(count) = make_giulia_command(paths[program.file], program, count)
-            giulia = [count_program_runs(make_command, count, run_count) for count in (0, rounds, 2rounds)]
-            all(runs -> allequal(runs.outputs), giulia) || push!(CHECK_FAILURES, "$name: two runs of one count write two numbers")
-            giulia_instructions = round(compute_round_cost(giulia[2], giulia[3], :instructions, rounds))
-            giulia_memory = max(0, giulia[2].largest_kB - giulia[1].largest_kB)
-            push!(results, MeasureResult("$name: the size of its file", filesize(paths[program.file])))
-            push!(results, MeasureResult("$name: instructions of a round in Giulia", giulia_instructions))
-            push!(results, MeasureResult("$name: memory of the work in Giulia", giulia_memory))
-            # `MeasureProgramTest` compares the small programs with stock Julia, but not the compiler, whose build costs too much for a test.
-            if IS_EXACT && program.is_compiler
-                readchomp(make_command(1)) == readchomp(make_julia_command([(program, 1)])) || push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
-            end
-            IS_EXACT && continue
-            push!(results, MeasureResult("$name: longest search for free memory", measure_longest_search(make_command(rounds))))
-            single, double, quadruple = [count_program_runs(make_command, count, 1; has_fixed_addresses = true) for count in (rounds, 2rounds, 4rounds)]
-            first_cost = compute_round_cost(single, double, :instructions, rounds)
-            later_cost = compute_round_cost(double, quadruple, :instructions, 2rounds)
-            # A round of the compiler makes about 300 MB of values in R = 3 rounds, so one search for free memory more or less in a run moves
-            # the cost of its round by about 1.3 %.
-            rule_step = MeasureStep(program.is_compiler ? 2 : 0.5, 0)
-            is_within_step(rule_step, first_cost, later_cost) ||
-                push!(CHECK_FAILURES, "$name: a round of Giulia has $(format_value(first_cost)) instructions from R to 2R and " *
-                                      "$(format_value(later_cost)) from 2R to 4R")
-            julia = [count_program_runs(count -> make_julia_command([(program, count)]), count, run_count) for count in (0, rounds, 2rounds)]
-            first.(getfield.(julia, :outputs)) == first.(getfield.(giulia, :outputs)) ||
-                push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
-            giulia_time = compute_round_cost(giulia[2], giulia[3], :processor_ns, rounds) / 1000
-            julia_time = compute_round_cost(julia[2], julia[3], :processor_ns, rounds) / 1000
-            julia_memory = max(0, julia[2].largest_kB - julia[1].largest_kB)
-            append!(results, [MeasureResult("$name: processor time of a round in Giulia", round(giulia_time; digits = 2)),
-                              MeasureResult("$name: instructions of a round in Julia", round(compute_round_cost(julia[2], julia[3], :instructions, rounds))),
-                              MeasureResult("$name: processor time of a round in Julia", round(julia_time; digits = 2)),
-                              MeasureResult("$name: memory of the work in Julia", julia_memory),
-                              MeasureResult("$name: processor time of a round, Giulia against Julia", round(giulia_time / julia_time; digits = 3)),
-                              MeasureResult("$name: memory of the work, Giulia against Julia", compute_memory_ratio(giulia_memory, julia_memory))])
-        end
-        return results
+        paths = build_measure_programs(folder, programs)
+        return reduce(vcat, asyncmap(program -> measure_program(paths[program.file], program), programs; ntasks = IS_EXACT ? 3 : 1))
     finally
         rm(folder; recursive = true, force = true)
     end
+end
+
+function measure_program(path, program)
+    run_count = IS_EXACT ? 1 : 5
+    results = MeasureResult[]
+    name, rounds = get_program_name(program), program.round_count
+    make_command(count) = make_giulia_command(path, program, count)
+    # `MeasureProgramTest` compares the small programs with stock Julia, but not the compiler, whose build costs too much for a test.
+    julia_text = IS_EXACT && program.is_compiler ? @async(readchomp(make_julia_command([(program, 1)]))) : nothing
+    giulia = asyncmap(count -> count_program_runs(make_command, count, run_count), [0, rounds, 2rounds]; ntasks = IS_EXACT && program.is_compiler ? 3 : 1)
+    all(runs -> allequal(runs.outputs), giulia) || push!(CHECK_FAILURES, "$name: two runs of one count write two numbers")
+    giulia_instructions = round(compute_round_cost(giulia[2], giulia[3], :instructions, rounds))
+    giulia_memory = max(0, giulia[2].largest_kB - giulia[1].largest_kB)
+    push!(results, MeasureResult("$name: the size of its file", filesize(path)))
+    push!(results, MeasureResult("$name: instructions of a round in Giulia", giulia_instructions))
+    push!(results, MeasureResult("$name: memory of the work in Giulia", giulia_memory))
+    julia_text === nothing || readchomp(make_command(1)) == fetch(julia_text) || push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
+    IS_EXACT && return results
+    push!(results, MeasureResult("$name: longest search for free memory", measure_longest_search(make_command(rounds))))
+    single, double, quadruple = [count_program_runs(make_command, count, 1; has_fixed_addresses = true) for count in (rounds, 2rounds, 4rounds)]
+    first_cost = compute_round_cost(single, double, :instructions, rounds)
+    later_cost = compute_round_cost(double, quadruple, :instructions, 2rounds)
+    # A round of the compiler makes about 300 MB of values in R = 3 rounds, so one search for free memory more or less in a run moves
+    # the cost of its round by about 1.3 %.
+    rule_step = MeasureStep(program.is_compiler ? 2 : 0.5, 0)
+    is_within_step(rule_step, first_cost, later_cost) ||
+        push!(CHECK_FAILURES, "$name: a round of Giulia has $(format_value(first_cost)) instructions from R to 2R and " *
+                              "$(format_value(later_cost)) from 2R to 4R")
+    julia = [count_program_runs(count -> make_julia_command([(program, count)]), count, run_count) for count in (0, rounds, 2rounds)]
+    first.(getfield.(julia, :outputs)) == first.(getfield.(giulia, :outputs)) ||
+        push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
+    giulia_time = compute_round_cost(giulia[2], giulia[3], :processor_ns, rounds) / 1000
+    julia_time = compute_round_cost(julia[2], julia[3], :processor_ns, rounds) / 1000
+    julia_memory = max(0, julia[2].largest_kB - julia[1].largest_kB)
+    append!(results, [MeasureResult("$name: processor time of a round in Giulia", round(giulia_time; digits = 2)),
+                      MeasureResult("$name: instructions of a round in Julia", round(compute_round_cost(julia[2], julia[3], :instructions, rounds))),
+                      MeasureResult("$name: processor time of a round in Julia", round(julia_time; digits = 2)),
+                      MeasureResult("$name: memory of the work in Julia", julia_memory),
+                      MeasureResult("$name: processor time of a round, Giulia against Julia", round(giulia_time / julia_time; digits = 3)),
+                      MeasureResult("$name: memory of the work, Giulia against Julia", compute_memory_ratio(giulia_memory, julia_memory))])
+    return results
 end
 
 """
@@ -927,8 +915,7 @@ function measure_disk()
     results = [MeasureResult("the seed in git", sum(name -> filesize(joinpath(PROJECT, "seed", name)), SEED_FILES)),
                MeasureResult("the size of `giulia`", filesize(program)),
                MeasureResult("the small run process that `giulia` carries", read_run_process_size(program))]
-    with_counted_server() do server
-        send_edit(server.folder, "set"; input = REACHING_PROGRAM)
+    with_counted_server(; program = REACHING_PROGRAM) do server
         foreach(index -> send_edit(server.folder, "set"; input = make_edit(1000 + index)), 1:20)
         push!(results, MeasureResult("a store after an edit of $FUNCTION_COUNT functions and 20 edits of `wrap`", read_store_size(server.folder)))
     end
@@ -1002,15 +989,24 @@ function measure_long_chain()
     return [make_median_result("the check of a chain of 10,000 calls, in Julia", [1000 * @elapsed(Giulia.check_program(program)) for _ in 1:5])]
 end
 
-const GROUPS = ["cycles" => measure_all_cycles, "memory" => measure_all_memory, "reports" => measure_all_reports, "renames" => measure_renames,
-                "late-edits" => measure_all_late_edits, "git" => measure_git, "queries" => measure_queries, "whole-texts" => measure_whole_texts,
-                "quiet-edits" => measure_quiet_edits, "server-memory" => measure_server_memory, "instances" => measure_instances,
-                "executables" => measure_executables,
-                "programs" => measure_programs, "disk" => measure_disk, "idle-server" => measure_idle_server, "clone" => measure_clone_starts,
-                "long-chain" => measure_long_chain, "work" => measure_work]
+"""
+The groups, and the parts of each one. No part uses a server of another part, so an exact run does some parts at the same time. The groups with the longest
+parts stand first, because a long part that starts last makes the run longer.
+"""
+const GROUPS = ["git" => [measure_git], "disk" => [measure_disk], "late-edits" => [() -> measure_late_edits(1), () -> measure_late_edits(20)],
+                "programs" => [() -> measure_programs(filter(program -> program.is_compiler, MEASURE_PROGRAMS)),
+                               () -> measure_programs(filter(program -> !program.is_compiler, MEASURE_PROGRAMS))],
+                "reports" => [() -> measure_reports(label, program) for (label, program) in LABELED_PROGRAMS],
+                "cycles" => [() -> measure_cycles(label, program) for (label, program) in LABELED_PROGRAMS],
+                "memory" => [() -> measure_memory("the example", EXAMPLE), () -> measure_memory("$FUNCTION_COUNT functions", REACHING_PROGRAM)],
+                "queries" => [measure_queries], "executables" => [measure_executables],
+                "quiet-edits" => [measure_quiet_edits], "whole-texts" => [measure_whole_texts], "renames" => [measure_renames],
+                "instances" => [() -> measure_instance_requests(100), () -> measure_instance_requests(1000), measure_instance_memory, measure_code_edits],
+                "server-memory" => [measure_server_memory], "idle-server" => [measure_idle_server], "clone" => [measure_clone_starts],
+                "long-chain" => [measure_long_chain], "work" => [measure_work]]
 
 "The groups that give only times. An exact run leaves them out."
-const TIME_GROUPS = ["idle-server", "clone", "long-chain", "work"]
+const TIME_GROUPS = ["server-memory", "idle-server", "clone", "long-chain", "work"]
 
 # The commands of this file.
 
@@ -1053,17 +1049,22 @@ function run_measures(mode, groups)
     get_server_program()
     commit, branch = get_commit(), read_git("rev-parse", "--abbrev-ref", "HEAD")
     println("$mode at $commit on $branch; load of the machine ", round(Sys.loadavg()[1]; digits = 1), " of ", Sys.CPU_THREADS, " hardware threads")
-    chosen = [(group, measure) for (group, measure) in GROUPS if (isempty(groups) || group in groups) && !(mode == "exact" && group in TIME_GROUPS)]
-    # A count of instructions does not depend on the other work of the machine, so an exact run runs three groups at a time. A time does.
-    outcomes = asyncmap(chosen; ntasks = mode == "exact" ? 3 : 1) do (group, measure)
-        time = @elapsed results = measure()
-        return (; group, time, results, load = Sys.loadavg()[1])
+    chosen = [group for (group, _) in GROUPS if (isempty(groups) || group in groups) && !(mode == "exact" && group in TIME_GROUPS)]
+    # A count of instructions does not depend on the other work of the machine, so an exact run does some parts at a time. A time does.
+    start = time()
+    parts = [(group, measure) for (group, measures) in GROUPS if group in chosen for measure in measures]
+    outcomes = asyncmap(parts; ntasks = mode == "exact" ? PART_COUNT : 1) do (group, measure)
+        seconds = @elapsed results = measure()
+        return (; group, seconds, results, load = Sys.loadavg()[1])
     end
+    println("\nall groups in $(round(time() - start; digits = 1)) s")
     problem_count, missing_rows = 0, String[]
-    for (; group, time, results, load) in outcomes
+    for group in chosen
+        parts = filter(outcome -> outcome.group == group, outcomes)
+        results, load = reduce(vcat, [part.results for part in parts]; init = MeasureResult[]), maximum(part.load for part in parts)
         add_history_lines!(get_history_path(), [HistoryLine(now(), commit, branch, mode, result.name, result.value, result.run_count, result.least,
                                                             result.largest, load, configuration) for result in results])
-        println("\n$group, $(round(time; digits = 1)) s, load $(round(load; digits = 1))")
+        println("\n$group, $(join([round(part.seconds; digits = 1) for part in parts], " + ")) s, load $(round(load; digits = 1))")
         for result in results
             index = find_row(table, result.name)
             if index === nothing
