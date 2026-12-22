@@ -8,7 +8,10 @@ load_helpers("AgentRuns")
 
 make_shell_step(command) = ("Bash", Dict("command" => command, "description" => "A step of the script"))
 
-"The steps that solve the task of a run, as the name and the input of a tool."
+"The steps of a run, as the name and the input of a tool. A file that the first step writes to `/tmp` must be there for the last one."
+make_script_steps(run) = [make_shell_step("echo kept > /tmp/a-file"); make_solution_steps(run); make_shell_step("cat /tmp/a-file")]
+
+"The steps that solve the task of a run."
 function make_solution_steps(run)
     (; task, way) = run
     task.solution isa String && return [make_shell_step("cat > answer.txt <<'END_OF_ANSWER'\n$(task.solution)END_OF_ANSWER")]
@@ -28,7 +31,7 @@ end
 
 "Call a function with the variables that send the agent program to the script. They hold no login, so it can reach no model."
 function with_script(action, run)
-    steps, server = make_solution_steps(run), listen(IPv4("127.0.0.1"), 0)
+    steps, server = make_script_steps(run), listen(IPv4("127.0.0.1"), 0)
     @async while isopen(server)
         connection = try accept(server) catch; break end
         @async try answer_as_model(connection, steps) finally close(connection) end

@@ -29,10 +29,11 @@ make_prompt(run) = join([read_way_text(run.way), read_way_text("both"), run.task
 
 """
 The words of a command that runs another one in a sandbox. In it, the folder of the run is the only one that a process can change. It has the programs of the
-system and Julia, and no network, no folder of a person and no process of another one. `folders` are more folders that it can read.
+system and Julia, and no network, no folder of a person and no process of another one. `/tmp` is the temporary folder of the run, so a file there stays for the next
+command. `folders` are more folders that it can read.
 """
 function make_sandbox_words(run, folders = String[])
-    words = ["bwrap", "--unshare-all", "--die-with-parent", "--clearenv", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", "/usr", "/usr"]
+    words = ["bwrap", "--unshare-all", "--die-with-parent", "--clearenv", "--proc", "/proc", "--dev", "/dev", "--bind", get_temporary_folder(run), "/tmp", "--ro-bind", "/usr", "/usr"]
     for path in ("/bin", "/lib", "/lib64")
         islink(path) ? append!(words, ["--symlink", readlink(path), path]) : isdir(path) && append!(words, ["--ro-bind", path, path])
     end

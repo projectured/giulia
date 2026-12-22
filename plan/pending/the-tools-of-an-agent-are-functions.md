@@ -330,7 +330,8 @@ agreed that the table leaves this plan, because it needs functions as values (10
   agreed, and the proof of 200 rounds then has no difference, see 10.10. Parts 1 to 3 landed on 2026-12-22. The limits of
   `list` in measure 1 and of measure 5 do not hold. The owner kept both on 2026-12-22, and step 4 of
   [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. The ten tasks of part 4 are written, see
-  10.11, and so are the command that runs the agents and the texts for them, see 10.12. A trial with four runs of a model worked, see 10.13. The full run waits for the word of the owner.
+  10.11, and so are the command that runs the agents and the texts for them, see 10.12. A trial with four runs of a model worked, see 10.13. The 60 runs are done, see 10.14: each one
+  is solved, and in this small program the tools cost a little more than text files. A comparison in a large program is open.
 
 ### 10.1 What step 1 gave
 
@@ -1413,7 +1414,8 @@ as a project of Julia in a git repository. It starts Claude Code there, counts, 
 
 - The text of the tools is longer, so each run with the tools starts with about 3,500 characters more to read.
 - The versions of the program have no message in the store, so the commits of the git repository say only "A change of the shop".
-- Claude Code shows only the start of an output of more than 30 KB and puts the rest into a file. The whole program has 38 KB, so `tools.md` says to write it into a file first.
+- Claude Code shows only the start of an output of more than 30 KB and puts the rest into a file outside of the folder of the run. The whole program has 38 KB, so
+  `tools.md` says to write it into a file first. `files.md` does not name this limit.
 
 **The proposal for the run:** 3 runs for each task and way, so 60 runs, with `claude-opus-5-6` and the effort `high`, 4 at the same time, and at most 20 minutes for each one. The
 runs then take at most about 5 hours.
@@ -1442,6 +1444,75 @@ purpose was to check the command, the counts and the texts. One run for each way
 
 **The proposal of the assistant:** first the 60 runs with this program, because they are short and show how much the runs of one task differ. Then the same tasks in a
 program that is too large to read as a whole, because only this shows what the queries save.
+
+### 10.14 The 60 runs
+
+On 2026-12-22 the owner agreed to the 60 runs: all ten tasks, three times in each way, with `claude-opus-5-6` and the effort `high`, 4 at the same time. They took about 6
+minutes.
+
+**The result: all 60 runs are solved, so only the cost differs. In this small program, the tools take the same time as text files, and need more requests and more
+characters.** The table has the medians of three runs, as tools / files.
+
+| Task | Requests | Characters sent | Characters read | Seconds |
+|---|---|---|---|---|
+| 1, find-callers | 5 / 4 | 1,775 / 1,434 | 42,988 / 42,360 | 14 / 12 |
+| 2, find-change | 3 / 2 | 1,123 / 528 | 20,836 / 6,963 | 10 / 8 |
+| 3, find-cause | 3 / 3 | 1,237 / 1,457 | 22,677 / 13,227 | 10 / 12 |
+| 4, free-shipping | 4 / 3 | 2,716 / 1,909 | 35,768 / 32,001 | 16 / 14 |
+| 5, currency | 5 / 4 | 7,468 / 3,811 | 64,602 / 54,156 | 29 / 21 |
+| 6, customer-number | 5 / 3 | 1,888 / 2,019 | 28,390 / 28,011 | 13 / 16 |
+| 7, coupons | 6 / 4 | 7,417 / 6,704 | 68,223 / 46,832 | 37 / 30 |
+| 8, error-names | 3 / 4 | 1,112 / 1,782 | 21,828 / 49,378 | 10 / 15 |
+| 9, large-report | 5 / 5 | 2,543 / 2,776 | 51,081 / 37,787 | 18 / 29 |
+| 10, merge-taxes | 3 / 4 | 3,697 / 2,180 | 29,330 / 29,508 | 16 / 17 |
+| the sum | 42 / 36 | 30,976 / 24,600 | 385,723 / 340,223 | 171 / 173 |
+| tools against files | +17 % | +26 % | +13 % | −1 % |
+
+**Three runs decide only a large difference.** The runs of one task differ much: with the tools, task 1 read 14,025, 42,988 and 56,461 characters.
+
+**What an agent read, as the mean of a run:**
+
+| | Tools | Files |
+|---|---|---|
+| the first text | 5,288 | 1,758 |
+| `commands.md`, `language.md` | 2,641 | |
+| the answers in JSON | 9,772 | |
+| the program and all other output | 20,508 | 31,782 |
+
+So the agents with the tools read a third less of the program and of other output. The first text, the documents and the JSON cost more than this saves.
+
+**The commands of Giulia answer about four times faster.** The time of a run without the time of the model is 8.7 s with the tools and 37.9 s with files, as the sum of
+the medians. The largest difference is task 9, with 2.4 s against 13.4 s. With files, each check of an agent starts Julia again. But the model needs most of the time of a run:
+95 % with the tools and 78 % with files. So the tools save 29 s in the commands, and the model needs 27 s more.
+
+**Where the tools cost less in total:** task 8, where one edit of the whole program replaces the edits of many files; the time of task 9; and the time of task 6, where all three
+agents used `rename`.
+
+**Where the tools cost more, and why:**
+
+- **Task 2:** `compare` shows the changes as JSON, and git shows them in 2 requests. The agents then started an instance for each of the two branches.
+- **Task 5:** the agents changed many definitions at once with a Python script over a text of the program, and sent about two times what `sed` in the files needs.
+- **Task 7:** the agents read the language and the commands before they wrote new code, and they tried errors in an instance.
+- **The answer of `test` and of `set`** names each function that a failed test used, 2 to 3 KB for two tests.
+- **The agents did not trust the answer of an edit.** In 23 runs they ran `test` after an edit, although the answer has the results of each test that the edit
+  reaches.
+
+**How the agents used the tools.** `show` in 29 of the 30 runs, `set` in 25, `test` in 24, `list` in 23, `evaluate` with an instance in 18, `uses` in 13, `compare` in 6, and
+`explain`, `rename` and `merge` in 3 each. 21 of 30 agents wrote the whole program into a file and worked with `grep` and Python on it. So this comparison shows mostly the
+text of the program, and not the queries.
+
+**Two faults of the command and the texts:**
+
+- **`/tmp` was empty for each shell command,** so a file there was gone for the next one. It cost four runs with the tools an error or work done again. Some other runs, one of
+  them with files, only wrote the file again. Without these four runs, the tools need 10 % more requests, send 23 % more, read 9 % more, and take 4 % less time. So the
+  result does not change. `/tmp` is now the temporary folder of the run, and the script without a model checks it.
+- **An output of more than 30 KB was lost** in four runs with files and in two with the tools. No agent opened the file with the rest. Both texts must name this limit
+  before the next comparison.
+
+**What the comparison does not show.** The program has 38 KB, and an agent reads it as a whole in two requests. The queries exist for a program where this is not possible. So the
+question of this plan, if the tools make the cycle faster, is open for a large program.
+
+**The proposal of the assistant:** the same ten tasks in a program of about 50 times this size, with a design that the owner sees first.
 
 ## 11. The proof and the measures
 
