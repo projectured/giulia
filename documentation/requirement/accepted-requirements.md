@@ -61,8 +61,9 @@ deterministic ([decision 61](../design/architecture-decisions.md#61-each-test-is
 
 A program that runs takes a new version of a function, and keeps its data. When the new version does not fit
 the data, the program continues with its old code and reports this. This is built for the language of today. Data
-that can change is planned. The agent brings the data of the program to a new struct, and the system refuses an update while
-a value of the old one exists ([decision 51](../design/architecture-decisions.md#51-an-update-looks-at-the-real-values)). An instance takes the
+that can change is planned: the agent asks for the update, the system copies each field that stayed, and the agent writes an expression for
+the rest. Without an expression that the update needs, it is refused, and nothing changes
+([the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md), [decision 51](../design/architecture-decisions.md#51-an-update-looks-at-the-real-values)). An instance takes the
 newest program of its branch with `update`. This is refused when the type of a variable is or holds a struct that changed
 ([instance.md](../package/runtime/instance.md#an-update)).
 
@@ -152,8 +153,8 @@ sends the command `collect`.
 
 ### GR-JULIA-SYNTAX
 
-Each program of Giulia has the syntax of Julia. Whether it also gives the same result as in stock Julia is an
-open decision; see [architecture-decisions.md](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result).
+Each program of Giulia has the syntax of Julia. A program of Julia that Giulia accepts also gives the result of stock Julia, with the exceptions of
+[decision 1](../design/architecture-decisions.md#1-a-subset-of-julia-with-the-same-result). When the editor runs in Giulia, the owner decides whether this stays.
 
 ### GR-JULIA-PROGRAMS
 

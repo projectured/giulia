@@ -485,6 +485,8 @@ Three rules make the way short:
    the record of a test is in Julia, in two files with 123 lines, and it changes again with the server.
 2. **The converter expands the macros with Julia,** so it gives plain code. [The plan of the macros](the-macros-are-a-program-of-their-own.md) comes after the JSON editor.
 3. **The large proofs come later.** The last step of each plan has 10,000 random edits and the measures. It comes after the JSON editor. Each other step has its own tests, which compare with stock Julia.
+   **The owner, 2026-12-22:** this holds for the branch `open-types-proof` too. It lands without its parts 6.3, the rows of section 10 from the real server, and 6.4, the limits of
+   section 13. The closures need neither, so both parts come later, on a branch of their own.
 
 ## 17. The design of step 2
 
@@ -1170,6 +1172,9 @@ its own, which asks for the types of the variables. The method asks for the resu
 - **An update** compares the closures of both programs, as it compares the structs. A closure is an old type when it uses other variables, or when it is gone.
 - **The numbers of the closures can move.** With a new closure before two others, a value of closure 1 would run the code of the new one. So a closure also counts as old when its text
   now has another number, and the update is refused when a variable can hold it.
+- **A closure whose text is gone** counts as old too when its method has another number of closures now. Without this rule, closure 1 with the text `() -> a(x)` runs the code of a new
+  closure 1, `() -> log(x)`, and no error says so, because both use `x`. When the number of closures stays, closure 1 with an edited text is still closure 1, as a method with an edited
+  body is the same method. **A limit:** an edit that changes the places of two closures and the text of both looks like two edited texts.
 - **A request with a closure** is refused until part 4. The value can stay in a variable after the request, so part 4 must first keep its code. If this does not work, the refusal stays.
 
 ### The parts
