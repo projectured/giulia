@@ -4,6 +4,8 @@
 const LIBC = "libc.so.6"
 
 const ERROR_INTERRUPTED = 4
+const WAIT_FOR_READ = 1                      # `POLLIN`
+const WAIT_FOR_WRITE = 4                     # `POLLOUT`
 const ERROR_NO_CHILD = 10
 const ERROR_TRY_AGAIN = 11
 const ERROR_EXISTS = 17
@@ -437,6 +439,16 @@ function make_pipe()
     files = [Int32(0), Int32(0)]
     check_call(Int(ccall((:pipe2, LIBC), Int32, (Ptr{UInt8}, Int32), files, Int32(CLOSE_ON_EXEC))), "make a pipe")
     return [Int(files[1]), Int(files[2])]
+end
+
+# Wait until a file is ready for `kind`, such as `WAIT_FOR_READ`, or until its other end closed. Return false when the milliseconds are over before.
+function wait_for_file(file::Int, kind::Int, milliseconds::Int)
+    source = [Int32(file), Int32(kind)]
+    count = ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), source, UInt64(1), Int32(milliseconds))
+    while count < Int32(0) && get_error_number() == ERROR_INTERRUPTED
+        count = ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), source, UInt64(1), Int32(milliseconds))
+    end
+    return count > Int32(0)
 end
 
 # Let the file with a number be another open file in this process.

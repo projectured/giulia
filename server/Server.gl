@@ -1,6 +1,6 @@
-# The server. Its program is a loop: `make_state` prepares it, and each call of `advance` waits for one event. A request gets a process of its own, which is a copy
-# of the server, or a copy of the holder of its branch (`server/Holder.gl`). So a fault in a request, or a request without an end, stops nothing else.
-# `runtime/Server.c` calls the two functions.
+# The server. Its program is a loop: `make_state` prepares it, and each call of `advance` waits for one event. The holder of a branch answers the reads of the
+# branch (`server/Holder.gl`). Each other request gets a process of its own, which is a copy of the server, or a copy of the holder of its branch. So a fault in
+# a request, or a request without an end, stops no other branch. `runtime/Server.c` calls the two functions.
 #
 # The server has nothing in its memory between two events. What it must know about a request, it gives to the system as the number of an event: the
 # connection, the file with the fault, and the file that stands for the process. The table of the holders is a file in memory.
@@ -19,7 +19,7 @@ struct ServerState
 end
 
 const EVENT_CONNECTION = 0                   # an agent sends a request
-const EVENT_END = 1                          # the process of a request ended
+const EVENT_END = 1                          # the process of a request ended; for a read, this process is the holder
 const EVENT_LEFT = 2                         # an agent did not wait for the answer
 const EVENT_ARGUMENTS = 3                    # a new connection has more bytes
 const EVENT_WAITING = 4                      # the holder that has a request ended
@@ -143,6 +143,12 @@ function add_event!(events::Int, file::Int, kind::Int, number::Int)
     check_call(Int(ccall((:epoll_ctl, LIBC), Int32, (Int32, Int32, Int32, Ptr{UInt8}), Int32(events), Int32(1), Int32(file), event)), "wait for a file")
 end
 
+# Let `epoll` give another number for a file that it waits for.
+function change_event!(events::Int, file::Int, kind::Int, number::Int)
+    event = [Int32(kind), Int32(number & 2147483647), Int32(number >>> 31)]
+    check_call(Int(ccall((:epoll_ctl, LIBC), Int32, (Int32, Int32, Int32, Ptr{UInt8}), Int32(events), Int32(3), Int32(file), event)), "wait for a file")
+end
+
 # Other processes can have the file too, so the end of its use in this process does not stop its events.
 function remove_event!(events::Int, file::Int)
     ccall((:epoll_ctl, LIBC), Int32, (Int32, Int32, Int32, Ptr{UInt8}), Int32(events), Int32(2), Int32(file), make_zeros(2))
@@ -176,13 +182,18 @@ function advance(state::ServerState)
     elseif kind == EVENT_ARGUMENTS
         route_request(state, connection, Int(event[1]))
     elseif kind == EVENT_END
-        remove_event!(state.events, connection)
-        remove_event!(state.events, process)
-        finish_request(connection, fault, process)
+        # A holder that ended can have a message about the end of the read, or about the copy that has the request now.
+        if socket == 0 || !has_message_about(state, socket, process)
+            remove_event!(state.events, connection)
+            remove_event!(state.events, process)
+            finish_request(connection, fault, process)
+        end
     elseif kind == EVENT_LEFT
-        # The process can still be there. Its end is an event of its own.
-        remove_event!(state.events, connection)
-        ccall((:pidfd_send_signal, LIBC), Int32, (Int32, Int32, Int, UInt32), Int32(process), Int32(9), 0, UInt32(0))
+        # The process can still be there. Its end is an event of its own. A holder that answered the read before the agent left goes on.
+        if socket == 0 || !has_message_about(state, socket, process)
+            remove_event!(state.events, connection)
+            ccall((:pidfd_send_signal, LIBC), Int32, (Int32, Int32, Int, UInt32), Int32(process), Int32(9), 0, UInt32(0))
+        end
     elseif kind == EVENT_WAITING
         finish_waiting_request(state, connection, fault, process, socket)
     elseif kind == EVENT_HOLDER
@@ -244,8 +255,24 @@ function route_request(state::ServerState, connection::Int, flags::Int)
     if branch == "" || state.holder_count == 0
         start_request(state, connection)
     else
-        give_request!(state, connection, branch)
+        # A copy of the holder answers a read that is not here as a whole, because the holder must not wait for an agent.
+        give_request!(state, connection, branch, is_holder_read(arguments[1]) && has_all_arguments(bytes, count))
     end
+end
+
+# Whether the first bytes of a request are the whole request, which is its header and its arguments without an input.
+function has_all_arguments(bytes::Vector{UInt8}, count::Int)
+    size = read_bytes_number(bytes, 1, 8)
+    if size < 1 || count != 16 + size || bytes[count] != UInt8(0)
+        return false
+    end
+    argument_count = 0
+    for index in 17:count
+        if bytes[index] == UInt8(0)
+            argument_count = argument_count + 1
+        end
+    end
+    return argument_count == read_bytes_number(bytes, 9, 8)
 end
 
 # The first three arguments of a request, or fewer when the bytes have fewer.
@@ -281,6 +308,12 @@ function find_request_branch(arguments::Vector{String})
         return ""
     end
     return branch
+end
+
+# The reads that the holder of a branch answers itself. `test` and `explain` run code of the program, which can take long, so a copy of the holder answers
+# them, and no other request waits for them.
+function is_holder_read(command::String)
+    return command == "show" || command == "uses" || command == "list" || command == "compare" || command == "save"
 end
 
 # The reads and the edits of one branch. `run` keeps its process while its program runs, so a copy of the server answers it.
@@ -323,7 +356,7 @@ end
 # Close the files of a request whose process ended. When the process had a fault, the agent gets it as the answer.
 function finish_request(connection::Int, fault::Int, process::Int)
     information = make_zeros(16)
-    ccall((:waitid, LIBC), Int32, (Int32, Int32, Ptr{UInt8}, Int32), Int32(3), Int32(process), information, Int32(4))
+    is_known = ccall((:waitid, LIBC), Int32, (Int32, Int32, Ptr{UInt8}, Int32), Int32(3), Int32(process), information, Int32(4)) == Int32(0)
     code = Int(information[2] & 4294967295)                      # `si_code`
     status = Int(information[4] & 4294967295)                    # `si_status`
     if code != 1
@@ -331,8 +364,11 @@ function finish_request(connection::Int, fault::Int, process::Int)
     end
     if status != 0
         text = read_memory_file(fault)
-        if text == ""
+        if text == "" && is_known
             text = combine_texts(["the process of the request ended with ", describe_process_end(status)])
+        elseif text == ""
+            # The event of the end of a holder came first, and took the way in which it ended.
+            text = "the process of the request ended"
         end
         # The server sends the signal 9 when the agent left, and then nobody reads the answer. The system sends it to a request with too much memory.
         if status != FIRST_SIGNAL_CODE + 9
@@ -384,22 +420,31 @@ function answer_connection(connection::Int, compiler::Int)
     send_answer(connection, answer_request(store, make_holder(), request.arguments, request.input))
 end
 
-# Answer a request that can not go on, and end its process. The store does not get what the request did not end to write.
+struct Answer
+    is_good::Bool
+    text::String
+end
+
+# A request can not go on, and this is its answer.
+struct RequestRefusal <: Exception
+    answer::Answer
+end
+
+# End a request with an answer, from any depth of its calls: `answer_request` returns the answer. The store does not get what the request did not end to write.
 function end_request(store::Store, answer::Answer)
-    send_answer(store.connection, answer)
-    end_process(0)
+    throw(RequestRefusal(answer))
 end
 
 function refuse_request(store::Store, message::String)
     end_request(store, make_error_answer(message))
 end
 
-struct Answer
-    is_good::Bool
-    text::String
+function send_answer(connection::Int, answer::Answer)
+    bytes = make_answer_bytes(answer)
+    try_to_write(connection, get_address(bytes), length(bytes))
 end
 
-function send_answer(connection::Int, answer::Answer)
+function make_answer_bytes(answer::Answer)
     bytes = UInt8[]
     if answer.is_good
         append_byte!(bytes, 48)
@@ -407,7 +452,7 @@ function send_answer(connection::Int, answer::Answer)
         append_byte!(bytes, 49)
     end
     append_text!(bytes, answer.text)
-    try_to_write(connection, get_address(bytes), length(bytes))
+    return bytes
 end
 
 # The answer with the object that a writer has.

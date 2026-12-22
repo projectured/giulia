@@ -49,8 +49,8 @@ refuses it.
 
 ## The seed in git
 
-The seed in git has the code of 2,327 functions in 2,020,153 bytes: `code` has 1,847,355 bytes, `table` 41,462 with the names of the types, and `source`
-131,336. The numbers are those of the seed of 2026-12-22, and they change with each new seed.
+The seed in git has the code of 2,373 functions in 2,039,446 bytes: `code` has 1,865,339 bytes, `table` 42,725 with the names of the types, and `source`
+131,382. The numbers are those of the seed of 2026-12-22, and they change with each new seed.
 
 ## The seed of the tests
 

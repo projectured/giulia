@@ -486,7 +486,7 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
   no conflict.
 - [ ] **Stage 10: the test results go with a version.** Section 5.10.
   *Plans:* [the test results go with a version](the-test-results-go-with-a-version.md), approved by the owner on 2026-12-22. Its probe is done: a result is
-  equal on four kinds of processors, and the plan has six corrections that wait for the owner.
+  equal on four kinds of processors, and the plan has six corrections, which the owner approved on 2026-12-22.
   *Done when* a store answers `giulia test` for a copied version without a compile and without a run of a test, after a copy from a store that
   it names. A store that it does not name gives it no result, and no result goes over two stores.
 
