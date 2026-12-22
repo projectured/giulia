@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 18:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 18:10. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 25 open plans in [plan/pending/](../../plan/pending/) have 149 steps: 48 are done and on `main`, and 101 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 9 plans in [plan/done/](../../plan/done/) are not in the pictures.
@@ -23,8 +23,6 @@ Nobody works on these steps, and they wait for no other step:
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
 | the edits of a program with selections in the real server, and the limits of the selection, which are parts 6.3 and 6.4 | [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
-| the text of the type parameters, such as `struct Box{T}` and `where`: part 1 of step 4 | [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 4 |
-| plain tuples, which are part 6.1 | [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md), step 2 |
 | the open uses of a field: `x.a` where only the run knows the type of `x` | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md), step 2 |
 | two kinds of numbers in one operation, such as `1.5 + 1`, and a number that converts at a place with a type | [an operation is a call of a function](../../plan/pending/an-operation-is-a-call-of-a-function.md), step 4 |
 | the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. The type parameters are not needed for it | [the values](../../plan/pending/the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5), part 4.1 |
@@ -136,6 +134,8 @@ those of `main`.
 | Branch | Step | State |
 | --- | --- | --- |
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, is done on the branch. Part 3 is next: variables that closures share, and local functions. |
+| `type-parameters` | B4, part 1 of 6 | Started: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. |
+| `plain-tuples` | A2, part 6.1 | Started: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. |
 | `weak-references` | C4 | Part 1 of 5 is started: `WeakRef(x)` and `@noinline`. |
 | `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, has its design and its probe, and its code is started. |
 | `loop-measure`, `facts` | Facts 4 | Done: a condition calls only methods that end, and a method in a cycle of calls, or a `while`, declares a measure. The owner approved the land. |

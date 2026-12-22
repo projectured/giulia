@@ -29,12 +29,12 @@ digraph plan_map_language {
   P1 [label="Port 1 · the converter\npart 1 of 3 is done,\npart 2 is in work", group=P];
   J3 [label="Operations 3 ·\nkeywords, invoke\n(in work)"];
   A5T [label="A5 · library: texts\nand numbers\n(in work)"];
+  B4 [label="B4 · type parameters\npart 1 of 6 is in work", group=B];
+  A2 [label="A2 · plain tuples\n(in work)", group=A];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   B2 [label="B2 · abstract types\nparts 6.3 and 6.4, the\nmeasures, are open\n(can start now)", group=B];
-  B4 [label="B4 · type parameters\n(part 1 can start now)", group=B];
-  A2 [label="A2 · plain tuples\n(can start now)", group=A];
   D2 [label="D2 · open uses\n(can start now)", group=D];
   J4 [label="Operations 4 · two\nkinds of numbers\n(can start now)"];
   A4F [label="A4 · small forms,\ntypes above others\n(can start now)"];
