@@ -31,9 +31,9 @@
 <!-- M1 -->
 <g id="node2" class="node">
 <title>M1</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M615.15,-498C615.15,-498 480.75,-498 480.75,-498 474.75,-498 468.75,-492 468.75,-486 468.75,-486 468.75,-474 468.75,-474 468.75,-468 474.75,-462 480.75,-462 480.75,-462 615.15,-462 615.15,-462 621.15,-462 627.15,-468 627.15,-474 627.15,-474 627.15,-486 627.15,-486 627.15,-492 621.15,-498 615.15,-498"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M615.15,-498C615.15,-498 480.75,-498 480.75,-498 474.75,-498 468.75,-492 468.75,-486 468.75,-486 468.75,-474 468.75,-474 468.75,-468 474.75,-462 480.75,-462 480.75,-462 615.15,-462 615.15,-462 621.15,-462 627.15,-468 627.15,-474 627.15,-474 627.15,-486 627.15,-486 627.15,-492 621.15,-498 615.15,-498"/>
 <text xml:space="preserve" text-anchor="middle" x="547.95" y="-483.05" font-family="Helvetica,sans-Serif" font-size="11.00">Small merge 1 · the probe</text>
-<text xml:space="preserve" text-anchor="middle" x="547.95" y="-469.55" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="547.95" y="-469.55" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- M2 -->
 <g id="node10" class="node">
@@ -51,9 +51,9 @@
 <!-- T1 -->
 <g id="node3" class="node">
 <title>T1</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M117.9,-366C117.9,-366 24,-366 24,-366 18,-366 12,-360 12,-354 12,-354 12,-342 12,-342 12,-336 18,-330 24,-330 24,-330 117.9,-330 117.9,-330 123.9,-330 129.9,-336 129.9,-342 129.9,-342 129.9,-354 129.9,-354 129.9,-360 123.9,-366 117.9,-366"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M117.9,-366C117.9,-366 24,-366 24,-366 18,-366 12,-360 12,-354 12,-354 12,-342 12,-342 12,-336 18,-330 24,-330 24,-330 117.9,-330 117.9,-330 123.9,-330 129.9,-336 129.9,-342 129.9,-342 129.9,-354 129.9,-354 129.9,-360 123.9,-366 117.9,-366"/>
 <text xml:space="preserve" text-anchor="middle" x="70.95" y="-351.05" font-family="Helvetica,sans-Serif" font-size="11.00">Team 1 · the probe</text>
-<text xml:space="preserve" text-anchor="middle" x="70.95" y="-337.55" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="70.95" y="-337.55" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- T2 -->
 <g id="node15" class="node">
@@ -71,9 +71,9 @@
 <!-- R1 -->
 <g id="node4" class="node">
 <title>R1</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M413.9,-366C413.9,-366 308,-366 308,-366 302,-366 296,-360 296,-354 296,-354 296,-342 296,-342 296,-336 302,-330 308,-330 308,-330 413.9,-330 413.9,-330 419.9,-330 425.9,-336 425.9,-342 425.9,-342 425.9,-354 425.9,-354 425.9,-360 419.9,-366 413.9,-366"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M413.9,-366C413.9,-366 308,-366 308,-366 302,-366 296,-360 296,-354 296,-354 296,-342 296,-342 296,-336 302,-330 308,-330 308,-330 413.9,-330 413.9,-330 419.9,-330 425.9,-336 425.9,-342 425.9,-342 425.9,-354 425.9,-354 425.9,-360 419.9,-366 413.9,-366"/>
 <text xml:space="preserve" text-anchor="middle" x="360.95" y="-351.05" font-family="Helvetica,sans-Serif" font-size="11.00">Results 1 · the probe</text>
-<text xml:space="preserve" text-anchor="middle" x="360.95" y="-337.55" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="360.95" y="-337.55" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- R2 -->
 <g id="node20" class="node">
