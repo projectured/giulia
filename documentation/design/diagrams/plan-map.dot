@@ -19,7 +19,6 @@ digraph plan_map {
   G [label="Measures\n4 of 7 steps\n(in work)"];
   Y [label="Short tests\n4 of 6 steps\n(in work)"];
   S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(in work)"];
-  S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8, holder 4 of 5,\nno Julia 3 of 6 steps\n(in work)"];
   S8 [label="Stage 8 · the common\nprogram of a team\n0 of 6 steps\n(in work)"];
 
   // can start now, and nobody works on it
@@ -30,6 +29,7 @@ digraph plan_map {
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
   A [label="A · values, library\n1 of 6 steps"];
+  S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 3 of 6 steps"];
   S4 [label="Stage 4 · a live program\ntakes a changed struct\n1 of 7 steps"];
   D [label="D · fields by name\n1 of 6 steps"];
   E [label="E · tasks and files\n1 of 7 steps"];

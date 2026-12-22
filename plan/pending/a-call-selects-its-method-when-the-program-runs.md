@@ -474,7 +474,7 @@ The tests of the cells have 459 checks:
 | 3 | step 4 of this plan | `ReactiveCell{T}` |
 | 4 | step 3 of [plan C](the-program-gets-its-memory-back.md) | a computation that throws |
 | 5 | symbols, plain tuples and keyword arguments of [plan A](the-language-gets-the-values-of-julia.md) | the small values that the cells use |
-| 6 | scoped values and sets of step 4 of plan C. A `WeakRef` keeps its value until the search exists. | the scope of a fault, and the list of the readers |
+| 6 | weak references, scoped values and sets, which are parts 1, 2 and 4 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) | the scope of a fault, and the list of the readers |
 | 7 | a small converter in the repository of projectured | the cells and their tests as a Giulia program |
 
 The report of the converter found on 2026-12-22 that this table misses two parts: the brackets of a cell, `c[]`, and a method with a default value for a keyword and an argument of an
@@ -497,8 +497,8 @@ Three rules make the way short:
 
 ### What goes first while many sessions work
 
-One chain decides when the JSON editor is ready, and each step of it needs the one before it: abstract types, closures, type parameters, scoped values, the cells, the JSON
-editor. The plain tuples, which the cells need too, go on beside this chain. More sessions can not make this chain shorter, but they can slow it: on 2026-12-22 at 14:55, the tests of the exceptions waited for free processors while seven jobs of other
+One chain decides when the JSON editor is ready, and each step of it needs the one before it: abstract types, closures, type parameters, dictionaries, the cells, the JSON
+editor. The plain tuples, the weak references and the scoped values, which the cells need too, go on beside this chain. More sessions can not make this chain shorter, but they can slow it: on 2026-12-22 at 14:55, the tests of the exceptions waited for free processors while seven jobs of other
 plans ran.
 
 **The owner, 2026-12-22,** agreed to three more rules. No session stops because of them:

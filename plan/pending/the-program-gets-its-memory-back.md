@@ -13,6 +13,8 @@
 >
 > **Step 3, the exceptions, starts on 2026-12-20,** as the owner said. [Section 17](#17-the-design-of-step-3) has its design, its parts and three open questions.
 > Part 1, `try`, `catch`, `finally`, `throw` and `rethrow()`, is done on 2026-12-20. Measures 5 and 6 hold.
+>
+> **The design of step 4, the scoped values and the dictionaries, is written and approved by the owner on 2026-12-22,** in [section 18](#18-the-design-of-step-4), with the weak references as its part 1.
 
 ## 1. The goal
 
@@ -269,7 +271,7 @@ They are ordinary code in the library of Giulia, with type parameters.
 - **The form:** a list of the entries in their order, the hash of each one, and a table of numbers of 4 bytes that says where each key is in this list. A walk reads
   only the list. A delete leaves a gap in the list and none in the table. When the list is full, the dictionary closes the gaps, or takes two times the room when less
   than a quarter are gaps.
-- **`hash` is a function of the contents,** and it is the same in each process and on each machine. For a value that can change, it comes from `objectid`.
+- **`hash` is a function of the contents,** and it is the same in each process of one store. For a value that can change, it comes from `objectid`.
 - **The comparison with stock Julia** uses a dictionary with the same order there, so that the proof also covers the order.
 
 **Rejected:** the order of Julia. It comes from the hash and the growth of the table, so it says nothing to a reader, and one more entry can change all of it.
@@ -312,18 +314,18 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   value is gone.
   *Done when* this plan has the numbers for measures 1 to 8 of section 12. **If measure 1, 2 or 3 does not hold, the plan stops for a decision of the owner.**
 - [x] **Step 2: the search.** Sections 5 and 6, with `GC.gc()`, `objectid`, the fixed values, and `@noinline` for a function that is never copied into its caller.
-  **Done on 2026-12-19, without weak references and `@noinline`,** which come after part 2 of step 2 of the plan of the calls, as the owner agreed on
-  2026-12-18. [Section 16](#16-the-design-of-step-2) has its parts and the numbers of the proof.
+  **Done on 2026-12-19, without weak references and `@noinline`,** which come later, as the owner agreed on
+  2026-12-18. They are part 1 of step 4. [Section 16](#16-the-design-of-step-2) has its parts and the numbers of the proof.
   *Done when* the proof of section 12 holds for 1,000 random programs, and a program that makes 100 GB of short-lived values ends with the right result.
   *Needs* the description of each type, which this step makes itself (section 16).
 - [ ] **Step 3: exceptions.** Section 7, with the report of a fault. **Started on 2026-12-20; part 1 of 6 is done.** [Section 17](#17-the-design-of-step-3) has its parts.
   *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
   a report that names the changed function or one that calls it, 100 of 100 times.
   *Needs* step 2 of the plan of the calls.
-- [ ] **Step 4: scoped values and dictionaries.** Sections 8 and 9.
+- [ ] **Step 4: weak references, scoped values and dictionaries.** Sections 6, 8 and 9. [Section 18](#18-the-design-of-step-4) has its design and its parts.
   *Done when* 10,000 random series of edits of a dictionary give the result of Julia with the same order, and an edit of the first value of a scoped value repeats only
   the tests that read it.
-  *Needs* steps 3 and 4 of the plan of the calls.
+  *Needs* steps 3 and 4 of the plan of the calls for its parts 2 to 4. Part 1, the weak references, needs nothing that is open.
 - [ ] **Step 5: the check before an update.** Section 10.
   *Done when* an old value is found in each place where a value can be: a variable, a field, an array, a dictionary, a closure, a scoped value and the stack; and
   an old value that only a `WeakRef` names does not stop the update.
@@ -737,6 +739,7 @@ shows. Without a setting, a search starts as section 5 says.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
 `@noinline` serves only the tests that check that a value is gone, and these tests need weak references. **The owner agreed on 2026-12-18.**
+They are part 1 of step 4 ([section 18](#18-the-design-of-step-4)).
 
 ## 17. The design of step 3
 
@@ -986,3 +989,154 @@ call that it leaves. An exception that only one of the two runs has is a differe
    ([plan A](the-language-gets-the-values-of-julia.md)). **Rejected:** an `ErrorException` with the text. The run process then needs a table with the names, and a rename must
    run each test again that can read such a text.
    **Open, and no plan has it:** a text with names makes a kept result of a test depend on names, also the print of a struct in the program. One solution must serve both.
+
+## 18. The design of step 4
+
+Written on 2026-12-22, before the code. It follows sections 6, 8 and 9. **The owner decided two points on 2026-12-22:**
+
+| | Decision | The words of the owner |
+|---|---|---|
+| 1 | A loop can remove entries from its dictionary or set. After a new key, the next step of the loop throws an exception. | "yes, removes are allowed, a new key throws an exception" |
+| 2 | A struct with its own `==` and without its own `hash` can not be a key. | "yes, a struct with its own == needs its own hash" |
+
+All other points are proposals of the assistant, which the owner approved with the design on the same day.
+
+**The weak references are a part of this step.** Step 2 left them and `@noinline` for later, and no step had them. What they waited for is on `main`, and the cells of the editor need them for the list of
+their readers. So they are part 1, and they wait for nothing.
+
+### What the editor uses in its text
+
+A count in the text of its 934 source files on 2026-12-22, without comments and docstrings. It searches for patterns in the text, so the numbers are not exact.
+
+| Form | In the editor | In its cells |
+|---|---|---|
+| `Dict` / `IdDict` / `Set` / `IdSet` | 732 / 208 / 235 / 25 | 0 / 0 / 0 / 1 |
+| `haskey` / `keys` / `get!` / `delete!` / `values` | 243 / 85 / 83 / 73 / 51 | 0 / 0 / 1 / 0 / 0 |
+| `a => b` | 3,629 | 2, both in a `with` |
+| a loop with two variables, `for (a, b) in items` | 797 | 0 |
+| the definition of a scoped value / a call of `with` | 14 / 14 | 2 / 2 |
+| `WeakRef` / `WeakKeyDict` | 10 / 2 | 6 / 0 |
+| an own `hash` / an own `iterate` | 23 / 19 | 0 / 0 |
+
+**The cells need few of these:** weak references, scoped values, and one `IdSet`.
+
+### Weak references
+
+- **`WeakRef` is a type that the compiler knows,** with one field `value::Any` that can change. The search for free memory does not follow this field. After the marks, it writes `nothing` into the field when
+  nothing else holds the value, and the new address when the value moved.
+- **A number behind a `WeakRef` can also go,** because an open place holds it in memory of its own, which nothing else holds. As in Julia, a weak reference is useful only for a value that can change.
+- **A search that makes a `WeakRef` empty in a test** sets a sign in the run process, and the store does not keep the result of this test. A test with a full stack has this rule already.
+- **`@noinline function f() … end`** is a part of the content of the method. The code of `f` is then never copied into a caller
+  ([decision 18](../../documentation/design/architecture-decisions.md#18-a-small-function-is-copied-into-its-callers)).
+
+### Scoped values
+
+```julia
+const DEPTH = ScopedValue(0)                        # the type is `Int`
+const LOG = ScopedValue{Union{Log,Nothing}}(nothing)
+
+with(DEPTH => DEPTH[] + 1, LOG => Log()) do
+    print_tree(tree)
+end
+```
+
+- **The first value is written in the text:** a number, `true`, `false`, a text or `nothing`, as for each other constant. `ScopedValue(Int[])` is refused. All runs of a process would share this array, and a test could
+  then depend on what ran before it. The 14 scoped values of the editor start with `nothing`, `true` or `false`.
+- **A list for one task,** which the editor keeps in the storage of the task in two places, becomes a scoped value with the first value `nothing`. The outermost call sets it: `with(STACK => Cell[]) do … end`.
+- **A scoped value is a definition and not a value.** A program writes its name only in `DEPTH[]` and in a `with`, and the message for each other place says so. So the compiler knows from the text which ones a method can
+  read. The editor uses no other form.
+- **`with` is known by the compiler, and its pairs are written in the call.** So it needs no `Pair` and no type parameters. The compiler checks each value against the type of its scoped value.
+- **In memory,** each task has a table with one pointer for each scoped value, in the form of an open type. The place is empty until a `with` sets it, and a read of an empty place gives the first value of the
+  definition. So an edit of the first value also reaches a program that runs. The process gives a scoped value its number in the table when it first loads code that names it.
+- **The end of a `with`** writes the old pointers back, also when an exception leaves it. It is a `finally` of section 17.
+- **The record of a test** holds the slot of each scoped value that it read. The content of this slot is the type and the first value.
+- **The facts of a method:** a read of a scoped value makes the fact "the same result each time" a no, because the result depends on more than the arguments. A `with` changes nothing outside of its call, so it changes no other fact.
+
+### Loops, pairs and `hash`
+
+These functions are ordinary code. The branch `library` of section 7 of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) starts with them.
+
+- **`for item in items`** calls `iterate(items)` and `iterate(items, state)`, as in Julia, when `items` is no array, no range, no text and no tuple. Plan A had this in its step 4. It comes here, because no program can walk over a
+  dictionary without it. `enumerate`, `zip` and `pairs` stay in step 4 of plan A.
+- **`Pair{A,B}`** is a struct with the fields `first` and `second`, and `a => b` is a call of a function. No plan named it before.
+- **`hash(x, h::UInt)`** has a method for each kind of value of the language, and a program adds methods for its structs. `hash(x)` calls it with a fixed number.
+
+  | The value | Where its hash comes from |
+  |---|---|
+  | a number | its value, so `1`, `1.0` and `true` have one hash, because `isequal` says that they are equal |
+  | a text, a symbol, a character | its characters |
+  | an array, a tuple, a pair | all its elements in their order |
+  | a dictionary, a set | all its entries, without their order, as its `==` |
+  | a struct with the `==` of the language | `objectid`: from the contents, or for a struct that can change, the number of the run |
+  | a type, a function | the number of its slot, so it is the same in each process of one store |
+
+**A key needs a `hash` that agrees with its `==`** (decision 2):
+
+```julia
+struct Name
+    text::String
+end
+
+Base.:(==)(a::Name, b::Name) = lowercase(a.text) == lowercase(b.text)
+
+prices = Dict(Name("Pear") => 3)                    # Julia then does not find Name("pear"). Giulia throws an exception here.
+```
+
+- **The rule:** the language gives a struct its `hash` only when it also gives it its `==` and its `isequal`. An own method for an abstract type above the struct counts too.
+- **No method fits then,** so nothing new is necessary. When the compiler knows the type of the key, the edit shows the warning of
+  [decision 1 of section 19 of plan B](a-call-selects-its-method-when-the-program-runs.md#19-the-design-of-step-4) at the call. When only the run knows it, the first use of the key throws a
+  `MethodError` for `hash`.
+- **The answer "this struct has its own `==`" has a key in the store,** as each other question. So a new `==` for `Name` repeats the tests that used a `Name` as a key.
+- **The editor needs two more methods,** at least: a `hash` for `RegionReferenceStep`, and one for the abstract type `ReferenceStep`. Both have their own `==`.
+
+### Dictionaries
+
+- **`Dict{K,V}` and `IdDict{K,V}`** have the form of section 9. `Set{T}` and `IdSet{T}` hold a dictionary whose values are `nothing`, as in Julia. The abstract types are `AbstractDict{K,V}` and `AbstractSet{T}`.
+- **Each entry keeps its hash.** So a larger table calls no function of the program.
+- **An exception in an own `hash` or `==`** leaves the dictionary as it was, because the dictionary first looks for the key and then changes.
+- **`get!(make, dictionary, key)`** looks for the key again after the call of `make`, because `make` can change the dictionary.
+- **A key that changes after the program put it in** is lost for a look-up, as in Julia. A loop still shows it. This is a limit, and nothing reports it.
+
+**A loop that changes its dictionary** (decision 1):
+
+```julia
+for (name, count) in stock
+    count == 0 && delete!(stock, name)              # allowed
+    stock["old " * name] = count                    # the next step of the loop throws an exception
+end
+```
+
+- **A remove moves no entry.** Only a new key can close the gaps or make the list larger. So a loop with removes sees each entry that stays one time.
+- **The dictionary counts its new keys,** and the state of a loop holds the place and this count. Each step compares the two counts. So the exception comes with two entries too, and not only when the list moves.
+- **A new value for a key that exists** is no new key. After a `break` or a `return`, no step follows, so no exception comes.
+- **Stock Julia** gives no exception here: the loop can skip an entry or see one two times. The five loops of the editor that a look found make a list of the keys first, so they do not change.
+
+**Rejected:** an exception also for a remove, as in Python. This would stop programs that work in Julia. **Rejected:** a loop that also sees the new entries, as a loop over an array does. The entries can move in memory, so the
+place of the loop would need a correction at each move.
+
+**The first functions:** `haskey`, `get`, `get!`, `delete!`, `pop!`, `empty!`, `keys`, `values`, `length`, `isempty`, `in`, `push!`, `merge`, `merge!`, `filter`, `filter!`, `union`, `union!`, `setdiff`, `intersect`, `issubset`,
+`copy`, `==`, and the brackets. `Dict(name => length(name) for name in names)` waits for the lists from a rule, step 4 of plan A.
+
+### The parts of step 4
+
+The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
+
+- [ ] **Part 1: weak references and `@noinline`.** *Done when* a program that drops its values and calls `GC.gc()` gives the result of stock Julia, also when each page moves at each search; the store keeps no result of a test
+  whose search made a `WeakRef` empty; and a method with `@noinline` is in no caller. *Needs* nothing that is open.
+- [ ] **Part 2: scoped values.** *Done when* random programs with nested `with`s, exceptions and closures give the result of stock Julia, an edit of a first value repeats only the tests that read it, both servers give the same answers,
+  and measure 7 holds. *Needs* part 2 of [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts).
+- [ ] **Part 3: `iterate`, `Pair`, `hash` and `isequal`.** *Done when* each rule of "Loops, pairs and `hash`" has a test, and equal values have equal hashes for 10,000 random pairs of values. *Needs* part 3 of
+  [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), the plain tuples, which are part 6.1 of step 2 of [plan A](the-language-gets-the-values-of-julia.md), and the own methods of
+  `==`, which are step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
+- [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** *Done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
+- [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
+  the report of a fault that compares the values of a `with`; and all parts of this step in the random programs of the comparisons.
+
+**What waits for which part:**
+
+| Part on `main` | What can start |
+|---|---|
+| 1, 2 and 4 | the cells, step 3 of the port, when the other steps that they need are ready too |
+| 2 | part 2 of step 2 of [the tasks](a-program-has-tasks-files-and-processes.md), with the closures and the exceptions |
+| 3 | `enumerate`, `zip` and `pairs` in step 4 of plan A |
+| 4 | step 5 of plan A, the library |
