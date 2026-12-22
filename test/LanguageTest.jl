@@ -55,6 +55,14 @@ end
     @test [fault => result.text for ((_, fault), result) in zip(calls, results) if result.text != "Caught($(prints[fault]))"] == []
 end
 
+@testset "a search for free memory at each new value keeps the exception that a `catch` takes" begin
+    program = compile_program(LANGUAGE_PROGRAM)
+    calls = [name => fault for name in ("run_fault", "fail_caught") for fault in [FAULTS; FAULTS_WITH_MISSING_FIELD]]
+    get_ends(results) = [(result.outcome, result.text) for result in results]
+    each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1")
+    @test get_ends(each_value) == get_ends(run_calls(program, calls))
+end
+
 # Stock Julia gives `false` for two methods without a winner. The rule of the language finds no winner for some pairs where Julia finds one, so
 # the run stops with the message of a call.
 @testset "a hasmethod that the run process answers stops for two methods without a winner" begin

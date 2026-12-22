@@ -119,7 +119,7 @@ those of `main`.
 | --- | --- | --- |
 | `open-types-proof` | B2, part 6 | The random programs of the language have open types. The programs with tests, the rows of the real server and the limits are open. |
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, waits for `open-types-proof`. |
-| `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. The design of part 2, in which each fault of Julia throws its exception, is done, and its code is in work. |
+| `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. Part 2, in which each fault of Julia throws its exception, is built on the branch. The exception of a broken condition waits for an answer of the owner (question 3). |
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done. Two questions wait for the owner. |
 | `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits of a large program much slower. It is written, and its measures run. |
 | `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. The correction of the frame pointers is on `main`, and that of `facts-cost` is open. |
