@@ -1,6 +1,6 @@
 # A store takes a new version of Giulia
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 8 (section 2). Step 1 started: the look at the tables is done ([section 9](#9-the-look-at-the-tables-that-somebody-made)), and its proposals 9 to 13 wait for the owner. No code is changed. Steps 1 and 2 must be done before step 2 of [the copy between two stores](a-store-copies-the-versions-of-another-store.md).
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 8 (section 2). Step 1 started: the look at the tables is done ([section 9](#9-the-look-at-the-tables-that-somebody-made)), and the owner approved its eight tables and its proposals 9 to 13 on 2026-12-22. The code starts when [the small merge](a-merge-brings-single-definitions.md) is on `main`, because it changed the same parts of `collect`. Steps 1 and 2 must be done before step 2 of [the copy between two stores](a-store-copies-the-versions-of-another-store.md).
 
 ## 1. The goal
 
@@ -232,8 +232,8 @@ The other plans have these changes since 2026-12-22.
 
 ## 9. The look at the tables that somebody made
 
-The assistant looked at each of these tables on 2026-12-22, with each function that writes or reads it, and with the open plans beside it. The proposals 9 to 13 in this
-section wait for the owner.
+The assistant looked at each of these tables on 2026-12-22, with each function that writes or reads it, and with the open plans beside it. **The owner,
+2026-12-22:** "yes, I approve the eight tables and the five proposals". So the tables of section 9.1 can only grow from step 1 on.
 
 ### 9.1 The tables in their last form
 
