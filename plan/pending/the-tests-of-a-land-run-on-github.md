@@ -133,6 +133,7 @@ Each push of a step, also one to a branch `queue/*`, needs the word of the owner
   a GitHub without an answer. Its limit is 0.3 % of the budget. On `main` since 2026-12-22 (2538fa36); section 12 has the results.
 - [ ] **Step 3: the proof on GitHub.** Three branches at the same time, then a planted fault between two good branches. Then the owner decides about P10, and a push
   of a commit without a green run must be refused. This step gives the measures 1 to 4.
+  The two rounds ran on 2026-12-23, and the measures 2 to 4 hold; section 13 has the results. The decision about P10 is open.
 - [ ] **Step 4: the rules.** `CLAUDE.md`, the testing guide, decision 146 and the requirement `GR-BOUNDED-TESTS` describe the new way. A message tells the other sessions.
 - [ ] **Step 5: three days of use.** The plan gets the results of the five measures, and then it moves to `plan/done/`.
 
@@ -183,3 +184,25 @@ The command landed its own branch as the entry `queue/986-land-command`.
 - **The command lands each green entry before its own.** So it does not fit with entries that a person makes by hand and wants to land later.
 - **A check of `WorkersTest` failed by chance** in one run on GitHub. Julia has two ways to show the calls of a task that waits, and the test knew only one of them. It now
   knows both.
+
+## 13. What step 3 gave
+
+**Round 1: three branches at the same time.** `land-messages`, `land-results` and `group-comparisons` entered the queue in 16 s, and the last one named 17 comparisons.
+
+- **All three were on `main` after 8 minutes 26 seconds.** The limit of measure 2 is 10 minutes. The first two were there after 5 minutes 14 seconds.
+- **At most eight jobs share the comparisons of an entry.** Before, each of 17 comparisons had its own job. GitHub runs 20 jobs at a time, so four of them waited for more than two
+  minutes, and the entry needed 10 minutes. Now the same comparisons need about 7.5 minutes, and the longest job has 419 s.
+- **The network had two short gaps** in this time, and the commands went on. But a look in a gap gave an empty list of results. Now such a look counts as no look, and `LandTest`
+  has a test for it.
+
+**Round 2: a planted fault between two good branches.** The branch `planted-fault` had one test that always fails.
+
+| Entry | Result | Time from the command |
+|---|---|---|
+| `own-depot` | on `main` | 4 minutes 7 seconds |
+| `planted-fault` | exit code 1, with the page of the run, the name of the test and its line | 4 minutes 55 seconds |
+| `land-network-gap` | it entered again without the fault, and then it was on `main` | 10 minutes 26 seconds |
+
+- **Only the branch with the fault left the queue, and `main` never had it.** Measure 3 holds.
+- **A good branch behind a red one needs the time of two runs.** Its first run goes on after the entry left the queue, but nobody reads its result.
+- **Measure 1 has three lands with an empty queue** and three parts: 4:40, 5:14 and 4:07. The limit is 6 minutes, and the median needs two more lands.
