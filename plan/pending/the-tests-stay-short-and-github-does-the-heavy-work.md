@@ -1,7 +1,7 @@
 # The tests stay short, and GitHub does the heavy work
 
 > **Status (2026-12-20):** written after a discussion with the owner, who made decisions 1 and 2 of section 2 on 2026-12-20. Approved by the
-> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). Steps 1 to 5 are on `main`. The runs of step 2 on a quiet machine and step 6 are open. The decisions that section 2 marks as proposals are the
+> owner on 2026-12-20 ("yes, approved, commit it and start step 1"). All 6 steps are on `main`. The runs of step 2 on a quiet machine and the measures 7 and 8 of step 6 are open. The decisions that section 2 marks as proposals are the
 > assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
@@ -409,7 +409,7 @@ of the owner.
   - A fault in the compiler that no test finds opens no issue. It is in the summary of the run.
   - The two open faults of the parser of step 5 are corrected: Giulia refuses `if kind"text"` and `if x || abstract type == y` now, as Julia does. The seeds
     6001, 6010 and 6028 of `reader` give no difference.
-  - [Decision 130](../../documentation/design/architecture-decisions.md#130-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work) has
+  - [Decision 137](../../documentation/design/architecture-decisions.md#137-the-tests-before-a-land-have-a-budget-and-github-does-the-heavy-work) has
     the budget, the two counts and the night.
   - GitHub starts a workflow by hand only when its file is on `main`. So measures 7 and 8 come after the land.
   *Done when* measures 7 and 8 hold. Then this plan moves to `plan/done/`.
