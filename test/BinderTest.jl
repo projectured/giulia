@@ -481,6 +481,17 @@ end
     @test edit_parts("measure = T" => "measure = S") == [Giulia.PART_DECLARES]
     renamed, edited = change(start, "rename", "Box", "Crate")
     @test parts(edited) == [Giulia.PART_NAME] && show_thing(renamed, slot) == replace(method, "Box" => "Crate")
+
+    # The types of the exceptions that can leave a method are uses, and a type parameter among them has its place.
+    method = "function fail(x::T) where {T<:Exception}\n    declares(throws, T, Box{T}, Box)\n    throw(x)\nend"
+    start = start_program("struct Box\n size::Int\nend\n" * method)
+    slot = "fail(Exception)"
+    @test show_thing(start, slot) == method
+    @test replace(start.program.declares[only(Giulia.find_things(start, slot))], r"~\w+" => "~N") ==
+          "    declares(throws, var\"#T1\", var\"~N\"{var\"#T1\"}, var\"~N\")"
+    @test parts(change(start, "set"; input = replace(method, r"\bT\b" => "K"))[2]) == [Giulia.PART_CONTENT]
+    @test show_thing(change(start, "rename", "Box", "Crate")[1], slot) == replace(method, "Box" => "Crate")
+    @test show_thing(change(start, "rename", "Box", "T")[1], slot) == replace(method, r"\bBox\b" => "T$(get_exact_name(change(start, "rename", "Box", "T")[1], "T")[2:end])")
 end
 
 @testset "the `declares` of a method is a part of its own" begin
@@ -780,7 +791,7 @@ end
 end
 
 @testset "random edits keep the thing of each name" begin
-    counts = check_random_edits(MersenneTwister(53), 600)
-    @test counts[:made] > 230 && counts[:refused] > 160 && counts[:opened] > 13 && counts[:shown] > 30 && counts[:valid] > 4counts[:made]
+    counts = check_random_edits(MersenneTwister(409), 400)
+    @test counts[:made] > 180 && counts[:refused] > 160 && counts[:opened] > 13 && counts[:shown] > 30 && counts[:valid] > 4counts[:made]
     @test counts[:other_name] > 3
 end

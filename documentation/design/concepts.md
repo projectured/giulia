@@ -149,5 +149,6 @@ comparisons.
 | holder | a process of the server in the language that keeps the newest program of a branch in memory | [server.md](../package/server/server.md#a-holder) |
 | keeper | a process of the server in the language that holds the store open | [server.md](../package/server/server.md#the-keeper) |
 | seed | the machine code of a server in three files, from which a clone starts without Julia | [seed.md](../package/server/seed.md) |
+| library | the program in the folder `library/` with functions of Julia that the language itself does not have. A library of C is another thing: a file such as `libc.so.6`, which a `ccall` names. | [library.md](../package/library/library.md) |
 | stock Julia | Julia as its project gives it, which the tests compare each result with | [language.md](../package/compiler/language.md) |
 | probe | a small script that measures a claim of a plan before the work on it | [code-quality-rules.md](../rule/code-quality-rules.md#measure-a-hard-decision) |

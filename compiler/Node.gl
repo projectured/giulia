@@ -178,6 +178,36 @@ function has_closure(node::Node)::Bool
     return false
 end
 
+# Whether a loop has a measure: a `while` whose body starts with a `declares`.
+function has_loop_measure(loop::Node)
+    return loop.kind == NODE_WHILE && length(loop.children[2].children) > 0 && loop.children[2].children[1].kind == NODE_DECLARES
+end
+
+# Add each loop with a measure in a node to a list, in the order of the text.
+function add_measured_loops!(loops::Vector{Node}, node::Node)
+    if has_loop_measure(node)
+        push!(loops, node)
+    end
+    for child in node.children
+        add_measured_loops!(loops, child)
+    end
+end
+
+# The loops with a measure in the body of a method, in the order of the text.
+function list_measured_loops(tree::Node)::Vector{Node}
+    loops = Node[]
+    if tree.kind == NODE_FUNCTION
+        add_measured_loops!(loops, tree.children[3])
+    end
+    return loops
+end
+
+# The measure of a loop, an expression that gives an `Int`.
+function get_loop_measure(loop::Node)::Node
+    requires(has_loop_measure(loop))
+    return get_argument(loop.children[2].children[1].children[1])
+end
+
 # Whether a `break` in a block ends the loop of this block, and not a loop or a closure in it.
 function has_break(node::Node)::Bool
     for child in node.children
