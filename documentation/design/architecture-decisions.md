@@ -534,7 +534,7 @@ changed function. The process then compares the result of the call and the place
 - **Limit:** when a changed function gives something else and an unchanged function uses it, the report names this call, also when the
   difference does not matter for the test.
 - **Shown by:** [compare-runs.jl](../../probe/compare-runs.jl) for the cost, and
-  [ExplanationTest.jl](../../test/ExplanationTest.jl) with random faults in the compiler.
+  the random comparison `reports` of [run-comparisons.jl](../../test/run-comparisons.jl) with random faults in the compiler.
 
 ## 39. A comment stands beside the tree
 
