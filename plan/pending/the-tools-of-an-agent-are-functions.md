@@ -330,7 +330,7 @@ agreed that the table leaves this plan, because it needs functions as values (10
   agreed, and the proof of 200 rounds then has no difference, see 10.10. Parts 1 to 3 landed on 2026-12-22. The limits of
   `list` in measure 1 and of measure 5 do not hold. The owner kept both on 2026-12-22, and step 4 of
   [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. The ten tasks of part 4 are written, see
-  10.11. The run of the agents waits for the word of the owner.
+  10.11, and so are the command that runs the agents and the texts for them, see 10.12. The run of the agents waits for the word of the owner.
 
 ### 10.1 What step 1 gave
 
@@ -1384,8 +1384,39 @@ In task 3, `explain` names the wrong call at once.
 - **Some tasks help one way.** Tasks 3 and 6 fit `explain` and `rename`. Tasks 7 and 8 have much new text, which costs the same in both ways.
 - **The agent with text files has a normal project of Julia:** git, a search in files, and a command that runs the tests.
 
-**What the run needs, and what does not exist:** the text that tells each agent its way of work, the command that makes the start as a store and as a git
-repository, starts an agent, counts its requests and characters and calls the check, and the number of runs for each task.
+On 2026-12-22 the owner accepted the ten tasks.
+
+### 10.12 The command that runs the agents, and the two texts
+
+On 2026-12-22 the owner asked for the two texts and the command, without a run of an agent. They are on the branch `agent-tasks`. The choices below are proposals
+of the assistant.
+
+**The texts** are in [test/agent-tasks/ways/](../../test/agent-tasks/ways/). `tools.md` has about 4,300 characters, because an agent does not know Giulia. `files.md` has
+about 700, because it knows Julia and git. `both.md` has the rules for both ways. Each command of the two texts ran once in the sandbox, and each limit of the language in
+`tools.md` was tested with the server.
+
+**The command** is [test/run-agent-tasks.jl](../../test/run-agent-tasks.jl). For each run, it makes a new folder with the program of the start, as a store with its server or
+as a project of Julia in a git repository. It starts Claude Code there, counts, and checks the result in a process of its own.
+
+- **Both ways have the same model, the same effort and the same tools of Claude Code.** Only the text and the form of the program differ.
+- **An agent gets nothing of the person who starts it:** no instruction, no setting, no hook, no memory. A test with a mark in the file `CLAUDE.md` of a person showed that
+  the request does not have it.
+- **The sandbox.** The file tools reach only the folder of the run. Each shell command, the server of the store and the check run in a sandbox, where only the folder of the
+  run can change, without a network and without the home folder. So an agent can not see the solutions.
+- **The numbers.** A request is one use of a tool. *Sent* is the text of the agent and of its requests. *Read* is the first text and each result of a tool. The time is from the
+  start of the agent to its end. A run that stops for a reason outside of the task, such as a limit of the account, has no result and does not count.
+- **A check without a model.** With `--agent solution`, Claude Code runs, but a script answers in place of the model. All 20 runs, one for each task and way, are solved in less than a
+  minute, together with the build. This run found that the shell of the agent did not find `julia`.
+- **A model starts only with `--agent claude`.** Without `--agent`, the command starts nothing.
+
+**Facts of the comparison that a reader must know,** besides those of 10.11:
+
+- The text of the tools is longer, so each run with the tools starts with about 3,500 characters more to read.
+- The versions of the program have no message in the store, so the commits of the git repository say only "A change of the shop".
+- Claude Code shows only the start of an output of more than 30 KB and puts the rest into a file. The whole program has 38 KB, so `tools.md` says to write it into a file first.
+
+**The proposal for the run:** 3 runs for each task and way, so 60 runs, with `claude-opus-5-6` and the effort `high`, 4 at the same time, and at most 20 minutes for each one. The
+runs then take at most about 5 hours.
 
 ## 11. The proof and the measures
 
