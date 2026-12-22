@@ -736,7 +736,10 @@ function measure_executables()
         send_checked(folder, "build", "zero", "give_zero()", zero)
         push!(results, MeasureResult("the size of a file that only gives a number", filesize(zero)))
         push!(results, make_median_result("from the start to the end of this file", measure_process_times(zero, PROCESS_RUNS)))
-        push!(results, MeasureResult("from the start to the end of this file, instructions", last(count_command(`$zero`))["instructions"]))
+        zero_counts = last(count_command(`$zero`))
+        push!(results, MeasureResult("from the start to the end of this file, instructions", zero_counts["instructions"]))
+        # The rows of the programs have only the memory that their work adds, so this row shows the memory that each executable takes at its start.
+        push!(results, MeasureResult("the largest memory of this file", zero_counts["largest_kB"]))
 
         # The first build of the compiler, in a store with no code for it. The processor time of the server and its processes in this time, divided
         # by this time, says how many cores the build uses. The row has the cores of this process that it leaves unused, so a smaller value is better.

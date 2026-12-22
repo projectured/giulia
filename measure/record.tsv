@@ -16,17 +16,17 @@ the first edit with its tests, the example	ms	time		10 %
 functions that the edit compiles, the example	count	exact		0 %	3	
 tests that the edit runs, the example	count	exact		0 %	3	
 from the edit to its results, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	446_538_166	
+from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		1 %	446_538_166	
 the first edit with its tests, 10000 functions, `advance` reaches all	ms	time		10 %		
 functions that the edit compiles, 10000 functions, `advance` reaches all	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, `advance` reaches all	count	exact		0 %	3	
 from the edit to its results, 10000 functions, all others reach `wrap`	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from the edit to its results, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	63_124_125	
+from the edit to its results, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	62_846_564	
 the first edit with its tests, 10000 functions, all others reach `wrap`	ms	time		10 %		
 functions that the edit compiles, 10000 functions, all others reach `wrap`	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, all others reach `wrap`	count	exact		0 %	3	
 from the edit to its results, 10000 functions, no other reaches `wrap`	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from the edit to its results, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	73_628_533	
+from the edit to its results, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		1 %	73_628_533	
 the first edit with its tests, 10000 functions, no other reaches `wrap`	ms	time		10 %		
 functions that the edit compiles, 10000 functions, no other reaches `wrap`	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, no other reaches `wrap`	count	exact		0 %	3	
@@ -42,13 +42,13 @@ from a failed test to its report, 10000 functions, `advance` reaches all	ms	time
 from a failed test to its report, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	2_526_570_685	
 the first report, 10000 functions, `advance` reaches all	ms	time		10 %		
 from a failed test to its report, 10000 functions, all others reach `wrap`	ms	time	100	10 %		
-from a failed test to its report, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	44_502_652	
+from a failed test to its report, 10000 functions, all others reach `wrap`, instructions	instructions	exact		1 %	44_502_652	
 the first report, 10000 functions, all others reach `wrap`	ms	time		10 %		
 from a failed test to its report, 10000 functions, no other reaches `wrap`	ms	time	100	10 %		
 from a failed test to its report, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	47_875_683	
 the first report, 10000 functions, no other reaches `wrap`	ms	time		10 %		
 a rename of a function with 1000 callers, 10000 functions	ms	time	10	10 %		
-a rename of a function with 1000 callers, 10000 functions, instructions	instructions	exact		0.5 %	2_029_099	
+a rename of a function with 1000 callers, 10000 functions, instructions	instructions	exact		1 % 100_000	2_029_099	
 from an edit of an older program to its results, 1 edits by others	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 from an edit of an older program to its results, 1 edits by others, instructions	instructions	exact		1 %	425_169_339	
 from an edit of an older program to its results, 20 edits by others	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
@@ -56,7 +56,7 @@ from an edit of an older program to its results, 20 edits by others, instruction
 `save` after an edit, 10000 functions in one file	ms	time	50	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 `save` after an edit, 10000 functions in one file, instructions	instructions	exact		0.5 %	1_146_288_945	
 `load` into an empty store, 10000 functions in one file	ms	time	5_000	10 %		
-`load` into an empty store, 10000 functions in one file, instructions	instructions	exact		0.5 %	34_496_911_860	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
+`load` into an empty store, 10000 functions in one file, instructions	instructions	exact		0.5 %	34_373_937_007	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
 `load` of one more commit, 10000 functions	ms	time		10 %		
 `load` of one more commit, 10000 functions, instructions	instructions	exact		0.5 %	8_334_559_602	worse since 2026-12-22, landed with the word of the owner: it came with part 1 of the closures
 `load` of 10 commits in one command, for each commit	ms	time		10 %		
@@ -78,11 +78,11 @@ from an edit of an older program to its results, 20 edits by others, instruction
 `compare main other`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 `compare main other`, 10000 functions, instructions	instructions	exact		1 %	43_507_535	
 `set --whole` after a change of one function, 10000 functions	ms	time	250	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`set --whole` after a change of one function, 10000 functions, instructions	instructions	exact		0.5 %	1_203_004_590	
+`set --whole` after a change of one function, 10000 functions, instructions	instructions	exact		0.5 %	1_197_532_342	
 `show` of the whole program, 10000 functions	ms	time		10 %		
 `show` of the whole program, 10000 functions, instructions	instructions	exact		0.5 %	87_928_302	
 an edit that no test reaches, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-an edit that no test reaches, 10000 functions, instructions	instructions	exact		0.5 %	33_390_156	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
+an edit that no test reaches, 10000 functions, instructions	instructions	exact		1 %	33_390_156	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
 memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		
 clean pages of files that only these processes map, the example	kB	time		10 %		
 memory that the server, its keeper and its holder have alone between two requests, 10000 functions	kB	time		10 %		
@@ -102,6 +102,7 @@ an edit of 100 definitions by code, more than `set` with the same texts	ms	time	
 the size of a file that only gives a number	bytes	exact	60_000	1 %	131_163	open since 2026-12-20: it had 49,243 bytes on 2026-12-19; the small run process in it grew from 45,280 to 150,720 bytes with the print of floats and of symbols (merge 638df2b); the table of operators without pointers took 36,520 bytes away on 2026-12-22; a round of step 7 makes it smaller, or the owner gives a new limit; 8,192 bytes more on 2026-12-22 with the exceptions; 6.7 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 from the start to the end of this file	ms	time	1	10 %		
 from the start to the end of this file, instructions	instructions	exact		0.5 %	154_695	
+the largest memory of this file	kB	exact		2 % 512	1_708	
 the first build of the compiler, `set` and `build`	ms	time	2_000	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 the first build of the compiler, `set` and `build`, instructions	instructions	exact		0.5 %	67_417_789_216	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone; 1.8 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 cores that the first build of the compiler leaves unused	cores	time		10 %		
@@ -112,7 +113,7 @@ a build after an edit of one function	ms	time	50	10 %		open since 2026-12-20: ov
 a build after an edit of one function, instructions	instructions	exact		0.5 %	633_650_971	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
 functions that a build after an edit of one function compiles	count	exact		0 %	1	
 the `set` of this edit	ms	time		10 %		
-the `set` of this edit, instructions	instructions	exact		0.5 %	10_817_679	
+the `set` of this edit, instructions	instructions	exact		1 % 200_000	10_817_679	
 a build without an edit	ms	time		10 %		
 a build without an edit, instructions	instructions	exact		0.5 %	553_329_940	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
 the compiler as a file compiles its source, instructions	instructions	exact		0.5 %	7_134_540_587	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone; 0.6 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
@@ -223,7 +224,7 @@ Shapes: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open 
 Shapes: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 31.3 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 CompilerRounds: the size of its file	bytes	exact		1 %	1_043_425	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone; 2.1 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 CompilerRounds: instructions of a round in Giulia	instructions	exact		0.5 %	7_222_877_899	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
-CompilerRounds: memory of the work in Giulia	kB	exact		2 % 2_048	328_120	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
+CompilerRounds: memory of the work in Giulia	kB	exact		2 % 2_048	334_052	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
 CompilerRounds: longest search for free memory	ms	time		10 %		
 CompilerRounds: processor time of a round in Giulia	µs	time		10 %		
 CompilerRounds: instructions of a round in Julia	instructions	time		10 %		

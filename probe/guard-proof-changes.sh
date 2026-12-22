@@ -5,8 +5,8 @@
 # Run it in a job with 8 cores: probe/guard-proof-changes.sh <checkout> <history folder> [<number>...]
 scripts=$(cd "$(dirname "$0")" && pwd); checkout=$1; history=$2; shift 2
 numbers=${@:-0 1 2 3 4 5 6 7 8 9 10}
-declare -A groups=([0]="cycles queries programs" [1]="programs" [2]="programs" [3]="cycles" [4]="cycles" [5]="cycles queries" [6]="cycles" [7]="programs" [8]="programs"
-                   [9]="programs" [10]="programs")
+declare -A groups=([0]="cycles queries programs git whole-texts renames quiet-edits executables" [1]="programs" [2]="programs" [3]="git whole-texts" [4]="programs" [5]="cycles queries" [6]="renames quiet-edits" [7]="programs" [8]="programs"
+                   [9]="programs" [10]="executables")
 mkdir -p "$history"
 cd "$checkout" || exit 2
 run_exact() {   # <name of the log> [<group>...]
