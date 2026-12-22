@@ -332,7 +332,7 @@ agreed that the table leaves this plan, because it needs functions as values (10
   [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md#4-the-steps) measures them again. The ten tasks of part 4 are written, see
   10.11, and so are the command that runs the agents and the texts for them, see 10.12. A trial with four runs of a model worked, see 10.13. The 60 runs are done, see 10.14: each one
   is solved, and in this small program the tools cost a little more than text files. The design of the comparison in a large program is in
-  10.15. The owner approved it on 2026-12-22, and its steps 1 to 5 are done. Step 6, the 100 runs, waits for the owner.
+  10.15. The owner approved it on 2026-12-22, and its six steps are done: in 100 runs, all solved, the tools need 42 % of the time and 21 % more text to read.
 
 ### 10.1 What step 1 gave
 
@@ -1623,7 +1623,7 @@ program, and the same command then measures each improvement.
 | 3, done | the ten tasks in the large program | `check-agent-tasks.jl` accepts each solution and refuses each wrong one | no |
 | 4, done | the command with `--program large`, the texts and the numbers | the script without a model solves 20 of 20 runs, each one with a start of less than 2 s | no |
 | 5, done | the trial with 4 runs | the four runs come to their end, and the counts are right | yes |
-| 6 | the 100 runs and the report | the table and the rule of decision 5 are in this plan | yes |
+| 6, done | the 100 runs and the report | the table and the rule of decision 5 are in this plan | yes |
 
 Steps 5 and 6 each wait for the word of the owner. The trial says how long the 100 runs take.
 
@@ -1690,6 +1690,100 @@ runs can name it, but no rule uses it.
 - **In task 5, both agents wrote a script** that finds and changes the functions. The one with the tools printed the whole program into a file for it. The rule of `tools.md` permits this for an
   edit of many definitions.
 - **The time of step 6:** the four runs needed 70 s each with their checks, so 100 runs need about two hours one after the other, and about one hour with two at the same time.
+
+**Step 6, the 100 runs,** is done on 2026-12-22, on the word of the owner: one run at a time, 92 minutes, at most 4.6 GB. No run stopped without a result. A second count, with other
+code, gives the same requests, errors and characters for all 100 runs.
+
+#### The result
+
+**In the large program, both ways solve all 50 runs. With the tools, the commands need 8 % of the time, and the model needs the same time. The agents read 21 % more text and send
+7 % more.** So the tools make a run faster, and they do not save text.
+
+| Number | Tools / files | Interval of 95 % | What the rule of decision 5 says |
+|---|---|---|---|
+| requests | 1.00 | 0.93 to 1.07 | no difference is shown |
+| characters sent | 1.07 | 1.01 to 1.14 | the text files need less |
+| characters read | 1.21 | 1.11 to 1.32 | the text files need less |
+| seconds of the model | 1.00 | 0.95 to 1.06 | no difference is shown |
+| seconds of the commands | 0.08 | 0.07 to 0.09 | the tools need less |
+
+Solved: 50 of 50 in both ways, so no way is shown to be less safe. The time of a whole run is not a number of decision 5. Its ratio is 0.42, with an interval of 0.40 to 0.43: 23 s against 54 s as the
+mean of a run.
+
+The table has the medians of five runs, as tools / files:
+
+| Task | Requests | Characters sent | Characters read | Seconds | Seconds of the commands |
+|---|---|---|---|---|---|
+| 1, find-callers | 3 / 4 | 1,730 / 2,900 | 32,554 / 32,610 | 12 / 23 | 1 / 2 |
+| 2, find-change | 4 / 4 | 1,821 / 1,073 | 39,644 / 17,780 | 13 / 10 | 2 / 2 |
+| 3, find-cause | 4 / 4 | 1,347 / 1,245 | 29,753 / 43,819 | 11 / 52 | 1 / 40 |
+| 4, free-shipping | 5 / 4 | 2,740 / 2,010 | 27,275 / 26,046 | 17 / 51 | 1 / 37 |
+| 5, currency | 9 / 8 | 5,953 / 5,377 | 88,962 / 84,021 | 36 / 74 | 4 / 43 |
+| 6, customer-number | 2 / 6 | 1,188 / 3,291 | 37,131 / 72,532 | 8 / 71 | 1 / 49 |
+| 7, coupons | 8 / 6 | 9,303 / 7,089 | 72,777 / 44,463 | 48 / 68 | 1 / 38 |
+| 8, error-names | 6 / 4 | 4,044 / 3,318 | 44,559 / 19,475 | 32 / 64 | 6 / 45 |
+| 9, large-report | 6 / 5 | 3,938 / 2,931 | 40,347 / 34,658 | 24 / 64 | 4 / 47 |
+| 10, merge-taxes | 7 / 5 | 5,545 / 3,128 | 62,753 / 55,695 | 28 / 59 | 2 / 44 |
+
+What follows has no rule that was fixed before the runs. It explains the numbers, and it proves nothing alone.
+
+#### Where the time goes
+
+**The time that the tools save is the time of the tests.** With text files, 40 of the 50 runs ran all tests, 71 times together. The requests of a mean run need 38.8 s when their times are added, and
+those with all tests need 34.5 s of it. The others need 4.3 s, and all requests with the tools need 2.8 s. In tasks 1 and 2 no agent ran all tests, and there the ways differ by about a second.
+
+- **The server keeps the results of the tests** and runs only those that an edit reaches. Stock Julia loads the program and compiles the tests again each time.
+- **An agent can run chosen tests with text files,** and `files.md` says how. Ten runs did it, each one time, and they ran all tests too.
+- **A session of Julia that stays open would save a part of this time.** The comparison has none, as "What the comparison does not show" says.
+
+#### Where the text goes
+
+What an agent read, as the mean of a run:
+
+| | Tools | Files |
+|---|---|---|
+| the first text | 5,744 | 2,186 |
+| the requests that opened `commands.md` or `language.md`, without JSON | 7,288 | |
+| the answers in JSON | 16,848 | |
+| the program and all other output | 18,779 | 40,574 |
+| together | 48,659 | 42,760 |
+
+These are means of the characters, so a task with much text counts more here than in the ratio 1.21, where each task has the same weight.
+
+**The text about Giulia itself costs more than the difference.** Without the first text and the two documents, the ratio of the characters read is 0.93, with an interval of 0.84 to 1.03, so no difference is shown there.
+32 of the 50 agents opened a document. Most of them searched it for one command, such as `uses`, `merge` or `rename`.
+
+**Where the tools read less:** task 6 has the largest difference. `rename` needs 2 requests and 8 s in place of 6 requests and 71 s. In task 3, all five agents used `explain`, and those with text files
+read the history with git.
+
+**Where the tools read more, and why:**
+
+- **Task 2:** `compare` gives the lines of each changed definition, 22 KB for the whole answer. With git, all five agents asked for the list of the changed files, and then read the changes
+  of 5 to 9 files. `compare` has no such short form.
+- **Task 8:** one change at 776 places is a script over the text of the program in both ways, so the tools give nothing here. More than a quarter of the text
+  that these agents read came from requests that opened a document.
+- **Task 7:** new code needs the language. The requests that opened a document gave 17 KB in a mean run.
+
+#### How the agents used the tools
+
+`show` in all 50 runs, `list` and `test` in 39, `uses` in 37, `set` in 36, `start` and `evaluate` in 26, `compare` in 10, `merge`, `rename` and `explain` in 5 each. 22 of 50 agents wrote the whole program into a file. In
+the small program, 21 of 30 did this, and 13 of 30 used `uses`.
+
+**Four things that made work for the agents without a use:**
+
+1. **`tools.md` was out of date.** It says that the language has no exceptions, and `language.md` in the same folder describes `try` and `catch`. Two agents of task 7 searched `language.md` for `catch`.
+2. **The number of the program skips.** After an instance ran code, one edit moved `main` from 5 to 9. Three of the five agents in task 10 asked if something else had changed `main`, and
+   used a request to look for it. They tried `compare 5 main`, but `compare` takes only branches.
+3. **The agents do not trust the answer of an edit,** as in 10.14. 35 of the 41 agents that made an edit ran `test` after it, although the answer has the results.
+4. **An output of more than 30 KB is lost,** in 7 runs with the tools and in 5 with text files, although `both.md` names the limit.
+
+#### What the assistant proposes
+
+These are proposals, and none of them is started. A new comparison needs the word of the owner.
+
+- **Correct `tools.md`,** and give each command of the first text its full form, so that an agent needs no search in `commands.md`.
+- **A short form of `compare`** that gives only the names of the changed definitions, and a way to ask for those that a function reaches.
+- **Numbers of a branch that only its edits move,** or an answer that says what took the numbers between.
 
 ## 11. The proof and the measures
 

@@ -99,7 +99,7 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 | Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). One point of its step 6 is open: the documents make the server in the language the one that agents use. The owner decided on 2026-12-22 that it does not wait for the limits that do not hold. |
 | Holder | [a holder keeps the program of a branch](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
 | No Julia | [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) |
-| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The first comparison is done on a branch: 60 runs of agents in a small program. The owner approved the design of the comparison in a large program, and a trial with 4 runs worked. The 100 runs wait for the owner. |
+| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The first comparison is done on a branch: 60 runs of agents in a small program, and 100 runs in a large one. In the large program, the agents with the tools need 42 % of the time, and read 21 % more text. The branch is not on `main` yet. |
 
 ## Two stores
 
@@ -138,7 +138,7 @@ those of `main`.
 | `facts` | Facts 4 | All 4 parts are built: a condition calls only methods that end, and a method in a cycle of calls declares a measure. The last checks before the land run. |
 | `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The two corrections that the land waited for are on `main`, and the last tests before the land run. |
 | `short-comparisons` | Short tests 5 | Built: each random comparison has the count of a short run and the count of a night. The owner approved the land, and the last tests run. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
-| `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The comparison in a program of about 45 times the size is ready: the limit of the answers, the generator of the program, the ten tasks in it, the command, and a trial with 4 runs of agents. The 100 runs wait for the owner. |
+| `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The 100 runs in a program of about 45 times the size are done too, and all solved: the tools need 42 % of the time and 21 % more text to read. The branch waits for the merge of `main`, all tests, and the word of the owner for the land. |
 | `live-copy` | Live copy 2 | On `main`: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. Step 3, the change of places, is next. |
 | `holder-reads` | Holder 4 | Started: a holder answers a read itself, without a copy of its process. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
