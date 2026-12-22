@@ -414,7 +414,7 @@ end
 function end_change_answer(writer::JsonWriter, bound::BoundProgram, is_tested::Bool)
     if is_tested
         write_key!(writer, "tests")
-        write_made_value!(writer, find_test_answer(bound, false, PROCESS_LEVEL).value)
+        write_made_value!(writer, find_test_answer(bound, make_test_request(false, PROCESS_LEVEL)).value)
     end
     close_object!(writer)
     return make_answer(true, writer)

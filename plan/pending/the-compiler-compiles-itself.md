@@ -1,8 +1,8 @@
 # The compiler compiles itself
 
 > **Status (2026-12-16):** approved by the owner. Changed on the same day, after the owner agreed to five
-> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 to 5 are done
-> (sections 8.1 to 8.5). The first two started before the prototype was complete, on the word of the owner. Step 6 comes after
+> points: holders, the report of a fault, parts from Julia, C libraries, and documents. Steps 1 to 6 are done
+> (sections 8.1 to 8.6). The first two started before the prototype was complete, on the word of the owner. Step 6 comes after
 > the plan of [the bound database](../done/the-program-is-a-bound-database.md).
 
 ## 1. The goal
@@ -449,12 +449,13 @@ the owner does.
   begins with a probe, which finds how to compare arrays and long runs at a low cost.
   *Done when* 100 random faults in the compiler give a report, and the first difference is in the changed
   function or in a function that calls it. A crash and a test that never ends also give a report. Done, see section 8.5.
-- [ ] **Step 6: the server.** The server of section 6, with its two holders, takes the place of the server
+- [x] **Step 6: the server.** The server of section 6, with its two holders, takes the place of the server
   in Julia.
   [The bound database](../done/the-program-is-a-bound-database.md) comes before this step, because this step writes the store again.
   *Done when* the commands of the first plan give the same answers as before, no Julia process runs,
   and a fault in one compile process or in one test stops nothing else. The store has all answers (section 3): in 10,000 random edits with
   restarts and with `collect` between them, the compiler makes no answer that the store has, and each stored answer is equal to a new one.
+  *Done on 2026-12-22* (section 8.6): agents use this server. The limits of time that do not hold stay goals, as the owner decided on that day.
 - [ ] **Step 7: its own cycle.** An agent changes the compiler with `giulia set`, and the server takes
   the update.
   [The system needs no Julia](the-system-needs-no-julia.md), steps 3 to 6, come directly after step 6 and before this step, because
@@ -905,7 +906,7 @@ merges its edit, as today.
 
 #### The parts
 
-Each part ends with its tests green and at least one commit. The server in Julia stays the one that agents use until part 7 is done.
+Each part ends with its tests green and at least one commit. The server in Julia was the one that agents use until part 7 was done.
 
 1. **The base — done on 2026-12-17:** the calls of the system, SHA-256, JSON, SQLite, the start in C, the loop of the server, and the command that builds the server with Julia.
    A request and its client need about 1 ms, and the server has 516 kB of memory alone.
@@ -1122,6 +1123,12 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
 
 #### What part 7 gave
 
+- **The documents make this server the one that agents use** (item 4, 2026-12-22). The assistant tested the commands of the README in a new clone, with no
+  Julia in them. With a load of 22 on the machine, the first start took 7.6 s, and the next one 0.1 s. The test found that the numbers in the README were those of the server in Julia:
+  in a store of this server, the programs 2 and 3 are the branches `server` and `tools`, so the first edit gives the program 4. The README has these numbers now, and
+  the times of this server. The run `times --only cycles` made 100 edits in each program, on 6 processors with a load of 19. The median was 13 ms in the example,
+  77 ms with 10,000 functions that do not reach the edited one, 91 ms when all of them reach it, and 305 ms when its caller `advance` reaches all of them.
+  Only the last one is over its limit of 100 ms.
 - **The proof of the store holds.** 36 rounds of the kind `store` from seed 13000 gave no difference in 91.9 s, with a load average of 7 to 11:
   10,649 edits (5,809 `set`, 1,134 `rename`, 772 `delete`, 793 `move`, 1,259 `bind`, 537 `merge`, 345 `load`), 204 starts again, 91 `collect`, and
   19,561 answers of a new store that are equal to the kept ones. 190 questions were only in a new store: a check made again after a start with other

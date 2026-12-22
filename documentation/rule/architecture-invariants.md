@@ -181,7 +181,7 @@ one region of a fixed size. A result that the machine can change is not kept. Pl
   [decision 61](../design/architecture-decisions.md#61-each-test-is-deterministic).
 - **In the code:** the store keeps only the outcomes `passed` and `failed`. A test that called a C function runs each time, unless the program
   declares that the function depends only on its arguments ([runtime.md](../package/runtime/runtime.md#the-run-of-a-test)).
-- **Kept by:** [TestRunTest.jl](../../test/TestRunTest.jl) and the random comparison `proof`.
+- **Kept by:** [TestRunTest.jl](../../test/TestRunTest.jl) and the random comparisons `proof` and `again`.
 
 ### GAR-FAULT-ENDS-ONE-PROCESS
 

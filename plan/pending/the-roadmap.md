@@ -128,7 +128,7 @@ on the same day ("yes, add it and push").
 
 | Goal | Today | Not there |
 |---|---|---|
-| 1 | The compiler (13,400 lines) and a server (12,000 lines) are programs of Giulia. The compiler compiles itself to the same bytes, and a clone starts from a seed without Julia. | The agents use the server in Julia (`src/`, 4,600 lines). The tests are files of Julia (14,800 lines). |
+| 1 | The compiler (13,400 lines) and the server of the agents (12,000 lines) are programs of Giulia. The compiler compiles itself to the same bytes, and a clone starts from a seed without Julia. | The tests are files of Julia (14,800 lines), and they use the Julia package (`src/`, 4,600 lines), which also has a second server. |
 | 2 | The design: the branch `server` names the compiler that answers, and it moves only after three conditions (section 6 of [the plan of the compiler](the-compiler-compiles-itself.md)). | The work. It is step 7 of that plan. |
 | 3 | `giulia run` takes each edit between two steps. An instance takes the newest program with `update`. | Tasks, a window and input. A check of the real values. A program that a person started is no instance. |
 | 4 | Each function gets the address of its program table as a hidden first argument. `giulia compare-test-runs` runs two programs in one process. | A way for the values of an old struct. |
@@ -424,8 +424,8 @@ plans that carry it.
 
 **The system becomes its own program**
 
-- [ ] **Stage 1: one server, and no Julia.** The server in the language becomes the server of the agents. Its limits of time stay goals, and
-  the switch does not wait for them (the owner, 2026-12-22). The tests of the
+- [ ] **Stage 1: one server, and no Julia.** The server in the language is the server of the agents since 2026-12-22. Its limits of time
+  stay goals, and the switch did not wait for them (the owner, 2026-12-22). The tests of the
   compiler and of the server are programs of Giulia, and the Julia package goes away.
   *Plans:* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), steps 4 and 5 of
   [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md), and steps 4 to 6 of [the system needs no Julia](the-system-needs-no-julia.md).
