@@ -2700,6 +2700,31 @@ function run_weak_kinds(text::String)
     return join_texts([describe_references(references), describe(length(kept))], "; ")
 end
 
+# Two weak references in a tuple with a knot. The tuple is in an array of open values, and it keeps its knot, but not the value of a weak reference.
+@noinline function add_tuples!(references::Vector{WeakRef}, kept::Vector{Any}, count::Int)
+    for index in 1:count
+        knot = make_knot(index)
+        push!(kept, (WeakRef(knot), WeakRef(make_knot(100 + index)), knot, index))
+        push!(references, WeakRef(knot))
+    end
+end
+
+function run_weak_tuples(text::String)
+    references = WeakRef[]
+    kept = Any[]
+    add_tuples!(references, kept, 5)
+    pop!(kept)
+    GC.gc()
+    texts = [describe_references(references)]
+    for value in kept
+        if value isa Tuple{WeakRef,WeakRef,Knot,Int}
+            push!(texts, describe_references([value[1], value[2], WeakRef(value[3])]))
+            push!(texts, describe(value[4]))
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
 # The value of a weak reference can change, also after a search made it empty.
 @noinline function set_values!(references::Vector{WeakRef}, kept::Vector{Knot}, first::Int)
     for index in 1:length(references)

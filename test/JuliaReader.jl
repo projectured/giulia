@@ -60,7 +60,7 @@ end
 
 "The name of a definition or of a type."
 describe_name(name) = (check(name isa Symbol && Base.isidentifier(name)); string(name))
-describe_variable(name) = (check(!(name in (:end, :begin, :Vector, :Ptr, :Union, :Cvoid))); describe_name(name))
+describe_variable(name) = (check(!(name in (:end, :begin, :Vector, :Ptr, :Union, :Tuple, :NTuple, :Cvoid))); describe_name(name))
 
 function describe_definition(expression)
     check(expression isa Expr)
@@ -125,8 +125,8 @@ function describe_local_function(signature, block)
 end
 
 function describe_closure(name, arguments, result_type, block)
-    check(all(argument -> argument isa Symbol || Meta.isexpr(argument, :(::)), arguments))
-    return join_parts("closure", name, join_parts(map(describe_argument, arguments)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
+    check(all(argument -> argument isa Symbol || Meta.isexpr(argument, (:(::), :tuple)), arguments))
+    return join_parts("closure", name, join_parts(map(describe_closure_argument, arguments)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
 end
 
 """
@@ -149,6 +149,28 @@ function describe_single_statement(statement)
 end
 
 is_named_function(value) = Meta.isexpr(value, :function, 2) && is_call_definition(value.args[1])
+
+"An argument of a closure, which can be a tuple of names, with a type after it or without one."
+function describe_closure_argument(argument)
+    names, type = Meta.isexpr(argument, :(::), 2) ? argument.args : (argument, :Any)
+    Meta.isexpr(names, :tuple) || return describe_argument(argument)
+    return join_parts("-", describe_type(type), "-", describe_part_names(names))
+end
+
+"One name or more in parentheses, each for a part of a tuple."
+function describe_part_names(names)
+    check(!isempty(names.args) && all(name -> name isa Symbol, names.args))
+    return join_parts("tuple", map(describe_part_name, names.args)...)
+end
+
+"A name with only the letter `_` stands for a part that nobody uses."
+describe_part_name(name) = all(==('_'), string(name)) ? string(name) : describe_variable(name)
+
+"A place that an assignment gives a value."
+function describe_place(place)
+    check(place isa Symbol || Meta.isexpr(place, :., 2) || Meta.isexpr(place, :ref))
+    return describe_value(place)
+end
 
 "An argument is a variable, so its name is no part of a type. An argument with a default value is `(name type value)`."
 function describe_argument(expression)
@@ -183,8 +205,14 @@ function describe_typed_parts(expression)
 end
 
 function describe_type(type)
-    type isa Symbol && return (check(!(type in (:Vector, :Ptr, :Union, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
-    check(Meta.isexpr(type, :curly) && length(type.args) > 1)
+    type isa Symbol && return (check(!(type in (:Vector, :Ptr, :Union, :Tuple, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
+    check(Meta.isexpr(type, :curly))
+    type.args[1] === :Tuple && return string("Tuple{", join(map(describe_type, type.args[2:end]), ","), "}")
+    if type.args[1] === :NTuple
+        check(length(type.args) == 3 && type.args[2] isa Int && 0 <= type.args[2] <= 100)
+        return string("Tuple{", join(fill(describe_type(type.args[3]), type.args[2]), ","), "}")
+    end
+    check(length(type.args) > 1)
     if type.args[1] === :Union
         # A union has one form: without another union in it, each type one time, and in the order of the language.
         members = unique!(mapreduce(split_union, vcat, map(describe_type, type.args[2:end])))
@@ -247,8 +275,12 @@ function describe_statement(statement)
     elseif is_named_function(statement)
         return describe_local_function(args[1], args[2])
     elseif head === :(=)
-        check(args[1] isa Symbol || Meta.isexpr(args[1], :., 2) || Meta.isexpr(args[1], :ref))
-        return join_parts("=", describe_value(args[1]), describe_value(args[2]))
+        if Meta.isexpr(args[1], :tuple)
+            check(!isempty(args[1].args))
+            places = [place isa Symbol ? describe_part_name(place) : describe_place(place) for place in args[1].args]
+            return join_parts("=", join_parts("tuple", places...), describe_value(args[2]))
+        end
+        return join_parts("=", describe_place(args[1]), describe_value(args[2]))
     elseif head in (:if, :elseif)
         condition = Meta.isexpr(args[1], :block) && head === :elseif ? only(get_parts(args[1])) : args[1]
         other = length(args) == 2 ? "(block)" : Meta.isexpr(args[3], :elseif) ? join_parts("block", describe_statement(args[3])) : describe_block(args[3])
@@ -256,10 +288,12 @@ function describe_statement(statement)
     elseif head === :while
         return join_parts("while", describe_value(args[1]), describe_block(args[2]))
     elseif head === :for
-        check(Meta.isexpr(args[1], :(=), 2) && args[1].args[1] isa Symbol)
-        values = args[1].args[2]
+        check(Meta.isexpr(args[1], :(=), 2) && (args[1].args[1] isa Symbol || Meta.isexpr(args[1].args[1], :tuple)))
+        name, values = args[1].args
         is_range = Meta.isexpr(values, :call, 3) && values.args[1] === :(:)
-        return join_parts("for", describe_variable(args[1].args[1]), is_range ? join_parts(":", map(describe_value, values.args[2:3])...) : describe_value(values), describe_block(args[2]))
+        values = is_range ? join_parts(":", map(describe_value, values.args[2:3])...) : describe_value(values)
+        name isa Symbol || return join_parts("for", "", values, describe_block(args[2]), describe_part_names(name))
+        return join_parts("for", describe_variable(name), values, describe_block(args[2]))
     elseif head === :return
         return args[1] === nothing ? "(return)" : join_parts("return", describe_value(args[1]))
     elseif head in (:break, :continue)
@@ -308,6 +342,9 @@ function describe_value(value)
     elseif head === :vect
         check(!isempty(args))
         return join_parts("array", map(describe_value, args)...)
+    elseif head === :tuple
+        check(!any(part -> Meta.isexpr(part, (:parameters, :(=), :kw, :...)), args))
+        return join_parts("tuple", map(describe_value, args)...)
     elseif head === :-> || head === :function
         check(length(args) == 2)
         signature = args[1]
@@ -354,7 +391,7 @@ function describe_value(value)
     values = map(describe_value, args[2:end])
     # The language has `a + b + c` as `(a + b) + c`.
     args[1] in (:+, :*) && length(values) > 2 && return foldl((left, right) -> join_parts(args[1], left, right), values)
-    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Ptr, :Nothing, :DataType, :Any, :Union, :nothing, :Cvoid, :begin, :end)))
+    check(args[1] in OPERATORS || Base.isidentifier(args[1]) && !(args[1] in (:Vector, :Ptr, :Nothing, :DataType, :Any, :Union, :Tuple, :NTuple, :nothing, :Cvoid, :begin, :end)))
     check(args[1] !== :+ || length(values) == 2)                 # the language has no `+x`
     return join_parts(get(C_TYPES, args[1], args[1]), values...)
 end
@@ -440,6 +477,7 @@ function describe_node(names, node)
     # A call of a variable is a call as each other one in the tree of Julia.
     kind == Compiler.NODE_VALUE_CALL && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
     kind == Compiler.NODE_TYPED_VALUE && return join_parts("::", parts...)
+    kind == Compiler.NODE_TUPLE && return join_parts("tuple", parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
     error("a tree holds a node of kind $kind")

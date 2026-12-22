@@ -716,6 +716,91 @@ end
     @test read_writes("reset_both!(Holder, Vector{Int})") == (no, first | first_parts | second, second, ["Counter.items", "Counter.total"])
 end
 
+@testset "an object in a tuple is a part of it, and a value that is taken apart gives its objects to the variables" begin
+    source = """
+        mutable struct Counter
+            total::Int
+        end
+        struct Both
+            first::Counter
+            second::Counter
+        end
+        function swap(first::Counter, second::Counter)
+            return (second, first)
+        end
+        function make_both(first::Counter, second::Counter)
+            return Both(second, first)
+        end
+        function count_both(first::Counter, second::Counter)
+            pair = (first.total, second.total)
+            count, other = pair
+            return (count + other, count)
+        end
+        function change_part!(first::Counter, second::Counter)
+            pair = (first, 1)
+            pair[1].total = 2
+            return nothing
+        end
+        function change_taken!(first::Counter, second::Counter)
+            taken, _ = swap(first, second)
+            taken.total = 2
+            return nothing
+        end
+        function change_field_taken!(first::Counter, second::Counter)
+            taken = make_both(first, second).first
+            taken.total = 2
+            return nothing
+        end
+        function change_swapped!(first::Counter, second::Counter)
+            first, second = second, first
+            first.total = 2
+            return nothing
+        end
+        function change_named!(first::Counter, second::Counter)
+            taken, number = (second, 1)
+            taken.total = number
+            return nothing
+        end
+        function change_each!(pairs::Vector{Tuple{Counter,Int}}, second::Counter)
+            for (counter, number) in pairs
+                counter.total = number
+            end
+            return nothing
+        end
+        function change_field!(first::Counter, second::Counter)
+            count, first.total = (1, 2)
+            return count
+        end
+        function change_new!(first::Counter, second::Counter)
+            pair = (Counter(1), first.total)
+            pair[1].total = pair[2]
+            return pair
+        end
+        """
+    program = ask_about(source)
+    read_summary(slot) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    both = "(Counter, Counter)"
+    first, second = 1, 2
+    # The result holds the two objects of the arguments, and is none of them, as with a struct in place of the tuple.
+    summary, with_struct = read_summary("swap$both"), read_summary("make_both$both")
+    @test (summary.is_known, summary.changed, summary.given, summary.held & (first | second)) == (true, 0, 0, first | second)
+    @test (summary.given, summary.held, summary.values) == (with_struct.given, with_struct.held, with_struct.values)
+    # A tuple of numbers holds no object.
+    summary = read_summary("count_both$both")
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, fill(Compiler.FACT_YES, Compiler.FACT_COUNT))
+    read_changed(slot) = (summary = read_summary(slot); (summary.is_known, summary.changed, summary.fields))
+    @test read_changed("change_part!$both") == (true, first, ["Counter.total"])
+    @test read_changed("change_named!$both") == (true, second, ["Counter.total"])
+    @test read_changed("change_field!$both") == (true, first, ["Counter.total"])
+    # The steps of a method have no order, so the object that a part can be is each object that the tuple holds.
+    @test read_changed("change_swapped!$both") == (true, first | second, ["Counter.total"])
+    @test read_changed("change_taken!$both") == read_changed("change_field_taken!$both")
+    @test read_changed("change_taken!$both")[2] & (first | second) == first | second
+    @test read_changed("change_each!(Vector{Tuple{Counter,Int}}, Counter)") == (true, first << 31, ["Counter.total"])
+    # A write into an object that the method made is no change.
+    @test read_changed("change_new!$both") == (true, 0, [])
+end
+
 @testset "the exception of a `catch` can be each object that its method reaches" begin
     source = """
         mutable struct Counter
@@ -815,6 +900,12 @@ end
              ("read_number(a::Char)", "UInt32(a)", ["Base.InvalidCharError{Char}"], step_throw),
              ("make_symbol(text::String)", "Symbol(text)", ["ArgumentError"], step_throw),
              ("call_outside()", "Int(ccall((:getppid, LIBC), Cint, ()))", ["ErrorException"], step_throw),
+             # The checker knows that a tuple has a part with a written number.
+             ("read_second(pair::Tuple{Int,Int})", "pair[2]", String[], 0),
+             ("read_part(pair::Tuple{Int,Int}, i::Int)", "pair[i]", ["BoundsError"], step_throw),
+             # `typeof` of a value that can be a tuple has no result yet when the type of the tuple is open.
+             ("is_number(value)", "typeof(value) === Int", ["ErrorException"], step_throw),
+             ("is_box(kind::Kind)", "typeof(kind) === Box", String[], 0),
              ("select(kind::Kind)", "describe(kind)", ["Any"], step_call),
              # A caller has the types of the method that it calls.
              ("read_twice(values::Vector{Int}, i::Int)", "div(read(values, i), i)", ["BoundsError", "DivideError"], step_call),
@@ -829,6 +920,11 @@ end
               ("count_down(a::Int)", " while a > 0\n  declares(ends, measure = div(a, a))\n  a = a - 1\n end\n return a", ["DivideError"], step_throw),
               ("walk(a::Int)::Int", " declares(ends, measure = div(10, a))\n if a > 0\n  return walk(a - 1)\n end\n return 0", ["DivideError"], step_call),
               ("write!(values::Vector{Int}, i::Int)", " values[i] = 1\n return 0", ["BoundsError"], step_throw),
+              # An array can have fewer elements than the left side has places, and a tuple can not.
+              ("add_pair(pair::Tuple{Int,Int})", " a, b = pair\n return a + b", String[], 0),
+              ("add_two(values::Vector{Int})", " a, b = values\n return a + b", ["BoundsError"], step_throw),
+              ("add_pairs(pairs::Vector{Tuple{Int,Int}})", " total = 0\n for (a, b) in pairs\n  total = total + a * b\n end\n return total", String[], 0),
+              ("add_rows(rows::Vector{Vector{Int}})", " total = 0\n for (a, b) in rows\n  total = total + a * b\n end\n return total", ["BoundsError"], step_throw),
               # A `catch` takes each exception of its `try`, and none of its own block.
               ("catch_all(values::Vector{Int})", " try\n  return pop!(values) + read(values, 1)\n catch\n  return 0\n end", String[], 0),
               ("catch_and_divide(a::Int)", " try\n  return div(1, a)\n catch\n  return Int(UInt8(a))\n end", ["InexactError"], step_throw),
@@ -1210,6 +1306,12 @@ end
             end
             return nothing
         end
+        function push_to_both!(pair::Tuple{Vector{Int},Vector{Int}})
+            for items in pair
+                push!(items, length(items))
+            end
+            return nothing
+        end
         mutable struct Holder
             items::Vector{Int}
         end
@@ -1302,6 +1404,8 @@ end
     # The body of the `for` can give the array more elements: with a write, and with a call of a method that writes.
     @test (read_end("double_items!(Vector{Int})"), read_cause("double_items!(Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
     @test (read_end("double_by_call!(Vector{Int})"), read_cause("double_by_call!(Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    # No body makes a tuple longer, also when it makes the parts longer.
+    @test read_end("push_to_both!(Tuple{Vector{Int},Vector{Int}})") == yes
     # A write after the loop is no write of its body.
     @test read_end("fill_after!(Vector{Int})") == yes
     # Two arguments can be one array, and an argument can be a part of another one: `add_all!(items, items)` gets a new element at each pass.

@@ -196,7 +196,6 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
     @testset "a statement is in the table of the language" begin
         @test is_rejected(in_function("a += 1\nreturn a"), 2, "write the whole assignment")
         @test is_rejected(in_function("x::Int = 1\nreturn 1"), 2, "only a variable")
-        @test is_rejected(in_function("x, y = a\nreturn 1"), 2, "only a variable")
         @test is_rejected(in_function("a + 1\nreturn 1"), 2, "nothing uses this value")
         @test is_rejected(in_function("if b\nbreak\nend\nreturn 1"), 3, "no loop is around")
         @test is_rejected(in_function("if b\ncontinue\nend\nreturn 1"), 3, "no loop is around")
@@ -221,7 +220,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x41'" => "a character has the form",
                 "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
                 "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
-                "(a, a)" => "", "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
+                "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
                 "f(a; b = 1, b = 2)" => "the keyword b two times", "typeof(a; b = 1)" => "`typeof` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
                 ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
                 "f{Int}(a)" => "", "true(1)" => "write `*`", "2true" => "write `*`", "1.5false" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
@@ -301,7 +300,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("if b\n x = 1\nend\nf() do\n return x\nend\nreturn 1"), 6, "a path reads x before it has a value")
         @test isempty(find_read_errors(in_function("x = 1\nf() do\n y = x\n x = y + 1\n return y\nend\nreturn x")))
         # An argument is `name` or `name::Type`.
-        for (closure, message) in ("(x = 1) -> x" => "no default value", "(x; y) -> x" => "is no keyword", "(x; y = 1) -> x" => "is no keyword", "(x...) -> x" => "write each argument as", "((x, y), z) -> z" => "write each argument as",
+        for (closure, message) in ("(x = 1) -> x" => "no default value", "(x; y) -> x" => "is no keyword", "(x; y = 1) -> x" => "is no keyword", "(x...) -> x" => "write each argument as",
                                    "x.y -> 1" => "write each argument as", "(x, x) -> x" => "two arguments with the name x", "Int64x::Dict{Int} -> 1" => "a type is", "function (x, y = 1)\n return x\nend" => "no default value",
                                    "function (x::Int) where T\n return x\nend" => "write a function inside another one as")
             @test is_rejected(in_function("return $closure"), 2, message)
@@ -322,6 +321,44 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("requires(f(x -> x > a))\nreturn 1"), 2, "a condition and a `declares` hold no closure")
         @test is_rejected(in_function("provides((r::Int) -> r > a)\nreturn 1"), 2, "a condition and a `declares` hold no closure")
         @test isempty(find_read_errors(in_function("provides((r) -> r > a)\nreturn 1")))
+    end
+
+    @testset "a tuple, and a value that is taken apart" begin
+        for body in ("return (a, a)", "return a, a", "return (a,)", "return ()", "x = a, (b, ())\nreturn x[2][1]", "x, y = a, b\nreturn x", "(x, y) = f(a)\nreturn y", "x, = f(a)\nreturn x", "(x,) = f(a)\nreturn x",
+                     "x, _, __ = f(a)\nreturn x", "x, x = f(a)\nreturn x", "a, b.c, b[1], b.d[a].e = f(a)\nreturn a", "for (x, y) in f(a)\n g(x, y)\nend\nreturn 1", "for (x, _) in f(a)\n g(x)\nend\nreturn 1",
+                     "for ((x, y)) in f(a)\n g(x, y)\nend\nreturn 1", "for x in (1, a)\n g(x)\nend\nreturn 1", "return ((x, y),) -> x + y", "return ((x, _)::Tuple{Int,Any}, z) -> x + z", "return ((x, y)) -> x + y",
+                     "return function ((x, y))\n return x\nend", "f(b) do (x, y), z\n return x + z\nend\nreturn 1", "return Tuple{Int,Vector{Tuple{}}}[]", "return NTuple{3,Int}[]", "return a isa Tuple{Int,Any}")
+            @test isempty(find_read_errors(in_function(body)))
+        end
+        # Each place gets its part before the next statement, and a part that nobody uses gives no variable.
+        @test is_rejected(in_function("if b\n x, y = a, a\nend\nreturn y"), 5, "a path reads y before it has a value")
+        @test is_rejected(in_function("x, y = a, x\nreturn y"), 2, "a path reads x before it has a value")
+        @test is_rejected(in_function("for (x, y) in f(a)\nend\nreturn x"), 4, "before it has a value")
+        @test is_rejected(in_function("x, _ = f(a)\nreturn _"), 3, "`_` can not be a name")
+        for (statement, message) in ("(x, y), z = f(a)" => "each part of a tuple goes to", "x, 1 = f(a)" => "each part of a tuple goes to", "() = f(a)" => "only a variable, a field or an element",
+                                     "x, rest... = f(a)" => "`...` in a tuple is not in the language yet", "(; x, y) = f(a)" => "a tuple with names is not in the language yet",
+                                     "x = (a, f(a)...)" => "`...` in a tuple is not in the language yet", "x = f(a)..., a" => "`...` in a tuple is not in the language yet",
+                                     "x = (y = 1, z = 2)" => "a tuple with names is not in the language yet", "x = (; y = 1)" => "a tuple with names is not in the language yet",
+                                     "Cint, x = f(a)" => "`Cint` is a type of the language, so it can not be a variable", "x, y += f(a)" => "write the whole assignment", "a, b" => "nothing uses this value",
+                                     "x = - (a, a)" => "no space stands between an operator and the values of its call")
+            @test is_rejected(in_function("$statement\nreturn 1"), 2, message)
+        end
+        for head in ("(x, y.z)", "(x, 1)", "()", "(x, (y, z))", "(x::Int, y)")
+            @test is_rejected(in_function("for $head in f(a)\nend\nreturn 1"), 2, "write a loop as")
+        end
+        for closure in ("((x, 1),) -> x", "((x, (y, z)),) -> x", "((x::Int, y),) -> x", "(() , y) -> y")
+            @test is_rejected(in_function("return $closure"), 2, "write each argument as")
+        end
+        @test is_rejected(in_function("return ((x, x),) -> x"), 2, "two arguments with the name x")
+        @test is_rejected(in_function("return ((x, y), x) -> x"), 2, "two arguments with the name x")
+        @test is_rejected("function f((x, y))\n return x\nend", 1, "write each argument as")
+        for type in ("NTuple", "NTuple{Int}", "NTuple{Int,3}", "NTuple{101,Int}", "NTuple{-1,Int}", "NTuple{3,Int,Int}")
+            @test !isempty(find_read_errors("function f(x::$type)\n return 1\nend"))
+        end
+        @test is_rejected("function f(x::NTuple{101,Int})\n return 1\nend", 1, "a number from 0 to 100")
+        @test is_rejected("function f(x::Tuple)\n return 1\nend", 1, "a type is")
+        @test is_rejected("function f(x::Tuple{Int,1})\n return 1\nend", 1, "a type is")
+        @test isempty(find_read_errors("function f(x::NTuple{0,Int}, y::NTuple{100,Tuple{Int,f}})::Tuple{}\n return ()\nend"))
     end
 
     @testset "each path returns, and each statement can run" begin

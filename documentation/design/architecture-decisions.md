@@ -3182,6 +3182,33 @@ night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **
   so only the machine of the agents checks the budget.
 - **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 to 16 of the plan for the measures.
 
+## 151. A tuple in the place of an open type carries the types of its parts
+
+**Built** in part 6.1 of step 2 of the plan [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples). **The owner** approved
+the design on 2026-12-22, and decided that a tuple whose types only the run knows makes no new type. The other points are proposals of the assistant.
+
+```julia
+function split_name(text::String)
+    return (ncodeunits(text), text)
+end
+function show_all(items::Vector{Any})
+    push!(items, split_name("a"))
+end
+```
+
+- **A tuple with a known number of parts is its parts,** as a struct that can not change. `split_name` gives two registers, and no value in memory.
+- **In the array `items`, the tuple is one pointer** to the count, the type number of each part, and the values: `type Tuple | 2 | Int, String | 1 | "a"`. The number before it is that of the slot
+  `type Tuple` for each tuple.
+- **Why:** a program that runs for days meets always new lists of types, such as those of the rows of a table. With a type number for each list, each list would make a description that stays until the
+  process ends.
+- **The checker knows the exact types where the text gives them.** So `isa` tests the parts one time, and then the code reads them as fields.
+- **`==` of two tuples is a small method of the language,** as that of two arrays ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). For
+  two pairs, its tree is `return a[1] == b[1] && a[2] == b[2]`. So a part that is a struct gets the own `==` of the program, and an edit of this `==` reaches each caller.
+- **A call selects no method by the types in a tuple yet,** and `typeof` of such a tuple is refused. Both need a list of types as a key, which part 6.2 gives. The checker names `isa` as the way around.
+- **Rejected:** the number of the tuple type before the values, for the reason above. **Rejected:** a box for each part. A tuple of four `Int` would then have five values in memory.
+- **Cost:** the place of a part depends on the types before it. When the code does not know these types, it asks the run process, which walks over the parts.
+- **Shown by:** [TupleTest.jl](../../test/TupleTest.jl), which compares each form with stock Julia.
+
 ## 152. A method declares which exceptions can leave it, and the run ends where another one is thrown
 
 **Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl), and

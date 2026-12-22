@@ -68,6 +68,8 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   type in the 8 bytes before the value. A value of another type than before is a difference, and the report describes each value with its own
   type, such as `Ring(1)` before and `Box(2)` now. Two values of `DataType` are the same when they name the same type.
 - **The way to a place** goes through a value of an open type with the type of the value, such as `result[2].size` in a `Vector{Shape}`.
+- **A tuple is compared part by part,** and the way to a part has its place: `result[2]`, or `pairs[1][1].total` for a tuple in an array. A tuple in a place of an
+  open type is compared with the types in it. Two such tuples with different counts of parts are a difference of the whole tuple.
 - **A changed method that a call selects** runs its traced code, because the traced code of `open f(M)` and `boxed f(M)` holds no copy of it.
 - **A new method that wins, or a method that is gone,** changes the block `methods f(T)`. The server then marks `select f(T)` as changed, so the
   call that selects gets traced code, and the report names it with the name of the function and the results of both methods. A place in its

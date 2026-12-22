@@ -35,9 +35,10 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 
 // The entry of the slot of a type is its description. `compiler/Description.gl` writes it. The supertypes of the type follow the places: their
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
-// place and the size of each part. Only `isa`, a call with values of open types and `===` read what follows the places. No value has the type
-// of a description of the kind `DESCRIPTION_ABSTRACT`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
-enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_WEAK };
+// place and the size of each part. Only `isa`, a call with values of open types, `===` and the walk over a tuple read what follows the places.
+// No value has the type of a description of the kind `DESCRIPTION_ABSTRACT`. `DESCRIPTION_TUPLE` is the kind of one description only, that of the
+// slot `type Tuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
+enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK };
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
@@ -54,8 +55,17 @@ enum ValueKind {
     VALUE_UINT16, VALUE_FLOAT64, VALUE_FLOAT32, VALUE_CHAR, VALUE_SYMBOL, VALUE_ARRAY, VALUE_STRUCT, VALUE_MUTABLE_STRUCT, VALUE_NOTHING,
     VALUE_DATA_TYPE,                    // the address of a description
     VALUE_OPEN,                         // an abstract type, `Any` or a union: an address with the type number of the value before it
-    VALUE_FUNCTION                      // a closure or a function with a name: as a struct, but the print shows no field
+    VALUE_FUNCTION,                     // a closure or a function with a name: as a struct, but the print shows no field
+    VALUE_TUPLE,                        // a tuple in a field, in an array or as a result: as a struct whose type names its parts
+    VALUE_OPEN_TUPLE                    // a tuple in the place of an open type: the address of a `Tuple`
 };
+
+// Whether a value of a kind is the address of its data in each place. A value of another type lies in the place itself, and in the place of an
+// open type, it lies in a box.
+static inline bool is_address_kind(int64_t kind) {
+    return kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_OPEN_TUPLE;
+}
+
 typedef struct {
     int64_t kind;
     int64_t type;                       // the type number of the type itself
@@ -70,6 +80,32 @@ static inline const JuliaPart *find_julia_part(const TypeDescription *descriptio
     word += 2 + 2 * word[1];            // how `===` compares, and the parts
     return (const JuliaPart *)word;
 }
+
+// How `===` compares two values of a type: an `Identity`, the number of the parts that are no pointers, and the place and the size of each one.
+static inline const int64_t *find_identity(const TypeDescription *description) {
+    const int64_t *supertypes = description->places + description->place_count;
+    return supertypes + 1 + supertypes[0];
+}
+
+// A tuple in the place of an open type. The number of its type is that of the slot `type Tuple`, so its own data says which types its parts have.
+// The value of each part follows the types, at the place that a struct of LLVM gives it. A part whose kind is `is_address_kind` is an address. The
+// type of a part is that of its value, so it is never an open type. `compiler/LlvmTuple.gl` writes the same form.
+typedef struct {
+    int64_t count;
+    int32_t types[];
+} Tuple;
+
+// One part in a walk over the parts of a tuple. A walk starts with the tuple and with 0 in each other field.
+typedef struct {
+    const Tuple *tuple;
+    int64_t index;                      // of the part, from 1 on
+    int64_t type;
+    const TypeDescription *description;
+    bool is_address;
+    const char *value;                  // the place of the part
+    int64_t end;                        // the bytes from the start of the tuple to the end of the part
+    int64_t pointer_count;              // how many pointers of the part `find_next_pointer` gave
+} TuplePart;
 
 // A text of the language. A zero byte is after the bytes.
 typedef struct Text {
@@ -197,6 +233,11 @@ typedef struct {
     // the code of such a method writes the address of its record after the check of each `requires`, and writes the old value back at its end.
     // An exception that leaves the call takes the record away, and ends the run when the declaration does not name its type.
     const ThrowsRecord *active_throws;
+    // A tuple in the place of an open type uses these three. The first one makes it from `count` values of open types. The second one gives the
+    // place of the part `index`, and the third one gives the part as a value of an open type.
+    char *(*make_tuple)(char **table, int64_t type, int64_t count, char *const *values);
+    const char *(*find_part)(char **table, const Tuple *tuple, int64_t index);
+    char *(*take_part)(char **table, const Tuple *tuple, int64_t index);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -206,7 +247,7 @@ typedef struct {
 
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
 // `FAULT_SYMBOL`, for `FAULT_DECLARES` and for `FAULT_TEXT_BOUNDS`. The code and the machine give these numbers to `stop`:
-//   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array or of the text
+//   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array, of the tuple or of the text
 //   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type
 //   FAULT_FLOAT                                        the bits of the float as a `Float64`, and two times the place of the other type after
 //                                                      `FIRST_TYPE`, and 1 more for a `Float32`
@@ -217,7 +258,7 @@ typedef struct {
 //   FAULT_CALL                                         the address of the called value, and the count of its arguments, below 0 when only
 //                                                      their types do not fit; the fault that a run gives is `FAULT_METHOD`
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs
-// The fault that a run gives has the number of the elements or of the bytes in place of an address.
+// The fault that a run gives has the number of the elements, of the parts or of the bytes in place of an address.
 // `FAULT_DECLARES` is a run that broke the declaration of a method. Its first number is the word of the declaration in the machine. For a
 // method that changed an argument which it declares to keep, the place of this argument times `DECLARATION_ARGUMENT_UNIT` times
 // `CONDITION_PLACE_UNIT` is added, and the second number is 0. Else the second number is the address of the name of the function that the run
@@ -302,7 +343,12 @@ const char *get_fault_reason(int64_t *size);
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);
 _Noreturn void run_instance(const char *code_path);
+// The next part of a walk over a tuple. Returns false after the last one.
+bool find_next_part(char **table, TuplePart *part);
 void print_open_value(char **table, const char *place, char **text, size_t *size);
+// The name that Julia prints of the type of a value of an open type, with a zero byte at the end, or NULL when the process does not have it. The
+// text lies in memory of `reallocate`.
+char *make_type_name(char **table, const char *value);
 // The print of the value of a request, which the server cuts after it shows the names that the agent sees: the first and the last bytes of the
 // print, the bytes of the whole print, and for each slot how often the print wrote the name of its type. It is empty when the request ends with the
 // call of a value whose function gives no value: the address of the value is then 0. The print of each value has a byte or more.

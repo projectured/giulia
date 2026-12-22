@@ -273,11 +273,15 @@ end
           "function f(c::Counter)\n    declares(writes, c, Counter.total)\n    return 1\nend\n"
 
     @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
+    @test print_text(TUPLE_PROGRAM) == TUPLE_PROGRAM
+    # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
+    @test print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
+          "function f(p)\n    a, b = 1, 2\n    (a,) = p\n    c = (1, 2)\n    return (a, b)\nend\n"
     # The comments in the block of a closure stay there. The closure that a call gets first goes behind its other values.
     @test print_text(WRITTEN_CLOSURES) == PRINTED_CLOSURES
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 5, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 6, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000

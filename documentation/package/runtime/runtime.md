@@ -98,7 +98,8 @@ names the call and the methods. Without a winner, these are the first two method
 the compiler names them for exact types. A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
 
-`===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type.
+`===` with two values of open types asks the process too: `is_same_value` compares the two values by the description of their type. All tuples have one type number in such a place, so
+the process reads the types of the parts in the tuple itself (`Tuple` and `find_next_part` in [Runtime.h](../../../runtime/Runtime.h)). `===`, `objectid`, the print and the search use this one walk over the parts.
 
 `hasmethod` with `typeof` of a value of an open type asks `has_method`, which reads the block `has f(T)` and the same table. When no method fits, it
 gives `false`, and the row gets the entry 0, so a call with these types stops as on a miss ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
@@ -163,7 +164,7 @@ of JSON for each of these events:
 {"step": 2, "fault": "stopped", "reason": "…"}               the same, for a program that ended its run
 ```
 
-The state holds numbers, characters, symbols, `Bool` values and structs of them that can not change. The memory of a step is free after it.
+The state holds numbers, characters, symbols, `Bool` values and structs of them that can not change, and no tuple yet. The memory of a step is free after it.
 A float in the state is a number of JSON in the form of `string` of Julia. JSON has no number for `NaN`, `Inf` and `-Inf`, so they
 are the texts `"NaN"`, `"Inf"` and `"-Inf"`. A character in the state is a text of JSON with its `repr` of Julia, such as `"'a'"`, and so is a symbol, such as `":size"`.
 An address of C is a text too, such as `"Ptr{Int32}(0x00007f12a4c81010)"`.

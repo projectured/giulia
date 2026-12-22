@@ -1126,9 +1126,9 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - [x] **Part 1: weak references and `@noinline`.** *Done when* a program that drops its values and calls `GC.gc()` gives the result of stock Julia, also when each page moves at each search; the store keeps no result of a test
   whose search made a `WeakRef` empty; and a method with `@noinline` is in no caller. *Needs* nothing that is open.
   - **Built on 2026-12-22.** What the work decided and found, all proposals of the assistant:
-    - **`WeakRef` has a description of its own,** kind 5 of the descriptions of the types, with the place of its field and the type number of `Nothing`. The search marks a `WeakRef` as each value, does not follow
+    - **`WeakRef` has a description of its own,** with a kind of its own, the place of its field and the type number of `Nothing`. The search marks a `WeakRef` as each value, does not follow
       its field, and notes its page. After the marks it reads only the pages with such a note, and writes `nothing` where the value has no mark.
-    - **`@noinline` is a node of its own,** kind 44, as the last part of the node of the method. So it is a part of the content of the method, and the edit that adds it compiles the callers again and not the method.
+    - **`@noinline` is a node of its own,** with a kind of its own, as the last part of the node of the method. So it is a part of the content of the method, and the edit that adds it compiles the callers again and not the method.
       It stands only before `function name(…) … end`, at the top level or in a struct. The short form, a call and a closure get a message, also where Julia accepts them.
     - **`pop!` kept the value alive.** The search reads the whole room of an array and not only the elements up to its length, so a value that `pop!` took stayed in its old place. Stock Julia clears this place, and
       now the machine code clears it too, when the element holds an address. An array of numbers has no new instruction.

@@ -142,7 +142,7 @@ const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3
                         "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
                         "DataType" => 21)
 const KIND_ADDRESS = 16
-const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION = 17, 18, 19, 20, 22
+const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE = 17, 18, 19, 20, 22, 23, 24
 
 """
 The definitions of the types that the compiler defines, such as `ErrorException`. No program holds them. A field that no program sees has no name,
@@ -178,11 +178,12 @@ is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) |
 "Whether a type is that of the box of a variable that closures share, such as `Shared{Int}`."
 is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
 
-"The fields of a struct, the variables that a closure uses, or the value in a box, which has no name, with their types. Each other type has none."
+"The fields of a struct, the variables that a closure uses, the parts of a tuple, or the value in a box, which has no name, with their types. Each other type has none."
 function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
     definition isa StructDefinition && return definition.fields
     is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
+    startswith(type, Compiler.TUPLE_TYPE_START) && return list_tuple_parts(checked, type)
     startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
     return @lock COMPILER_LOCK begin
         (; program) = use_questions!(checked)
@@ -193,6 +194,12 @@ function list_type_fields(checked::CheckedProgram, type::String)
     end
 end
 
+"The parts of a tuple type. The name of each one is its place."
+list_tuple_parts(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK begin
+    (; names) = use_questions!(checked).program
+    [TypedName(string(index), names.texts[part], 0) for (index, part) in enumerate(Compiler.get_part_types(names, Compiler.get_number!(names, type)))]
+end
+
 "The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
 function get_type_kind(program::Program, type::String)
     is_function_type(type) && return KIND_FUNCTION
@@ -201,6 +208,8 @@ function get_type_kind(program::Program, type::String)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
     startswith(type, "Ptr{") && return KIND_ADDRESS
+    startswith(type, Compiler.TUPLE_TYPE_START) && return KIND_TUPLE
+    type == "Tuple" && return KIND_OPEN_TUPLE
     return get(TYPE_KINDS, type, KIND_ARRAY)
 end
 

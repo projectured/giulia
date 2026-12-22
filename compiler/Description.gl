@@ -7,6 +7,9 @@
 # list of calls at its end: their number, and for each count of arguments that a call can give, this count and the slot of the entry `called …`.
 # `runtime/Runtime.h` has the same numbers, and the search for free memory reads only the parts before the supertypes.
 #
+# Each tuple in the place of an open type has the type number of the slot `type Tuple`, and its own types lie in the value (`LlvmTuple.gl`). So the description of
+# this slot names only the form.
+#
 # The description is a constant in a text for LLVM, so its block comes from LLVM as the code of a function does. LLVM computes the places
 # from the types of the fields, so they are the places that the code uses.
 #
@@ -16,7 +19,8 @@ const DESCRIPTION_STRUCT = 1                 # a value in memory of its own: a s
 const DESCRIPTION_ARRAY = 2                  # the size is that of one element, and the places are those in one element
 const DESCRIPTION_TEXT = 3
 const DESCRIPTION_ABSTRACT = 4               # an abstract type, `Any` or a union: no value has it
-const DESCRIPTION_WEAK = 5                   # `WeakRef`: the search for free memory does not follow its pointer
+const DESCRIPTION_TUPLE = 5                  # the form of each tuple in the place of an open type; the size is that of the count of its parts
+const DESCRIPTION_WEAK = 6                   # `WeakRef`: the search for free memory does not follow its pointer
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
@@ -45,6 +49,8 @@ const VALUE_NOTHING = 19
 const VALUE_DATA_TYPE = 20                   # the address of a description
 const VALUE_OPEN = 21                        # an abstract type, `Any` or a union: an address with the number of the type of the value before it
 const VALUE_FUNCTION = 22                    # a closure or a function with a name: the fields are those of a struct that can not change, and the print shows none
+const VALUE_TUPLE = 23                       # a tuple in a field, in an array or as a result: its parts are those of a struct that can not change
+const VALUE_OPEN_TUPLE = 24                  # a tuple in the place of an open type, with the types of its parts in it
 
 # Whether a slot is that of a type, such as `type State`.
 function is_type_slot(names::TextTable, slot::Int)
@@ -92,7 +98,11 @@ end
 function compute_description(program::Program, slot::Int)
     names = program.names
     type = get_slot_type(names, slot)
-    if !has_type(program, type) || program.needed != 0
+    if type == NAME_TUPLE
+        return write_code(program, [slot], combine_texts(["; the description of a tuple in the place of an open type\n",
+            "@f\$0 = constant [11 x i64] [i64 ", make_number_text(DESCRIPTION_TUPLE), ", i64 8, i64 0, i64 0, i64 0, i64 ", make_number_text(IDENTITY_CONTENTS),
+            ", i64 0, i64 ", make_number_text(VALUE_OPEN_TUPLE), ", i64 \$0, i64 \$0, i64 0], align 8\n"]))
+    elseif !has_type(program, type) || program.needed != 0
         return ""
     end
     kind = DESCRIPTION_STRUCT
@@ -210,16 +220,19 @@ end
 
 # The words of the part of a description for the print and for `objectid`, each a constant of LLVM without its type: the kind of a value, the
 # type number of the type itself, the number with which `objectid` starts for the type, and then for an array the type number of its
-# elements, or for a struct the count of its shown fields and, for each one, its offset and the type number of its type. It holds no name: the
-# print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches
+# elements, or for a struct and a tuple the count of its shown fields and, for each one, its offset and the type number of its type. It holds no
+# name: the print reads the names of the types in the names of the program. The type numbers are slots that it adds to `slots`, so a code that reaches
 # a type reaches each type that the print of its values can meet. `slots` starts with the slot of the type itself.
 function make_julia_part(program::Program, type::Int, slots::Vector{Int}, llvm_type::String)
     names = program.names
     kind = get_value_kind(program, type)
     part = [make_number_text(kind), "\$0", compute_object_seed(program, type)]
+    if kind == VALUE_TUPLE
+        part[3] = add_type_slot!(names, slots, NAME_TUPLE)
+    end
     if kind == VALUE_ARRAY
         push!(part, add_type_slot!(names, slots, get_element_type(names, type)))
-    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION
+    elseif kind == VALUE_STRUCT || kind == VALUE_MUTABLE_STRUCT || kind == VALUE_FUNCTION || kind == VALUE_TUPLE
         layout = ask_layout(program, type)
         count = count_shown_fields(type, length(layout.field_types))
         push!(part, make_number_text(count))
@@ -245,8 +258,8 @@ function add_type_slot!(names::TextTable, slots::Vector{Int}, type::Int)
 end
 
 # The number with which `objectid` of a value of a type starts, as a constant of LLVM in the description of the type: the number of the name of
-# a plain type, the type number of another address or of a struct that can not change, or 0 for a value whose `objectid` is the number of its address or the hash of
-# its text. `write_object_id!` starts from the same numbers.
+# a plain type, the type number of another address or of a struct that can not change, or 0 for a value whose `objectid` is the number of its
+# address or the hash of its text. `make_julia_part` gives each tuple the number of `type Tuple`. `write_object_id!` starts from the same numbers.
 function compute_object_seed(program::Program, type::Int)
     if is_plain_type(type)
         return make_number_text(type)
@@ -277,6 +290,8 @@ function get_value_kind(program::Program, type::Int)
         return VALUE_OPEN
     elseif is_function_type(program.names, type)
         return VALUE_FUNCTION
+    elseif is_tuple_type(program.names, type)
+        return VALUE_TUPLE
     elseif ask_layout(program, type).is_mutable
         return VALUE_MUTABLE_STRUCT
     end
@@ -298,6 +313,8 @@ function get_julia_type_name(program::Program, type::Int)::String
             push!(texts, get_julia_type_name(program, member))
         end
         return combine_texts(["Union{", join_texts(texts, ", "), "}"])
+    elseif is_tuple_type(names, type)
+        return get_julia_tuple_name(program, type)
     end
     return show_function_types(get_text(names, type))
 end
@@ -324,7 +341,7 @@ function is_pointer_type(program::Program, type::Int)
     requires(type >= 1 && type <= length(program.names.texts))
     if type == NAME_STRING || is_vector_type(program.names, type) || is_open_type(program, type)
         return true
-    elseif is_plain_or_address(program.names, type) || is_function_type(program.names, type)
+    elseif is_plain_or_address(program.names, type) || is_function_type(program.names, type) || is_tuple_type(program.names, type)
         return false
     end
     layout = ask_layout(program, type)

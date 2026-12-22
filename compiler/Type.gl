@@ -392,6 +392,10 @@ function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
         for member in get_member_types(names, type)
             collect_named_types!(found, names, member)
         end
+    elseif is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            collect_named_types!(found, names, part)
+        end
     elseif !is_plain_type(type) && !is_function_type(names, type) && !has_number(found, type)
         push!(found, type)
     end
@@ -409,6 +413,12 @@ function replace_named_type(names::TextTable, type::Int, from::Int, to::Int)::In
             push!(members, replace_named_type(names, member, from, to))
         end
         return make_union_type(names, members)
+    elseif is_tuple_type(names, type)
+        parts = Int[]
+        for part in get_part_types(names, type)
+            push!(parts, replace_named_type(names, part, from, to))
+        end
+        return make_tuple_type(names, parts)
     elseif type == from
         return to
     end

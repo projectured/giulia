@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 99 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 102 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -58,10 +58,15 @@
 #                                                        method of the group with a measure that did not end yet, or 0. A record is in
 #                                                        the frame of its call: the slot of the method, the measure, and the address of
 #                                                        the record of the group before it
-# The code of a method that declares which exceptions can leave it uses the last one:
+# The code of a method that declares which exceptions can leave it uses the next one:
 #   99     active_throws                                 the address of the record of the newest call of such a method that did not end yet, or
 #                                                        0. A record is in the frame of its call: the address of a constant with the slot of the
 #                                                        method and the declared types, and the address of the record before it
+# A tuple in the place of an open type uses the last three, where the code does not know the types of its parts:
+#   100    make_tuple(table, type, count, values)        gives an open tuple with the parts whose addresses are at `values`, each one a value of an
+#                                                        open type; `type` is the number of the slot `type Tuple`
+#   101    find_part(table, tuple, index)                gives the address of a part in an open tuple
+#   102    take_part(table, tuple, index)                gives a part of an open tuple as a value of an open type
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -179,7 +184,10 @@ const HELPER_FRAME_ADDRESS = 46               # the frame pointer, the stack poi
 const HELPER_STACK_SAVE = 47
 const HELPER_SET_JUMP = 48
 const HELPER_FIND_ENTRY = 49
-const HELPER_COUNT = 49
+const HELPER_MAKE_TUPLE = 50
+const HELPER_FIND_PART = 51
+const HELPER_TAKE_PART = 52
+const HELPER_COUNT = 52
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@remove_element", "@copy_array", "@make_text",
@@ -189,7 +197,7 @@ function get_helper_name(helper::Int)
              "@make_character", "@read_code_point", "@read_character", "@next_character", "@read_continued", "@is_character_start", "@llvm.ctlz.i32",
              "@llvm.cttz.i32", "@make_symbol", "@count_down",
              "@compute_open_object_id", "@compute_content", "@throw", "@llvm.frameaddress.p0", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
-             "@find_entry"]
+             "@find_entry", "@make_tuple", "@find_part", "@take_part"]
     return names[helper]
 end
 
@@ -325,6 +333,15 @@ function write_helper(helper::Int)::String
         return "declare i32 @llvm.eh.sjlj.setjmp(ptr)\n"
     elseif helper == HELPER_FIND_ENTRY
         return write_find_entry_helper()
+    elseif helper == HELPER_MAKE_TUPLE
+        return combine_texts(["define internal ptr @make_tuple(ptr %table, i64 %type, i64 %count, ptr %values) alwaysinline #0 {\n", read_machine(100),
+            "  %tuple = call ptr %f(ptr %table, i64 %type, i64 %count, ptr %values)\n  ret ptr %tuple\n}\n"])
+    elseif helper == HELPER_FIND_PART
+        return combine_texts(["define internal ptr @find_part(ptr %table, ptr %tuple, i64 %index) alwaysinline #0 {\n", read_machine(101),
+            "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %index)\n  ret ptr %part\n}\n"])
+    elseif helper == HELPER_TAKE_PART
+        return combine_texts(["define internal ptr @take_part(ptr %table, ptr %tuple, i64 %index) alwaysinline #0 {\n", read_machine(102),
+            "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %index)\n  ret ptr %part\n}\n"])
     end
     return write_trace_helper(helper)
 end

@@ -70,7 +70,7 @@ end
 @testset "a search at each place gives the weak references of stock Julia" begin
     program = compile_program(LANGUAGE_PROGRAM)
     calls = [name => "" for (name, _) in make_language_calls() if startswith(name, "run_weak_")]
-    @test length(calls) == 5
+    @test length(calls) == 6
     expected = [result.text for result in run_calls(program, calls)]
     each_value = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => "1")
     each_check = withenv(() -> run_calls(program, calls), "GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1")
