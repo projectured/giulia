@@ -141,7 +141,7 @@ those of `main`.
 | `own-operations` | Operations 2 | In work: a program writes methods of the functions and operators of the language for its own structs, such as `c[]` and an own `==`. |
 | `keyword-calls` | Operations 3 | Started: calls with keywords that select their method when the program runs, and `invoke`. |
 | `editor-converter`, in the repository of the editor | Port 1, part 2 | In work: the converter puts each definition of the editor that Giulia accepts into a store. Part 1, the report, is done: Giulia accepts 16.1 % of the methods today. |
-| no branch yet | A5, part 1 of 3 | Started: the library as a program of its own, with the functions for texts and numbers. Each function runs beside that of stock Julia with 10,000 random arguments. |
+| `library-text-and-number` | A5, part 1 of 3 | Started: the library as a program of its own, with the functions for texts and numbers. Each function runs beside that of stock Julia with 10,000 random arguments. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
 | `agent-tasks` | Tools 7, part 4 | 60 runs of agents in a small program are done. All runs solved their task, and the tools cost a little more than text files there. The owner approved the 100 runs in a program of about 45 times the size. They start on 2026-12-22 at 20:00. |
 | `live-copy` | Live copy 3 | Done: an instance and its copy change places, with the command `exchange-instances`. The owner approved the proposals 22 to 25. The land is open. |
