@@ -1625,3 +1625,55 @@ must be under a type of the list of this test. It also gets methods that declare
   level. `LanguageTest` compares the code of a program with these declarations at the levels 1 and 0 with that of the program without them.
 - **The documents** have the fact, its two words and the check: [decision 152](../../documentation/design/architecture-decisions.md#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown).
 - **Open:** a new seed, all test files and the exact measures. They come with the land, after the word of the owner.
+
+## 21. Step 7: the design in the work
+
+Fact 6 says whether a call of a method makes a value, and which arguments something still holds after the call. The design below is **a proposal** of the assistant, inside
+section 8, and no part of it is built. It moves one decision of step 8 into this step (part 1). Step 7 has four parts.
+
+```julia
+function add_total!(totals::Vector{Int}, items::Vector{Int})   # fact 6: makes a value, because `push!` can grow the array; keeps nothing
+    sum = 0
+    for item in items
+        sum = sum + item
+    end
+    push!(totals, sum)
+end
+
+function add_group!(groups::Vector{Vector{Int}}, group::Vector{Int})   # fact 6: `groups` keeps `group`
+    push!(groups, group)
+end
+
+function count_long(texts::Vector{String})                     # fact 6: makes no value, keeps nothing
+    ...
+end
+```
+
+**Part 1: an object for each place that makes a value.**
+
+- **The problem:** the summary has one object for all values that a method makes, and it does not follow texts. So two arrays that a method made are one array for the compiler. Of the
+  301 loops of the compiler whose array the body can change, 148 are there only for this reason, and their methods are not known to end. The probe of
+  the plan of the memory without a search (branch `memory-without-a-search`, 2026-12-22) found the same limit from another side: the summary of today shows the end of no value, and with an
+  object for each place it shows the end of 56 to 73 % of the bytes.
+- **The change:** each array, each new struct, each `copy`, and each call with a new result has an object of its own. An object is a bit of one number, as now. The
+  arguments of the method come first, then their parts, and then the places in the order of the steps. The last bit stands for each place that has no bit of its own, which is less
+  exact and never wrong. A count on 2026-12-22 says that this is enough: of the 1,415 functions of the compiler, the largest needs 40 of the 63 bits, and the median 6.
+- **An object of a place stands for each value that the place makes.** Two passes of a loop make two arrays at one place. So a write of an array and a loop over an array of the
+  same place can still be one array, and a place inside of a loop is not exact.
+- **A text is an object too,** because a text needs memory and something can keep it. No write changes it, so the facts 1 and 2 do not read it.
+- **Section 8 leaves this decision to step 8.** The probe gave the measure that step 8 waited for. With the old object, step 7 builds "keeps a reference" one time, and step 8 builds it again.
+
+**Part 2: the data of fact 6.** Two facts, because one can be a yes and the other a no, and they have different uses:
+
+- **"Makes no value"** is a no when a step can make one: an array, a struct that can change, a `copy`, a `push!`, a text that is made, a value in a box for a place of an open type, and
+  each function of the machine that takes memory. A call of a method with a no makes it a no. The cause is the first such step.
+- **"Keeps no reference"** is a no with its data: for each argument, whether the result, another argument, or a C function can hold an object of it after the call. `explain` shows them, as
+  "`groups` keeps `group`". The summary has the part about the result (`given` and `held`). The part about the other arguments is new.
+
+**Part 3: the declaration and the check at level 2.** `declares(makes_nothing)`, for a call that selects its method when the program runs. The machine compares the memory that the run took before and after the
+call. As P6 says, a declared yes counts for `explain` and for fact 7, and never for a use of the memory: the summary keeps "yes by the declaration" apart from a yes of the compiler.
+"Keeps no reference" has no declaration, because a check needs a search of the memory at each end of a call.
+
+**Part 4: the proof and the measures.** `questions` compares both facts. In `conditions` and `language`, a method with "makes no value" must leave the count of the memory as it was, and an object of
+an argument that nothing keeps must have no other holder at the end of the call, which a search of the memory shows. Then measures 1 to 4. Part 1 gives its own number: how many of the 1,005
+functions of the compiler that are not known to end now get a yes.
