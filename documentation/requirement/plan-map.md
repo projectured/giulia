@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 22:38. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 22:43. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 25 open plans in [plan/pending/](../../plan/pending/) have 148 steps: 49 are done and on `main`, and 99 are open. The port of the editor is a
+The 26 open plans in [plan/pending/](../../plan/pending/) have 151 steps: 49 are done and on `main`, and 102 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -22,7 +22,7 @@ Nobody works on these steps, and they wait for no other step:
 | Step | Plan |
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
-| the command that brings a branch into the land queue, and its tests with a git repository in place of GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md), step 2 |
+| the first item of a list goes away with `popfirst!`, in the same time for each length | [a struct is a function, and a list drops its first item](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md), step 1 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -64,6 +64,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 | Port | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md). Its step 2 is the language plans themselves, so it has no box. |
 | Window | [a program opens a window](../../plan/pending/a-program-opens-a-window.md) |
 | Print | [a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md) |
+| First item, Struct as a function | [a struct is a function, and a list drops its first item](../../plan/pending/a-struct-is-a-function-and-a-list-drops-its-first-item.md) |
 
 ## After the JSON editor
 
@@ -143,7 +144,9 @@ those of `main`.
 | `own-operations` | Operations 2 | In work: a program writes methods of the functions and operators of the language for its own structs, such as `c[]` and an own `==`. |
 | `keyword-calls` | Operations 3 | Done: calls with keywords that select their method when the program runs, and `invoke`. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
+| `land-command` | Land on GitHub 2 | In work: the command that brings a branch into the land queue. Step 1 is on `main`: GitHub tests each branch `queue/*` in three parts, 4 to 5 minutes from the push to the result, in place of 6 to 9. |
 | `restrictions` | Restrictions 1 | Part 1 of 4, the probe, is on `main`. Parts 2 and 3 are done on the branch: the text and the store, and the rule with its errors. Part 4, the proof with random programs, is in work. |
+| `allocation-facts` | Facts 7 | In work: a summary says whether a call makes a value, and whether something keeps an argument. Each step that makes a value has an object of its own. The owner approved this design. |
 | `agent-tasks` | Tools 7, part 4 | Done on the branch: 60 runs of agents in a small program, and 100 runs in a program of about 45 times the size. All runs solved their task. In the large program, a run with the tools takes 42 % of the time of a run with text files, and the agent reads 21 % more text. The land needs the word of the owner. |
 | `live-copy` | Live copy 3 | Done: an instance and its copy change places, with the command `exchange-instances`. The owner approved the proposals 22 to 25. The land is open. |
 | `c-memory` | Window 3 | Done: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The last tests run before the land. |
