@@ -97,7 +97,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | Structs, texts, arrays, loops, `Bool`, whole numbers of 8 to 64 bits, and calls of C | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 3; [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 2 |
 | ✅ | Floats with the bits of Julia, characters and symbols | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 2 |
 | ✅ | Default values of arguments, and keyword arguments. A new default value or a new keyword compiles no caller | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 3 |
-| ⬜ | Tuples, named tuples, `f(items...)` and `f(text; options...)`. They wait for the type parameters | [the values](plan/pending/the-language-gets-the-values-of-julia.md), steps 2 and 3 |
+| ⬜ | Tuples, named tuples, `f(items...)` and `f(text; options...)`. Plain tuples such as `(3, 4)` wait only for the last part of the abstract types, and the others for the type parameters | [the values](plan/pending/the-language-gets-the-values-of-julia.md), steps 2 and 3 |
 | ✅ | Abstract types, `Any`, unions, `nothing`, `isa`, `===` and `typeof` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | A call with values of open types selects its method when the program runs. A method has one machine code for all types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | Methods of a type and `new`, also inside the struct, `hasmethod`, and a warning for two methods without a winner | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
