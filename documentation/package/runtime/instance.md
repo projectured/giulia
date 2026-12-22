@@ -84,7 +84,7 @@ four differences come from the rules of the language, and the last two from the 
 
 | Case | The REPL of Julia | An instance |
 | --- | --- | --- |
-| the last statement is a call that gives no value, as `push!(a, 1)` or a call of a function without `return` | shows the value of the call | gives no value |
+| the last statement is a call that gives no value, as `push!(a, 1)`, a call of a function without `return`, or a call `cell.compute(1)` whose function the run finds and which gives none | shows the value of the call | gives no value |
 | the request assigns a variable in a loop, and at its top level only in a branch of an `if` that did not run, before or after the loop | makes the variable of the loop local to the loop, because no global of the name exists when the loop starts, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it, as in a function of Julia |
 | the text of an error has bytes that start no UTF-8 character | keeps the bytes | writes U+FFFD for each such byte, because the answer is JSON |
 | the last value is `nothing`, and its type is open, such as `Union{Nothing,Mark}` | shows nothing | shows `nothing` and the type, because the agent asked which value it is |
@@ -94,7 +94,7 @@ four differences come from the rules of the language, and the last two from the 
 The comparison prints at most 20 MB of a value in Julia, because Julia prints about 10 MB in a second and the instance about 240 MB. A longer print
 is compared by its start, and the instance can stop it with `time_over`. The comparison counts such requests as `long_prints`.
 
-The first difference changes no program: the checker refuses each use of a value of a call that gives no value. For a vector `a` of `Int`,
+The first difference changes no program: the checker refuses each use of a value of a call that gives no value, and the run stops at such a use when only the run finds the function. For a vector `a` of `Int`,
 `b = push!(a, 1)` gives the error "push!(Vector{Int}, Int) gives no value". The second difference gives the agent one more variable, which
 `forget` removes.
 
@@ -232,6 +232,7 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
 - After `collect` wrote a new code file, an instance takes no new code. The answer says so, and the agent starts a new instance.
 - When the agent of a `start` leaves right after the instance made its socket file, the instance ends and the file stays. Its name is then taken until the
   server starts again. A copy does not have this fault, because the server makes its file.
+- A request holds no closure of its own. It can call a closure that a variable holds, as `add(1)`, and keep one that a function made, as `add = make_adder(2)`.
 - An update looks at the types of the structs, and not at the real values
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
 - An instance has one thread and no background tasks

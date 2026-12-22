@@ -566,6 +566,10 @@ void print_open_value(char **table, const char *place, char **text, size_t *size
 // time at which it has used its time.
 bool print_answer_value(char **table, int64_t slot_count, int64_t type, const char *value, int64_t time_end, AnswerPrint *print) {
     Printer printer = {.table = table, .is_answer = true, .time_end = time_end};
+    if (get_kind(&printer, type) == VALUE_OPEN && !read_address(value)) {
+        *print = (AnswerPrint){0};
+        return true;
+    }
     printer.end = allocate(PRINT_PART, 1);
     printer.name_counts = allocate(slot_count + 1, sizeof(int64_t));
     show(&printer, type, value, 0);

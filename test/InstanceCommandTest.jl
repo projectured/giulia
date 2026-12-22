@@ -865,7 +865,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
                 compute::Function
             end
             function make_adder(limit::Int)
-                return value -> value + limit
+                return (value::Int) -> value + limit
             end
             function make_cell(limit::Int)
                 return Cell(make_adder(limit))
@@ -873,12 +873,26 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             function double(value::Int)
                 return 2 * value
             end
+            function make_growing_cell(values::Vector{Int})
+                return Cell((value::Int) -> push!(values, value))
+            end
             """
         with_instance_server(; program = text) do send, server, folder
             ask_json(send, "start", "main", "a")
             @test ask_json(send, "evaluate", "a", "add = make_adder(2)\ncell = make_cell(3)\ncount = 4\ntwice = double")["code"] == 0
-            @test [ask_json(send, "evaluate", "a", code)["value"] for code in ("add(1)", "cell.compute(1)", "twice(4)")] == ["3", "4", "8"]
-            newest = set_program!(send, replace(text, "    return value -> value + limit" => "    show = () -> limit\n    return value -> value + show()"))
+            # A call with the name of a variable calls its value, and the last call gives the value of the request.
+            @test [ask_json(send, "evaluate", "a", code)["value"] for code in ("add(1)", "cell.compute(1)", "twice(count)", "make_adder(5)(1)", "add", "twice")] ==
+                  ["3", "4", "8", "6", "closure 1 of make_adder(Int)", "typeof(double)"]
+            # Only the run finds that this function gives no value. The request then has none, except when the code needs it.
+            ask_json(send, "evaluate", "a", "values = Int[]\ngrowing = make_growing_cell(values)")
+            answer = ask_json(send, "evaluate", "a", "growing.compute(7)")
+            @test answer["outcome"] == "passed" && !haskey(answer, "value")
+            @test ask_json(send, "evaluate", "a", "values")["value"] == "[7]"
+            @test ask_json(send, "evaluate", "a", "other = growing.compute(8)")["reason"] == "the called function gives no value, and the place of its call needs one"
+            @test ask_json(send, "evaluate", "a", "x -> x")["errors"] ==
+                  [Dict("line" => 1, "message" => "a closure in a request is not in the language yet; write a function, and call it in the request")]
+            ask_json(send, "forget", "a", "growing")
+            newest = set_program!(send, replace(text, "    return (value::Int) -> value + limit" => "    show = () -> limit\n    return (value::Int) -> value + show()"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"], answer["newest"]) == (1, 2, newest)
             @test sort([(value["variable"], value["way"], value["struct"]) for value in answer["old_values"]]) ==

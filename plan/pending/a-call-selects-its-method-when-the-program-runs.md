@@ -1613,6 +1613,9 @@ These points are decisions of the assistant. They change or complete the design 
 - **The cause of an unknown fact** ends at the step "calls a value, whose code the run finds".
 - **`explain`** compares the calls of closures too. The text of an expression in a closure is missing until part 4.
 
+**A request** calls the closure or the function that a variable of the instance holds, as `add(1)`, and keeps a closure that a function made. When its last statement is
+the call of a value and the function gives none, the request gives no value. A closure in the text of a request is refused until part 4.
+
 **An instance, until part 4.** An update is refused when a variable can hold a closure: when its type is that of a closure, or `Function` or `Any` while the program has a closure. So no
 old value can run the code of another closure. Part 4 compares the closures of the two programs and refuses only what the design above names.
 

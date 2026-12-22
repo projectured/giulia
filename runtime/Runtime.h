@@ -263,7 +263,8 @@ void run_functions(const char *code_path);
 _Noreturn void run_instance(const char *code_path);
 void print_open_value(char **table, const char *place, char **text, size_t *size);
 // The print of the value of a request, which the server cuts after it shows the names that the agent sees: the first and the last bytes of the
-// print, the bytes of the whole print, and for each slot how often the print wrote the name of its type.
+// print, the bytes of the whole print, and for each slot how often the print wrote the name of its type. It is empty when the request ends with the
+// call of a value whose function gives no value: the address of the value is then 0. The print of each value has a byte or more.
 typedef struct {
     char *start, *end;
     size_t start_size, end_size, size;

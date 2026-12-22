@@ -313,7 +313,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
             fault = RunFault(kind, find_slot_of_number(program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
         end
         write_shown_fault!(writer, bound, fault)
-    elseif request.value_type != 0
+    elseif request.value_type != 0 && printed.whole_size > 0
         write_text_field!(writer, "value", show_answer_print(bound, printed))
         write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
     end
