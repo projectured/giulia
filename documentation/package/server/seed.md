@@ -48,8 +48,8 @@ has the change and the new seed.
 
 ## The seed in git
 
-The seed in git has the code of 2,289 functions in 1,982,032 bytes: `code` has 1,809,915 bytes, `table` 40,819 with the names of the types, and `source`
-131,298. The numbers are those of the seed of 2026-12-22, and they change with each new seed.
+The seed in git has the code of 2,358 functions in 2,031,321 bytes: `code` has 1,856,507 bytes, `table` 42,450 with the names of the types, and `source`
+132,364. The numbers are those of the seed of 2026-12-22, and they change with each new seed.
 
 ## The seed of the tests
 

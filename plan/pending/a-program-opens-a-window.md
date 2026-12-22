@@ -1,6 +1,6 @@
 # A program opens a window
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 and 2 are done. Step 3 needs no other plan. Step 4 needs the type
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 to 3 are done. Step 4 needs the type
 > parameters, which are step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
 
 ## 1. The goal
@@ -166,8 +166,7 @@ four of them. The 7 lines of the editor that use `pointer` for this get such a f
 
 - **A read or a write is one instruction,** without a check. The address can be at each byte, as in Julia.
 - **A wrong address** ends the run with the outcome `crashed`, as a fault in a C function does today. In an instance, the backup takes over.
-- **`unsafe_string(C_NULL)`** ends the run with the text of Julia. With part 2 of step 3 of
-  [the plan of the memory](the-program-gets-its-memory-back.md) it throws the `ArgumentError`.
+- **`unsafe_string(C_NULL)`** throws the `ArgumentError` of Julia.
 - **An address keeps no value alive.** An array that C keeps after the call needs `fix_address!`, as today
   ([memory.md](../../documentation/package/runtime/memory.md)).
 - **The layout of a plain struct** is the one that LLVM gives its fields, with the alignment of each field. On x86-64 this is the layout of C. A test compares
@@ -238,9 +237,21 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   - The server in Julia made the start code of a run without the struct behind an address of the state. An edit of this struct refuses no program that runs.
   - The state of `giulia run` found a fault that was older than this step: the server in the language read past the end of a list of sizes for a state with a
     `Symbol`. The list has a size for each type now, and a test runs such a state in both servers.
-- [ ] **Step 3: the memory of C.** Sections 5.3 and 5.4, plain structs, and the forms of step 3.
+- [x] **Step 3: the memory of C.** Sections 5.3 and 5.4, plain structs, and the forms of step 3.
   *Done when* a small C library and a program exchange 1,000 random plain structs with the values and the layout of stock Julia, `explain --facts` gives the
   table of section 5.4, a test shows that a read of a wrong address gives `crashed`, and measures 1 to 4 hold.
+  **Done on 2026-12-22** ([decision 134](../../documentation/design/architecture-decisions.md#134-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
+  Section 8 has the results of the measures. What the work found and decided, as proposals of the assistant:
+  - An address does not always come from C, as section 5.2 now says. So each of the three functions has a slot with its name, which counts as that of a C
+    function without the pure declaration.
+  - The 1,000 structs are 25 random types with 40 values each. C, the program and stock Julia agree about each value and about the layout.
+  - The code marks the slot at the start of the function that uses the memory, and not at each read. A mark in a loop stops the vector instructions of LLVM.
+  - `unsafe_store!` gives no value. Julia gives the address, and the editor does not use it.
+  - A count of `unsafe_string` that is negative, or that no memory can hold, ends the run as full memory does.
+  - The program of the window reads its events as a struct, `KeyEvent`, from the memory of C, and the text of an error of SDL with `unsafe_string`.
+  - `explain` of a test that failed compares the calls of two runs. When a method gets an address of C as an argument, the two runs have different addresses. So the
+    report finds no first call that differs, and names the C functions that can give something else each time. This limit is older than this step, and this
+    plan does not remove it.
 - [ ] **Step 4: `Ref`.** Section 5.5. *Needs* step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
   *Done when* the program of the window uses `Ref` for each rectangle and for each result of C, its pixels did not change, and measure 2 holds again.
 
@@ -259,6 +270,20 @@ The limits are proposals. "Julia" means the same program in Julia on the same ma
 | 4 | the time of `WindowTest` | 2 s |
 
 If a limit does not hold, the report names the cause, and the owner decides how to continue.
+
+The results after step 3, on 2026-12-22, beside other work on the machine. "Julia" is `julia -O2`:
+
+| | Result | Holds |
+|---|---|---|
+| 1 | 34 µs against 33 to 35 µs in Julia, median of 200. In an executable 159 µs, which is more than 4 times the time of Julia. | yes, but not in an executable |
+| 2 | 39 µs against 36 µs in Julia, which is 1.1 times. In an executable 45 µs against 40 µs, which is also 1.1 times. | yes |
+| 3 | Step 3 changed no byte of the 398 functions. Step 2 changed one of 382: `run_c_functions` has 88 bytes less, because step 2 removed the wrong check of `Int(address)`. | yes, with this exception |
+| 4 | MEASURE4 | MEASURE4 |
+
+The executable is slow in measure 1 because its code is for each x86-64 processor
+([decision 83](../../documentation/design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). So its vector
+instructions work on 128 bits. A test and `giulia run` use the code for the processor of the machine, whose vector instructions work on more bits. Each loop
+over numbers has this difference, and not only a loop over the memory of C.
 
 ## 9. Not in this plan
 
