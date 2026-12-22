@@ -1,5 +1,5 @@
-# The commands of the instances in the server in the language: `start`, `evaluate`, `copy-instance`, `update`, `forget`, `stop` and
-# `instances`.
+# The commands of the instances in the server in the language: `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop`
+# and `instances`.
 
 load_helpers("InstanceUse", "NewServerUse")
 
@@ -553,7 +553,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         with_instance_server() do send, server, folder
             ask_json(send, "start", "main", "a"), ask_json(send, "start", "main", "b", "--no-backup")
             answer = ask_json(send, "start", "main", "a")
-            @test (answer["code"], answer["error"]) == (1, "the instance a can not start: an instance with this name exists")
+            @test (answer["code"], answer["error"]) == (1, "an instance with the name a exists")
             ask_json(send, "evaluate", "a", "table = make_table(2)\ncount = 3")
             list = ask_json(send, "instances")["instances"]
             @test [entry["name"] for entry in list] == ["a", "b"]
@@ -747,6 +747,96 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an agent goes back to the copy from before an update, and reads the newer values from the other process" begin
+        with_instance_server() do send, server, folder
+            send("branch", "other", "main")
+            first_process = ask_json(send, "start", "main", "work")["process"]
+            ask_json(send, "evaluate", "work", "table = make_table(3)")
+            copy_process = ask_json(send, "copy-instance", "work", "before")["process"]
+            number = set_program!(send, replace(INSTANCE_COMMAND_PROGRAM, "rem(index, 7)" => "rem(index, 2)"))
+            ask_json(send, "update", "work")
+            ask_json(send, "evaluate", "work", "push!(table.rows, take_step(9))")
+            # A request that waits during the change goes to the instance that has the name after it.
+            code = "push!(table.rows, 40)\n$(make_wait_code(folder))\nlength(table.rows)"
+            exchange = @async ask_json(send, "exchange-instances", "work", "before", "--before", "table.rows", "--then", code)
+            @test has_started(folder)
+            waiting = @async ask_json(send, "evaluate", "work", "table.rows")
+            sleep(0.1)
+            @test !istaskdone(waiting)
+            end_wait(folder)
+            answer = fetch(exchange)
+            @test (answer["code"], answer["instance"], answer["copy"], answer["branch"], answer["program"], answer["process"]) ==
+                  (0, "work", "before", "main", 2, copy_process)
+            @test (answer["before"]["value"], answer["then"]["value"]) == ("[1, 2, 3, 1]", "4")
+            @test fetch(waiting)["value"] == "[1, 2, 3, 40]"
+            # The branch did not change, and the next answer says so.
+            answer = ask_json(send, "evaluate", "work", "take_step(9)")
+            @test (answer["value"], answer["program"], answer["newer"]) == ("2", 2, Dict("program" => number, "changed" => ["take_step(Int)"]))
+            answer = ask_json(send, "evaluate", "before", "table.rows")
+            @test (answer["value"], answer["program"]) == ("[1, 2, 3, 1]", number)
+            list = Dict(entry["name"] => entry for entry in ask_json(send, "instances")["instances"])
+            @test (get(list["work"], "copy_of", ""), list["before"]["copy_of"], list["before"]["process"]) == ("", "work", first_process)
+            # The code of a request can change the branch of its instance, so the server knows the branch of each process after a change.
+            @test ask_json(send, "update", "before", "--branch", "other")["code"] == 0
+            @test ask_json(send, "exchange-instances", "work", "before")["branch"] == "other"
+            changes = "set_text!(program, \"function take_step(index::Int)\\n    return rem(index, 5)\\nend\\n\")\n0"
+            @test ask_json(send, "evaluate", "work", changes)["outcome"] == "passed"
+            @test contains(last(send("show", "other", "take_step")), "rem(index, 5)") && contains(last(send("show", "main", "take_step")), "rem(index, 2)")
+        end
+    end
+
+    @testset "a fault in a change of places changes no name, and a copy can take the place of an instance that ended" begin
+        with_instance_server() do send, server, folder
+            get_ids() = Dict(name => ask_json(send, "evaluate", name, "id")["value"] for name in readdir(joinpath(folder, "instances")))
+            # Give each instance a number of its own.
+            make_copy!(name, copy, id) = (ask_json(send, "copy-instance", name, copy); ask_json(send, "evaluate", copy, "id = $id"))
+            ask_json(send, "start", "main", "a"), ask_json(send, "evaluate", "a", "id = 1"), ask_json(send, "start", "main", "other")
+            make_copy!("a", "b", 2), make_copy!("a", "c", 3), make_copy!("b", "d", 4)
+            ask_json(send, "evaluate", "other", "id = 5")
+            before = get_ids()
+            for (arguments, reason) in [("a", "b", "--before", "id = 7\ncrash()") => "the code of --before failed, so the instances did not change places",
+                                        ("a", "b", "--then", "id = 7\nerror(\"no\")") => "the code of --then failed, so the instances did not change places",
+                                        ("a", "b", "--then", "nothing_there()") => "the code of --then failed, so the instances did not change places",
+                                        ("a", "other") => "none of the instances a and other is a copy of the other one",
+                                        ("b", "c") => "none of the instances b and c is a copy of the other one",
+                                        ("a", "a") => "an instance can not change places with itself", ("a", "nobody") => "there is no instance nobody",
+                                        ("nobody", "a") => "one of the instances nobody and a is not there"]
+                answer = ask_json(send, "exchange-instances", arguments...)
+                @test (arguments, answer["code"], answer["error"]) == (arguments, 1, reason)
+            end
+            code = "set_text!(program, \"function take_step(index::Int)\\n    return 1\\nend\\n\")\n0"
+            @test ask_json(send, "exchange-instances", "a", "b", "--then", code)["then"]["reason"] == "the code of --before and of --then can not change the program"
+            @test startswith(last(send("exchange-instances", "a", "b", "--then")), "usage:")
+            @test get_ids() == before
+            # A copy of a copy changes places with the first instance, also after the copy between them ended, and a copy with a name stays that of its place.
+            stop!(name) = (ask_json(send, "stop", name); @test wait_until(() -> !ispath(joinpath(folder, "instances", name))))
+            stop!("b")
+            @test ask_json(send, "exchange-instances", "d", "a")["code"] == 0
+            @test get_ids() == Dict("a" => "4", "c" => "3", "d" => "1", "other" => "5")
+            @test ask_json(send, "exchange-instances", "a", "c")["code"] == 0
+            @test get_ids() == Dict("a" => "3", "c" => "4", "d" => "1", "other" => "5")
+            # The place of an instance that ended goes to a copy of it, and a new instance with its name is another one.
+            stop!("a")
+            @test startswith(ask_json(send, "exchange-instances", "a", "c", "--before", "1")["error"], "the instance a ended, so the code of --before can not run")
+            answer = ask_json(send, "exchange-instances", "a", "c", "--then", "id = 6\nerror(\"no\")")
+            @test (answer["code"], answer["error"]) == (1, "the code of --then failed, and c has the place of a, because a ended")
+            @test get_ids() == Dict("a" => "4", "d" => "1", "other" => "5")
+            stop!("a")
+            ask_json(send, "start", "main", "a")
+            @test ask_json(send, "exchange-instances", "a", "d")["error"] == "none of the instances a and d is a copy of the other one"
+            # Each name has room with each branch, so the row behind it stays as it was.
+            short, long, branch = "s", repeat("n", 64), repeat("b", 200)
+            @test first(send("branch", branch, "main")) == 0 && first(send("branch", branch * "b", "main")) == 0
+            @test ask_json(send, "start", branch * "b", "s")["error"] == "the name of the branch is too long for an instance"
+            ask_json(send, "start", branch, short), ask_json(send, "copy-instance", short, long), ask_json(send, "start", "main", "last")
+            ask_json(send, "update", long, "--branch", "main")
+            @test ask_json(send, "exchange-instances", short, long)["code"] == 0
+            list = Dict(entry["name"] => entry["branch"] for entry in ask_json(send, "instances")["instances"])
+            @test (list[short], list[long], list["last"], list["d"]) == ("main", branch, "main", "main")
+            foreach(stop!, (long, short, "last"))
+        end
+    end
+
     @testset "a copy is refused for a name that exists, for a machine with no memory, and without the instance" begin
         with_instance_server() do send, server, folder
             ask_json(send, "start", "main", "a")
@@ -770,19 +860,20 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
-    @testset "an agent that leaves during a copy leaves a whole copy or none" begin
+    @testset "an agent that leaves during a start or a copy leaves a whole instance or none" begin
         with_instance_server() do send, server, folder
             ask_json(send, "start", "main", "a")
             ask_json(send, "evaluate", "a", "table = make_table(3)")
-            for index in 1:12
-                client = run(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) copy-instance a copy-$index`); stdout = devnull); wait = false)
+            for index in 1:12, arguments in (["copy-instance", "a", "copy-$index"], ["start", "main", "new-$index"])
+                client = run(pipeline(ignorestatus(`$(joinpath(folder, "giulia")) $arguments`); stdout = devnull); wait = false)
                 sleep(0.001 * index)
                 kill(client, Base.SIGKILL)
                 wait(client)
             end
-            # Each socket file leads to an instance with the table, also after the server deleted those of the copies that never started.
-            list_answers() = [ask_json(send, "evaluate", name, "table") for name in readdir(joinpath(folder, "instances"))]
-            @test wait_until(() -> all(answer -> get(answer, "value", "") == "Table([1, 2, 3])", list_answers()))
+            # Each socket file leads to an instance, also after the server deleted those of the instances that never started. Each copy has the table.
+            list_answers(start, code) = [ask_json(send, "evaluate", name, code) for name in readdir(joinpath(folder, "instances")) if startswith(name, start)]
+            @test wait_until(() -> all(answer -> get(answer, "value", "") == "Table([1, 2, 3])", list_answers("copy", "table")))
+            @test wait_until(() -> all(answer -> get(answer, "value", "") == "2", list_answers("", "1 + 1")))
             @test ask_json(send, "evaluate", "a", "table")["value"] == "Table([1, 2, 3])"
         end
     end
@@ -1264,6 +1355,12 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_json(send, "stop", "b")["stopped"] == "b"
             @test wait_until(() -> !ispath(joinpath(folder, "instances", "b")))
             @test ask_json(send, "evaluate", "c", "1 + 1")["value"] == "2"
+            # The pause belongs to the place, so the process that was the copy ends now, and the other one stays.
+            process = ask_json(send, "start", "main", "d")["process"]
+            copy = ask_json(send, "copy-instance", "d", "e")["process"]
+            @test ask_json(send, "exchange-instances", "d", "e")["process"] == copy
+            @test wait_until(() -> !ispath(joinpath(folder, "instances", "d")))
+            @test [(entry["name"], entry["process"]) for entry in ask_json(send, "instances")["instances"]] == [("c", ask_json(send, "stop", "c")["process"]), ("e", process)]
         end
         processes = Int[]
         with_instance_server() do send, server, folder

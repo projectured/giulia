@@ -141,8 +141,9 @@ end
 function find_calling_nodes(bound::BoundProgram, index::Int, slots::Vector{Int})
     slot = load_thing!(bound, index).slot
     tree = ask_tree(bound.program, slot)
-    checker = check_function(bound.program, slot, tree)
+    # The check takes the code that never runs out of the tree, and the other nodes keep their numbers.
     calls = make_zeros(count_nodes(tree))
+    checker = check_function(bound.program, slot, tree)
     note_called_slots!(calls, checker, checker.called_slots, tree)
     nodes = Int[]
     add_calling_nodes!(nodes, calls, slots, tree)

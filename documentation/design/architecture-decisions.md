@@ -222,6 +222,8 @@ the run process makes. The store keeps a result under the keys of the functions 
 
 - **Why:** a kept result is used in other programs and at other times. So the load and the settings of the machine
   must not be in it.
+- **The kind of the processor** is not in the key either, with one exception
+  ([decision 141](#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
 - **Rejected:** a limit in clock time, which makes a test fail when other agents use the machine. The stack of the
   process, whose size is a setting. A kept `stack_full`: the function that could not start has no mark, so the
   record of the test would not name it. For the same reason, the store keeps no result of a test that caught a `StackOverflowError`
@@ -1232,8 +1234,8 @@ the second one.
   to the one that made its code gives the same code again, so the hash of the maker saves this compile.
 - **A store with the branch `server`** reads nothing from the clone after its first start. Step 7 of the plan of the compiler gives this branch its updates.
 - **`server/groups`** names the files of the server, because two files of `compiler/` are only for the compiler in Julia. A rule about the names would guess this.
-- **A run process without a version:** a person compiles it with `sh runtime/compile.sh giulia`, which gives no `RUNTIME_VERSION`. Its version is then
-  the hash of its file.
+- **The version of the run process** is the same in a clone and in the server that wrote the seed, because `compile.sh` computes it from the sources
+  ([decision 141](#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
 - **Rejected:** a start that compares the source of the clone with the program of the seed, and compiles nothing when both are equal. A start then never
   shows that the seed can compile the source.
 - **Cost:** the first start of a clone compiles the whole server one time, or two times when the seed has another compiler. The second probe of step 3
@@ -2824,6 +2826,28 @@ end
   [LanguageProgram.gl](../../test/LanguageProgram.gl), and the random programs of the language, whose functions with many methods can have a method that never
   comes back.
 
+## 132. The server changes the places of two instances in one step
+
+**Built** in step 3 of [the plan of the copy](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md)
+([Holder.gl](../../server/Holder.gl), [Instance.gl](../../server/Instance.gl), [instance.md](../package/runtime/instance.md#a-change-of-places)). **The owner**, on
+2026-12-22: the way back is a change of places. How it works is a proposal of the assistant, which the owner approved on the same day. `giulia exchange-instances <name> <copy>` gives an instance and a copy
+of it the name of each other. The code of `--before` runs in the instance, and the code of `--then` in the copy.
+
+- **How:** the names change last, after the code of both options. The server exchanges the names of the socket files, tells both processes and changes both
+  rows, before it reads another message. The row is the place, with the name, the origin and the pause, and the process moves between the rows.
+- **Why the server:** it deletes the socket file of a process that ended, by the name in its row. When the request changes the names of the files and then tells
+  the server, an agent that leaves between these two steps lets the server delete the file of the wrong process.
+- **Why the names change last:** a fault of the code or an agent that leaves then changes no name, and no name has to go back. When the names change before the code
+  of `--then`, an agent that leaves in between lets the program continue without this code, such as the one that removes a letter that is already sent.
+- **Why the process hears its name from the server:** a request that waited during the change reaches the wrong process. It finds this by the name in the state of
+  the process. The number of the socket file can not say it, because the names can change two times while the request waits.
+- **Rejected:** a command that only changes a name, because the way back needs two of them, and between them the name leads to nobody. Also rejected: a process that
+  looks which socket file has its name, as the probe did it. The server can change the names after the process looked.
+- **Cost:** the row of an instance that ended stays while a copy of it lives. A code of `--then` that ran stays when the agent leaves right before the change,
+  in less than 1 ms.
+- **Shown by:** the tests "an agent goes back to the copy from before an update, and reads the newer values from the other process" and "a fault in a change of
+  places changes no name, and a copy can take the place of an instance that ended" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+
 ## 134. A small merge notes an origin for each definition
 
 **Built** in step 2 of [the plan of the small merge](../../plan/pending/a-merge-brings-single-definitions.md) ([MergeAnswer.gl](../../server/MergeAnswer.gl),
@@ -3045,6 +3069,30 @@ end
   each time unless it reaches a C function or the number of a value that can change" in [QuestionTest.jl](../../test/QuestionTest.jl), "a run at level 2 ends
   when a method that declares `same_result` reaches a C function or the number of a value that can change" in [LanguageTest.jl](../../test/LanguageTest.jl),
   with stock Julia, and the tests of decision 122 in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl).
+
+## 141. The result of a test holds on each kind of processor, but not when C gets or gives a float
+
+**Built** in step 3 of [the plan of the test results](../../plan/pending/the-test-results-go-with-a-version.md) ([TestRun.gl](../../server/TestRun.gl),
+[Code.gl](../../server/Code.gl), [CFunction.gl](../../compiler/CFunction.gl), [compile.sh](../../runtime/compile.sh)). The owner approved the rule with the plan on 2026-12-22. The
+form is a proposal of the assistant.
+
+- **The key of a result** starts with the maker of the code: the version of LLVM, the version of the run process, and the hash of the code that makes a block. The key of a block
+  starts with the machine: the maker and the processor. So a store that moves to another computer compiles for its processor and keeps its results.
+- **The exception:** a test that ran a function which gives C a float, or takes one from it, has the machine in its key. A C library selects the code of `exp` or `sin` by
+  the processor, and the last digit can differ. The rule also finds an address of a float, and a struct with a float in a field, at each depth.
+- **How the server knows it:** the slot of a C function has no signature, because each `ccall` has its own. So the compiler writes the line `; C gets or gives a float` before such a
+  call into the text for LLVM, and the server searches the texts of the functions that ran. A function that holds a copy of a small one has the line of its call too. The server searches
+  only when the test ran a C function.
+- **The version of the run process** is the hash of the files in `runtime/` and of the options that the person gives to `compile.sh`. The script computes it, so two C compilers give
+  one version.
+- **Rejected:** the processor in the key of each test that ran a C function. It needs no line in the text. But then a test with `strlen` runs again on each new kind of processor.
+  Also rejected: the hash of the file `giulia` as its version, because two C compilers give two files.
+- **What it does not find:** C can write a float through an address with another type, such as `Ptr{UInt8}`, or behind an address in the memory of C. The program declares that the function is pure, and
+  the person or agent who writes this answers for it. The bits of a `NaN` can also differ ([decision 58](#58-a-float-has-the-bits-that-it-has-in-julia)).
+- **Cost:** the first request after this change runs each test one time, because no old result has the new key.
+- **Shown by:** "on another processor, only the tests that give C a float or take one run again" in [NewServerTest.jl](../../test/NewServerTest.jl), "the code of a function says that C gets or
+  gives a float" in [LanguageTest.jl](../../test/LanguageTest.jl) with each kind of type, and "two C compilers give one version, and a change of a source gives another one" in
+  [TestRunTest.jl](../../test/TestRunTest.jl).
 
 ## 142. The call of a value finds its code in the description of the type of the value
 

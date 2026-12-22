@@ -44,6 +44,12 @@ function get_answer(program, kind, slot)
     return Compiler.ask(program, kind, name)
 end
 
+"The slots of the methods in all groups of a program, in the order of their texts."
+function list_all_methods(program)
+    read_lines(kind, name) = split(get_answer(program, kind, name), '\n'; keepempty = false)
+    return sort!(reduce(vcat, (read_lines(Compiler.ASK_GROUP_METHODS, group) for group in read_lines(Compiler.ASK_METHOD_GROUPS, "module")); init = String[]))
+end
+
 "The slots of the definitions of a program."
 get_slots(program) = [program.names.texts[question.name] for question in program.questions
                       if question.kind == Compiler.ASK_SOURCE && question.answer > 0 && program.answers.texts[question.answer] != ""]

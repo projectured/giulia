@@ -4,12 +4,6 @@ using Giulia: run_branch_tests!
 
 load_helpers("Example", "NamedProgram", "QuestionComparison", "ServerUse")
 
-"The slots of the methods in all groups of a program, in the order of their texts."
-function list_all_methods(program)
-    read_lines(kind, name) = split(get_answer(program, kind, name), '\n'; keepempty = false)
-    return sort!(reduce(vcat, (read_lines(Compiler.ASK_GROUP_METHODS, group) for group in read_lines(Compiler.ASK_METHOD_GROUPS, "module")); init = String[]))
-end
-
 "What a change made the system do: the functions that it analysed and compiled, and the tests that it ran."
 function run_change!(change, server)
     known = get(server.branches, "main", nothing)
@@ -1603,57 +1597,6 @@ end
     @test read_end("count_down(Int)") == read_end("use_down(Int)") == unknown
     edit("count_down(Int)", count_down(measure))
     @test (read_end("count_down(Int)"), read_end("use_down(Int)")) == (declared, yes)
-end
-
-# An update answers one layer of questions after the other.
-"Check that no question of a program reads one of a later layer, and return the pairs of the kinds of a question and of its read."
-function check_layers(program)
-    get_kind(number) = program.questions[number].kind
-    kinds = Set((question.kind, get_kind(read)) for question in program.questions for read in question.reads[1:2:end])
-    @test all(((kind, read),) -> Compiler.get_layer(read) <= Compiler.get_layer(kind), kinds)
-    return kinds
-end
-
-@testset "an edit of a body of the compiler computes only the summaries of the methods that reach it" begin
-    program = COMPILER_PROGRAM               # a second program with the whole compiler would need nearly 2 GB more
-    methods = list_all_methods(program)
-    ask_summaries() = foreach(slot -> get_answer(program, Compiler.ASK_SUMMARY, slot), methods)
-    ask_summaries()
-    "The methods that reach a method through calls, with the method itself."
-    function find_reaching(target)
-        callers = Dict{String,Vector{String}}()
-        for slot in methods, callee in split(get_answer(program, Compiler.ASK_CALLS, slot), '\n'; keepempty = false)
-            push!(get!(callers, callee, String[]), slot)
-        end
-        found, waiting = Set([target]), [target]
-        while !isempty(waiting)
-            for caller in get(callers, pop!(waiting), String[])
-                caller in found || (push!(found, caller); push!(waiting, caller))
-            end
-        end
-        return found
-    end
-    "Give a method another text, and return the methods whose summary the compiler computed again."
-    function edit(slot, text)
-        empty!(program.computed)
-        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
-        Compiler.update_program!(program)
-        ask_summaries()
-        return Set(program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == Compiler.ASK_SUMMARY)
-    end
-    kinds = check_layers(program)
-    @test (Compiler.ASK_BODY, Compiler.ASK_RESULT_TYPE) in kinds && (Compiler.ASK_CYCLES, Compiler.ASK_GROUP_CALLS) in kinds
-    for slot in ("has_object(Int, Int)", "append_byte!(Vector{UInt8}, Int)")
-        text = get_part_text(slot)
-        reaching = find_reaching(slot)
-        @test 100 < length(reaching) < length(methods) - 100
-        # The method changes the memory of the run now, so each method that reaches it can get a new summary, and no other method.
-        computed = edit(slot, replace(text, r"\n    (?=\S)" => "\n    GC.gc()\n    "; count = 1))
-        @test slot in computed && issubset(computed, reaching) && length(computed) > 100
-        @test Compiler.read_fact_run_change(get_answer(program, Compiler.ASK_READS_ONLY, slot))
-        # The first text again: each answer of the first program is known, so no summary has a new computation.
-        @test isempty(edit(slot, text))
-    end
 end
 
 @testset "a long list of texts has the order of its bytes" begin
