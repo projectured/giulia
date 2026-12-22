@@ -788,10 +788,12 @@ without `"frame-pointer"="all"`, which each function got so that a throw can wal
 | TextWork | 638,274 | 651,867 | +2.1 % | 646,361 |
 | the compiler as a file compiles its source | | 6,771 million | | 6,639 million |
 
-The records keep the numbers of the code before the exceptions. The session of the exceptions has these numbers.
+The records keep the numbers of the code before the exceptions. The session of the exceptions takes the attribute away, because no code on `main`
+walks through the calls yet.
 
 **A finding for a round:** after an edit of 100 functions of another branch, each request on `main` needs 26.5 million instructions more, until the
 next edit of `main`: `show main wrap` needs 29.0 million in place of 2.5. A request most likely reads the new rows of the store again each time,
 because only an edit moves the holder. The row "`show main wrap` after an edit of 100 functions of another branch" keeps this number.
 
-**The owner decided on 2026-12-22:** "wait for the correction, then measure again and land".
+**The owner decided on 2026-12-22:** "wait for the correction, then measure again and land". After the exact run with the exceptions:
+"wait for both corrections, then measure again and land". The two corrections are that of the facts and that of the frame pointer.
