@@ -17,7 +17,7 @@ digraph plan_map_progress {
   M [label="Macros\n1 of 6 done", group=M];
   X [label="Executables\n4 of 5 done", group=X];
   K [label="Compiler\n5 of 8 done", group=K];
-  H [label="Holder\n3 of 5 done", group=H];
+  H [label="Holder\n4 of 5 done", group=H];
   N [label="No Julia\n3 of 6 done", group=N];
   T [label="Tools of an agent\n6 of 7 done", group=T];
   L [label="Update of a live program\n1 of 7 done", group=L];
@@ -58,6 +58,7 @@ digraph plan_map_progress {
   H1 [label="1 · probe", group=H];
   H2 [label="2 · edit\nin a copy", group=H];
   H3 [label="3 · holders", group=H];
+  H4 [label="4 · reads in\nthe holder", group=H];
   N1 [label="1 · names", group=N];
   N2 [label="2 · libraries of\nthe system", group=N];
   N3 [label="3 · seed", group=N];
@@ -93,7 +94,6 @@ digraph plan_map_progress {
   Y2 [label="2 · budget\n(in work)", group=Y];
   Y5 [label="5 · two counts of\nthe comparisons\n(in work)", group=Y];
   T7 [label="7 · comparison\nwith agents\n(in work)", group=T];
-  H4 [label="4 · reads in\nthe holder\n(in work)", group=H];
   U1 [label="1 · probe\n(in work)", group=U];
   Z1 [label="1 · probe\n(in work)", group=Z];
 
@@ -102,6 +102,7 @@ digraph plan_map_progress {
   Q2 [label="2 · origin of each\ndefinition\n(can start now)", group=Q];
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 can start)", group=P];
   K6 [label="6 · server\nof the agents\n(can start now)", group=K];
+  H5 [label="5 · proof\n(can start now)", group=H];
   V3 [label="3 · change\nof places\n(can start now)", group=V];
 
   // waits for a decision of the owner
@@ -146,7 +147,6 @@ digraph plan_map_progress {
   X5 [label="5 · parts of\nplans B to E", group=X];
   K7 [label="7 · its own\ncycle", group=K];
   K8 [label="8 · proof", group=K];
-  H5 [label="5 · proof", group=H];
   N4 [label="4 · tests of\nthe compiler", group=N];
   N5 [label="5 · tests of\nthe server", group=N];
   N6 [label="6 · proof", group=N];

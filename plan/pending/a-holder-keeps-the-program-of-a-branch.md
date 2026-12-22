@@ -3,7 +3,7 @@
 > **Status (2026-12-18):** approved by the owner on 2026-12-18 after three answers (section 2). Step 1, the probe, stopped it
 > ([section 7](#7-what-step-1-gave)). The owner then made decisions 4 and 5, and this is the new form of the plan for them, with new steps 2 to 5. The owner approved
 > the new form on 2026-12-18. Step 2 stopped the plan again ([section 8](#8-what-step-2-gave)), and the owner took proposal 1 (decision 6). Step 3 is done ([section 9](#9-what-step-3-gave)). The code builds on the start of the server of step 3 of [the system that needs no Julia](the-system-needs-no-julia.md),
-> which landed on 2026-12-18. Step 4 needs steps 2 and 3 of [plan C](the-program-gets-its-memory-back.md): the search for free memory, and `try`.
+> which landed on 2026-12-18. Step 4 is done on 2026-12-22 ([section 10](#10-what-step-4-gave)). Step 5 is open.
 
 ## 1. The goal
 
@@ -60,11 +60,12 @@ All other choices in this plan are proposals of the assistant. Section 3 names e
 
 1. The server takes a connection, and waits with `epoll` until the connection has the arguments. A request is its size, the count of its arguments, the
    arguments, and then the input, so the first bytes have the command and the branch. `MSG_PEEK` leaves the bytes in the connection.
-2. These commands go to the holder of their branch: the reads `show`, `test`, `uses`, `list`, `compare`, `run`, `explain` and `save`, and the edits `set`,
+2. These commands go to the holder of their branch: the reads `show`, `test`, `uses`, `list`, `compare`, `explain` and `save`, and the edits `set`,
    `rename`, `delete`, `move`, `bind`, and `merge` with the holder of its target branch. `branch`, `delete-branch`, `load`, `collect` and a wrong command get a
    copy of the server, as now.
 3. The server sends the connection to the holder, and keeps its own copy of the connection, as now. So it can still send the answer about a fault.
-4. **A read:** the holder answers it with its own connection to the store, tells the server that the read ended, and waits for the next request.
+4. **A read:** the holder answers it with its own connection to the store, tells the server that the read ended, and waits for the next request. `test` and
+   `explain` run in a copy of the holder (the form of step 4, below).
 5. **An edit:** the holder makes a copy for it, and sends the `pidfd` of the copy to the server, which watches it as each request now. The copy connects to the
    store again and starts a transaction of its own, as the copies for the tests do now.
 
@@ -128,6 +129,26 @@ step 1. The copy costs 1.6 ms, and with the pages that it writes it has 70 % of 
   run reads its program one time. `compare` reads two programs, so its copy of the holder reads both from the store.
 - The settings `GIULIA_HOLDERS` (N, 8 if not set, 0 for no holders) and `GIULIA_HOLDER_PAUSE` (seconds, 600 if not set) come from the environment.
 
+**The form of step 4, proposals of the assistant (2026-12-22):**
+
+1. **`test` and `explain` stay in a copy of the holder.** Decision 5 says that a holder answers each read itself, and these two are reads. But they run code
+   of the program, which can run for a long time, and all other requests of the branch would wait for it. They also give the program of their process
+   another safety level. So the holder answers `show`, `uses`, `list`, `compare` and `save` itself.
+2. **The server watches the holder as the process of the read.** The holder sends `STARTED` with the process 0 when it takes a read, and `ANSWERED` when the
+   answer went out. Between the two, the end of the holder is the end of the request.
+3. **An agent that leaves during a read ends the holder,** as it ends each other process of a request. The next request of the branch makes a new holder. So a
+   read without an end stops no other request for a longer time than its agent waits.
+4. **A holder waits for no agent.** A read goes to the holder itself only when its header and its arguments came with the first 1,056 bytes. Else a copy
+   answers it. When the agent takes no byte of the answer for 100 ms, a copy of the holder sends the rest.
+5. **A refused read** throws `RequestRefusal`, and `answer_request` catches it. The holder keeps its program.
+6. **A fault in a read** can leave the program half changed. A copy of the holder ends with the fault, so the agent gets the same answer as before. The holder
+   itself drops its program, and the next request reads it from the store.
+7. **The search for free memory.** A holder searches when no request came for 100 ms, no copy of it runs, and the requests took 64 MB since the last search.
+   An agent that makes one edit after the other leaves no such pause. So the next holder of an edit searches before its first request, when it has 128 MB more
+   than after the last search. After a search, the holder gives all its free pages back to the system.
+8. **The texts of old answers.** Before a search, the holder drops each text of an answer that no question names. The table of the answers kept each text for
+   all time. An edit by code makes such texts: the server checks the program after each change that the code makes, and the store gets only the last check.
+
 ## 4. The steps
 
 The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit.
@@ -144,14 +165,14 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   [holder-server.patch](../../probe/holder-server.patch), and the whole suite passes. **If it takes more, the plan stops for a decision of the owner,** with a profile.
 - [x] **Step 3: the holders** (2026-12-18, [section 9](#9-what-step-3-gave)). Mechanisms 1 to 5 in the server, with each read in a copy of the holder until step 4. Tests: the path of each command, the change of
   a holder, two edits at the same time, a branch that another process moved, the end after the pause and after N.
-- [ ] **Step 4: the reads in the holder itself.** Mechanism 6, and the search for free memory between two reads. *Needs* steps 2 and 3 of plan C. Tests: a refused
+- [x] **Step 4: the reads in the holder itself** (2026-12-22, [section 10](#10-what-step-4-gave)). Mechanism 6, and the search for free memory between two reads. *Needs* steps 2 and 3 of plan C. Tests: a refused
   read and a fault in a read, each followed by another read of the same holder, and 1,000 reads with the memory of the holder.
   *Done when* `julia --project test/run-measures.jl --tools` ran again, and this plan has its results for the measures 1 and 7 of section 5 (decision 7).
   If one of these limits does not hold, the report names the cause, and the owner decides.
 - [ ] **Step 5: the faults, the proof and the measures.** `SIGKILL` for a holder during a read, for the copy of an edit, and for a copy that becomes a holder. Section 5
   with a report in this plan, a new decision in `architecture-decisions.md`, and `system-anatomy.md`.
 
-Steps 2 and 3 can start after the approval of this form. Step 4 waits for plan C.
+Step 5 can start.
 
 ## 5. The proof and the measures
 
@@ -372,11 +393,100 @@ after 2; the server closes a connection that ends before its request; a holder e
 **The results,** with main merged (6ac3b5c) and changes 1 to 9: the whole suite passes, 34 files, 68,580 checks, 75.7 s. The kinds `servers` and `store` of
 `test/run-comparisons.jl`, 10 rounds each, find no difference, with the settings of the server and with `GIULIA_HOLDERS=2` and `GIULIA_HOLDER_PAUSE=1`.
 
-## 10. Risks
+## 10. What step 4 gave
+
+Step 4 ran on 2026-12-22, with the form of step 4 in [section 3](#3-the-design). `server/Holder.gl` answers a read (`serve_read!`) and searches for free
+memory (`search_when_idle!`, `search_memory!`). `is_holder_read` in `server/Server.gl` names the reads.
+
+**The measures 1 and 7.** The machine had other work during all measures. The load is the average count of busy tasks, and the machine has 32 hardware threads.
+The first column of numbers is `main` before step 4, and the second one is step 4, both at the same time and with a load of 56. The last column has three runs of
+the end of step 4 with a load of 129 to 138. Each number is the median of 100.
+
+| | Request | Before step 4 | Step 4 | Three runs at the end | Limit |
+|---|---|---|---|---|---|
+| 1 | `list main` | 93.5 ms | 2.6 ms | 4.8 to 5.8 ms | 10 ms, holds |
+| 1 | `list main --in main.gl` | 101.5 ms | 5.9 ms | 6.0 to 6.5 ms | 10 ms, holds |
+| 1 | `list main position` | 339.6 ms | 12.5 ms | 14.8 to 19.0 ms | 10 ms, does not hold |
+| 7 | an edit of 100 definitions by code | 1,751.5 ms | | 215.7 to 233.8 ms | |
+| 7 | `set` with the same texts | 1,574.6 ms | | 124.2 to 131.7 ms | |
+| 7 | the difference | 176.9 ms | | 91.5 to 102.1 ms | 20 ms, does not hold |
+
+The other requests of measure 1, from `run-measures.jl 10000 --server language`, one run each:
+
+| Request | Before step 4, load 56 | Step 4, load 129 | Limit |
+|---|---|---|---|
+| `save` after an edit | 474.9 ms | 81.1 ms | 50 ms, does not hold |
+| `set --whole` after a change of one function | | 225.9 ms | 250 ms, holds |
+| an edit of `wrap`, all others reach it | 140.4 ms | 94.0 ms | 100 ms, holds |
+| `load`, for each of 100 commits | 493.9 ms | 462.2 ms | |
+
+`save` does not hold. The SHA-256 of the language needs about 40 ms for the text of 10,000 functions ([section 7](#7-what-step-1-gave)). Nobody made a profile
+of the rest again.
+
+**Why `list main position` does not hold.** In 13 runs of the branch it took 8.4 to 21.2 ms, and two of them were below 10 ms. The time is the work of the
+processor in the holder itself: no copy, and nearly no page that the system must give. About half of it checks, for each of the 10,000 definitions, whether its kept
+text is still correct (`keep_thing_text!`). The rest loads each definition and sorts the members of its group. *A proposal of the assistant, not in this
+plan:* one mark for the whole program says that no definition changed since the last read, and the edit takes it away.
+
+**Why measure 7 does not hold.** The growth of the holder is gone (below), so the times are the same at each edit. A profile gave the rest, in time of the
+processor for one edit by code against one `set`:
+
+| Part | By code | `set` |
+|---|---|---|
+| the copies for the compile, 32 one after the other | 135 ms | 99 ms |
+| the end of the edit: the check and the write (`finish_edit!`) | 42 ms | 20 ms |
+| the check, the compile and the run of the code of the request | 12 to 15 ms | 0 |
+
+- The copies cost more by code, because the process has more memory after 100 questions. Section 6 gives these copies to a plan of their own.
+- The server checks the program after each of the 100 changes. Each check makes the text for LLVM of `test_works` again, which calls all 100 functions. *A
+  proposal of the assistant, not in this plan:* the check after a change leaves out the texts for LLVM until the end of the request.
+
+**What it means for the open item of the compiler plan.** Item 4 of part 7 of step 6 makes the server in the language the one that agents use. The owner decided
+on 2026-12-22 that it does not wait for these limits ([the plan of the compiler](the-compiler-compiles-itself.md)). So these results do not stop it.
+
+**The memory of a holder (measures 5 and 6),** from [holder-memory.jl](../../probe/holder-memory.jl) with 10,000 functions:
+
+| | Before step 4 | Step 4 |
+|---|---|---|
+| a new holder | 255 MB | 57 MB |
+| after the edit that made the program | 403 MB | 158 MB |
+| after 100 edits of one function | 257 MB | 59 MB |
+| after 1,000 searches for a text | 257 MB | 60 MB |
+| a second branch adds | 255 MB | 57 MB |
+| the first request of a new holder | 405 ms | 326 to 402 ms |
+
+Measure 6 holds. `show main` without a holder is the limit of measure 5, and step 5 measures it at the same load.
+
+**What made the holder grow.** The measures and the tests found four causes. Each has its change now, and the changes are proposals of the assistant:
+
+1. **SQLite saw the address of each text.** A value whose address C saw does not move
+   ([decision 96](../../documentation/design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)), so each text that the server gave to
+   SQLite kept its page of 64 KB. SQLite copies the text during the call, so `bind_text!` ends this mark after it. After 100 edits of 100 definitions with `set`, a holder
+   had 1,055 MB before the change, and 129 MB after it.
+2. **The search ran while copies shared the memory.** A search moves no value out of a shared page, so it freed little. The holder now waits until no copy of it
+   runs.
+3. **The texts of old answers stayed in the table of the answers.** Each edit by code left 100 versions of the code text of `test_works`, 3.4 MB. The holder
+   went from 144 MB to 562 MB over 210 edits, and `set` from 128 to 1,008 ms. Now the holder stays at 65 MB, and `set` goes from 97 to 140 ms.
+   `drop_unused_answers!` in `server/ProgramStore.gl` drops these texts. A new answer now gets the next number of a count, and not the place of its text, so no number
+   changes and none is used again.
+4. **The machine keeps free pages for the run.** After 256 MB of new values it searches by itself, and keeps up to 256 MB of free pages. The holder looked only at
+   the pages with values, so it kept 316 MB after 1,000 reads. It counts all pages that it wrote now (`get_written_memory`).
+
+`update` of an instance still takes more time over the 210 edits, from 18 to 35 ms. Nobody looked for the cause yet.
+
+**Other changes:** the holder looks up a name that the store did not have again after each new text of the store, also from another request. `save` frees its lock in a `finally`, because a refused `save`
+no longer ends its process. `disconnect_store!` ends each statement of SQLite, because a holder opens and closes the store at each read.
+
+**The tests.** HolderTest has 104 checks: a read after a refused read and after a fault; an agent that does not take its answer, and one that leaves; the memory after 15 edits
+with `set`, after 5 edits by code and after 1,000 reads. The first test of the memory fails
+on `main`, the second one without change 3, and the third one without change 4. A private build searched and dropped the texts at each edit and at each
+pause: 18 rounds of `servers` and `store`, no difference.
+
+## 11. Risks
 
 - `save` can stay above 50 ms because of the SHA-256 of the language, which needs about 40 ms for the text of 10,000 functions.
 - The lists of readers in memory make a holder larger. Step 2 measures how much.
-- Until step 4, each read is a copy of the holder, which costs 1.6 ms and the pages that the read writes.
+- The reads of a branch wait for each other, because its holder answers them one after the other. The longest one with 10,000 functions is `save`.
 - A fault that is no exception, such as a signal in a C function, ends the holder during a read. The next request of its branch waits for a new holder.
 - The pass of a connection is a new way into a process. The server keeps its own copy of the connection until the read or the copy ends, so it can still
   send the answer about a fault.
