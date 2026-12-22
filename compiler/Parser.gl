@@ -365,8 +365,8 @@ function is_declaration_start(parser::Parser)
     return start.kind == TOKEN_NAME && start.name == NAME_DECLARES && is_sign(next, NAME_LEFT_PARENTHESIS) && start.last + 1 == next.first
 end
 
-# A fact that a method declares, as `declares(terminates)`. The values of the fact follow its name, each with a name of its own, as in
-# `declares(terminates, decreases = depth)`.
+# A fact that a method declares, as `declares(terminates)`. The values of the fact follow its name: first each value without a name, as in
+# `declares(writes, counter)`, and then each value with a name of its own, as in `declares(terminates, decreases = depth)`.
 function parse_declaration!(parser::Parser)::Node
     start = take_token!(parser)
     take_token!(parser)
@@ -381,16 +381,21 @@ function parse_declaration!(parser::Parser)::Node
     end
     take_token!(parser)
     children = Node[]
+    has_named_value = false
     while is_sign(get_token(parser), NAME_COMMA)
         take_token!(parser)
         key = get_token(parser)
-        if key.kind != TOKEN_NAME || !is_sign(parser.tokens[parser.place + 1], NAME_ASSIGN)
-            return fail!(parser, "a value of a `declares` has a name, as in `declares(terminates, decreases = depth)`")
+        if key.kind == TOKEN_NAME && is_sign(parser.tokens[parser.place + 1], NAME_ASSIGN)
+            take_token!(parser)
+            take_token!(parser)
+            value = parse_expression!(parser, false)
+            push!(children, finish_node(parser, key, NODE_KEYWORD, key.name, [value]))
+            has_named_value = true
+        elseif has_named_value
+            return fail!(parser, "a value of a `declares` without a name stands before each value with a name, as in `declares(writes, counter)`")
+        else
+            push!(children, parse_expression!(parser, false))
         end
-        take_token!(parser)
-        take_token!(parser)
-        value = parse_expression!(parser, false)
-        push!(children, finish_node(parser, key, NODE_KEYWORD, key.name, [value]))
     end
     if !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
         return fail!(parser, "`,` or `)` is missing in a `declares`")

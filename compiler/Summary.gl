@@ -1,16 +1,17 @@
-# The summary of a method: which arguments or parts of them it can change, which of them its result can be or hold, and its facts. A fact is
-# yes, no or unknown, and a no and an unknown name the step of the method that is the cause. A summary comes from the local facts of its method
-# and from the summary of each method that the method calls. The methods of a cycle of calls are solved together, in `Cycle.gl`, where the
-# cycles are data.
+# The summary of a method: which arguments or parts of them it can change, and which fields in them, whether it can change the memory of the
+# run, which arguments its result can be or hold, and its facts. A fact is yes, no or unknown, and a no and an unknown name the step of the method that is the cause. A
+# summary comes from the local facts of its method and from the summary of each method that the method calls. The methods of a cycle of calls
+# are solved together, in `Cycle.gl`, where the cycles are data.
 
 const STEP_COPY = 1                          # the target can be each object that the source can be
 const STEP_LOAD = 2                          # the target can be each object that the objects of the source hold
-const STEP_STORE = 3                         # the objects of the target change, and they can hold the objects of the source, which can be 0
+const STEP_STORE = 3                         # the objects of the target change, and they can hold the objects of the source, which can be 0;
+                                             # the step of an assignment to a field has the field, and each other one is a write of an array
 const STEP_NEW = 4                           # the target is an object that the method made
 const STEP_HOLD = 5                          # the objects that the method made can hold the objects of the source
 const STEP_CALL = 6                          # the target, which can be 0, is the result of a call of a method with some values
 const STEP_RETURN = 7                        # the result can be the objects of the source
-const STEP_EFFECT = 8                        # an effect outside of the program; the source is the name of the function of the language
+const STEP_EFFECT = 8                        # a function of the language with an effect; the source is its name, and the slot is that of a C function
 
 # An object of the solution is an argument, the parts of an argument, or the objects that the method made. The object `n` is the bit `n - 1` of a
 # number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the objects that the method made are the last
@@ -29,27 +30,46 @@ mutable struct LocalFacts
     kinds::Vector{Int}
     targets::Vector{Int}
     sources::Vector{Int}
-    slots::Vector{Int}                       # the method of a call, or 0
+    slots::Vector{Int}                       # the method of a call, the C function of an effect, or 0
     call_values::Vector{Int}                 # the values of the arguments of the calls, one step after the other; 0 for a value that can hold no object
     call_starts::Vector{Int}                 # for each step, the place of its first argument in `call_values`
     nodes::Vector{Int}                       # the node of each step in the tree of the code; an answer does not hold it, and has 0
     places::Vector{Int}                      # for a call, the place of the summary of its method in the list that the solution reads
+    fields::Vector{String}                   # for an assignment to a field, the struct and the field, as `Counter.total`; "" for each other step
+    declared::Vector{Int}                    # for each fact, what the method declares: `FACT_YES`, `FACT_NO`, or 0 for no declaration
+    declared_objects::Int                    # the objects of the arguments that a `writes` of the method names, each with its parts
+    declared_fields::Vector{String}          # the fields that a `writes` of the method names, in order
 end
 
-const FACT_READS_ONLY = 1                    # the method changes no object of its arguments
-const FACT_NO_OUTSIDE_EFFECT = 2             # the method has no effect outside of the program
+const FACT_READS_ONLY = 1                    # the method changes no object of its arguments, and not the memory of the run; a no has the
+                                             # objects and the fields that the method can change
+const FACT_NO_OUTSIDE_EFFECT = 2             # the method has no effect outside of the program: it reaches no C function without the pure declaration
 const FACT_COUNT = 2
 
 const FACT_YES = 1
 const FACT_NO = 2
 const FACT_UNKNOWN = 3                       # the compiler can not say; here: a method that the method reaches has an error, or questions wait in a circle
+const FACT_DECLARED_YES = 4                  # the compiler can not say, and the method declares a yes
+const FACT_DECLARED_NO = 5                   # the compiler can not say, and the method declares a no
 
+# The words of the statement `declares` for the fact "no effect outside of the program": a yes, and a no.
+const NO_OUTSIDE_EFFECT_WORD = "no_outside_effect"
+const OUTSIDE_EFFECT_WORD = "outside_effect"
+# The words for the fact "reads only": a yes, and a no, which names all that the method can change.
+const READS_ONLY_WORD = "reads_only"
+const WRITES_WORD = "writes"
+
+# The objects are known as a whole, and "reads only" is unknown when they are not, because the objects are its data. Each other fact has an
+# unknown of its own, and a step that shows a no is stronger than a call about which nothing is known.
 mutable struct Summary
     is_known::Bool                           # false when a method that it reaches has an error, or when a cycle of questions has no answer
     changed::Int                             # the objects of the arguments that the method can change
+    array_changed::Int                       # those of them that a write of an array can change; an assignment to a field changes the other ones
+    fields::Vector{String}                   # the fields that the method can change in an object of an argument, as `Counter.total`, in order
     given::Int                               # the objects of the arguments that the result can be
     held::Int                                # the objects of the arguments that a new result can hold
-    values::Vector{Int}                      # for each fact: `FACT_YES`, `FACT_NO` or `FACT_UNKNOWN`
+    changes_run::Bool                        # the method can change the memory of the run
+    values::Vector{Int}                      # for each fact: `FACT_YES`, `FACT_NO`, `FACT_UNKNOWN`, or a declared value where the compiler can not say
     causes::Vector{Int}                      # for each fact that is no or unknown: the first step of the method that made it so, or 0 for the method itself
 end
 
@@ -58,21 +78,71 @@ mutable struct FactSolution
     values::Vector{Int}
     contents::Vector{Int}
     changed::Int
+    array_changed::Int
+    fields::Vector{String}
     result::Int
+    changes_run::Bool
     has_effect::Bool
-    is_known::Bool
+    is_known::Bool                           # the objects are known
+    is_effect_known::Bool                    # each call says whether it has an effect outside of the program
     arguments::Int                           # the objects of the arguments and of their parts
     causes::Vector{Int}                      # for each fact, the first step that made it no, or 0
-    unknown_cause::Int                       # the first call of a method about which nothing is known, or 0
+    unknown_causes::Vector{Int}              # for each fact, the first call that made it unknown, or 0
 end
 
 function make_local_facts(argument_count::Int, value_count::Int)
-    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[])
+    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], String[], [0, 0], 0, String[])
+end
+
+# The fact that a word of a `declares` names, or 0 for a word that names none.
+function find_declared_fact(word::String)
+    if word == NO_OUTSIDE_EFFECT_WORD || word == OUTSIDE_EFFECT_WORD
+        return FACT_NO_OUTSIDE_EFFECT
+    elseif word == READS_ONLY_WORD || word == WRITES_WORD
+        return FACT_READS_ONLY
+    end
+    return 0
+end
+
+# The value that a word of a `declares` gives its fact.
+function get_declared_value(word::String)
+    requires(find_declared_fact(word) != 0)
+    if word == OUTSIDE_EFFECT_WORD || word == WRITES_WORD
+        return FACT_NO
+    end
+    return FACT_YES
+end
+
+# What the statements `declares` at the start of a body say about a fact: `FACT_YES`, `FACT_NO`, or 0 when none of them names the fact.
+function find_declared_value(names::TextTable, body::Node, fact::Int)
+    for statement in body.children
+        if statement.kind == NODE_DECLARES
+            word = get_text(names, statement.name)
+            if find_declared_fact(word) == fact
+                return get_declared_value(word)
+            end
+        elseif !is_condition(statement)
+            return 0
+        end
+    end
+    return 0
+end
+
+# Whether the method of a tree in a slot is a test: it has no argument and no keyword, its name is that of a test, and the slot is not one of
+# default values.
+function is_test_method(program::Program, slot::Int, tree::Node)
+    return tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && !has_slot_start(program.names, slot, DEFAULT_SLOT_START) &&
+           ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
+end
+
+# Whether a value of a fact comes from a declaration of the method.
+function is_declared_value(value::Int)
+    return value == FACT_DECLARED_YES || value == FACT_DECLARED_NO
 end
 
 # The summary of a method about which nothing is known.
 function make_unknown_summary()
-    return Summary(false, 0, 0, 0, [FACT_UNKNOWN, FACT_UNKNOWN], [0, 0])
+    return Summary(false, 0, 0, String[], 0, 0, false, [FACT_UNKNOWN, FACT_UNKNOWN], [0, 0])
 end
 
 # The summary at the start of a solution: the method changes nothing, and each fact is yes. Nothing is known when the method has an error.
@@ -80,11 +150,12 @@ function make_first_summary(is_known::Bool)
     if !is_known
         return make_unknown_summary()
     end
-    return Summary(true, 0, 0, 0, [FACT_YES, FACT_YES], [0, 0])
+    return Summary(true, 0, 0, String[], 0, 0, false, [FACT_YES, FACT_YES], [0, 0])
 end
 
 function has_outside_effect(summary::Summary)
-    return summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_NO
+    value = summary.values[FACT_NO_OUTSIDE_EFFECT]
+    return value == FACT_NO || value == FACT_DECLARED_NO
 end
 
 # ------------------------------------------------------------------------------------------------------------------------- the local facts
@@ -116,8 +187,37 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         facts.is_known = false
         return facts
     end
+    # A test declares that it has no effect outside of the program, unless a statement says another thing.
+    facts.declared[FACT_NO_OUTSIDE_EFFECT] = find_declared_value(program.names, tree.children[3], FACT_NO_OUTSIDE_EFFECT)
+    if facts.declared[FACT_NO_OUTSIDE_EFFECT] == 0 && is_test_method(program, slot, tree)
+        facts.declared[FACT_NO_OUTSIDE_EFFECT] = FACT_YES
+    end
+    facts.declared[FACT_READS_ONLY] = find_declared_value(program.names, tree.children[3], FACT_READS_ONLY)
+    if facts.declared[FACT_READS_ONLY] == FACT_NO
+        add_declared_writes!(facts, checker, tree.children[3])
+    end
+    if program.needed != 0
+        facts.is_known = false
+        return facts
+    end
     add_block_steps!(facts, checker, tree.children[3])
     return facts
+end
+
+# Put what the `writes` of a body names into the local facts: the object of each argument with its parts, and each field.
+function add_declared_writes!(facts::LocalFacts, checker::FunctionChecker, body::Node)
+    names = checker.program.names
+    for statement in body.children
+        if statement.kind == NODE_DECLARES && get_text(names, statement.name) == WRITES_WORD
+            for value in statement.children
+                if value.kind == NODE_NAME && value.target >= 1
+                    facts.declared_objects = facts.declared_objects | get_bits_of_argument(value.target)
+                elseif value.kind == NODE_FIELD
+                    add_sorted_text!(facts.declared_fields, describe_field(checker, value))
+                end
+            end
+        end
+    end
 end
 
 function write_local_facts(program::Program, facts::LocalFacts)
@@ -125,12 +225,21 @@ function write_local_facts(program::Program, facts::LocalFacts)
     append_flag!(bytes, facts.is_known)
     append_number_field!(bytes, facts.argument_count)
     append_number_field!(bytes, facts.value_count)
+    for fact in 1:FACT_COUNT
+        append_number_field!(bytes, facts.declared[fact])
+    end
+    append_number_field!(bytes, facts.declared_objects)
+    append_number_field!(bytes, length(facts.declared_fields))
+    for field in facts.declared_fields
+        append_field!(bytes, field)
+    end
     append_number_field!(bytes, length(facts.kinds))
     for step in 1:length(facts.kinds)
         append_number_field!(bytes, facts.kinds[step])
         append_number_field!(bytes, facts.targets[step])
         append_number_field!(bytes, facts.sources[step])
         append_name_field!(bytes, program, facts.slots[step])
+        append_field!(bytes, facts.fields[step])
         stop = get_call_end(facts, step)
         append_number_field!(bytes, stop + 1 - facts.call_starts[step])
         for place in facts.call_starts[step]:stop
@@ -145,12 +254,21 @@ function read_local_facts(program::Program, text::String)
     is_known = read_number_field!(reader) == 1
     facts = make_local_facts(read_number_field!(reader), read_number_field!(reader))
     facts.is_known = is_known
+    for fact in 1:FACT_COUNT
+        facts.declared[fact] = read_number_field!(reader)
+    end
+    facts.declared_objects = read_number_field!(reader)
+    field_count = read_number_field!(reader)
+    for index in 1:field_count
+        push!(facts.declared_fields, read_field!(reader))
+    end
     count = read_number_field!(reader)
     for step in 1:count
         kind = read_number_field!(reader)
         target = read_number_field!(reader)
         source = read_number_field!(reader)
         start_step!(facts, kind, target, source, read_name_field!(reader, program), 0)
+        facts.fields[step] = read_field!(reader)
         argument_count = read_number_field!(reader)
         for index in 1:argument_count
             push!(facts.call_values, read_number_field!(reader))
@@ -179,6 +297,7 @@ function start_step!(facts::LocalFacts, kind::Int, target::Int, source::Int, slo
     push!(facts.call_starts, length(facts.call_values) + 1)
     push!(facts.nodes, node)
     push!(facts.places, 0)
+    push!(facts.fields, "")
 end
 
 # The place of the last argument of a step in `call_values`.
@@ -261,7 +380,23 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
     end
     if object != 0
         add_step!(facts, STEP_STORE, object, value, node)
+        if target.kind == NODE_FIELD
+            facts.fields[length(facts.fields)] = describe_field(checker, target)
+        end
     end
+end
+
+# The struct and the field of a node that reads or writes a field, as `Counter.total`. The name of the field is the one of the struct.
+function describe_field(checker::FunctionChecker, node::Node)
+    requires(node.kind == NODE_FIELD)
+    names = checker.program.names
+    type = node.children[1].type
+    name = node.name
+    layout = get_layout!(checker, type)
+    if node.target >= 1 && node.target <= length(layout.field_names)
+        name = layout.field_names[node.target]
+    end
+    return combine_texts([get_text(names, type), ".", get_text(names, name)])
 end
 
 function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
@@ -308,12 +443,23 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         end
         return value
     elseif kind == NODE_C_CALL
+        arrays = Int[]
         for index in 4:length(node.children)
-            add_value_steps!(facts, checker, node.children[index])
+            value = add_value_steps!(facts, checker, node.children[index])
+            if value != 0 && is_vector_type(program.names, node.children[index].type)
+                push!(arrays, value)
+            end
         end
-        # A C function that the program declares pure changes nothing.
-        if node.target == 0 || !is_c_function_pure(program, checker.called_slots[node.target])
+        # A C function that the program declares pure changes nothing. Each other one can change each array that it gets.
+        if node.target == 0
             add_step!(facts, STEP_EFFECT, 0, NAME_CCALL, node)
+        elseif !is_c_function_pure(program, checker.called_slots[node.target])
+            start_step!(facts, STEP_EFFECT, 0, NAME_CCALL, checker.called_slots[node.target], node.number)
+        else
+            return 0
+        end
+        for array in arrays
+            add_step!(facts, STEP_STORE, array, 0, node)
         end
         return 0
     elseif kind == NODE_CALL
@@ -406,7 +552,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         add_value_steps!(facts, checker, child)
     end
     is_effect = name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC || name == NAME_CCALL
-    # The number of an object that can change comes from the run at the first ask.
+    # The number of an object that can change comes from the run at the first ask, so the ask changes the memory of the run.
     if name == NAME_OBJECTID && can_hold_object(program, node.children[1].type)
         is_effect = true
     end
@@ -472,8 +618,14 @@ function write_summary(summary::Summary)
     bytes = UInt8[]
     append_flag!(bytes, summary.is_known)
     append_number_field!(bytes, summary.changed)
+    append_number_field!(bytes, summary.array_changed)
+    append_number_field!(bytes, length(summary.fields))
+    for field in summary.fields
+        append_field!(bytes, field)
+    end
     append_number_field!(bytes, summary.given)
     append_number_field!(bytes, summary.held)
+    append_flag!(bytes, summary.changes_run)
     for fact in 1:FACT_COUNT
         append_number_field!(bytes, summary.values[fact])
         append_number_field!(bytes, summary.causes[fact])
@@ -485,9 +637,16 @@ function read_summary(text::String)
     reader = TextReader(text, 1)
     is_known = read_number_field!(reader) == 1
     changed = read_number_field!(reader)
+    array_changed = read_number_field!(reader)
+    fields = String[]
+    field_count = read_number_field!(reader)
+    for index in 1:field_count
+        push!(fields, read_field!(reader))
+    end
     given = read_number_field!(reader)
     held = read_number_field!(reader)
-    summary = Summary(is_known, changed, given, held, Int[], Int[])
+    changes_run = read_number_field!(reader) == 1
+    summary = Summary(is_known, changed, array_changed, fields, given, held, changes_run, Int[], Int[])
     for fact in 1:FACT_COUNT
         push!(summary.values, read_number_field!(reader))
         push!(summary.causes, read_number_field!(reader))
@@ -501,34 +660,100 @@ function is_same_summary(summary::Summary, other::Summary)
             return false
         end
     end
-    return summary.is_known == other.is_known && summary.changed == other.changed && summary.given == other.given && summary.held == other.held
+    if length(summary.fields) != length(other.fields)
+        return false
+    end
+    for index in 1:length(summary.fields)
+        if summary.fields[index] != other.fields[index]
+            return false
+        end
+    end
+    return summary.is_known == other.is_known && summary.changed == other.changed && summary.array_changed == other.array_changed &&
+           summary.given == other.given && summary.held == other.held && summary.changes_run == other.changes_run
 end
 
 # The summary that a solution gives. An unknown has the call of the method about which nothing is known as its cause, or none when the method
 # itself has an error.
 function make_summary(facts::LocalFacts, solution::FactSolution)
-    if !solution.is_known
-        summary = make_unknown_summary()
-        for fact in 1:FACT_COUNT
-            summary.causes[fact] = solution.unknown_cause
+    summary = make_unknown_summary()
+    if solution.is_known
+        arguments = solution.arguments
+        held = 0
+        if has_object(solution.result, MADE_OBJECT)
+            held = compute_reach(solution, solution.contents[MADE_OBJECT]) & arguments
         end
-        return summary
+        summary = Summary(true, solution.changed & arguments, solution.array_changed & arguments, copy(solution.fields), solution.result & arguments,
+                          held, solution.changes_run, [FACT_YES, FACT_YES], [0, 0])
+        if summary.changed != 0 || summary.changes_run
+            summary.values[FACT_READS_ONLY] = FACT_NO
+            summary.causes[FACT_READS_ONLY] = solution.causes[FACT_READS_ONLY]
+        end
+    else
+        summary.causes[FACT_READS_ONLY] = solution.unknown_causes[FACT_READS_ONLY]
     end
-    arguments = solution.arguments
-    held = 0
-    if has_object(solution.result, MADE_OBJECT)
-        held = compute_reach(solution, solution.contents[MADE_OBJECT]) & arguments
-    end
-    summary = Summary(true, solution.changed & arguments, solution.result & arguments, held, [FACT_YES, FACT_YES], [0, 0])
-    if summary.changed != 0
-        summary.values[FACT_READS_ONLY] = FACT_NO
-        summary.causes[FACT_READS_ONLY] = solution.causes[FACT_READS_ONLY]
-    end
+    add_declared_writes_to_summary!(summary, facts, solution.arguments)
     if solution.has_effect
         summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_NO
         summary.causes[FACT_NO_OUTSIDE_EFFECT] = solution.causes[FACT_NO_OUTSIDE_EFFECT]
+    elseif !solution.is_effect_known
+        # A declaration counts only here, where the compiler can not say. The cause stays that of the unknown.
+        summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_UNKNOWN
+        declared = facts.declared[FACT_NO_OUTSIDE_EFFECT]
+        if facts.is_known && declared == FACT_YES
+            summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_DECLARED_YES
+        elseif facts.is_known && declared == FACT_NO
+            summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_DECLARED_NO
+        end
+        summary.causes[FACT_NO_OUTSIDE_EFFECT] = solution.unknown_causes[FACT_NO_OUTSIDE_EFFECT]
+    else
+        summary.values[FACT_NO_OUTSIDE_EFFECT] = FACT_YES
     end
     return summary
+end
+
+# A declaration of the fact "reads only" counts where the compiler can not say: the objects are not known, or the changes that the compiler
+# finds are more than the declared ones. The second case comes from a call of a method that declares: the compiler knows what this method
+# keeps, and not what its changed objects hold after the call. The summary then has what the method declares as its changes: the objects of the
+# arguments that a `writes` names, and its fields, which can be in each object of an argument. When the objects are not known, the result can
+# be or hold each object of an argument, which is never wrong. So the objects of the summary are known, and the cause stays that of the
+# computed value. A method that declares does not change the memory of the run.
+function add_declared_writes_to_summary!(summary::Summary, facts::LocalFacts, arguments::Int)
+    declared = facts.declared[FACT_READS_ONLY]
+    if !facts.is_known || declared == 0
+        return
+    end
+    objects = 0
+    fields = String[]
+    if declared == FACT_NO
+        objects = facts.declared_objects & arguments
+        fields = facts.declared_fields
+    end
+    if summary.is_known && is_within_declaration(summary, objects, fields)
+        return
+    elseif !summary.is_known
+        summary.is_known = true
+        summary.given = arguments
+        summary.held = arguments
+    end
+    summary.values[FACT_READS_ONLY] = FACT_DECLARED_YES
+    summary.changed = objects
+    summary.array_changed = objects
+    summary.fields = copy(fields)
+    if declared == FACT_NO
+        summary.values[FACT_READS_ONLY] = FACT_DECLARED_NO
+        if length(fields) > 0
+            summary.changed = arguments
+        end
+    end
+end
+
+# Whether the changes of a summary are among some objects of arguments, which can change in each way, and some fields, which can change in
+# each object.
+function is_within_declaration(summary::Summary, objects::Int, fields::Vector{String})
+    if (summary.array_changed | objects) != objects
+        return false
+    end
+    return (summary.changed | objects) == objects || is_each_text_in(summary.fields, fields)
 end
 
 # The objects of the arguments and of their parts.
@@ -563,8 +788,9 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------------- one fact
 
-# One fact of the method in a slot, from its summary: the value, and for "reads only" the objects of the arguments that the method can change.
-# The cause is no part of it, so the answer stays when only a step of the method moves.
+# One fact of the method in a slot, from its summary: the value, and for "reads only" the objects of the arguments that the method can change,
+# whether it can change the memory of the run, those of the objects that a write of an array can change, and the fields. The cause is no part of
+# it, so the answer stays when only a step of the method moves.
 function compute_fact(program::Program, fact::Int, slot::Int)
     requires(fact >= 1 && fact <= FACT_COUNT)
     text = ask(program, ASK_SUMMARY, slot)
@@ -579,6 +805,11 @@ function compute_fact(program::Program, fact::Int, slot::Int)
     append_number_field!(bytes, summary.values[fact])
     if fact == FACT_READS_ONLY
         append_number_field!(bytes, summary.changed)
+        append_flag!(bytes, summary.changes_run)
+        append_number_field!(bytes, summary.array_changed)
+        for field in summary.fields
+            append_field!(bytes, field)
+        end
     end
     return make_text(bytes)
 end
@@ -595,8 +826,38 @@ function read_fact_changes(text::String)
     return read_number_field!(reader)
 end
 
-# The step of a method that is the cause of a fact: its kind, its node, and a name: the called method of a `STEP_CALL`, the function of the
-# language of a `STEP_EFFECT`, and of a `STEP_STORE` the function that writes, or 0 for an assignment.
+# Whether a method can change the memory of the run, in the answer about its fact "reads only".
+function read_fact_run_change(text::String)
+    reader = TextReader(text, 1)
+    skip_field!(reader)
+    skip_field!(reader)
+    return read_number_field!(reader) == 1
+end
+
+# The objects of the arguments that a write of an array can change, in the answer about the fact "reads only" of a method.
+function read_fact_array_changes(text::String)
+    reader = TextReader(text, 1)
+    for index in 1:3
+        skip_field!(reader)
+    end
+    return read_number_field!(reader)
+end
+
+# The fields that a method can change in an object of an argument, in the answer about its fact "reads only".
+function read_fact_fields(text::String)
+    reader = TextReader(text, 1)
+    for index in 1:4
+        skip_field!(reader)
+    end
+    fields = String[]
+    while reader.place <= ncodeunits(text)
+        push!(fields, read_field!(reader))
+    end
+    return fields
+end
+
+# The step of a method that is the cause of a fact: its kind, its node, and a name: the called method of a `STEP_CALL`, the C function or the
+# function of the language of a `STEP_EFFECT`, and of a `STEP_STORE` the function that writes, or 0 for an assignment.
 struct CauseStep
     kind::Int                                # 0 when the method has no such step
     definition::Int                          # the definition whose text has the node, or 0 when the compiler makes the code of the method
@@ -617,6 +878,8 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
     name = 0
     if kind == STEP_CALL
         name = facts.slots[step]
+    elseif kind == STEP_EFFECT && facts.slots[step] != 0
+        name = facts.slots[step]
     elseif kind == STEP_EFFECT
         name = facts.sources[step]
     elseif definition != 0
@@ -632,7 +895,8 @@ end
 
 # The start of a solution: each argument is its own object, which holds the object of its parts, and the parts hold their own object.
 function make_fact_solution(facts::LocalFacts)
-    solution = FactSolution(Int[], Int[], 0, 0, false, facts.is_known, compute_argument_bits(facts.argument_count), [0, 0], 0)
+    solution = FactSolution(Int[], Int[], 0, 0, String[], 0, false, false, facts.is_known, facts.is_known, compute_argument_bits(facts.argument_count),
+                            [0, 0], [0, 0])
     for value in 1:facts.value_count
         bits = 0
         if value <= facts.argument_count
@@ -652,10 +916,10 @@ function make_fact_solution(facts::LocalFacts)
 end
 
 # The objects of each value, with the summaries of the called methods, until no step adds more. A solution of smaller summaries is a start that
-# gives the same end.
+# gives the same end. When the objects are not known any more, the steps go on for the facts that have an unknown of their own.
 function solve_local_facts!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
     is_changed = true
-    while is_changed && solution.is_known
+    while is_changed
         is_changed = false
         for step in 1:length(facts.kinds)
             if apply_step!(solution, facts, step, summaries)
@@ -670,13 +934,24 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     kind = facts.kinds[step]
     target = facts.targets[step]
     source = facts.sources[step]
-    if kind == STEP_COPY
+    if kind == STEP_CALL
+        return apply_call!(solution, facts, step, summaries[facts.places[step]])
+    elseif kind == STEP_EFFECT
+        return apply_effect!(solution, step, source)
+    elseif !solution.is_known
+        return false
+    elseif kind == STEP_COPY
         return add_value_bits!(solution, target, solution.values[source])
     elseif kind == STEP_LOAD
         return add_value_bits!(solution, target, compute_contents(solution, solution.values[source]))
     elseif kind == STEP_STORE
         objects = solution.values[target]
         is_changed = add_changed!(solution, objects)
+        if facts.fields[step] == ""
+            is_changed = add_array_changed!(solution, objects) || is_changed
+        elseif (objects & solution.arguments) != 0
+            is_changed = add_changed_field!(solution, facts.fields[step]) || is_changed
+        end
         keep_change_cause!(solution, step)
         if source != 0
             is_changed = add_contents!(solution, objects, solution.values[source]) || is_changed
@@ -686,22 +961,30 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
         return add_value_bits!(solution, target, MADE_BIT)
     elseif kind == STEP_HOLD
         return add_contents!(solution, MADE_BIT, solution.values[source])
-    elseif kind == STEP_CALL
-        return apply_call!(solution, facts, step, summaries[facts.places[step]])
-    elseif kind == STEP_RETURN
-        result = solution.result | solution.values[source]
-        is_changed = result != solution.result
-        solution.result = result
-        return is_changed
     end
-    is_changed = !solution.has_effect
-    keep_effect_cause!(solution, step)
+    result = solution.result | solution.values[source]
+    is_changed = result != solution.result
+    solution.result = result
     return is_changed
 end
 
-# Write down the step that changes an object of an argument, when it is the first one.
+# A function of the language with an effect. A C function without the pure declaration is an effect outside of the program. `GC.gc`,
+# `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no effect outside.
+function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
+    if name == NAME_CCALL
+        is_changed = !solution.has_effect
+        keep_effect_cause!(solution, step)
+        return is_changed
+    end
+    is_changed = !solution.changes_run
+    solution.changes_run = true
+    keep_change_cause!(solution, step)
+    return is_changed
+end
+
+# Write down the step that changes an object of an argument or the memory of the run, when it is the first one.
 function keep_change_cause!(solution::FactSolution, step::Int)
-    if solution.causes[FACT_READS_ONLY] == 0 && (solution.changed & solution.arguments) != 0
+    if solution.causes[FACT_READS_ONLY] == 0 && ((solution.changed & solution.arguments) != 0 || solution.changes_run)
         solution.causes[FACT_READS_ONLY] = step
     end
 end
@@ -715,26 +998,43 @@ function keep_effect_cause!(solution::FactSolution, step::Int)
 end
 
 # A call changes the objects of the caller that the summary names, and these can then hold each object that the arguments reach, and new objects.
-# Its result is a new object, or one of the objects that the summary names.
+# The fields of the summary are fields of the caller when the call changes an object of an argument of the caller.
+# Its result is a new object, or one of the objects that the summary names. An effect outside of the program of the called method is one of the
+# caller, also when nothing more is known about the called method.
 function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summary::Summary)::Bool
-    if !summary.is_known
-        if solution.is_known
-            solution.unknown_cause = step
-        end
+    is_changed = false
+    if has_outside_effect(summary) && !solution.has_effect
+        keep_effect_cause!(solution, step)
+        is_changed = true
+    elseif summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_UNKNOWN && solution.is_effect_known
+        solution.is_effect_known = false
+        solution.unknown_causes[FACT_NO_OUTSIDE_EFFECT] = step
+        is_changed = true
+    end
+    if !summary.is_known && solution.is_known
         solution.is_known = false
+        solution.unknown_causes[FACT_READS_ONLY] = step
         return true
+    elseif !solution.is_known
+        return is_changed
     end
     changed = compute_called_objects(solution, facts, step, summary.changed)
     reached = compute_called_objects(solution, facts, step, 0 - 1) | MADE_BIT
-    is_changed = add_changed!(solution, changed)
+    is_changed = add_changed!(solution, changed) || is_changed
+    is_changed = add_array_changed!(solution, compute_called_objects(solution, facts, step, summary.array_changed)) || is_changed
+    if (changed & solution.arguments) != 0
+        for field in summary.fields
+            is_changed = add_changed_field!(solution, field) || is_changed
+        end
+    end
+    if summary.changes_run && !solution.changes_run
+        solution.changes_run = true
+        is_changed = true
+    end
     keep_change_cause!(solution, step)
     is_changed = add_contents!(solution, changed, reached) || is_changed
     is_changed = add_contents!(solution, MADE_BIT, compute_called_objects(solution, facts, step, summary.held)) || is_changed
     result = MADE_BIT | compute_called_objects(solution, facts, step, summary.given)
-    if has_outside_effect(summary) && !solution.has_effect
-        keep_effect_cause!(solution, step)
-        is_changed = true
-    end
     if facts.targets[step] != 0
         is_changed = add_value_bits!(solution, facts.targets[step], result) || is_changed
     end
@@ -769,6 +1069,60 @@ function add_changed!(solution::FactSolution, objects::Int)
     old = solution.changed
     solution.changed = old | objects
     return solution.changed != old
+end
+
+function add_array_changed!(solution::FactSolution, objects::Int)
+    old = solution.array_changed
+    solution.array_changed = old | objects
+    return solution.array_changed != old
+end
+
+function add_changed_field!(solution::FactSolution, field::String)
+    return add_sorted_text!(solution.fields, field)
+end
+
+# Put a text into texts that are in order, at its place. Return whether it is new.
+function add_sorted_text!(texts::Vector{String}, text::String)
+    place = 1
+    while place <= length(texts) && is_before(texts[place], text)
+        place = place + 1
+    end
+    if place <= length(texts) && texts[place] == text
+        return false
+    end
+    push!(texts, text)
+    index = length(texts)
+    while index > place
+        texts[index] = texts[index - 1]
+        index = index - 1
+    end
+    texts[place] = text
+    return true
+end
+
+function is_text_in(texts::Vector{String}, text::String)
+    for other in texts
+        if other == text
+            return true
+        end
+    end
+    return false
+end
+
+# Whether each text of a list is in another list.
+function is_each_text_in(texts::Vector{String}, others::Vector{String})
+    for text in texts
+        if !is_text_in(others, text)
+            return false
+        end
+    end
+    return true
+end
+
+# A summary for a call about which nothing is known, for a rule: the call changes nothing that the compiler knows, and its result can be or
+# hold each object that the call reaches.
+function make_reaching_summary()
+    return Summary(true, 0, 0, String[], 0 - 1, 0 - 1, false, [FACT_UNKNOWN, FACT_UNKNOWN], [0, 0])
 end
 
 # The objects that some objects hold.
@@ -807,8 +1161,9 @@ end
 
 # ----------------------------------------------------------------------------------------------------------------- the rule of a condition
 
-# A condition only reads: it changes no value that existed before it, and has no effect outside of the program. Each step of a condition that
-# breaks this gets an error at its node. A condition with an error of its own is not checked.
+# A condition only reads: it changes no value that existed before it, it does not change the memory of the run, and it has no effect outside of
+# the program. Each step of a condition that breaks this gets an error at its node, and so does a call of a method about which the compiler can
+# not say this. A condition with an error of its own is not checked.
 function check_conditions_only_read!(checker::FunctionChecker)
     for statement in checker.tree.children[3].children
         if is_condition(statement) && !has_error_inside(checker, statement)
@@ -835,22 +1190,25 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node)
     end
     facts = make_local_facts(argument_count, argument_count)
     add_value_steps!(facts, checker, statement.children[1])
-    summaries = Summary[]
+    found = Summary[]                        # the summary of each call
+    summaries = Summary[]                    # the same, with a summary that the solution can read for a call about which nothing is known
     for step in 1:length(facts.kinds)
         if facts.kinds[step] == STEP_CALL
             text = ask(program, ASK_SUMMARY, facts.slots[step])
             if program.needed != 0
                 return
             end
-            push!(summaries, read_summary(text))
+            summary = read_summary(text)
+            push!(found, summary)
+            if !summary.is_known
+                summary = make_reaching_summary()
+            end
+            push!(summaries, summary)
             facts.places[step] = length(summaries)
         end
     end
     solution = make_fact_solution(facts)
     solve_local_facts!(solution, facts, summaries)
-    if !solution.is_known
-        return
-    end
     user = "`requires`"
     if statement.kind == NODE_PROVIDES
         user = "`provides`"
@@ -863,10 +1221,12 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node)
             names = describe_objects(checker, statement, solution.values[facts.targets[step]] & arguments)
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", describe_write(checker, node), " changes ", names]))
         elseif kind == STEP_CALL
-            check_called_summary!(checker, statement, user, facts, step, solution, summaries[facts.places[step]])
+            check_called_summary!(checker, statement, user, facts, step, solution, found[facts.places[step]])
+        elseif kind == STEP_EFFECT && facts.sources[step] == NAME_CCALL
+            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `ccall` has an effect outside of the program"]))
         elseif kind == STEP_EFFECT
             insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, `", get_text(program.names, facts.sources[step]),
-                "` has an effect outside of the program"]))
+                "` changes the memory of the run"]))
         end
     end
 end
@@ -874,16 +1234,39 @@ end
 function check_called_summary!(checker::FunctionChecker, statement::Node, user::String, facts::LocalFacts, step::Int, solution::FactSolution,
                                summary::Summary)
     program = checker.program
-    if !summary.is_known
-        return
-    end
     node = find_node(statement, facts.nodes[step])
     method = get_text(program.names, facts.slots[step])
+    if !summary.is_known && has_outside_effect(summary)
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can have an effect outside of the program"]))
+        return
+    elseif !summary.is_known
+        # A method that the compiler can not check has its own error, and this error blocks the method of the condition.
+        if checker.obstacle == 0 && has_slot_start(program.names, facts.slots[step], SELECT_SLOT_START)
+            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the call ",
+                get_text(program.names, get_inner_slot(program.names, facts.slots[step])),
+                " selects its method when the program runs; test each value of an open type with `isa` first"]))
+        elseif checker.obstacle == 0
+            insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say what ", method,
+                " changes; the method can declare `", READS_ONLY_WORD, "`"]))
+        end
+        return
+    end
     changed = compute_called_objects(solution, facts, step, summary.changed) & compute_argument_bits(facts.argument_count)
-    if changed != 0
+    if changed != 0 && summary.values[FACT_READS_ONLY] == FACT_DECLARED_NO
+        # The changed objects of a method that declares can hold each object that the call reaches, so their names say nothing here.
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and ", method, " declares `", WRITES_WORD, "`"]))
+    elseif changed != 0 && summary.changes_run
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change ", describe_objects(checker, statement, changed),
+            " and the memory of the run"]))
+    elseif changed != 0
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change ", describe_objects(checker, statement, changed)]))
+    elseif summary.changes_run
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change the memory of the run"]))
     elseif has_outside_effect(summary)
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can have an effect outside of the program"]))
+    elseif summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_UNKNOWN && checker.obstacle == 0
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether ", method,
+            " has an effect outside of the program; the method can declare `", NO_OUTSIDE_EFFECT_WORD, "`"]))
     end
 end
 
@@ -911,6 +1294,221 @@ function describe_objects(checker::FunctionChecker, statement::Node, bits::Int)
         return "an argument"
     end
     return join_texts(texts, " and ")
+end
+
+# ---------------------------------------------------------------------------------------------------------------- the rule of a declaration
+
+# The rule of each fact that a method declares.
+function check_declared_facts!(checker::FunctionChecker, is_test::Bool)
+    check_declared_effect!(checker, is_test)
+    if checker.program.needed == 0
+        check_declared_writes!(checker)
+    end
+end
+
+# A declaration counts only where the compiler can not say. A method that declares `no_outside_effect` and has an effect gets an error at the step
+# that is the cause, and so does a test, which declares it without a statement. A `declares` that the compiler does not need gets a warning.
+function check_declared_effect!(checker::FunctionChecker, is_test::Bool)
+    program = checker.program
+    body = checker.tree.children[3]
+    declared = find_declared_value(program.names, body, FACT_NO_OUTSIDE_EFFECT)
+    if declared == 0 && !is_test
+        return
+    end
+    text = ask(program, ASK_SUMMARY, checker.slot)
+    if program.needed != 0
+        return
+    end
+    summary = read_summary(text)
+    value = summary.values[FACT_NO_OUTSIDE_EFFECT]
+    if declared != FACT_NO && value == FACT_NO
+        add_effect_error!(checker, summary.causes[FACT_NO_OUTSIDE_EFFECT], declared == 0)
+    elseif declared == FACT_YES && value == FACT_YES
+        add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds that the method has no effect outside of the program, so this `declares` is not needed")
+    elseif declared == FACT_NO && value == FACT_YES
+        add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the method declares `outside_effect`, and the compiler finds that it has none")
+    elseif declared == FACT_NO && value == FACT_NO && !is_test
+        add_declaration_warning!(checker, body, FACT_NO_OUTSIDE_EFFECT, "the compiler finds the effect outside of the program, so this `declares` is not needed")
+    end
+end
+
+# The rule of a method that declares `reads_only` or `writes`: a step that changes an object of an argument, or a field, that the declaration
+# does not have is an error at this step, and so is a step that changes the memory of the run. The rule reads what the steps of the method show.
+# A call of a method that declares changes what this method declares, and a call about which nothing is known changes nothing here. The result
+# of each of the two is a new value for the rule, and the call puts no object into another one: the compiler can not say more, and the run of
+# level 2 checks it. A `declares` that the compiler does not need, because it finds no more changes than the declared ones, gets a warning.
+function check_declared_writes!(checker::FunctionChecker)
+    program = checker.program
+    tree = checker.tree
+    body = tree.children[3]
+    declared = find_declared_value(program.names, body, FACT_READS_ONLY)
+    if declared == 0
+        return
+    end
+    text = ask(program, ASK_SUMMARY, checker.slot)
+    if program.needed != 0
+        return
+    end
+    value = read_summary(text).values[FACT_READS_ONLY]
+    facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
+    facts.declared[FACT_READS_ONLY] = declared
+    add_block_steps!(facts, checker, body)
+    if declared == FACT_NO
+        add_declared_writes!(facts, checker, body)
+    end
+    found = Summary[]                        # the summary of each call
+    summaries = Summary[]                    # the same, with a summary that changes nothing for a call whose objects the compiler does not find
+    for step in 1:length(facts.kinds)
+        if facts.kinds[step] == STEP_CALL
+            called = ask(program, ASK_SUMMARY, facts.slots[step])
+            if program.needed != 0
+                return
+            end
+            summary = read_summary(called)
+            push!(found, summary)
+            if !summary.is_known || is_declared_value(summary.values[FACT_READS_ONLY])
+                summary = make_first_summary(true)
+            end
+            push!(summaries, summary)
+            facts.places[step] = length(summaries)
+        end
+    end
+    solution = make_fact_solution(facts)
+    solve_local_facts!(solution, facts, summaries)
+    error_count = length(checker.error_nodes)
+    for step in 1:length(facts.kinds)
+        check_declared_step!(checker, facts, solution, found, step)
+    end
+    if length(checker.error_nodes) == error_count && (value == FACT_YES || value == FACT_NO)
+        add_declaration_warning!(checker, body, FACT_READS_ONLY, "the compiler finds what the method changes, so this `declares` is not needed")
+    end
+end
+
+# Check one step of a method that declares `reads_only` or `writes` against the declaration. A declared argument covers each change of its
+# object and of its parts. A declared field covers a change of this field in each object.
+function check_declared_step!(checker::FunctionChecker, facts::LocalFacts, solution::FactSolution, summaries::Vector{Summary}, step::Int)
+    names = checker.program.names
+    tree = checker.tree
+    kind = facts.kinds[step]
+    kept = solution.arguments - (facts.declared_objects & solution.arguments)
+    ending = ", and the method declares `reads_only`"
+    run_ending = ending
+    if facts.declared[FACT_READS_ONLY] == FACT_NO
+        ending = ", and the `writes` of the method does not have it"
+        run_ending = ", and no `writes` can have it"
+    end
+    if kind == STEP_STORE
+        outside = solution.values[facts.targets[step]] & kept
+        if outside != 0 && (facts.fields[step] == "" || !is_text_in(facts.declared_fields, facts.fields[step]))
+            node = find_node(tree, facts.nodes[step])
+            insert_check_error!(checker, node, combine_texts([describe_write(checker, node), " changes ", describe_objects(checker, tree.children[3], outside), ending]))
+        end
+    elseif kind == STEP_CALL && summaries[facts.places[step]].is_known
+        summary = summaries[facts.places[step]]
+        method = get_text(names, facts.slots[step])
+        outside = compute_called_objects(solution, facts, step, summary.array_changed) & kept
+        if !is_each_text_in(summary.fields, facts.declared_fields)
+            outside = outside | (compute_called_objects(solution, facts, step, summary.changed) & kept)
+        end
+        if outside != 0
+            insert_check_error!(checker, find_node(tree, facts.nodes[step]),
+                                combine_texts([method, " can change ", describe_objects(checker, tree.children[3], outside), ending]))
+        elseif summary.changes_run
+            insert_check_error!(checker, find_node(tree, facts.nodes[step]), combine_texts([method, " can change the memory of the run", run_ending]))
+        end
+    elseif kind == STEP_EFFECT && facts.sources[step] != NAME_CCALL
+        insert_check_error!(checker, find_node(tree, facts.nodes[step]),
+                            combine_texts(["`", get_text(names, facts.sources[step]), "` changes the memory of the run", run_ending]))
+    end
+end
+
+# The error of a method that has an effect outside of the program against its declaration, at the step of its local facts that is the cause.
+function add_effect_error!(checker::FunctionChecker, step::Int, is_test::Bool)
+    names = checker.program.names
+    tree = checker.tree
+    facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
+    add_block_steps!(facts, checker, tree.children[3])
+    node = tree
+    cause = "the method has an effect outside of the program"
+    if step >= 1 && step <= length(facts.kinds)
+        node = find_node(tree, facts.nodes[step])
+        if facts.kinds[step] == STEP_CALL
+            cause = combine_texts([get_text(names, facts.slots[step]), " can have an effect outside of the program"])
+        elseif facts.slots[step] != 0
+            cause = combine_texts(["`", get_text(names, facts.slots[step]), "` has an effect outside of the program"])
+        else
+            cause = "`ccall` has an effect outside of the program"
+        end
+    end
+    if is_test
+        insert_check_error!(checker, node, combine_texts([cause, ", and a test has none unless it declares `", OUTSIDE_EFFECT_WORD, "`"]))
+    else
+        insert_check_error!(checker, node, combine_texts([cause, ", and the method declares `", NO_OUTSIDE_EFFECT_WORD, "`"]))
+    end
+end
+
+# Whether a number is the place of a broken declaration: the number of a fact that a run checks, and for the fact of the writes,
+# `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0.
+function is_declaration_place(place::Int)
+    fact = rem(place, DECLARATION_ARGUMENT_UNIT)
+    return place >= 1 && (fact == FACT_READS_ONLY || place == FACT_NO_OUTSIDE_EFFECT)
+end
+
+# The reason of a run that broke the declaration of a method, from the data of its fault: the place of the declaration, and the name of the
+# function that the run called, or "" for a run that changed an argument. `definition` is the text of the method, and `method` its name as the
+# reason shows it. A method without the statement `no_outside_effect` is a test. Without an argument and without the name of a function, the
+# reason ends before this name, and an executable adds the name.
+function describe_broken_declaration(program::Program, definition::String, method::String, place::Int, function_name::String)
+    requires(is_declaration_place(place))
+    tree = read_source(program, definition)
+    fact = rem(place, DECLARATION_ARGUMENT_UNIT)
+    reason = ""
+    if fact == FACT_NO_OUTSIDE_EFFECT
+        reason = combine_texts(["the test `", method, "` has no effect outside of the program unless it declares `", OUTSIDE_EFFECT_WORD, "`"])
+        if find_declared_value(program.names, tree.children[3], fact) == FACT_YES
+            reason = combine_texts(["`", method, "` declares `", NO_OUTSIDE_EFFECT_WORD, "`"])
+        end
+        reason = combine_texts([reason, ", and its run called the C function"])
+    else
+        word = READS_ONLY_WORD
+        if find_declared_value(program.names, tree.children[3], fact) == FACT_NO
+            word = WRITES_WORD
+        end
+        reason = combine_texts(["`", method, "` declares `", word, "`, and its run changed "])
+        if place >= DECLARATION_ARGUMENT_UNIT
+            reason = combine_texts([reason, describe_argument_at(program.names, tree, div(place, DECLARATION_ARGUMENT_UNIT))])
+            if word == WRITES_WORD
+                reason = combine_texts([reason, " at a place that the declaration does not name"])
+            end
+            return reason
+        end
+        reason = combine_texts([reason, "the memory of the run with"])
+    end
+    if function_name == ""
+        return reason
+    end
+    return combine_texts([reason, " `", function_name, "`"])
+end
+
+# The argument at a place of a method, as a reason names it.
+function describe_argument_at(names::TextTable, tree::Node, place::Int)
+    arguments = tree.children[1].children
+    if place >= 1 && place <= length(arguments) && get_argument(arguments[place]).name != 0
+        return combine_texts(["the argument `", get_text(names, get_argument(arguments[place]).name), "`"])
+    end
+    return combine_texts(["the argument ", make_number_text(place)])
+end
+
+# A warning at the `declares` of a body that names a fact.
+function add_declaration_warning!(checker::FunctionChecker, body::Node, fact::Int, message::String)
+    names = checker.program.names
+    for statement in body.children
+        if statement.kind == NODE_DECLARES && find_declared_fact(get_text(names, statement.name)) == fact
+            push!(checker.warning_nodes, statement.number)
+            push!(checker.warning_messages, message)
+            return
+        end
+    end
 end
 
 # Add an error at its place among the others, which are in the order of their nodes.

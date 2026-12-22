@@ -38,7 +38,7 @@ checks its program again.
 1. Run the file alone: `julia --project test/runtests.jl <Name>Test`.
 2. Read the lines below the name of the file. They have the test, the expression and the values. For a file over its limit, they have the test
    that ran and its lines.
-3. If the file passes alone and fails in a full run, look at the load of the machine. The limits are 60 s and 3,000 MB for each file.
+3. If the file passes alone and fails in a full run, look at the load of the machine. The limits are 13 % of the budget, 180 s and 3,500 MB for each file.
 
 ## A random comparison finds a difference
 

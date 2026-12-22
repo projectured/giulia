@@ -112,7 +112,7 @@ start late.
 
 | Test work | When | Machine | Bound | Who waits |
 |---|---|---|---|---|
-| the test files that a change reaches | after an edit | this one | a file: 13 % of the budget, and 3,000 MB | the agent |
+| the test files that a change reaches | after an edit | this one | a file: 13 % of the budget, and 3,500 MB | the agent |
 | all test files | before a land | this one | the budget: 60 s with 8 free cores | the agent |
 | the short comparison of the changed part | before a land | this one | 30 s with 8 free cores | the agent |
 | all test files on a clean machine | after each push | GitHub | 15 minutes | nobody |
@@ -287,6 +287,13 @@ of the owner.
   - **Measure 3 holds.** `NamesTest` and `RequestTest` got a loop of 1.15 × 10^10 steps each, 7.1 % of the budget each, in a change that was
     not committed. 5 runs of all files: 105.0 to 105.3 % of the budget, and each run printed "the test files are over the budget" with the
     five largest files, and ended with exit code 1. A loop of 10^10 steps costs 6.0 % of the budget.
+  *Part 5, the merge of `main` with the steps 2 and 3 of the facts (87a3c8f, 2026-12-22):*
+  - The new tests of the facts need about 5 % of the budget, so all files need 95 to 96 %.
+  - The small round of `QuestionTest` keeps its 100 edits (4.6 s alone). It also checks that the edits reach the declared facts, with limits
+    that fit the 100 edits. The small round of `MergeTest` makes 37 requests now, so its limit for them is 25.
+  - `QuestionTest` peaks at 3,023 to 3,096 MB, in its form of `main` too, over the limit of 3,000 MB. The limit of each test file is 3,500 MB
+    now, as the owner decided on 2026-12-20 for [the plan of the tools](the-tools-of-an-agent-are-functions.md) ("yes, raise the limit to
+    3,500 MB"). The branch of that plan has the same change.
   *Done when* measures 1 to 3 hold, and `CLAUDE.md` and the testing guide have the rule of the budget.
 - [ ] **Step 3: the probe on GitHub.** A workflow with a start by hand, on a branch that the owner lets me push. It installs what the README
   names and runs all test files.

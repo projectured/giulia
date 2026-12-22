@@ -1,15 +1,38 @@
-# The checks of the conditions of a method, for a text of the language that Julia runs.
+# The checks of the conditions and of the declarations of a method, for a text of the language that Julia runs.
+
+"""
+The declaration `no_outside_effect` that is active in a run of stock Julia: the start of the reason of a run that breaks it, or "" when none is
+active. The value holds for the calls in the method that declares, and the value of before holds again when the method ends.
+"""
+const ACTIVE_DECLARATION = Base.ScopedValues.ScopedValue("")
+
+"""
+The declaration `reads_only` or `writes` that is active in a run of stock Julia: the start of the reason of a run that changes the memory of the
+run, or "" when none is active. It holds as `ACTIVE_DECLARATION` holds.
+"""
+const ACTIVE_WRITES_DECLARATION = Base.ScopedValues.ScopedValue("")
 
 """
 Give each method of an expression the checks of its conditions, as the language runs them: each `requires` at the start, in its order, and each
 `provides` when the method gives its value. The rest of the body runs as a function of its own, so that a `return` in it gives its value to the
 checks. A broken condition is an `ErrorException` with the reason of the language. Julia has no safety levels, so it checks each condition at its
-level, the second argument, as the language does at level 2. A `declares` of the method has no check, so it goes away. Stock Julia runs a
-program of the language with these checks, and `CompilerInJulia` runs the source of the compiler with them.
+level, the second argument, as the language does at level 2.
+
+The declaration `no_outside_effect` has the check of level 2 too: it is active while a method that declares it runs, and while a test runs that
+does not declare `outside_effect`. A `ccall` of a function without the pure declaration is then an `ErrorException` with the reason of the
+language.
+
+The declarations `reads_only` and `writes` have the check of level 2 too. The content of each argument that the declaration keeps gets a number
+before the first `requires` and after the last `provides`, and two different numbers are an `ErrorException` with the reason of the language.
+While the method runs, a call of `GC.gc`, of `fix_address!`, of `free_address!`, and of `objectid` with a value that can change is such an
+exception too. Each other `declares` has no check, so it goes away. Stock Julia runs a program of the language with these checks, and
+`CompilerInJulia` runs the source of the compiler with them.
 """
 function add_condition_checks(expression)
     expression isa Expr || return expression
     Meta.isexpr(expression, :function) && length(expression.args) == 2 && return add_method_checks(expression)
+    is_c_call(expression) && return add_c_call_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
+    is_memory_call(expression) && return add_memory_check(Expr(expression.head, map(add_condition_checks, expression.args)...))
     return Expr(expression.head, map(add_condition_checks, expression.args)...)
 end
 
@@ -17,8 +40,17 @@ function add_method_checks(definition::Expr)
     head, body = definition.args
     place = findfirst(statement -> !(statement isa LineNumberNode || is_side_call(statement)), body.args)
     place = something(place, length(body.args) + 1)
-    any(is_side_call, body.args[1:place-1]) || return definition
-    conditions = filter(is_condition_call, body.args[1:place-1])
+    rest = Expr(:block, map(add_condition_checks, body.args[place:end])...)
+    side_statements = body.args[1:place-1]
+    start = describe_active_declaration(head, side_statements)
+    head, checked = add_writes_check(head, side_statements, add_checks_of_conditions(head, side_statements, rest))
+    return Expr(:function, head, add_declaration_scope(:ACTIVE_DECLARATION, start, checked))
+end
+
+"The body of a method with the checks of the conditions in its side statements. `rest` is the body after them."
+function add_checks_of_conditions(head, side_statements, rest::Expr)
+    conditions = filter(is_condition_call, side_statements)
+    isempty(conditions) && return Expr(:block, filter(statement -> statement isa LineNumberNode, side_statements)..., rest.args...)
     method = describe_method(head)
     checks = Any[]
     for condition in filter(condition -> condition.args[1] === :requires, conditions)
@@ -26,8 +58,7 @@ function add_method_checks(definition::Expr)
         push!(checks, :($(condition.args[2]) || error($("the caller broke `$text` of `$method`"))))
     end
     result_conditions = filter(condition -> condition.args[1] === :provides, conditions)
-    rest = Expr(:block, body.args[place:end]...)
-    isempty(result_conditions) && return Expr(:function, head, Expr(:block, checks..., rest.args...))
+    isempty(result_conditions) && return Expr(:block, checks..., rest.args...)
     result = gensym(:result)
     push!(checks, :($result = (() -> $rest)()))
     for condition in result_conditions
@@ -43,15 +74,280 @@ function add_method_checks(definition::Expr)
         end
     end
     push!(checks, :(return $result))
-    return Expr(:function, head, Expr(:block, checks...))
+    return Expr(:block, checks...)
 end
 
 is_condition_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides)
 is_side_call(statement) = Meta.isexpr(statement, :call) && statement.args[1] in (:requires, :provides, :declares)
 
-"The name of a method as the language shows it: `get_share(Int, Int)`."
+"""
+The start of the reason of a run that breaks the declaration `no_outside_effect` of a method, as the language writes it, or "" when the run
+does not check the declaration: the method declares `outside_effect`, or it declares nothing about the fact and is no test. A test has no
+argument, and its name starts with `test_`.
+"""
+function describe_active_declaration(head, side_statements)
+    words = [statement.args[2] for statement in side_statements if Meta.isexpr(statement, :call) && statement.args[1] === :declares]
+    :outside_effect in words && return ""
+    method = describe_method(head)
+    :no_outside_effect in words && return "`$method` declares `no_outside_effect`, and its run called the C function"
+    call = Meta.isexpr(head, :(::)) ? head.args[1] : head
+    is_test = Meta.isexpr(call, :call) && length(call.args) == 1 && startswith(string(call.args[1]), "test_")
+    is_test || return ""
+    return "the test `$method` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function"
+end
+
+"""
+The body of a method in which its declaration is active. `scope` names the value of this module that holds the declaration. `start` is the start
+of the reason, or "" for a method without a declaration that the run checks.
+"""
+function add_declaration_scope(scope::Symbol, start::String, body::Expr)
+    isempty(start) && return body
+    value = :($(GlobalRef(@__MODULE__, scope)) => $start)
+    return Expr(:block, Expr(:macrocall, GlobalRef(Base.ScopedValues, Symbol("@with")), nothing, value, body))
+end
+
+"""
+The head and the body of a method with the check of what it declares to change. `body` has the checks of the conditions. A method that declares
+neither `reads_only` nor `writes` stays as it is. Each argument gets a name, because the check reads each argument that the declaration keeps.
+The body runs as a function of its own, so that a `return` in it gives its value to the check.
+"""
+function add_writes_check(head, side_statements, body::Expr)
+    declarations = [statement for statement in side_statements if Meta.isexpr(statement, :call) && statement.args[1] === :declares &&
+                    statement.args[2] in (:reads_only, :writes)]
+    isempty(declarations) && return head, body
+    method = describe_method(head)
+    word = string(first(declarations).args[2])
+    values = [value for declaration in declarations if declaration.args[2] === :writes for value in declaration.args[3:end]]
+    declared = filter(value -> value isa Symbol, values)
+    fields = [Expr(:tuple, value.args[1], value.args[2]) for value in values if Meta.isexpr(value, :.)]
+    head, arguments = name_each_argument(head)
+    skipped, reached, result = gensym(:skipped), gensym(:reached), gensym(:result)
+    compute = GlobalRef(@__MODULE__, :compute_content)
+    starts, ends = Any[], Any[]
+    for (name, shown) in arguments
+        name in declared && continue
+        kept, number = gensym(:kept), gensym(:number)
+        reason = "`$method` declares `$word`, and its run changed $shown"
+        word == "writes" && (reason *= " at a place that the declaration does not name")
+        push!(starts, :($kept = $name), :($number = $compute($kept, $skipped, $reached)))
+        push!(ends, :($number == 0 || $compute($kept, $skipped, $(GlobalRef(@__MODULE__, :NO_OBJECTS))) == $number || error($reason)))
+    end
+    checked = Expr(:block, :($skipped = ($(fields...),)),
+                   :($reached = $(GlobalRef(@__MODULE__, :find_declared_objects))(($(declared...),), $skipped)), starts...,
+                   :($result = (() -> $body)()), ends..., :(return $result))
+    start = "`$method` declares `$word`, and its run changed the memory of the run with"
+    return head, add_declaration_scope(:ACTIVE_WRITES_DECLARATION, start, checked)
+end
+
+"""
+The head of a method in which each argument has a name, and for each argument, in the order of the language, its name and how a reason names it:
+"the argument `shapes`", or "the argument 2" for an argument that the text gives no name.
+"""
+function name_each_argument(head)
+    if Meta.isexpr(head, :(::))
+        call, arguments = name_each_argument(head.args[1])
+        return Expr(:(::), call, head.args[2]), arguments
+    end
+    arguments = Tuple{Symbol,String}[]
+    named = map(enumerate(head.args[2:end])) do (place, argument)
+        Meta.isexpr(argument, :parameters) && return argument
+        if Meta.isexpr(argument, :(::)) && length(argument.args) == 1
+            name = gensym(:argument)
+            push!(arguments, (name, "the argument $place"))
+            return Expr(:(::), name, argument.args[1])
+        end
+        name = get_argument_name(argument)
+        push!(arguments, (name, "the argument `$name`"))
+        return argument
+    end
+    for group in head.args[2:end], keyword in (Meta.isexpr(group, :parameters) ? group.args : ())
+        name = get_argument_name(keyword)
+        push!(arguments, (name, "the argument `$name`"))
+    end
+    return Expr(:call, head.args[1], named...), arguments
+end
+
+function get_argument_name(argument)
+    Meta.isexpr(argument, :kw) && return get_argument_name(argument.args[1])
+    Meta.isexpr(argument, :(::)) && return argument.args[1]
+    return argument
+end
+
+"The objects of a walk that found none."
+const NO_OBJECTS = IdDict{Any,Int}()
+
+"What a value of an open type holds, when it is a struct that can not change. The walk of a content reads it when its turn comes."
+struct ContentBox
+    value::Any
+end
+
+"""
+The walk of the content of a value, as the run process of the language makes it for a method that declares what it changes. An array and a struct
+that can change is an object: it has the number of its place in the order in which the walk finds the objects. Each other value has only its
+content.
+"""
+mutable struct ContentWalk
+    objects::IdDict{Any,Int}
+    parts::Vector{Any}                  # what the walk still reads, in the order in which it found it
+    skipped::Tuple                      # pairs of a type and the name of a field that the walk does not read
+    number::UInt
+end
+
+"Whether a value is an array or a struct that can change. Julia says that a text and a type can change, but the language does not."
+is_content_object(value) = value isa Union{Array,GenericMemory} || (ismutable(value) && !(value isa Union{String,Symbol,Type,Module}))
+
+"Whether `objectid` of a value gives a number to an array or to a struct that can change: the value is one, or a struct that holds one."
+function has_content_object(value)
+    is_content_object(value) && return true
+    value isa Union{String,Symbol,Type,Module} && return false
+    return any(index -> isdefined(value, index) && has_content_object(getfield(value, index)), 1:nfields(value))
+end
+
+function mix_content!(walk::ContentWalk, bits)
+    walk.number = hash(bits, walk.number)
+    return nothing
+end
+
+"""
+Mix a value into the number of a walk. An object gives its number in the order of the walk, and the walk reads its content later. `is_inline`
+says that the place of the value has an exact type; else a struct that can not change waits for its turn, so a long chain of them needs no deep
+stack.
+"""
+function mix_content_value!(walk::ContentWalk, value, is_inline::Bool)
+    mix_content!(walk, objectid(typeof(value)))
+    if is_content_object(value)
+        number = get!(walk.objects, value) do
+            push!(walk.parts, value)
+            length(walk.objects) + 1
+        end
+        mix_content!(walk, number)
+    elseif value isa Union{String,Symbol}
+        mix_content!(walk, value)
+    elseif value isa Union{Type,Module} || isprimitivetype(typeof(value))
+        mix_content!(walk, objectid(value))
+    elseif nfields(value) > 0
+        is_inline ? read_content_fields!(walk, value) : push!(walk.parts, ContentBox(value))
+    end
+    return nothing
+end
+
+function read_content_fields!(walk::ContentWalk, value)
+    type = typeof(value)
+    for index in 1:nfields(value)
+        is_skipped = any(pair -> value isa pair[1] && fieldname(type, index) === pair[2], walk.skipped)
+        if is_skipped && ismutable(value)
+            continue
+        elseif isdefined(value, index)
+            mix_content_value!(walk, getfield(value, index), isconcretetype(fieldtype(type, index)))
+        else
+            mix_content!(walk, 0)
+        end
+    end
+end
+
+"Read a value and each value that it reaches into a walk."
+function walk_content!(walk::ContentWalk, value)
+    empty!(walk.parts)
+    mix_content_value!(walk, value, true)
+    index = 0
+    while index < length(walk.parts)
+        index += 1
+        part = walk.parts[index]
+        if part isa ContentBox
+            read_content_fields!(walk, part.value)
+        elseif part isa Union{Array,GenericMemory}
+            mix_content!(walk, length(part))
+            is_inline = isconcretetype(eltype(part))
+            for place in eachindex(part)
+                isassigned(part, place) ? mix_content_value!(walk, part[place], is_inline) : mix_content!(walk, 0)
+            end
+        else
+            read_content_fields!(walk, part)
+        end
+    end
+    return walk
+end
+
+"The objects that the arguments which a declaration names reach, without the fields that it names."
+function find_declared_objects(values::Tuple, skipped::Tuple)
+    walk = ContentWalk(IdDict{Any,Int}(), Any[], skipped, UInt(0))
+    foreach(value -> walk_content!(walk, value), values)
+    return walk.objects
+end
+
+"""
+A number of the content of a value and of each value that it reaches, without the fields of `skipped`. The number is 0 when the value reaches
+one of the objects of `declared`, and it is not 0 in each other case.
+"""
+function compute_content(value, skipped::Tuple, declared::IdDict{Any,Int})
+    walk = walk_content!(ContentWalk(IdDict{Any,Int}(), Any[], skipped, UInt(0)), value)
+    any(object -> haskey(declared, object), keys(walk.objects)) && return UInt(0)
+    return walk.number == 0 ? UInt(1) : walk.number
+end
+
+"The name of a function of the language that changes the memory of the run, as a reason shows it, or `nothing`."
+function find_memory_function(name)
+    name in (:fix_address!, :free_address!, :objectid) && return string(name)
+    name == :(GC.gc) && return "GC.gc"
+    return nothing
+end
+
+"Whether an expression is a call of a function that changes the memory of the run, with plain arguments."
+function is_memory_call(expression)
+    Meta.isexpr(expression, :call) && find_memory_function(expression.args[1]) !== nothing || return false
+    return !any(argument -> argument isa Expr && argument.head in (:kw, :parameters, :...), expression.args[2:end])
+end
+
+"""
+A call of a function that changes the memory of the run behind its check: the call breaks the declaration `reads_only` or `writes` that is
+active. `objectid` changes this memory only for a value that can change.
+"""
+function add_memory_check(call::Expr)
+    name = find_memory_function(call.args[1])
+    values = [gensym(:value) for _ in call.args[2:end]]
+    check = :($(GlobalRef(@__MODULE__, :check_memory_change))($name))
+    if name == "objectid" && length(values) == 1
+        check = :($(GlobalRef(@__MODULE__, :has_content_object))($(only(values))) && $check)
+    end
+    assignments = [:($value = $argument) for (value, argument) in zip(values, call.args[2:end])]
+    return Expr(:let, Expr(:block, assignments...), Expr(:block, check, Expr(:call, call.args[1], values...)))
+end
+
+"End the run when a declaration `reads_only` or `writes` is active, with the reason of the language. `function_name` is the function that the run calls."
+function check_memory_change(function_name::String)
+    start = ACTIVE_WRITES_DECLARATION[]
+    isempty(start) || error("$start `$function_name`")
+    return nothing
+end
+
+"Whether an expression is a call of a C function as the language writes it: `ccall((:name, LIBRARY), Result, (Type,), value)`."
+function is_c_call(expression)
+    Meta.isexpr(expression, :call) && length(expression.args) >= 2 && expression.args[1] === :ccall || return false
+    target = expression.args[2]
+    return Meta.isexpr(target, :tuple) && length(target.args) == 2 && target.args[1] isa QuoteNode && target.args[2] isa Symbol
+end
+
+"""
+A call of a C function behind its check: a function without the pure declaration, `const LIBRARY_name_is_pure = true`, breaks the declaration
+that is active.
+"""
+function add_c_call_check(call::Expr)
+    name, library = call.args[2].args[1].value, call.args[2].args[2]
+    constant = Symbol(library, :_, name, :_is_pure)
+    is_pure = Expr(:&&, Expr(:isdefined, constant), :($constant === true))
+    return Expr(:block, :($is_pure || $(GlobalRef(@__MODULE__, :check_active_declaration))($(string(name)))), call)
+end
+
+"End the run when a declaration `no_outside_effect` is active, with the reason of the language. `function_name` is the C function that the run calls."
+function check_active_declaration(function_name::String)
+    start = ACTIVE_DECLARATION[]
+    isempty(start) || error("$start `$function_name`")
+    return nothing
+end
+
+"The name of a method as the language shows it: `get_share(Int, Int)`. The language writes no space between the types of a union."
 function describe_method(head)
     call = Meta.isexpr(head, :(::)) ? head.args[1] : head
-    types = [Meta.isexpr(argument, :(::)) ? string(last(argument.args)) : "Any" for argument in call.args[2:end]]
+    types = [Meta.isexpr(argument, :(::)) ? replace(string(last(argument.args)), ", " => ",") : "Any" for argument in call.args[2:end]]
     return "$(call.args[1])($(join(types, ", ")))"
 end

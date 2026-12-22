@@ -216,8 +216,9 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
         answer = explain_edits("test_sum()", DEEP_PROGRAM, replace(DEEP_PROGRAM, "if count == 0" => "if count == 11"))
         @test contains(answer, "\"outcome\": \"stack_full\"") && contains(answer, "\"reason\": \"the stack is full\"")
         @test read_difference(answer) == ("add_up(0)", nothing, "0", "the stack is full")
-        answer = explain_edits("test_absolute()", LETTER_PROGRAM, replace(LETTER_PROGRAM, "    return ccall((:abs" =>
-                                                                         "    ccall((:abort, LIBC), Cvoid, ())\n    return ccall((:abs"))
+        # The C function `abort` is an effect outside of the program, so the test declares it.
+        letters = replace(LETTER_PROGRAM, "function test_absolute()\n" => "function test_absolute()\n    declares(outside_effect)\n")
+        answer = explain_edits("test_absolute()", letters, replace(letters, "    return ccall((:abs" => "    ccall((:abort, LIBC), Cvoid, ())\n    return ccall((:abs"))
         @test contains(answer, "\"outcome\": \"crashed\"")
         @test read_difference(answer) == ("get_absolute(Int32(-5))", nothing, "Int32(5)", "Aborted")
     end
@@ -317,6 +318,7 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
             const LIBC_clock_is_pure = false
             const LIMIT = 0
             function test_time()
+                declares(outside_effect)
                 return ccall((:clock, LIBC), Int, ()) > LIMIT
             end
             """
@@ -330,6 +332,7 @@ const HARMLESS_STEP = parse(Int, get(ENV, "GIULIA_HARMLESS_STEP", "4"))
                 return number == Int32(1804289383)
             end
             function test_random()
+                declares(outside_effect)
                 return is_first(ccall((:rand, LIBC), Int32, ()))
             end
             """

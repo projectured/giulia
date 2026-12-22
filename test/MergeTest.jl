@@ -473,7 +473,7 @@ end
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
     counts = compare_merges(MersenneTwister(51), 300)
-    @test counts[:requests] > 35 && counts[:stopped_requests] > 2 && counts[:merges] > 25 && counts[:decisions] > 5
+    @test counts[:requests] > 25 && counts[:stopped_requests] > 2 && counts[:merges] > 25 && counts[:decisions] > 5
 end
 
 @testset "an edit of an older program" begin

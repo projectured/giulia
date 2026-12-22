@@ -16,8 +16,9 @@ are those of `Outcome` in `runtime/Runtime.h`.
 
 """
 Why a run stopped, as data: the kind of the fault, the slot of the method of a broken condition with the place of the condition in its part, and
-the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A run that did not stop has the
-kind 0 and no text.
+the text of the fault: that of `error`, the value of a broken `provides`, or what a fault of the language says. A broken declaration has the slot
+of the method that declares with the number of the fact, and its text is the name of the C function that the run called. A run that did not stop
+has the kind 0 and no text.
 """
 struct RunFault
     kind::Int
@@ -32,18 +33,21 @@ is_no_fault(fault::RunFault) = fault.kind == 0 && isempty(fault.text)
 
 "The fault from the numbers of an answer of a run process. `slots` gives the slot of each number of the program table."
 function read_run_fault(slots, kind::Integer, first_number::Integer, text::String)
-    Compiler.is_condition_fault(kind) || return RunFault(kind, "", 0, text)
+    Compiler.has_fault_method(kind) || return RunFault(kind, "", 0, text)
     return RunFault(kind, slots[mod(first_number, Compiler.CONDITION_PLACE_UNIT)], div(first_number, Compiler.CONDITION_PLACE_UNIT), text)
 end
 
-"Why a run stopped, with the long numbers of things that `show_names` turns into names. A broken condition has the text of the condition."
+"""
+Why a run stopped, with the long numbers of things that `show_names` turns into names. A broken condition has the text of the condition, and a
+broken declaration names the method that declares.
+"""
 function describe_run_fault(checked::CheckedProgram, fault::RunFault)
-    Compiler.is_condition_fault(fault.kind) || return fault.text
+    Compiler.has_fault_method(fault.kind) || return fault.text
     return @lock COMPILER_LOCK begin
         questions = use_questions!(checked)
         (; bound) = questions
         definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, fault.slot)))
-        Compiler.describe_broken_condition(questions.program, definition, fault.slot, fault.kind, fault.place, fault.text)
+        Compiler.describe_method_fault(questions.program, definition, fault.slot, fault.kind, fault.place, fault.text)
     end
 end
 
