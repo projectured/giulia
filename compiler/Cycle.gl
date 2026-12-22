@@ -1,0 +1,337 @@
+# The cycles of calls of a program, as data: the calls of each method, the sets of methods that reach each other, and the summaries of the methods
+# of one cycle. The summary of a method comes from its own local facts and from the summaries of the methods that it calls, and the methods of a
+# cycle are solved together. So a summary reads only summaries of methods that can not reach it, and no summary waits for itself.
+
+# ------------------------------------------------------------------------------------------------------------------------------- the calls
+
+# The methods that the function in a slot calls, one in each line, in the order of their texts: the called slots of its body that have a body
+# of their own. A slot whose code the compiler makes from the slot itself, such as that of a C function or of a type, calls nothing, and is no
+# call.
+function compute_calls(program::Program, slot::Int)
+    names = program.names
+    if has_made_code(names, slot)
+        return ""
+    end
+    body = ask(program, ASK_BODY, slot)
+    if program.needed != 0 || body == ""
+        return ""
+    end
+    texts = String[]
+    for text in read_called_texts(body)
+        if !has_made_code(names, get_number!(names, text))
+            push!(texts, text)
+        end
+    end
+    sort_texts!(texts)
+    lines = String[]
+    for index in 1:length(texts)
+        if index == 1 || texts[index] != texts[index - 1]
+            push!(lines, texts[index])
+        end
+    end
+    return join_texts(lines, "\n")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the cycles
+
+# The calls of a program. A slot has a place in `slots`, and its calls are the places in `targets` from `starts[place]` to before
+# `starts[place + 1]`.
+struct CallGraph
+    slots::Vector{Int}
+    starts::Vector{Int}
+    targets::Vector{Int}
+end
+
+# The cycles of calls of the program: each set of methods that reach each other through calls, and each method that calls itself. A cycle has
+# its methods in the order of their texts, one in each line. An empty line is between two cycles, which are in the order of their texts. A method
+# in no cycle is not in the answer, so the answer changes only when a cycle comes, goes, grows or gets smaller.
+function compute_cycles(program::Program)
+    names = program.names
+    graph = read_call_graph(program)
+    if program.needed != 0
+        return ""
+    end
+    blocks = String[]
+    for members in find_cycles(graph)
+        texts = String[]
+        for member in members
+            push!(texts, get_text(names, graph.slots[member]))
+        end
+        sort_texts!(texts)
+        push!(blocks, join_texts(texts, "\n"))
+    end
+    sort_texts!(blocks)
+    return join_texts(blocks, "\n\n")
+end
+
+# The calls of each method of the program, and of each slot without a definition that a method reaches through calls, such as a method of default
+# values. The slots that the calls add are read in the next round, so a computation without the answers starts again one time for each round.
+function read_call_graph(program::Program)
+    graph = CallGraph(read_lines(program, ask(program, ASK_ALL_METHODS, NAME_MODULE)), Int[], Int[])
+    places = Int[]                           # for each name, the place of its slot in the graph, or 0
+    for index in 1:length(graph.slots)
+        set_slot_place!(places, graph.slots[index], index)
+    end
+    first = 1
+    while first <= length(graph.slots)
+        asked = Int[]
+        for index in first:length(graph.slots)
+            push!(asked, graph.slots[index])
+        end
+        texts = ask_each(program, ASK_CALLS, asked)
+        if program.needed != 0
+            return graph
+        end
+        first = length(graph.slots) + 1
+        for text in texts
+            push!(graph.starts, length(graph.targets) + 1)
+            for called in read_lines(program, text)
+                if get_slot_place(places, called) == 0
+                    push!(graph.slots, called)
+                    set_slot_place!(places, called, length(graph.slots))
+                end
+                push!(graph.targets, get_slot_place(places, called))
+            end
+        end
+    end
+    push!(graph.starts, length(graph.targets) + 1)
+    return graph
+end
+
+function set_slot_place!(places::Vector{Int}, name::Int, place::Int)
+    while length(places) < name
+        push!(places, 0)
+    end
+    places[name] = place
+end
+
+function get_slot_place(places::Vector{Int}, name::Int)
+    if name > length(places)
+        return 0
+    end
+    return places[name]
+end
+
+# The sets of slots that reach each other, each as the places of its slots, and each slot that calls itself. The search of Tarjan finds them in
+# one walk. It keeps its own list of the slots that it is in, and does not call itself, so a long chain of calls needs no deep stack.
+function find_cycles(graph::CallGraph)
+    count = length(graph.slots)
+    orders = Int[]                           # when the walk came to a slot: 1 for the first one, and 0 before
+    lows = Int[]                             # the smallest order that a slot reaches among the slots that wait
+    is_waiting = Bool[]                      # the slot has no set yet
+    for index in 1:count
+        push!(orders, 0)
+        push!(lows, 0)
+        push!(is_waiting, false)
+    end
+    cycles = Vector{Int}[]
+    waiting = Int[]
+    walk_slots = Int[]                       # the slots that the walk is in, the newest one last
+    walk_edges = Int[]                       # for each of them, the place of its next call in `graph.targets`
+    order = 0
+    for root in 1:count
+        if orders[root] == 0
+            order = order + 1
+            enter_slot!(graph, root, order, orders, lows, is_waiting, waiting, walk_slots, walk_edges)
+        end
+        while length(walk_slots) > 0
+            slot = walk_slots[length(walk_slots)]
+            edge = walk_edges[length(walk_edges)]
+            if edge < graph.starts[slot + 1]
+                walk_edges[length(walk_edges)] = edge + 1
+                target = graph.targets[edge]
+                if orders[target] == 0
+                    order = order + 1
+                    enter_slot!(graph, target, order, orders, lows, is_waiting, waiting, walk_slots, walk_edges)
+                elseif is_waiting[target] && orders[target] < lows[slot]
+                    lows[slot] = orders[target]
+                end
+            else
+                pop!(walk_slots)
+                pop!(walk_edges)
+                if length(walk_slots) > 0
+                    caller = walk_slots[length(walk_slots)]
+                    if lows[slot] < lows[caller]
+                        lows[caller] = lows[slot]
+                    end
+                end
+                if lows[slot] == orders[slot]
+                    members = Int[]
+                    member = 0
+                    while member != slot
+                        member = pop!(waiting)
+                        is_waiting[member] = false
+                        push!(members, member)
+                    end
+                    if length(members) > 1 || has_own_call(graph, slot)
+                        push!(cycles, members)
+                    end
+                end
+            end
+        end
+    end
+    return cycles
+end
+
+function enter_slot!(graph::CallGraph, slot::Int, order::Int, orders::Vector{Int}, lows::Vector{Int}, is_waiting::Vector{Bool}, waiting::Vector{Int},
+                     walk_slots::Vector{Int}, walk_edges::Vector{Int})
+    orders[slot] = order
+    lows[slot] = order
+    is_waiting[slot] = true
+    push!(waiting, slot)
+    push!(walk_slots, slot)
+    push!(walk_edges, graph.starts[slot])
+end
+
+function has_own_call(graph::CallGraph, slot::Int)
+    for edge in graph.starts[slot]:(graph.starts[slot + 1] - 1)
+        if graph.targets[edge] == slot
+            return true
+        end
+    end
+    return false
+end
+
+# The cycle of calls of the method in a slot: its methods, one in each line, or "" for a method in no cycle. The answer of a method stays when
+# a cycle of other methods changes, so a new cycle reaches only its own methods.
+function compute_cycle(program::Program, slot::Int)
+    cycles = ask(program, ASK_CYCLES, NAME_MODULE)
+    if program.needed != 0
+        return ""
+    end
+    own = get_text(program.names, slot)
+    first = 1                                # the first byte of the cycle of the line
+    start = 1                                # the first byte of the line
+    is_found = false
+    for index in 1:(ncodeunits(cycles) + 1)
+        if index > ncodeunits(cycles) || get_byte(cycles, index) == 10
+            if index == start && is_found
+                return get_text_part(cycles, first, index - 2)
+            elseif index == start
+                first = index + 1
+            elseif is_same_part(cycles, start, index - 1, own)
+                is_found = true
+            end
+            start = index + 1
+        end
+    end
+    if is_found
+        return get_text_part(cycles, first, ncodeunits(cycles))
+    end
+    return ""
+end
+
+# Whether the bytes of a text from `first` to `last` are another text.
+function is_same_part(text::String, first::Int, last::Int, other::String)
+    if last + 1 - first != ncodeunits(other)
+        return false
+    end
+    for index in 1:ncodeunits(other)
+        if codeunit(text, first + index - 1) != codeunit(other, index)
+            return false
+        end
+    end
+    return true
+end
+
+# The place of a method in the lines of its cycle, from 1, or 0.
+function find_member_place(cycle::String, member::String)
+    place = 1
+    start = 1
+    for index in 1:(ncodeunits(cycle) + 1)
+        if index > ncodeunits(cycle) || get_byte(cycle, index) == 10
+            if is_same_part(cycle, start, index - 1, member)
+                return place
+            end
+            place = place + 1
+            start = index + 1
+        end
+    end
+    return 0
+end
+
+# The first line of a cycle.
+function get_first_member(cycle::String)
+    for index in 1:ncodeunits(cycle)
+        if get_byte(cycle, index) == 10
+            return get_text_part(cycle, 1, index - 1)
+        end
+    end
+    return cycle
+end
+
+# ---------------------------------------------------------------------------------------------------------------------- the facts of a cycle
+
+# The summary of each method of the cycle of calls whose first method is in a slot: one field for each method, in the order of the cycle. The
+# local facts of the methods are solved together, from summaries that change nothing, with the summary of each method that they call outside
+# of the cycle, until no summary changes. A summary only grows, so this ends. A round goes from the last method to the first one, and each
+# round continues the solutions of the round before. The answer is "" when a question that it needs waits for it: then nothing is known.
+function compute_cycle_facts(program::Program, slot::Int)
+    members = read_lines(program, ask(program, ASK_CYCLE, slot))
+    if program.needed != 0
+        return ""
+    end
+    texts = ask_each(program, ASK_LOCAL_FACTS, members)
+    if program.needed != 0
+        return ""
+    end
+    all_facts = LocalFacts[]
+    summaries = Summary[]
+    places = Int[]                           # for each name, the place of the summary of its slot, or 0
+    for index in 1:length(members)
+        facts = read_local_facts(program, texts[index])
+        push!(all_facts, facts)
+        push!(summaries, make_first_summary(facts.is_known))
+        set_slot_place!(places, members[index], index)
+    end
+    called = Int[]                           # the methods outside of the cycle that its methods call
+    for facts in all_facts
+        for step in 1:length(facts.kinds)
+            if facts.kinds[step] == STEP_CALL
+                if get_slot_place(places, facts.slots[step]) == 0
+                    push!(called, facts.slots[step])
+                    set_slot_place!(places, facts.slots[step], length(members) + length(called))
+                end
+                facts.places[step] = get_slot_place(places, facts.slots[step])
+            end
+        end
+    end
+    texts = ask_each(program, ASK_SUMMARY, called)
+    if program.needed != 0
+        return ""
+    end
+    for text in texts
+        push!(summaries, read_summary(text))
+    end
+    solutions = FactSolution[]
+    for facts in all_facts
+        push!(solutions, make_fact_solution(facts))
+    end
+    is_changed = true
+    while is_changed
+        is_changed = false
+        for index in 1:length(all_facts)
+            place = length(all_facts) + 1 - index
+            solve_local_facts!(solutions[place], all_facts[place], summaries)
+            summary = make_summary(all_facts[place], solutions[place])
+            if !is_same_summary(summary, summaries[place])
+                summaries[place] = summary
+                is_changed = true
+            end
+        end
+    end
+    bytes = UInt8[]
+    for index in 1:length(members)
+        append_field!(bytes, write_summary(summaries[index]))
+    end
+    return make_text(bytes)
+end
+
+# The summary of the method at a place of a cycle, from the facts of the cycle.
+function read_cycle_summary(text::String, place::Int)
+    reader = TextReader(text, 1)
+    for index in 1:(place - 1)
+        skip_field!(reader)
+    end
+    return read_field!(reader)
+end

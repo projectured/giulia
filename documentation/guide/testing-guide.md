@@ -147,7 +147,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference | the checker, the machine code, the selection of a method |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
-| `questions` | 500 edits: each kept answer is equal to a new one | the questions of the compiler, what an answer reads |
+| `questions` | 500 edits, of which some make and break cycles of calls: each kept answer is equal to a new one | the questions of the compiler, what an answer reads, the facts of a method |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say | the merge, the binder |
 | `loads` | 200 edits: the files for git give the same program again, whatever program was there before | `save`, `load`, the files of a program |
@@ -156,6 +156,7 @@ what it printed. The second line has the sum of what the rounds counted, so it a
 | `reports` | 5 faults in the compiler: the report names the changed function, or one that calls it | `explain` |
 | `executables` | 20 programs with a start function: each call of a file gives the output, the error output and the exit code of the same call with the code of the tests | the build, the run process, `runtime/Executable.c` |
 | `builds` | 50 edits: a build after the delete of all code of the store gives the answer and the bytes of a build with kept code | the build, the code of the store, `collect` |
+| `conditions` | 100 edits of a program with conditions in the server in the language: at each safety level each test gives the outcome of an empty store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition ends it; the text of `show` comes back; and a merge of a new body with a new condition of the same method has both | the conditions, the safety levels, the merge of the parts of a method |
 
 The seeds start at 1000, or at `--seed <number>`. A round can take 120 s (`--limit`), a process can use 6,000 MB (`--memory`), and a process ends
 after at most 5 rounds. The exit code is 1 when a round found a difference, or did not end. When a
@@ -177,7 +178,8 @@ fault 18 was missed: get_thing_name(BoundProgram, Int), compiler/Edit.gl:59
 
 - **`random 200 --in Binder,Edit -- BinderTest StoreTest`** takes 200 random faults in two files of `compiler/`. A fault is another word, another number or a
   line less in a function. Its number is its seed, so the same command gives the same faults until the source changes. `random --only 18,44` with the same
-  files runs two of them again.
+  files runs two of them again. The last line says how many of the found faults end at a broken condition of the compiler, and where this condition
+  is: in the function with the fault, in one that calls it, in one that it calls, or in another one.
 - **`listed faults.txt -- TestRunTest`** takes the faults of a file, for the server and for the C program. The head of `run-faults.jl` shows its form. Each of these faults
   gets a copy of the project, which is built.
 

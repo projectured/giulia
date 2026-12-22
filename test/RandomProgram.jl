@@ -101,9 +101,10 @@ can_call(generator, callee) =
 
 """
 A random program as a text. Functions with one name differ in the types of their arguments, and they have one result type. With `open_types`, a
-program has abstract types, and arguments, fields, results and variables of open types.
+program has abstract types, and arguments, fields, results and variables of open types. `condition_chance` is the chance that a function gets a condition,
+and then a condition more.
 """
-function make_random_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:10), open_types = true)
+function make_random_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:10), open_types = true, condition_chance = 0.0)
     generator = ProgramGenerator(random, [], [], 0; can_add_helpers = open_types)
     parts = String[]
     for index in 1:struct_count
@@ -122,7 +123,7 @@ function make_random_program(random; struct_count = rand(random, 0:4), function_
         same_name = findfirst(other -> other.name == name, generator.functions)
         result_type = same_name !== nothing ? generator.functions[same_name].result_type :
                       open_types && rand(random) < 0.15 ? choose_open_type(generator) : choose_type(generator)
-        push!(parts, make_function(generator, name, argument_types, result_type))
+        push!(parts, make_function(generator, name, argument_types, result_type; condition_chance))
         push!(generator.functions, RandomFunction(name, argument_types, result_type))
     end
     # A function `as_<type>` gives a value the open type. An argument of an open type has one too, so a test can call the function with a value of it.
@@ -141,14 +142,35 @@ name_helper(type) = "as_" * strip(replace(type, r"\W+" => "_"), '_')
 write_helper(type) = "function $(name_helper(type))(value::$type)::$type\n    return value\nend\n"
 
 "The text of a random function with a name, with the types of its arguments and with a result type. An open result type is written."
-function make_function(generator, name, argument_types, result_type)
+function make_function(generator, name, argument_types, result_type; condition_chance = 0.0)
     generator.call_count = 3
     generator.method = RandomFunction(name, argument_types, result_type)
     variables = Dict("a$index" => type for (index, type) in enumerate(argument_types))
+    conditions = make_conditions(generator, variables, result_type, condition_chance)
     body, _ = make_block(generator, variables, result_type, 1, true)
     written = is_open_type(generator, result_type) || rand(generator.random) < 0.2 ? "::$result_type" : ""
     arguments = join(("a$index::$type" for (index, type) in enumerate(argument_types)), ", ")
-    return "function $name($arguments)$written\n$(body)end\n"
+    return "function $name($arguments)$written\n$(conditions)$(body)end\n"
+end
+
+"""
+The conditions of a random function, as its first lines: each `requires` reads the arguments, and each `provides` reads them and the result, which it
+calls `r`. A condition calls only the functions before it, and sometimes has a level, also the default one.
+"""
+function make_conditions(generator, variables, result_type, chance)
+    random = generator.random
+    lines = String[]
+    # Without a chance, the generator draws no number, so the programs of the other comparisons stay the same.
+    while chance > 0 && rand(random) < chance && length(lines) < 3
+        kind = rand(random, ("requires", "provides"))
+        known = kind == "provides" ? merge(variables, Dict("r" => result_type)) : variables
+        # A condition has two to four parts, so it is true in most calls, and a program keeps tests that a condition does not end.
+        condition = join((make_expression(generator, known, "Bool", 2) for _ in 1:rand(random, 2:4)), " || ")
+        level = rand(random) < 0.3 ? ", $(rand(random, 1:2))" : ""
+        push!(lines, kind == "requires" ? "    requires($condition$level)\n" : "    provides(r -> $condition$level)\n")
+    end
+    # The `requires` come first, as the printer writes them.
+    return join(sort(lines; by = line -> !contains(line, "requires(")))
 end
 
 """

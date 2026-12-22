@@ -29,6 +29,7 @@ compiler/Place.gl
 compiler/Use.gl
 compiler/Condition.gl
 compiler/Summary.gl
+compiler/Cycle.gl
 compiler/Thing.gl
 compiler/Binder.gl
 compiler/Edit.gl
@@ -61,6 +62,7 @@ server/MergeAnswer.gl
 server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl
+server/FactsAnswer.gl
 server/SaveAnswer.gl
 server/LoadAnswer.gl
 server/Collect.gl

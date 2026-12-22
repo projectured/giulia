@@ -43,6 +43,8 @@ const USAGE = """
       giulia test <branch>                      give the result of each test
       giulia explain <branch> <test>            say why a test does not pass: the first call that gives another
                                                 result than in the last program where the test passed
+      giulia explain <branch> <method> --facts  give the facts of a method: whether it only reads its arguments, and
+                                                whether it has no effect outside of the program, each with its cause
       giulia run <branch> [<milliseconds>]      run the program until this command ends, and print each state and
                                                 each edit that it takes; the time is the pause between two steps
       giulia start <branch> <name> [--no-backup]
@@ -109,6 +111,8 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
     # This server runs at the safety level of `GIULIA_SETTINGS`.
     command in ("test", "explain", "run", "start", "build") && "--safety" in parameters &&
         throw(RequestException("only the server in the language takes --safety"))
+    command == "explain" && "--facts" in parameters &&
+        throw(RequestException("only the server in the language takes --facts"))
     if command == "branch" && length(parameters) == 2
         return answer_branch!(server, parameters...)
     elseif command == "delete-branch" && length(parameters) == 1
@@ -305,8 +309,8 @@ are some. A slot that the compiler makes, such as `boxed f(T)` behind a call wit
 """
 function describe_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
-    is_blocked(slot) = haskey(checked.program.definitions, slot) && isempty(checked.checks[slot].errors)
-    blocked_count = count(is_blocked, keys(find_obstacles(checked)))
+    # A slot without a definition is no function of the program, so it does not count.
+    blocked_count = count(!is_made_slot, keys(find_obstacles(checked))) - count(check -> check isa FunctionCheck && !isempty(check.errors), values(checked.checks))
     faults = (; errors = sort!(errors; by = Tuple), blocked_count)
     warnings = [warning for (slot, check) in checked.checks if check isa FunctionCheck && !isempty(check.warnings)
                 for warning in describe_warnings(checked, slot)]
@@ -335,7 +339,7 @@ function find_change_kinds(before::CheckedProgram, after::CheckedProgram, edited
     kinds = map(things) do thing
         (old_content, new_content), (old_name, new_name), (old_number, new_number) = (versions(thing, part) for part in (PART_CONTENT, PART_NAME, PART_SHORT_NUMBER))
         change = old_content === nothing && new_content !== nothing ? "added" : old_content !== nothing && new_content === nothing ? "removed" :
-                 old_content != new_content || any(part -> !=(versions(thing, part)...), (PART_REQUIRES, PART_PROVIDES)) ?
+                 old_content != new_content || any(part -> !=(versions(thing, part)...), SIDE_PARTS) ?
                      (thing in edited.given ? "changed" : "bound") :
                  old_name != new_name ? (old_name !== nothing !== new_name ? "renamed" : "") :
                  !=(versions(thing, PART_PLACE)...) ? "moved" :
@@ -406,7 +410,7 @@ function describe_messages(checked::CheckedProgram, slot::String, messages::Vect
 end
 
 describe_conflict(conflict::MergeConflict) =
-    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides")[conflict.part], from = conflict.source, into = conflict.target)
+    (; conflict.slot, part = ("name", "place", "content", "number", "requires", "provides", "declares")[conflict.part], from = conflict.source, into = conflict.target)
 
 "Show a program, a group, or definitions. The first line of a text, and the JSON of a definition, have the number of the program."
 function answer_text!(server::Server, branch::String, references::Vector{String}, has_numbers::Bool)

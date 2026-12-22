@@ -91,6 +91,7 @@ place of an open type is an address also, and a number there gets a box
 | the end of a pass or of a loop | `continue`, `break` |
 | the end of a function | `return value`, or a plain `return` in a function that gives no value |
 | a call | each call can be a statement, such as `push!(values, 1)` |
+| a side statement of a method | `requires(part <= whole)`, then `provides(share -> share <= 100)`, then `declares(terminates, decreases = depth)`, at the start of the body. Each one is a part of the method beside its content ([program.md](program.md#things-names-and-places)). No variable and no function can have one of the three names. |
 
 ## The expressions
 
@@ -149,7 +150,8 @@ they only keep the value alive ([decision 93](../../design/architecture-decision
 
 The parser knows the syntax of Julia so far that it finds the end of each construct. So a construct outside the language gives a message at its
 place, and the definitions after it are read. An error belongs to one definition. A definition that needs one with an error is *blocked*: it has
-no error of its own, and it can not run.
+no error of its own, and it can not run. A call of a method with keywords or default values goes to a slot that the compiler makes from the
+definition, and a function that makes such a call is blocked by the definition of the method.
 
 | Message | When |
 | --- | --- |
@@ -161,6 +163,7 @@ no error of its own, and it can not run.
 | ``the keyword size needs Int, color gives Float64`` | a default value of a keyword that does not fit the type of the keyword |
 | ``a call with keywords needs a value of an exact type, shape gives Shape; test it with `isa` first`` | a value of an open type before the `;` of a call with keywords |
 | ``a condition of a method with keywords is not in the language yet`` | a `requires` or a `provides` of a method with keywords |
+| `` `terminates` is no fact that a method can declare`` | each `declares`, because no fact takes a declaration ([decision 121](../../design/architecture-decisions.md#121-a-method-declares-a-fact-with-a-statement-and-its-declarations-are-a-third-side-part-of-its-thing)) |
 | ``write `*` between a number or a text and the value after it`` | a value right after a number or a text, which Julia reads as a product, such as `2x`, `1.5e` or `1e1_0` |
 | ``write a number with decimal digits, such as `16` or `1.5` `` | a number such as `0x10`, `0b1` or `0x1p3` |
 | ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |

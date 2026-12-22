@@ -1,5 +1,5 @@
 # Measures what conditions cost when the compiler checks them in its own code: count 3 of step 1 of the plan
-# plan/pending/a-method-says-what-it-requires-and-provides.md. The conditions are written by hand as `if` and `error` in a copy of the
+# plan/done/a-method-says-what-it-requires-and-provides.md. The conditions are written by hand as `if` and `error` in a copy of the
 # checkout. Run this file in both checkouts. Both compile the source of the folder that the first argument names, so only the machine code
 # of the compiler differs between the two runs.
 #

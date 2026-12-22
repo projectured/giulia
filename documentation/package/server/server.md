@@ -110,11 +110,42 @@ the reads into the holder itself.
 | `merge` | finds the last common programs with a recursive query of SQLite, and merges the things that changed since them | [MergeAnswer.gl](../../../server/MergeAnswer.gl) |
 | `run` | The request stays with its client. It waits with `poll` for the client and for a change of the file `news`, and sends each new program of the branch. A request that adds or moves a branch writes one byte into `news` after its commit. A copy of the request makes each message, so a fault in it gives a refused line, and the program runs on. A run holds a shared lock of a file for its branch in `runs/`, so `delete-branch` refuses while a program runs with the branch ([decision 79](../../design/architecture-decisions.md#79-a-program-that-runs-learns-of-a-new-program-from-a-file)). | [ProgramRun.gl](../../../server/ProgramRun.gl) |
 | `explain` | makes the traced code of the functions that changed, and runs `giulia compare-test-runs` | [Explanation.gl](../../../server/Explanation.gl) |
+| `explain --facts` | reads the summary of each method that the name gives, and follows the cause of a fact through the summaries of the called methods | [FactsAnswer.gl](../../../server/FactsAnswer.gl) |
 | `start`, `evaluate`, `update` | A copy of the holder starts `giulia run-instance` with `CLONE_PARENT`, so the server is its parent. The server keeps a row of the instance in the table of the holders, which does not count in their number. The instance runs a merge of the program of its branch with the branch `tools`, which the store keeps as a program on no branch: `start` and `update` find it or store it, and the first request of `start` sets the variable `program`. `evaluate` asks the instance for the types of its variables, compiles the request with the program of the instance, and sends the code on the same connection. During the code, the copy answers the questions of the tools: a read in a copy of itself, and an edit in its memory (`RequestEdit` in [OpenProgram.gl](../../../server/OpenProgram.gl)), which each later read of the request sees. When the code ended well, the copy stores the edit as `set` does, with `store_edit!` of [EditAnswer.gl](../../../server/EditAnswer.gl), and tells the instance to keep or to drop its new variables ([instance.md](../runtime/instance.md#code-that-reads-and-changes-the-program)). | [Instance.gl](../../../server/Instance.gl), [Tools.gl](../../../server/Tools.gl) |
 | `save` | reads the folder, and writes only the files that changed. A lock of the file `saves` in the store lets one save at a time write. | [SaveAnswer.gl](../../../server/SaveAnswer.gl) |
 | `load` | runs `git rev-parse` and `git rev-list`, and reads the objects through one process of `git cat-file --batch`. Each new commit gets its program in a copy of the request, in a transaction of its own. So the memory of the commit goes back at the end of the copy. | [LoadAnswer.gl](../../../server/LoadAnswer.gl) |
 | `collect` | deletes what no branch needs, and writes a new code file when a block went away | [Collect.gl](../../../server/Collect.gl), [store.md](store.md#what-collect-deletes) |
 | `write-seed`, `build` | write the code of a server, or of one function with all that it reaches, into files | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) |
+
+## The facts of a method
+
+`giulia explain <branch> <method> --facts` gives the facts that the compiler has about a method
+([decision 120](../../design/architecture-decisions.md#120-a-fact-of-a-method-is-yes-no-or-unknown-and-its-summary-names-the-step-of-the-method-that-is-the-cause)).
+The name can be a method, such as `'add(Vector{Int}, Int)'`, a function, which gives each of its methods, or a struct, which gives the methods that
+make it. A fact has the value `yes`, `no` or `unknown`:
+
+| Fact | What a `yes` says |
+| --- | --- |
+| `reads_only` | The method changes no object of its arguments. With a `no`, `changes` has the arguments that the method can change. |
+| `no_outside_effect` | The method has no effect outside of the program, such as a call of a C function. |
+
+A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
+line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without
+keywords, has no line. The answer is one line of JSON, and this example shows it in more lines:
+
+```
+$ giulia explain main add_two --facts
+{"methods": [{"method": "add_two(Vector{Int}, Vector{Int})", "facts": {
+  "reads_only": {"value": "no", "changes": ["values"], "cause": [
+    {"method": "add_two(Vector{Int}, Vector{Int})", "line": 3, "step": "calls add(Vector{Int}, Int)"},
+    {"method": "add(Vector{Int}, Int)", "line": 3, "step": "`push!` changes a value"}]},
+  "no_outside_effect": {"value": "yes"}}}]}
+```
+
+Nothing is known about a method with an error, about a method that the compiler can not check because another definition has an error, and about
+a method that calls one of them. The last step of the cause says which one. The summary of a method names only the first step of the method
+itself that made a fact so. The server follows the calls from one summary to the next one (`write_cause!`), and a method that it saw already ends
+the way.
 
 ## The keeper
 
@@ -144,7 +175,7 @@ last process that closes the store brings the log into the database.
 | [Store.gl](../../../server/Store.gl) | the tables of a store, and the texts in it |
 | [ProgramStore.gl](../../../server/ProgramStore.gl) | a program in the store, as the compiler uses it, and the lines of the programs and the checks |
 | [StoredQuestion.gl](../../../server/StoredQuestion.gl), [StoredThing.gl](../../../server/StoredThing.gl) | the questions and the things of a program in the store, which a request reads at the first ask |
-| [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change |
+| [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
 | [OpenProgram.gl](../../../server/OpenProgram.gl) | makes the store ready when the server starts, and opens a program of it for a request |
 | [Library.gl](../../../server/Library.gl) | the libraries of C that a program calls, and their versions |
 | [Llvm.gl](../../../server/Llvm.gl), [CodeBlock.gl](../../../server/CodeBlock.gl), [Code.gl](../../../server/Code.gl) | the library of LLVM; the block of machine code out of an object file; the machine code of the functions of a program in the code file |
@@ -152,6 +183,7 @@ last process that closes the store brings the log into the database.
 | [ShowAnswer.gl](../../../server/ShowAnswer.gl) | what the answers say about the definitions of a program: their names, their errors, what calls them, and which can not run |
 | [EditAnswer.gl](../../../server/EditAnswer.gl), [MergeAnswer.gl](../../../server/MergeAnswer.gl), [QueryAnswer.gl](../../../server/QueryAnswer.gl) | the edits of a branch; `merge`; `uses`, `list` and `compare` |
 | [ProgramRun.gl](../../../server/ProgramRun.gl), [Explanation.gl](../../../server/Explanation.gl) | the programs that run; `explain` |
+| [FactsAnswer.gl](../../../server/FactsAnswer.gl) | `explain --facts`: the facts of a method, each with its cause |
 | [SaveAnswer.gl](../../../server/SaveAnswer.gl), [LoadAnswer.gl](../../../server/LoadAnswer.gl) | the files of a program in a folder of git; the programs of the commits of a repository |
 | [Collect.gl](../../../server/Collect.gl) | `collect` |
 | [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl) | the seed; an executable |
@@ -166,7 +198,7 @@ last process that closes the store brings the log into the database.
 
 | Test | What it checks |
 | --- | --- |
-| [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the faults of each kind of process, and the files of a store |
+| [NewServerTest.jl](../../../test/NewServerTest.jl) | each command, the facts of a method with their causes, the faults of each kind of process, and the files of a store |
 | [HolderTest.jl](../../../test/HolderTest.jl) | the path of each command through a holder, the pause and the number of the holders |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [BuildTest.jl](../../../test/BuildTest.jl), [SeedTest.jl](../../../test/SeedTest.jl), [CloneTest.jl](../../../test/CloneTest.jl), [CloneErrorTest.jl](../../../test/CloneErrorTest.jl) | an executable; the seed; the start of a clone; a clone whose server has an error |

@@ -39,9 +39,10 @@ of the same plan).
 edit, the instances with their update, and code of an agent that reads and changes the program through the variable `program`
 ([the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md), steps 1 to 6).
 
-**The conditions of a method.** A method says what it requires and what it provides. A broken condition ends the run, and names the condition
-and the side that broke it. A condition only reads, and the text of a condition or the option `--safety` sets one of three levels of checks
-([a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md), steps 1 to 5).
+**The conditions of a method.** A method says what it requires and what it provides. A broken condition ends the run, and names the condition,
+the side that broke it and its values. A condition only reads, and the text of a condition or the option `--safety` sets one of three levels of
+checks. An executable keeps the checks of its level, and the compiler checks the conditions of its own source
+([a-method-says-what-it-requires-and-provides.md](../../plan/done/a-method-says-what-it-requires-and-provides.md)).
 
 **A server without Julia.** The server is a program of the language. A clone starts it from a seed, and each request has a process of its own
 ([the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md), step 6 without its last item;
@@ -76,7 +77,6 @@ Each line names the plan that carries it, and how far the plan is.
 | Floats, characters, symbols, tuples, keywords, and a library in our own code | [the-language-gets-the-values-of-julia.md](../../plan/pending/the-language-gets-the-values-of-julia.md) | step 1 of 6, the probe; parts 1 to 5 of the 7 parts of step 2: whole numbers of 8 and 16 bits, floats, characters and symbols; parts 1 to 4 of step 3: default values and keywords. Tuples and named tuples, which are part 6 of step 2, and the two rows of step 3 that need them, wait for the type parameters of step 4 of the plan of the calls. |
 | Tasks, files, processes and threads, with deterministic tests | [a-program-has-tasks-files-and-processes.md](../../plan/pending/a-program-has-tasks-files-and-processes.md) | step 1 of 7, the probe, and part 1 of step 2: the checks, the places where a task can stop. Part 2 of step 2 waits for the closures of the plan of the calls, and for the exceptions and scoped values of the plan of the memory. |
 | The editor as an executable | [a-program-becomes-an-executable.md](../../plan/pending/a-program-becomes-an-executable.md) | 4 steps of 5. The last one waits for the plans of the language. |
-| A method says what it requires and provides, and a condition only reads | [a-method-says-what-it-requires-and-provides.md](../../plan/pending/a-method-says-what-it-requires-and-provides.md) | 5 steps of 6. Step 6, the proof and the measures, is in work on a branch. |
 
 ## Next
 
@@ -86,7 +86,10 @@ These plans have the approval of the owner, and only their probe or no step is d
 | --- | --- | --- |
 | A field that is found by its name on a value of an open type | [a-field-is-found-by-its-name.md](../../plan/pending/a-field-is-found-by-its-name.md) | 1 step of 6, the probe |
 | Macros, as a program of their own | [the-macros-are-a-program-of-their-own.md](../../plan/pending/the-macros-are-a-program-of-their-own.md) | 1 step of 6, the probe |
-| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | no step |
+| The summary of a method holds its facts: termination, writes, faults, the same result, effects, allocation, bounds, shared state, invariants and a fresh result | [the-summary-of-a-method-holds-its-facts.md](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) | step 1 of 12 in work, on a branch |
+| Two stores copy the versions of a program directly: a name of a version that is equal in each store, an identifier of a store in the small number of a thing, and a copy that only adds | [a-store-copies-the-versions-of-another-store.md](../../plan/pending/a-store-copies-the-versions-of-another-store.md) | no step. Steps 2 to 6 wait for step 6 of the plan of the compiler. |
+| A table of the measures, programs that stock Julia runs too, a guard before each land and a guard of each day, and rounds until the system is as good as Julia | [the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) | step 1 of 7 in work, the probe |
+| A budget for the time of all test files, a short comparison before a land, and GitHub runs all test files after each push and the heavy random work each night | [the-tests-stay-short-and-github-does-the-heavy-work.md](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) | step 1 of 6 in work, the probe |
 
 ## The order
 
@@ -98,8 +101,15 @@ the owner approved on 2026-12-19, puts these plans into six stages. At its end, 
 through the server, and the live program keeps its state. It names three plans that are not written yet: the plain parts of the run process as
 a program of Giulia, the conversion of the values of an old struct in an update, and the copy of a live program as a tool of an agent.
 
+[The roadmap of two stores that share their programs](../../plan/pending/two-stores-share-their-programs.md), which the owner approved on
+2026-12-20, has four stages for two persons with a store each. Two stores copy the versions of a program directly, a team has a common program,
+an agent takes a part of another program, and the results of tests go with a version. No copy changes what it copies. The plan of stage 1 is
+approved, and the table above has it. The other stages are plans that are not written yet. Git stays the text form of a program, and a second
+way between two stores.
+
 ## What no plan covers yet
 
 - Another system than Linux, and another processor than x86-64.
 - A way from one form of a store to the next one.
+- The exchange of programs with the public.
 - The disk space of a store, which nobody measured.

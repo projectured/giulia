@@ -21,6 +21,13 @@ and does the work with the outer world.
 So each server gives the compiler the same input, and each server gets the same result. This rule lets the project run two servers
 on one compiler ([server.md](../server/server.md), [julia-package.md](../julia/julia-package.md)).
 
+## The conditions in its source
+
+Some methods of the compiler say what they require from their caller and what they provide, as each program of the language can
+([decision 116](../../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The checks run at level 2
+in each place where the compiler runs: in its machine code, in the compiler in Julia, and in the server in the language, which compiles the files
+of `compiler/` too. A file of `compiler/` belongs to the compiler program and to the server program, so a condition there must only read in both.
+
 ## From a text to machine code
 
 ```
@@ -68,7 +75,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
 | [Layout.gl](../../../compiler/Layout.gl) | the answers about structs and abstract types |
 | [Subtype.gl](../../../compiler/Subtype.gl), [Selection.gl](../../../compiler/Selection.gl) | the open types, the boxes and the rule of the subtypes; the method that a call with exact types calls; the methods of a name with the default constructor of a struct; the methods that can fit a call with values of open types, and the names of the record of a test |
-| [Keyword.gl](../../../compiler/Keyword.gl) | the keywords of a call and of a method: the slots with keywords, their result types and their selection, the trees of the body and of the small codes, and the answer about the definition |
+| [Keyword.gl](../../../compiler/Keyword.gl) | the keywords of a call and of a method: the slots with keywords, their result types and their selection, the trees of the body and of the small codes, the answer about the definition, and the definition behind each of these slots |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types: `select`, the block `methods`, and the entries `open` and `boxed`; the block `has` of a `hasmethod` that the run process answers |
 | [Checker.gl](../../../compiler/Checker.gl) | the answer about the types of a function |
 | [LlvmHelper.gl](../../../compiler/LlvmHelper.gl), [LlvmText.gl](../../../compiler/LlvmText.gl), [LlvmOperation.gl](../../../compiler/LlvmOperation.gl), [CFunction.gl](../../../compiler/CFunction.gl) | the code that each function can use, such as the check of an index; the code of statements and calls; of operators and functions of the language; of C functions |

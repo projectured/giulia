@@ -23,11 +23,11 @@ end
 
 "The text of the definition of a thing: its content, with its conditions after the signature."
 get_definition_text(program, thing) =
-    Giulia.join_definition(program.contents[thing].text, get(program.requires, thing, ""), get(program.provides, thing, ""))
+    Giulia.join_definition(program.contents[thing].text, Giulia.get_side_parts(program, thing)...)
 
 "Whether a thing has the same content and the same conditions in two programs."
 has_same_definition(program, other, thing) = Giulia.get_hash(get(program.contents, thing, nothing)) == Giulia.get_hash(get(other.contents, thing, nothing)) &&
-    get(program.requires, thing, "") == get(other.requires, thing, "") && get(program.provides, thing, "") == get(other.provides, thing, "")
+    Giulia.get_side_parts(program, thing) == Giulia.get_side_parts(other, thing)
 
 # The names of random things. Each kind has some of its own, so that most texts are not refused, and it can have one of another kind.
 const RANDOM_NAMES = Dict("struct" => ["A", "B", "C"], "abstract" => ["T", "U"], "function" => ["f", "g", "h", "i"], "constant" => ["k", "l", "m"],
@@ -86,10 +86,19 @@ function make_random_text(random, checked)
         kind == "provides" && return "$note provides($result -> $result == $(make_value(1))$level)\n"
         return "$note requires($(make_value(1)) == $(make_value(1))$level)\n"
     end
+    # A declaration names a fact and can give values, which read the values of the call. The name of a fact or of a value can be the name of a
+    # thing. A comment belongs to the declaration below it. No fact takes a declaration, so each one is an error of the check.
+    function make_declaration()
+        rand(random) < 0.8 && return ""
+        note = rand(random) < 0.2 ? " # Reason $(rand(random, 1:3)).\n" : ""
+        make_word(word) = rand(random) < 0.8 ? word : choose_name(random, "constant")
+        values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["bound", "measure"])[1:rand(random, 0:2)])
+        return "$note declares($(make_word("ends"))$values)\n"
+    end
     # An argument or a variable can have the name of a thing. A test of the type of the argument narrows it.
     argument, variable = rand(random) < 0.7 ? "x" : choose_name(random, "function"), choose_name(random, "constant")
     test = rand(random) < 0.2 ? " if $argument isa $(make_name("struct"))\n  return $(make_value(1))\n end\n" : ""
-    return "function $(make_name("function", 0.1))($(typed(argument)))\n" * make_condition("requires") * make_condition("provides") *
+    return "function $(make_name("function", 0.1))($(typed(argument)))\n" * make_condition("requires") * make_condition("provides") * make_declaration() *
            " $variable = $(make_value(1))\n$test return $(make_value(2))\nend"
 end
 
@@ -113,7 +122,7 @@ function find_name_readers(checked)
     is_reader(question) = question.kind != Compiler.ASK_NAME_ROLE && any(number -> program.questions[number].kind == Compiler.ASK_NAME, question.reads[1:2:end])
     has_open_field(slot) = any(startswith('.') ∘ (name -> replace(name, r"^\.var\"~" => "")), find_content_names(checked.program.definitions[slot]))
     return [(question.kind, slot) for question in program.questions if is_reader(question)
-            for slot in (program.names.texts[question.name],) if !(question.kind in (Compiler.ASK_FUNCTION, Compiler.ASK_LOCAL_FACTS) && has_open_field(slot))]
+            for slot in (program.names.texts[question.name],) if !(question.kind in (Compiler.ASK_FUNCTION, Compiler.ASK_BODY, Compiler.ASK_LOCAL_FACTS) && has_open_field(slot))]
 end
 
 "Choose a random command and its input for a program. The command has its name first."
@@ -145,7 +154,8 @@ function check_edited_program(checked)
         text = get_definition_text(checked.program, thing)
         for name in find_content_names(text)
             any(name in names for names in values(RANDOM_NAMES)) && length(get_live_things(checked.program, name)) == 1 || continue
-            contains(text, Regex("\\b$name(::| = | -> )")) || name in find_argument_names(text) || error("$name has no thing in $text")
+            # An argument, a variable, the name of a result, and the name of a fact or of a value in a `declares` are no things.
+            contains(text, Regex("\\b$name(::| = | -> )|\\bdeclares\\($name\\b")) || name in find_argument_names(text) || error("$name has no thing in $text")
         end
     end
     (; names, short_numbers) = checked.program

@@ -133,6 +133,17 @@ function find_keyword_method(program::Program, slot::Int)
     return slot
 end
 
+# The definition whose text a slot with keywords or a method of default values is made from, or 0 for each other slot. The check of the
+# definition covers each default value and the body, so the definition is not valid when such a slot is not valid. An agent reads and edits
+# only the definition, so an obstacle and a walk to an error name it in place of the slot.
+function find_made_method(program::Program, slot::Int)
+    names = program.names
+    if !has_keyword_part(names, slot) && !has_slot_start(names, slot, DEFAULT_SLOT_START)
+        return 0
+    end
+    return find_keyword_method(program, get_positional_slot(names, slot))
+end
+
 # --------------------------------------------------------------------------------------------------------------------------- the result type
 
 # The start of the result type of a call with an error, such as `error: draw(String) has no keyword weight`. No type has this text.
@@ -259,15 +270,39 @@ function make_keyword_tree(program::Program, slot::Int)
     if length(keywords) == 0 || !has_declared_keywords(program, slot, keywords)
         return make_node(NODE_NONE, 0, Node[])
     end
-    given = list_keyword_names(names, slot)
-    is_body = length(given) == length(keywords)
-    for index in 1:length(given)
-        is_body = is_body && keywords[index].name == given[index]
-    end
-    if is_body
+    if has_each_keyword(names, slot, keywords)
         return tree
     end
-    return make_small_code_tree(names, tree, given)
+    return make_small_code_tree(names, tree, list_keyword_names(names, slot))
+end
+
+# Whether a slot names each of some keywords, in their order.
+function has_each_keyword(names::TextTable, slot::Int, keywords::Vector{Node})
+    given = list_keyword_names(names, slot)
+    if length(given) != length(keywords)
+        return false
+    end
+    for index in 1:length(given)
+        if keywords[index].name != given[index]
+            return false
+        end
+    end
+    return true
+end
+
+# The definition whose text has each node of the code of a slot: the slot of a method without keywords, and for the slot that names each
+# keyword of a method, the definition of the method. It is 0 when the compiler makes the code, as for a small code.
+function find_code_definition(program::Program, slot::Int)
+    names = program.names
+    call = get_positional_slot(names, slot)
+    if ask(program, ASK_SOURCE, call) == ""
+        return 0
+    end
+    keywords = list_keywords(ask_tree(program, call))
+    if has_keyword_part(names, slot) == (length(keywords) > 0) && has_each_keyword(names, slot, keywords)
+        return call
+    end
+    return 0
 end
 
 # The tree of a small code: the arguments before the `;` and the keywords that a call gives, an assignment of each other keyword with its default
@@ -339,7 +374,7 @@ end
 # about a node of the definition, and a call gets the error of the missing keyword. In a circle the body has no answer yet, so
 # the definition is checked in its own slot to give the error of the circle.
 function write_keyword_definition(program::Program, slot::Int, tree::Node)
-    text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(tree)))
+    text = ask(program, ASK_BODY, get_body_slot(program.names, slot, list_keywords(tree)))
     if program.needed != 0 && length(program.circle) == 0
         return ""
     elseif program.needed != 0

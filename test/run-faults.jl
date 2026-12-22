@@ -6,7 +6,8 @@
 #
 # A random fault is another word, another number or a line less in a function of the compiler. Its number is its seed, and the first one is
 # `--seed <number>`. Without `--in`, the faults are in all files of `compiler/`. A process of the tests gets the machine code of the fault, so
-# nothing is built. A server that a test starts as a process of its own has no fault.
+# nothing is built. A server that a test starts as a process of its own has no fault. The end of the run says how many of the found faults end at a
+# broken condition of the compiler, and where this condition is: in the function with the fault, in one that calls it, or in one that it calls.
 #
 # The file of the listed faults has the path of a source, the old text after `- ` and the new text after `+ `, and an empty line between
 # two faults:
@@ -143,17 +144,44 @@ add_depot(project, command) = project == PROJECT ? command : addenv(command, "JU
 stop_command(message) = (println(stderr, message); exit(2))
 
 """
-Run the test files with a fault until one of them finds it. Return the name of this file and how its process ended, or `nothing`. `limits` has
-the limits of each file.
+Run the test files with a fault until one of them finds it. Return the name of this file, how its process ended and its output, or `nothing`.
+`limits` has the limits of each file.
 """
 function find_fault(fault, files, limits)
     project = fault.prepare()
     for file in files
         (; name, command) = make_test_job(file, joinpath(FOLDER, "report-$(fault.number)-$(basename(file))"), fault.code_path; project)
         result = run_job(Job(name, add_depot(project, command)); limits[file]...)
-        isempty(result.fault) || return file, result.fault
+        isempty(result.fault) || return file, result.fault, result.output
     end
     return nothing
+end
+
+# The conditions in the source of the compiler.
+
+const CONDITION_REASON = r"the caller broke the `requires` \d+ of the function in the slot (\d+)|the function in the slot (\d+) broke its `provides`"
+
+"The function of the compiler whose condition a test output names as broken, or `nothing`. The slot `n` is the function `count + 1 - n`."
+function find_condition_function(output)
+    found = match(CONDITION_REASON, output)
+    found === nothing && return nothing
+    return Compiler.PART_NAMES[length(Compiler.PART_NAMES) + 1 - parse(Int, something(found[1], found[2]))]
+end
+
+"The functions of the compiler that a function calls."
+function find_called_functions(name)
+    answer = Compiler.read_function_answer(COMPILER_PROGRAM, get_answer(COMPILER_PROGRAM, Compiler.ASK_FUNCTION, name))
+    return Set(Compiler.get_text(COMPILER_PROGRAM.names, slot) for slot in answer.called_slots)
+end
+
+"""
+Where the broken condition of a fault is: in the function with the fault, in one that calls it, in one that it calls, or in another one.
+"""
+function find_condition_role(fault_function, condition_function)
+    condition_function == fault_function && return "in the function with the fault"
+    fault_function in find_called_functions(condition_function) && return "in a function that calls it"
+    condition_function in find_called_functions(fault_function) && return "in a function that it calls"
+    return "in another function"
 end
 
 """
@@ -210,7 +238,19 @@ end
 const MISSED_COUNT = count(isnothing, RESULTS)
 println(length(FAULTS), " different faults: ", length(FAULTS) - MISSED_COUNT, " found, ", MISSED_COUNT, " missed, ", round(TIME; digits = 1), " s with $PROCESS_COUNT processes")
 for file in FILES
-    ends = [last(result) for result in RESULTS if result !== nothing && first(result) == file]
+    ends = [result[2] for result in RESULTS if result !== nothing && first(result) == file]
     println("  ", basename(file), " found ", length(ends), isempty(ends) ? "" : ": " * join(("$(count(==(text), ends)) $text" for text in sort!(unique(ends))), ", "))
+end
+# A random fault is in one function of the compiler, so its broken condition has a place in the calls.
+if KIND == "random"
+    roles = String[]
+    for (fault, result) in zip(FAULTS, RESULTS)
+        result === nothing && continue
+        condition_function = find_condition_function(result[3])
+        condition_function === nothing && continue
+        push!(roles, find_condition_role(replace(fault.place, r", compiler/[^,]*$" => ""), condition_function))
+    end
+    println(length(roles), " of the found faults end at a condition",
+            isempty(roles) ? "" : ": " * join(("$(count(==(role), roles)) $role" for role in sort!(unique(roles))), ", "))
 end
 exit(MISSED_COUNT == 0 ? 0 : 1)

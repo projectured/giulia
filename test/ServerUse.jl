@@ -31,7 +31,7 @@ A text in which the members of each union, and then the two methods of each call
 orders both by the long numbers of the things, which a new store draws by chance.
 """
 function sort_selection_names(text)
-    text = replace(text, r"Union\{([^{}]*)\}" => found -> "Union{$(join(sort(split(chop(found; head = 6, tail = 1), ',')), ','))}")
+    text = replace(text, r"Union\{([^{}]*)\}" => found -> "Union{$(join(sort(strip.(split(chop(found; head = 6, tail = 1), ','))), ','))}")
     return replace(text, r"fits (.+?) and (.+?) (with|for) " => function (found)
         parts = match(r"fits (.+?) and (.+?) (with|for) ", found)
         first_method, second_method = sort([parts[1], parts[2]])

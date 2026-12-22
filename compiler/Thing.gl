@@ -1,6 +1,6 @@
 # A program as things. A thing is a struct, an abstract type, a field, a function, a method of a function, a constant or a group. It has a long
-# number that never changes, and up to six parts, which have versions of their own: its name, its place, its content, a short number for the
-# people and the agents who read the program, and the `requires` and the `provides` of a method. A field has only a name and a short number: its
+# number that never changes, and up to seven parts, which have versions of their own: its name, its place, its content, a short number for the
+# people and the agents who read the program, and the `requires`, the `provides` and the `declares` of a method. A field has only a name and a short number: its
 # long number stands in the content of its struct. A method has no name and no short number, because its function has them.
 #
 # The content of a definition is its text, as the printer writes it, with the long numbers of the things in the place of their names. The
@@ -16,8 +16,9 @@ mutable struct Thing
     group::Int                               # the place of its group in `things`, or 0
     key::String                              # its place in the group
     content::String                          # "" when the program has none
-    requires::String                         # the conditions of a method, as `compiler/Condition.gl` says; "" when it has none
+    requires::String                         # the side parts of a method, as `compiler/Condition.gl` says; "" when it has none
     provides::String
+    declares::String
     kind::Int
     owner::Int                               # the function or the struct of a method, or the struct of a field, or 0
     members::Vector{Int}                     # the methods of a function, the fields and the methods of a struct, or the things of a group
@@ -41,6 +42,7 @@ mutable struct SavedText
     content::String
     requires::String
     provides::String
+    declares::String
     answer::Int                              # the answer about a method, which says where the use of a field does not fit; or 0
     sources::Vector{Int}                     # for a thing: the names that it has, and its inner methods with the versions of their texts; for a
                                              # group: its things, each with the version of its text
@@ -93,7 +95,7 @@ end
 function get_thing!(bound::BoundProgram, number::Int)
     index = get_entry(bound.thing_places, number)
     if index == 0
-        push!(bound.things, Thing(number, 0, 0, 0, "", "", "", "", KIND_NONE, 0, Int[], 0, Int[], Int[], Int[], false, false))
+        push!(bound.things, Thing(number, 0, 0, 0, "", "", "", "", "", KIND_NONE, 0, Int[], 0, Int[], Int[], Int[], false, false))
         index = length(bound.things)
         set_entry!(bound.thing_places, number, index)
     end
@@ -322,21 +324,30 @@ function is_group_content(content::String)
     return peek_byte(content, line) == 35
 end
 
-# Give a thing another content without conditions. The text "" takes it away.
+# Give a thing another content without side parts. The text "" takes it away.
 function set_content!(bound::BoundProgram, index::Int, content::String)
-    set_definition_parts!(bound, index, DefinitionParts(content, "", ""))
+    set_definition_parts!(bound, index, DefinitionParts(content, "", "", ""))
 end
 
-# Give a thing the definition of a tree, with the conditions in their parts.
+# Give a thing the definition of a tree, with the conditions and the declarations in their parts.
 function set_definition_tree!(bound::BoundProgram, index::Int, tree::Node, notes::Vector{Note})
     set_definition_parts!(bound, index, split_definition(bound.program.names, tree, notes))
 end
 
-# Give a thing another content and other conditions.
+# Whether a thing has the content and the side parts of some parts.
+function has_definition_parts(thing::Thing, parts::DefinitionParts)
+    return thing.content == parts.content && thing.requires == parts.requires && thing.provides == parts.provides && thing.declares == parts.declares
+end
+
+function get_definition_parts(thing::Thing)
+    return DefinitionParts(thing.content, thing.requires, thing.provides, thing.declares)
+end
+
+# Give a thing another content and other side parts.
 function set_definition_parts!(bound::BoundProgram, index::Int, parts::DefinitionParts)
     content = parts.content
     thing = load_thing!(bound, index)
-    if thing.content == content && thing.requires == parts.requires && thing.provides == parts.provides
+    if has_definition_parts(thing, parts)
         # A refused edit can end between the kind of a thing and its content.
         if content == ""
             set_kind!(bound, index, KIND_NONE)
@@ -351,6 +362,7 @@ function set_definition_parts!(bound::BoundProgram, index::Int, parts::Definitio
     thing.content = content
     thing.requires = parts.requires
     thing.provides = parts.provides
+    thing.declares = parts.declares
     mark_changed!(bound, index)
     if content == ""
         set_kind!(bound, index, KIND_NONE)
@@ -365,15 +377,14 @@ function set_definition_parts!(bound::BoundProgram, index::Int, parts::Definitio
     end
 end
 
-# The definition of a thing, with its conditions and its notes.
+# The definition of a thing, with its side parts and its notes.
 function read_content(bound::BoundProgram, index::Int)
     return read_content_text(bound, get_definition_text(bound, index))
 end
 
-# The text of the definition of a thing, which the compiler gets: its content with its conditions.
+# The text of the definition of a thing, which the compiler gets: its content with its side parts.
 function get_definition_text(bound::BoundProgram, index::Int)
-    thing = load_thing!(bound, index)
-    return join_definition(bound.program.names, thing.content, thing.requires, thing.provides)
+    return join_definition(bound.program.names, get_definition_parts(load_thing!(bound, index)))
 end
 
 function read_content_text(bound::BoundProgram, content::String)
@@ -385,6 +396,7 @@ function read_content_text(bound::BoundProgram, content::String)
 end
 
 function remove_links!(bound::BoundProgram, index::Int)
+    requires(index >= 1 && index <= length(bound.things))
     thing = load_thing!(bound, index)
     for used in thing.uses
         remove_user!(bound, used, index)
@@ -433,6 +445,7 @@ function remove_links!(bound::BoundProgram, index::Int)
 end
 
 function add_links!(bound::BoundProgram, index::Int, definition::Definition)
+    requires(index >= 1 && index <= length(bound.things))
     thing = load_thing!(bound, index)
     names = bound.program.names
     tree = definition.tree
@@ -487,7 +500,7 @@ end
 
 # Give a thing the versions of its parts. The text "" says that it has no such part.
 function set_thing!(bound::BoundProgram, number::String, name::String, place::String, content::String, short_number::String, requires_part::String,
-                    provides_part::String)
+                    provides_part::String, declares_part::String)
     names = bound.program.names
     index = get_thing!(bound, get_number!(names, number))
     if name == ""
@@ -501,7 +514,7 @@ function set_thing!(bound::BoundProgram, number::String, name::String, place::St
         group = get_thing!(bound, get_number!(names, get_text_part(place, 1, THING_NUMBER_SIZE)))
         set_place!(bound, index, group, get_text_part(place, THING_NUMBER_SIZE + 2, ncodeunits(place)))
     end
-    set_definition_parts!(bound, index, DefinitionParts(content, requires_part, provides_part))
+    set_definition_parts!(bound, index, DefinitionParts(content, requires_part, provides_part, declares_part))
     set_short_number!(bound, index, read_number_text(short_number))
 end
 

@@ -85,6 +85,8 @@ function print_spaces!(printer::Printer, count::Int)
 end
 
 function end_line!(printer::Printer)
+    provides(printer.line_start == length(printer.bytes))
+    provides(printer.bytes[length(printer.bytes)] == UInt8(10))
     append_byte!(printer.bytes, 10)
     printer.line_start = length(printer.bytes)
 end
@@ -103,6 +105,8 @@ end
 
 # Remove what was printed after the first `count` bytes, which is in the last line.
 function remove_bytes!(printer::Printer, count::Int)
+    requires(count >= 0)
+    provides(length(printer.bytes) <= count)
     while length(printer.bytes) > count
         pop!(printer.bytes)
     end
@@ -224,9 +228,29 @@ function print_simple_statement!(printer::Printer, node::Node)
         print!(printer, "continue")
     elseif node.kind == NODE_REQUIRES || node.kind == NODE_PROVIDES
         print_condition!(printer, node)
+    elseif node.kind == NODE_DECLARES
+        print_declaration!(printer, node)
     else
         print_value!(printer, node, false, 0)
     end
+end
+
+# Print a fact that a method declares as a call with the name of the fact, and then each value of the fact with its name.
+function print_declaration!(printer::Printer, node::Node)
+    print!(printer, "declares(")
+    print_name!(printer, node.name)
+    for index in 1:length(node.children)
+        value = node.children[index]
+        print!(printer, ", ")
+        print_name!(printer, value.name)
+        print!(printer, " = ")
+        rest = 2
+        if index == length(node.children)
+            rest = 1
+        end
+        print_value!(printer, value.children[1], false, rest)
+    end
+    print!(printer, ")")
 end
 
 # Print a condition of a method as a call with the condition, and the level when it is not the default. The name of the result stands before an arrow.
@@ -577,6 +601,9 @@ function print_type_list!(printer::Printer, types::Vector{Node}, rest::Int)
 end
 
 function print_c_call!(printer::Printer, node::Node, rest::Int)
+    requires(node.kind == NODE_C_CALL)
+    requires(rest >= 0)
+    requires(length(node.children) >= 1)
     print!(printer, "ccall(")
     column = get_next_column(printer)
     print!(printer, "(:")

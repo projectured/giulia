@@ -15,7 +15,7 @@
 #              of stock Julia gives
 #   memory     20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value
 #              and at each check of the code, and with the normal start
-#   questions  500 edits of a program and of the compiler: each kept answer is equal to a new one
+#   questions  500 edits of a program and of the compiler, of which some make and break cycles of calls: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say
 #   loads      200 edits: the files for git give the same program again, whatever program was there before
@@ -27,6 +27,9 @@
 #   reports    5 faults in the compiler: the report names the changed function, or one that calls it
 #   executables 20 programs: the file that the server builds gives for each call the output and the end of the code of the tests
 #   builds     50 edits: a build with the kept code gives the answer and the bytes of a build after all code went away
+#   conditions 100 edits of a program with conditions in the server in the language: at each safety level, each test gives the outcome of an empty
+#              store; at level 2 that of stock Julia, and at the levels 1 and 0 that of level 2 when no condition ends it; the text of `show` comes
+#              back; and a merge of a new body with a new condition of the same method has both
 #
 # `--processes <number>` says how many processes run at the same time, `--limit <number>` how many seconds one round can take, and
 # `--memory <number>` how many MB of memory a process can use. The exit code is 1 when a round found a difference, or did not end.
@@ -54,7 +57,8 @@ const COMPARISONS = Dict(
     "exchange" => ("ExchangeComparison", random -> compare_exchanges(random, 60)),
     "reports" => ("CompilerFaults", random -> check_random_reports(random, 5)),
     "executables" => ("ExecutableComparison", random -> compare_executables(random, 20)),
-    "builds" => ("ExecutableComparison", random -> compare_kept_builds(random, 50)))
+    "builds" => ("ExecutableComparison", random -> compare_kept_builds(random, 50)),
+    "conditions" => ("ConditionComparison", random -> compare_conditions(random, 100)))
 
 # A process starts with this argument, the kind and the seeds of its rounds.
 const START_OF_PROCESS = "--rounds"

@@ -89,6 +89,15 @@ function find_usable_definitions(program, checks)
     end
 end
 
+"A generator for a new text of a program. It knows the types of some definitions, and it calls only the given functions, also those with a name `as_<type>`."
+function make_program_generator(random, definitions, functions)
+    structs = [definition for (_, definition) in sort!(collect(definitions); by = first) if definition isa StructDefinition]
+    return ProgramGenerator(random, [definition.name => [field.name => field.type for field in definition.fields] for definition in structs], functions, 0;
+                            supertypes = Dict(definition.name => definition.supertype for definition in structs if definition.supertype != "Any"),
+                            helpers = Set(only(callee.argument_types) for callee in functions
+                                          if length(callee.argument_types) == 1 && callee.name == name_helper(only(callee.argument_types))))
+end
+
 "A text that changes one function: a new body, sometimes with another result type or other arguments, or a new test."
 function make_function_edit(random, program, checks)
     valid = Giulia.Program(find_usable_definitions(program, checks))
@@ -107,13 +116,8 @@ function make_function_edit(random, program, checks)
     can_make_circle = rand(random) < 0.1
     callees = sort!([callee for callee in keys(result_types) if can_make_circle || !(slot in find_reached_slots(checks, [callee]))])
     get_types(slot) = [argument.type for argument in program.definitions[slot].arguments]
-    structs = [slot => [field.name => field.type for field in definition.fields]
-               for (slot, definition) in sort!(collect(valid.definitions); by = first) if definition isa StructDefinition]
-    supertypes = Dict(definition.name => definition.supertype for definition in values(valid.definitions) if definition isa StructDefinition && definition.supertype != "Any")
-    helpers = Set(only(definition.arguments).type for definition in values(valid.definitions)
-                  if definition isa FunctionDefinition && startswith(definition.name, "as_") && length(definition.arguments) == 1)
     functions = [RandomFunction(program.definitions[callee].name, get_types(callee), result_types[callee]) for callee in callees]
-    generator = ProgramGenerator(random, structs, functions, 0; supertypes, helpers)
+    generator = make_program_generator(random, valid.definitions, functions)
     argument_types = choice < 0.4 ? [choose_type(generator) for _ in 1:rand(random, 0:4)] : get_types(slot)
     result_type = choice < 0.5 ? choose_type(generator) : result_types[slot]
     return make_function(generator, program.definitions[slot].name, argument_types, result_type)

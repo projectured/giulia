@@ -183,12 +183,14 @@ a condition is data of the store, a field of a thing, and that a method has it.
   broken condition ends the run with a reason that has the names of now
   ([decision 104](../design/architecture-decisions.md#104-a-broken-condition-is-data-until-something-shows-it)). A condition only reads: the
   compiler refuses one that can change a value that existed before it, or that can have an effect outside of the program
-  ([decision 105](../design/architecture-decisions.md#105-the-summary-of-a-method-comes-from-the-local-facts-of-each-method-that-it-reaches)).
+  ([decision 105](../design/architecture-decisions.md#105-a-condition-only-reads-and-the-summary-of-a-method-says-what-the-method-can-change)).
   A run has a safety level from 0 to 2, and each condition has a level of its own: `test`, `explain`, `run`, `start` and `build` take
   `--safety <level>`, and an executable has the texts of its conditions
   ([decision 113](../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)).
-- The proof and the measures of stage 1 are step 6 of
-  [a method says what it requires and provides](../../plan/pending/a-method-says-what-it-requires-and-provides.md). Speed, the reach of an edit, and
+- The compiler checks 79 conditions of its own source
+  ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
+  10,000 random edits, and its measures are in
+  [a method says what it requires and provides](../../plan/done/a-method-says-what-it-requires-and-provides.md). Speed, the reach of an edit, and
   proved programs are three more stages, without a plan yet.
 
 ### GR-FAST-CODE

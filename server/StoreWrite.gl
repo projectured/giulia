@@ -107,6 +107,9 @@ function list_changes(bound::BoundProgram)
         if thing.provides != stored.provides
             push!(changes, PartChange(index, PART_PROVIDES))
         end
+        if thing.declares != stored.declares
+            push!(changes, PartChange(index, PART_DECLARES))
+        end
     end
     return changes
 end
@@ -154,8 +157,10 @@ function write_changes!(bound::BoundProgram, changes::Vector{PartChange}, progra
             version = store_text!(link.store, thing.requires)
         elseif change.part == PART_PROVIDES && thing.provides != ""
             version = store_text!(link.store, thing.provides)
+        elseif change.part == PART_DECLARES && thing.declares != ""
+            version = store_text!(link.store, thing.declares)
         end
-        is_definition_part = change.part == PART_CONTENT || change.part == PART_REQUIRES || change.part == PART_PROVIDES
+        is_definition_part = change.part == PART_CONTENT || is_side_part(change.part)
         if is_definition_part && thing.content != "" && !has_number(written, change.index)
             push!(written, change.index)
             write_content!(bound, thing, number)
@@ -191,7 +196,7 @@ function store_things!(bound::BoundProgram, indices::Vector{Int})
     return numbers
 end
 
-# Write what a content with its conditions says, and that the thing uses what it names.
+# Write what a content with its side parts says, and that the thing uses what it names.
 function write_content!(bound::BoundProgram, thing::Thing, number::Int)
     program = bound.program
     link = program.store
@@ -202,6 +207,10 @@ function write_content!(bound::BoundProgram, thing::Thing, number::Int)
     provides_version = 0
     if thing.provides != ""
         provides_version = store_text!(link.store, thing.provides)
+    end
+    declares_version = 0
+    if thing.declares != ""
+        declares_version = store_text!(link.store, thing.declares)
     end
     uses = store_things!(bound, thing.uses)
     members = Int[]
@@ -236,17 +245,18 @@ function write_content!(bound::BoundProgram, thing::Thing, number::Int)
         has_open_field = 1
         add_to_list!(link.store, LIST_OPEN_FIELDS, number)
     end
-    statement = prepare_query!(link.store, QUERY_ADD_CONTENT, "INSERT OR IGNORE INTO contents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    statement = prepare_query!(link.store, QUERY_ADD_CONTENT, "INSERT OR IGNORE INTO contents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     bind_number!(statement, 1, store_text!(link.store, thing.content))
     bind_number!(statement, 2, requires_version)
     bind_number!(statement, 3, provides_version)
-    bind_number!(statement, 4, thing.kind)
-    bind_number!(statement, 5, slot)
-    bind_number!(statement, 6, owner)
-    bind_numbers!(statement, 7, uses)
-    bind_numbers!(statement, 8, members)
-    bind_numbers!(statement, 9, open_names)
-    bind_number!(statement, 10, has_open_field)
+    bind_number!(statement, 4, declares_version)
+    bind_number!(statement, 5, thing.kind)
+    bind_number!(statement, 6, slot)
+    bind_number!(statement, 7, owner)
+    bind_numbers!(statement, 8, uses)
+    bind_numbers!(statement, 9, members)
+    bind_numbers!(statement, 10, open_names)
+    bind_number!(statement, 11, has_open_field)
     run_statement!(statement)
 end
 
@@ -275,6 +285,7 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
         error("a program at the safety level of a request writes no answer of a check")
     end
     link.written_states = Int[]
+    answer_made_slots!(program)
     written = make_number_map()
     for number in program.answered
         question = program.questions[number]
@@ -284,6 +295,20 @@ function write_states!(program::Program, check::Int, line::Int, has_parent::Bool
         end
     end
     program.answered = Int[]
+end
+
+# Answer the function of each slot with keywords and each method of default values whose result type a function asked, also through the code of
+# another such slot. The store then has the answers of these slots, and a function that calls one of them is blocked by the definition of its method,
+# as the server in Julia finds it. After an edit, the program answers these questions again with the others.
+function answer_made_slots!(program::Program)
+    index = 1
+    while index <= length(program.answered)
+        question = program.questions[program.answered[index]]
+        if question.kind == ASK_RESULT_TYPE && find_made_method(program, question.name) != 0 && !has_known_answer(program, ASK_FUNCTION, question.name)
+            find_answer!(program, get_question!(program, ASK_FUNCTION, question.name))
+        end
+        index = index + 1
+    end
 end
 
 function write_state!(program::Program, number::Int, check::Int, line::Int, has_parent::Bool)
@@ -444,6 +469,7 @@ function keep_written_parts!(bound::BoundProgram, number::Int)
         stored.content = thing.content
         stored.requires = thing.requires
         stored.provides = thing.provides
+        stored.declares = thing.declares
         stored.kind = thing.kind
         stored.owner = thing.owner
         stored.slot = thing.slot

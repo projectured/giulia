@@ -112,7 +112,7 @@ function run_state_tests!(server::Server, state::BranchState)
     (; checked, results) = state
     store = server.store
     tests = [slot for slot in keys(checked.program.definitions) if is_test(checked.program, slot)]
-    obstacles = filter(((slot, _),) -> is_test(checked.program, slot), find_obstacles(checked))
+    obstacles = filter(((slot, _),) -> haskey(checked.program.definitions, slot) && is_test(checked.program, slot), find_obstacles(checked))
     filter!(test -> !haskey(obstacles, test), tests)
     known_results = @lock store.lock begin
         for test in tests

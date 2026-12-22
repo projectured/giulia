@@ -71,8 +71,8 @@ end
 is_struct(definition) = definition isa StructDefinition
 
 """
-A method of a function for a type below the type of an argument of one of its methods, with the body of that method where the first small number is
-one larger. A call with a value of this type then selects the new method, so the edit changes a selection, and mostly a result too. The text always
+A method of a function for a type below the type of an argument of one of its methods, with the body of that method where the first small number after
+the conditions is one larger. A call with a value of this type then selects the new method, so the edit changes a selection, and mostly a result too. The text always
 reads. `nothing` when no method without keywords and default values has an argument of an open type.
 """
 function make_narrower_method(random, program)
@@ -92,16 +92,19 @@ function make_narrower_method(random, program)
     arguments = join(("$(argument.name)::$(index == place ? narrower : argument.type)" for (index, argument) in enumerate(definition.arguments)), ", ")
     written = definition.result_type === nothing ? "" : "::$(definition.result_type)"
     body = replace(definition.text, r"^function [^\n]*\n" => ""; count = 1)
-    body = replace(body, r"(?<![\w.])\d{1,3}(?![\w.])" => (number -> string(parse(Int, number) + 1)); count = 1)
+    # The conditions stay as they are, because a number there can be the level of the condition.
+    conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match
+    body = conditions * replace(chopprefix(body, conditions), r"(?<![\w.])\d{1,3}(?![\w.])" => (number -> string(parse(Int, number) + 1)); count = 1)
     return "function $(definition.name)($arguments)$written\n$body"
 end
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
-function make_tested_program(random)
-    program = make_program(make_random_program(random; function_count = 12))
+function make_tested_program(random; condition_chance = 0.0)
+    program = make_program(make_random_program(random; function_count = 12, condition_chance))
     julia_module = load_in_julia(program)
     parts = [definition.text for (_, definition) in sort!(collect(program.definitions); by = first)]
-    # The compiler has slots of its own too, such as `select f(T)`, which no test calls.
+    # The compiler has slots of its own too, such as `select f(T)`, which no test calls, and a condition makes the checker add the type `String` of its
+    # reason. Neither is a function of the program.
     result_types = sort!([slot => type for (slot, type) in find_result_types(program) if haskey(program.definitions, slot)]; by = first)
     for (index, (slot, type)) in enumerate(result_types), call_index in 1:3
         test = make_test(random, program, julia_module, "test_$(index)_$call_index", slot, type)
@@ -154,8 +157,11 @@ function make_test(random, program, julia_module, name, slot, type)
     value = try
         Core.eval(julia_module, Meta.parse(call))
     catch exception
-        exception isa MethodError || rethrow()
-        return nothing
+        exception isa MethodError && return nothing
+        # A call that breaks a condition stops in each system, so the test compares with any value of its type.
+        exception isa ErrorException && is_broken_condition(exception.msg) || rethrow()
+        type in ("Int", "Bool") && return "function $name()\n return $call == $(type == "Int" ? 0 : false)\nend"
+        return "function $name()\n value = $call\n return true\nend"
     end
     if !is_exact(type)
         exact = value isa Bool ? "Bool" : value isa Int ? "Int" : value === nothing ? "Nothing" : string(nameof(typeof(value)))
@@ -167,6 +173,9 @@ function make_test(random, program, julia_module, name, slot, type)
     reads = find_reads(call, type, value)
     return reads === nothing ? nothing : "function $name()\n return $(first(reads)) == $(last(reads))\nend"
 end
+
+"Whether the message of an error in stock Julia is the reason of a broken condition."
+is_broken_condition(message) = startswith(message, "the caller broke `") || occursin("` broke its `", message)
 
 "Change a number, a `Bool` or an operator in a definition."
 function make_edit(random, definition)

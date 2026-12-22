@@ -739,6 +739,8 @@ end
 
 # A text is the address of its length, and its bytes are after it.
 function write_codeunit!(writer::LlvmWriter, node::Node)
+    requires(length(node.children) == 2)
+    provides(result -> starts_with(result, "%"))
     text = write_value!(writer, node.children[1])
     index = write_value!(writer, node.children[2])
     count = add_value!(writer, ["load i64, ptr ", text])

@@ -162,6 +162,7 @@ function is_name_with_number(bound::BoundProgram, name::Int)
 end
 
 function set_definitions!(edits::Vector{TextEdit})
+    requires(has_thing_for_each_definition(edits))
     for edit in edits
         for index in 1:length(edit.reading.definitions)
             if edit.bound.fault == ""
@@ -191,6 +192,8 @@ end
 
 # Refuse the edit because more than one thing has a name.
 function refuse_shared_name!(bound::BoundProgram, name::Int, things::Vector{Int})
+    requires(length(things) >= 2)
+    provides(bound.fault != "")
     texts = list_exact_names(bound, things)
     refuse!(bound, combine_texts(["more than one thing has the name ", get_text(bound.program.names, name), ": ", join_texts(texts, ", "), "; write one of them, as `",
                                   texts[1], "`"]))
@@ -198,6 +201,8 @@ end
 
 # The names of some things with their numbers, sorted.
 function list_exact_names(bound::BoundProgram, things::Vector{Int})
+    provides(result -> length(result) == length(things))
+    provides(result -> is_sorted_texts(result))
     texts = String[]
     for index in things
         push!(texts, get_exact_name(bound, index))
@@ -369,6 +374,7 @@ function give_written_name!(bound::BoundProgram, index::Int, name::Int)
 end
 
 function describe_thing_kind(thing::Thing)
+    provides(result -> result != "")
     if is_field(thing)
         return "a field"
     end
@@ -522,6 +528,8 @@ end
 
 # Put another name into the uses of a content. `is_field` says whether the uses of fields or the others change.
 function change_uses!(bound::BoundProgram, index::Int, from::Int, to::Int, is_field::Bool)
+    requires(from != to)
+    requires(to >= 1 && to <= length(bound.program.names.texts))
     names = bound.program.names
     definition = read_content(bound, index)
     for use in collect_uses(names, definition.tree)
@@ -574,7 +582,7 @@ function bind_open_fields!(bound::BoundProgram)
         if definition.tree.kind != NODE_NONE
             parts = split_definition(bound.program.names, definition.tree, definition.notes)
             thing = load_thing!(bound, index)
-            has_changed = has_changed || parts.content != thing.content || parts.requires != thing.requires || parts.provides != thing.provides
+            has_changed = has_changed || !has_definition_parts(thing, parts)
             set_definition_parts!(bound, index, parts)
         end
     end
@@ -643,4 +651,24 @@ function forget_name!(bound::BoundProgram, index::Int)
         set_name!(bound, index, 0)
         set_short_number!(bound, index, 0)
     end
+end
+
+# Whether each edit has a thing for each of its definitions.
+function has_thing_for_each_definition(edits::Vector{TextEdit})
+    for edit in edits
+        if length(edit.things) < length(edit.reading.definitions)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether the texts of a list are in the order of `is_before`.
+function is_sorted_texts(texts::Vector{String})
+    for index in 2:length(texts)
+        if is_before(texts[index], texts[index - 1])
+            return false
+        end
+    end
+    return true
 end
