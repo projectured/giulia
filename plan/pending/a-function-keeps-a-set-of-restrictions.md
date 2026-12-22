@@ -360,6 +360,10 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
 - **An error of a set hides no type.** The error stands one time, at the step, and a caller of the method has no error. The tests that reach the method do not run.
 - **An error names the way** from the step to the last cause: the first two methods, "which calls more methods down to", and the last one.
 - **A set has no question of its own.** The rule and the local facts read the trees of the sets, so an edit of a set reaches each method that names it.
+- **An operation of a struct counts as each other call,** such as `a < b` and `stack[1] = value` with methods of the program. A value that it gives to an argument of an open type gets
+  a box. The error names a method that the language makes as the program writes it: `<(Card, Card) calls isless(Card, Card)`.
+- **The condition of a method with an unknown type is in the local facts.** A call in it that finds no method has no type. The first form of the rule asked for the fields of this type, and the compiler
+  stopped. A seed of the random edits in `BinderTest` found the fault, and `CheckerTest` has a test for it.
 
 ## 17. The proof, as built
 

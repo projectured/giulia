@@ -211,14 +211,30 @@ function find_error_slot(checks::Dict{String,Check}, slot::String)
     return slot
 end
 
-"For each of some slots, the functions that call the function in it."
+"""
+For each of some slots, the definitions that call the function in it, also through a method that the compiler makes. For example, `a != b` calls the method
+of `==`. A function that selects the function only when it runs is no caller.
+"""
 function find_callers(checks::Dict{String,Check}, slots::Vector{String})
-    callers = Dict(slot => Set{String}() for slot in slots)
-    isempty(callers) && return callers
+    direct_callers = Dict(slot => Set{String}() for slot in slots)
+    isempty(direct_callers) && return direct_callers
     for (caller, check) in checks
-        check isa FunctionCheck && foreach(slot -> haskey(callers, slot) && push!(callers[slot], caller), check.called_slots)
+        check isa FunctionCheck || continue
+        foreach(slot -> (haskey(direct_callers, slot) || has_made_tree(slot)) && push!(get!(Set{String}, direct_callers, slot), caller), check.called_slots)
     end
-    return callers
+    return Dict(slot => find_defined_callers(direct_callers, slot) for slot in slots)
+end
+
+function find_defined_callers(direct_callers::Dict{String,Set{String}}, slot::String)
+    found, seen, waiting = Set{String}(), Set{String}(), [slot]
+    while !isempty(waiting)
+        for caller in get(direct_callers, pop!(waiting), ())
+            caller in seen && continue
+            push!(seen, caller)
+            has_made_tree(caller) ? push!(waiting, caller) : is_made_slot(caller) || push!(found, caller)
+        end
+    end
+    return found
 end
 
 """

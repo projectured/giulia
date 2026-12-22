@@ -309,9 +309,9 @@ const WAY_LIMIT = 4                          # the most methods that an error na
 function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
     count = length(parts)
     if count == 1 && fact == FACT_ENDS
-        return combine_texts([": ", get_text(names, parts[1].step.name), " is in the same cycle of calls"])
+        return combine_texts([": ", describe_method(names, parts[1].step.name), " is in the same cycle of calls"])
     elseif count == 1 && fact == FACT_THROWS_NOTHING
-        return combine_texts([": ", get_text(names, parts[1].step.name), " can throw before its body, as for a broken `requires`"])
+        return combine_texts([": ", describe_method(names, parts[1].step.name), " can throw before its body, as for a broken `requires`"])
     elseif count < 2
         return ""
     end
@@ -322,11 +322,11 @@ function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
     elseif count == 2 && last.text == ""
         return ""
     elseif count == 2 && last.is_about_method
-        return combine_texts([": ", get_text(names, last.method), " ", last.text])
+        return combine_texts([": ", describe_method(names, last.method), " ", last.text])
     elseif count == 2
-        return combine_texts([": in ", get_text(names, last.method), ", ", last.text])
+        return combine_texts([": in ", describe_method(names, last.method), ", ", last.text])
     end
-    way = combine_texts([": ", get_text(names, parts[2].method)])
+    way = combine_texts([": ", describe_method(names, parts[2].method)])
     for index in 3:count
         joint = ", which"
         if index == 3
@@ -336,9 +336,9 @@ function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
             call = get_text(names, get_inner_slot(names, last.method))
             return combine_texts([way, joint, " has the call ", call, ", which selects its method when the program runs"])
         elseif index == count && count > WAY_LIMIT + 1
-            way = combine_texts([way, joint, " calls more methods down to ", get_text(names, last.method)])
+            way = combine_texts([way, joint, " calls more methods down to ", describe_method(names, last.method)])
         elseif index <= WAY_LIMIT || index == count
-            way = combine_texts([way, joint, " calls ", get_text(names, parts[index].method)])
+            way = combine_texts([way, joint, " calls ", describe_method(names, parts[index].method)])
         end
     end
     if last.text == ""
@@ -347,4 +347,9 @@ function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
         return combine_texts([way, ", which ", last.text])
     end
     return combine_texts([way, ", where ", last.text])
+end
+
+# The name of a method on the way, as a program writes it: `!=(Color, Color)` for the slot of a method that the language makes.
+function describe_method(names::TextTable, method::Int)
+    return get_text(names, get_shown_method(names, method))
 end

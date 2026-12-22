@@ -99,6 +99,10 @@ function get_thing!(bound::BoundProgram, number::Int)
     if index == 0
         push!(bound.things, Thing(number, 0, 0, 0, "", "", "", "", "", "", KIND_NONE, 0, Int[], 0, Int[], Int[], Int[], false, false))
         index = length(bound.things)
+        if takes_methods(number)
+            bound.things[index].name = number
+            bound.things[index].kind = NODE_FUNCTION_NAME
+        end
         set_entry!(bound.thing_places, number, index)
     end
     return index
@@ -118,6 +122,12 @@ end
 # Whether the program has a thing. A deleted one can still be in `things`.
 function is_live(thing::Thing)
     return thing.kind != KIND_NONE || thing.owner != 0
+end
+
+# Whether a thing is a function of the language, such as `length`, which has the methods of the program as its members. Its number is its name, because
+# this name never changes. It has no content and no place, so it is no part of a program, and two branches with new methods of it have no conflict.
+function is_language_thing(thing::Thing)
+    return takes_methods(thing.number)
 end
 
 # Whether a name alone can mean a thing. The struct of an object gives the name of a field its meaning.
@@ -161,6 +171,9 @@ end
 
 function mark_changed!(bound::BoundProgram, index::Int)
     thing = load_thing!(bound, index)
+    if is_language_thing(thing)
+        error("a function of the language is no thing of the program, so an edit can not change it")
+    end
     if !thing.is_changed
         thing.is_changed = true
         push!(bound.changed_things, index)

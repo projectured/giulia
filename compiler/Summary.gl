@@ -711,6 +711,16 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
         return
     end
     object = add_value_steps!(facts, checker, target.children[1])
+    if calls_method(target)
+        nodes = [target.children[1], source]
+        arguments = [object, value]
+        for index in 2:length(target.children)
+            push!(nodes, target.children[index])
+            push!(arguments, add_value_steps!(facts, checker, target.children[index]))
+        end
+        add_method_call_step!(facts, checker, target, nodes, arguments)
+        return
+    end
     add_box_step!(facts, checker, source.type, target.type, source)
     if target.kind == NODE_INDEX
         add_value_steps!(facts, checker, target.children[2])
@@ -770,6 +780,12 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             return node.target
         end
         return 0
+    elseif calls_method(node)
+        arguments = Int[]
+        for child in node.children
+            push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
+        end
+        return add_method_call_step!(facts, checker, node, node.children, arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_INDEX
@@ -850,7 +866,10 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         return 0
     elseif node.target == 0 && (name == NAME_NEW || has_layout(program, name))
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct.
-        add_argument_boxes!(facts, checker, node, get_layout!(checker, node.type).field_types)
+        # A call with an error has no type, and a condition with an error is in the facts too.
+        if node.type != 0
+            add_argument_boxes!(facts, checker, node.children, get_layout!(checker, node.type).field_types)
+        end
         if !can_hold_object(program, node.type)
             for child in node.children
                 add_value_steps!(facts, checker, get_argument(child))
@@ -864,21 +883,25 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         end
         return value
     end
-    arguments = Int[]
+    # No method answers the call, because the code has an error.
     for child in node.children
-        push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
+        add_value_steps!(facts, checker, get_argument(child))
     end
-    if node.target == 0
-        return 0
-    end
+    return 0
+end
+
+# Add the step of a call of a method, and return its value, or 0 when it can hold no object. `nodes` are the values of the call in the order of the
+# types of the method, and `arguments` are what they can hold.
+function add_method_call_step!(facts::LocalFacts, checker::FunctionChecker, node::Node, nodes::Vector{Node}, arguments::Vector{Int})::Int
+    names = checker.program.names
     slot = checker.called_slots[node.target]
-    if has_slot_start(program.names, slot, SELECT_SLOT_START)
-        add_open_step!(facts, STEP_SELECT, get_inner_slot(program.names, slot), node.number)
+    if has_slot_start(names, slot, SELECT_SLOT_START)
+        add_open_step!(facts, STEP_SELECT, get_inner_slot(names, slot), node.number)
     else
-        add_argument_boxes!(facts, checker, node, get_slot_types(program.names, slot))
+        add_argument_boxes!(facts, checker, nodes, get_slot_types(names, slot))
     end
     value = 0
-    if can_hold_object(program, node.type)
+    if can_hold_object(checker.program, node.type)
         value = make_value!(facts)
     end
     add_call_step!(facts, value, slot, arguments, node.number)
@@ -886,9 +909,9 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
 end
 
 # The arguments of a call go into places of the types of the method, or of the fields of the struct that the call makes.
-function add_argument_boxes!(facts::LocalFacts, checker::FunctionChecker, node::Node, types::Vector{Int})
-    for index in 1:length(node.children)
-        argument = get_argument(node.children[index])
+function add_argument_boxes!(facts::LocalFacts, checker::FunctionChecker, nodes::Vector{Node}, types::Vector{Int})
+    for index in 1:length(nodes)
+        argument = get_argument(nodes[index])
         if index <= length(types)
             add_box_step!(facts, checker, argument.type, types[index], argument)
         end

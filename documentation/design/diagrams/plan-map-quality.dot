@@ -1,4 +1,4 @@
-// The steps of the facts of a method, of the restrictions, of the same answers in each store and of the measures, which stand outside of the roadmap.
+// The steps of the facts of a method, of the restrictions, of the same answers in each store, of the measures and of the tests of a land on GitHub, which stand outside of the roadmap.
 digraph plan_map_quality {
   rankdir=TB;
   graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
@@ -7,32 +7,37 @@ digraph plan_map_quality {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
+  Y1 [label="Land on GitHub 1 · the\nworkflow", group=Y];
+  F6 [label="Facts 6 · faults", group=F];
+  F5 [label="Facts 5 · the same\nresult each time", group=F];
+  F4 [label="Facts 4 · it ends", group=F];
   F3 [label="Facts of a method\nsteps 1 to 3", group=F];
   G4 [label="Measures\nsteps 1 to 4", group=G];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
-  F4 [label="Facts 4 · it ends\n(done on a branch)", group=F];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  F5 [label="Facts 5 · the same\nresult each time\n(in work)", group=F];
+  F7 [label="Facts 7 · allocation\n(in work)", group=F];
+  Y2 [label="Land on GitHub 2 · the\ncommand\n(in work)", group=Y];
+  R1 [label="Restrictions 1 · a set\non a method\npart 1 of 4 is done\n(in work)", group=R];
   G5 [label="Measures 5 · the guard\nbefore each land\n(in work)", group=G];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   S1 [label="Same answers 1 · the probe\n(can start now)", group=S];
 
+  // waits for a decision of the owner
+  node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  F6 [label="Facts 6 · faults", group=F];
-  F7 [label="Facts 7 · allocation", group=F];
   F8 [label="Facts 8 · a fresh result", group=F];
   F9 [label="Facts 9 · the invariant\nof a struct", group=F];
   F10 [label="Facts 10 · bounds", group=F];
   F11 [label="Facts 11 · no shared state", group=F];
   F12 [label="Facts 12 · proof", group=F];
-  R1 [label="Restrictions 1 · a set\non a method\npart 1 of 4 is done", group=R];
   R2 [label="Restrictions 2 · a set\non a function", group=R];
   R3 [label="Restrictions 3 · a function\nas an argument", group=R];
   R4 [label="Restrictions 4 · the sets of\na condition and a test", group=R];
@@ -40,6 +45,9 @@ digraph plan_map_quality {
   S3 [label="Same answers 3 · the guard", group=S];
   G6 [label="Measures 6 · the guard\nof each day", group=G];
   G7 [label="Measures 7 · the rounds\nto the target", group=G];
+  Y3 [label="Land on GitHub 3 · the\nproof on GitHub", group=Y];
+  Y4 [label="Land on GitHub 4 · the rules", group=Y];
+  Y5 [label="Land on GitHub 5 · three\ndays of use", group=Y];
 
   // a step that another picture shows
   node [style="filled", fillcolor="#ffffff", color="#bbbbbb", fontcolor="#666666"];
@@ -55,5 +63,6 @@ digraph plan_map_quality {
   S1 -> S2 -> S3;
   B2 -> S2;
   G4 -> G5 -> G6 -> G7;
+  Y1 -> Y2 -> Y3 -> Y4 -> Y5;
   E2 -> F11;
 }

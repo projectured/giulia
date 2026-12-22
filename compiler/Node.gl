@@ -153,6 +153,12 @@ function gives_no_value(node::Node)
                                       name == NAME_THROW || name == NAME_RETHROW)
 end
 
+# Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
+# or `a + b`. `target` is then the place of its slot in the called slots. A `hasmethod` only names a slot.
+function calls_method(node::Node)
+    return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_CALL && node.name != NAME_HASMETHOD)
+end
+
 # Whether a closure is in a node.
 function has_closure(node::Node)::Bool
     if node.kind == NODE_CLOSURE
