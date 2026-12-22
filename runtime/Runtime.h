@@ -246,12 +246,15 @@ void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
+void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
 void start_run(Program *program, const char *stack_end);
 void keep_region(void);
 void search_kept_region(Program *program);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
+size_t get_written_memory(void);
+void give_back_free_memory(void);
 int64_t get_fixed_count(void);
 const Fault *get_fault(void);
 // The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place

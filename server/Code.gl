@@ -147,7 +147,7 @@ function find_question_answer!(program::Program, kind::Int, name::Int)
     if answer < NEW_ANSWER
         return answer
     end
-    return find_stored_text(program.store.store, program.answers.texts[answer - NEW_ANSWER])
+    return find_stored_text(program.store.store, get_new_answer_text(program, answer))
 end
 
 # The number of a slot in the program table of a test run. Only a request that writes can call this.

@@ -1190,14 +1190,7 @@ end
 
 # Whether a file has bytes to read within some milliseconds.
 function wait_for_reading(file::Int, milliseconds::Int)
-    sources = make_bytes(8)
-    write_number!(sources, 0, file, 4)
-    write_number!(sources, 4, WAIT_FOR_READ, 4)
-    count = ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), sources, UInt64(1), Int32(milliseconds))
-    while count < Int32(0) && get_error_number() == ERROR_INTERRUPTED
-        count = ccall((:poll, LIBC), Int32, (Ptr{UInt8}, UInt64, Int32), sources, UInt64(1), Int32(milliseconds))
-    end
-    return count > Int32(0)
+    return wait_for_file(file, WAIT_FOR_READ, milliseconds)
 end
 
 function append_instance_text!(bytes::Vector{UInt8}, text::String)

@@ -5,7 +5,6 @@ const MAXIMUM_PAUSE = 3600000                # milliseconds between two calls of
 const NEWS_FILE = "news"
 const RUN_LOCKS = "runs"                     # a file for each branch with a program that runs, which the request of the run holds a shared lock of
 const STATE_REFUSAL = "a state holds only numbers, Bool values, addresses of C and structs of them that can not change, so it can not hold "
-const WAIT_FOR_READ = 1                      # `POLLIN`
 
 # A program that runs, as its request knows it. `numbers` and `keys` are the code that its process can call: the number of each slot, and the key of its
 # block in the code file `code_file`. `state_key` has the numbers and the types of the fields of each struct in the state, so an equal key means an equal

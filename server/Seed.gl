@@ -323,7 +323,15 @@ function prepare_server(compiler::Int)
     answer = make_memory_file()
     process = copy_process()
     if process == 0
-        end_process(make_server_of_clone(compiler, answer))
+        try
+            end_process(make_server_of_clone(compiler, answer))
+        catch exception
+            if exception isa RequestRefusal
+                send_answer(answer, exception.answer)
+                end_process(0)
+            end
+            rethrow()
+        end
     end
     code = wait_for_process(process)
     message = read_memory_file(answer)

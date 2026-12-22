@@ -163,6 +163,13 @@ make_ends_program(library) = """
         return 0
     end
 
+    function search_three_times()::Int
+        for round in 1:3
+            GC.gc()
+        end
+        return 3
+    end
+
     function crash_in_c()::Int
         return ccall((:strlen, LIBC), Int, (Int,), 0)
     end
@@ -690,6 +697,23 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 used = match(r"^fill_memory: the run used (\d+) bytes of memory\n(.*)$"s, errors)
                 @test code == 1 && output == "" && !isnothing(used) && used[2] == origin
                 @test !isnothing(used) && 200_000_000 < parse(Int, used[1]) <= 512_000_000
+                # The report about the searches: each run adds its line and keeps its end, also a run that breaks.
+                no_other_search = ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => nothing)
+                report = joinpath(folder, "searches")
+                path, _ = build("search_three_times()")
+                @test run_file(addenv(`$path`, no_other_search...)) == (3, "", "") && !ispath(report)
+                @test run_file(addenv(`$path`, no_other_search..., "GIULIA_SEARCH_REPORT" => report)) == (3, "", "")
+                path, origin = build("give_large_number()")
+                @test run_file(addenv(`$path`, no_other_search..., "GIULIA_SEARCH_REPORT" => report)) ==
+                      (1, "", "give_large_number: the exit code 256 is not from 0 to 255\n" * origin)
+                lines = readlines(report)
+                @test length(lines) == 2 && lines[2] == "searches 0 longest_ns 0"
+                searches = match(r"^searches 3 longest_ns (\d+)$", lines[1])
+                @test !isnothing(searches) && parse(Int, searches[1]) > 0
+                path, _ = build("say_hello()")
+                missing_path = joinpath(folder, "no-folder", "searches")
+                @test run_file(addenv(`$path`, "GIULIA_SEARCH_REPORT" => missing_path)) ==
+                      (0, "Hello, world!\n", "cannot write the report about the searches to $missing_path\n")
                 # The process has no control after a crash in C, so the system ends it with the signal.
                 path, _ = build("crash_in_c()")
                 @test run_file_with_limit(path, "unlimited") == (-11, "", "")
