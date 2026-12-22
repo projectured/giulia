@@ -183,7 +183,7 @@ find_made_signature(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK
     (; program) = use_questions!(checked)
     get_text(number) = program.names.texts[number]
     arguments = Compiler.list_code_arguments(program, Compiler.get_number!(program.names, slot))
-    [TypedName(get_text(argument.name), get_text(only(argument.children).name), 0) for argument in arguments], first(find_select_signature(checked, slot))
+    [TypedName(get_text(argument.name), get_text(first(argument.children).name), 0) for argument in arguments], first(find_select_signature(checked, slot))
 end
 
 "A call in an answer of the run process. `node` is the number of the expression that the function computes, or 0."
@@ -351,14 +351,14 @@ describe_call(call::TracedCall) = Compiler.get_called_name(call.slot) * call.arg
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
-function ended before its first call and before its first operation that can end the run, and for a function without a definition,
-such as `==` of two arrays.
+function ended before its first call and before its first operation that can end the run, and for a function without a definition
+whose text has the expression, such as `==` of two arrays or the small code of a method with keywords.
 """
 function get_expression(program::TracedProgram, call::TracedCall)
     call.node <= 0 && return nothing
     text = @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
-        thing = Compiler.find_slot_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot))
+        thing = Compiler.find_code_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot))
         thing == 0 ? "" : Compiler.find_shown_expression(questions.bound, thing, call.node)
     end
     isempty(text) && return nothing
@@ -405,7 +405,9 @@ function describe_end_of_run(program::TracedProgram, fault::RunFault, call::Trac
     return @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         (; bound) = questions
-        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, call.slot)))
+        thing = Compiler.find_code_thing(bound, Compiler.get_number!(questions.program.names, call.slot))
+        thing == 0 && return reason
+        definition = Compiler.show_definition(bound, thing)
         Compiler.describe_fault_at_node(Compiler.read_shown_tree(bound, definition), definition, call.slot, call.node, reason)
     end
 end

@@ -706,9 +706,10 @@ function describe_call(bound::BoundProgram, call::TracedCall)
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first
-# call and before its first operation that can end the run, and for a function without a definition, such as `==` of two arrays.
+# call and before its first operation that can end the run, and for a function without a definition whose text has the expression, such as
+# `==` of two arrays or the small code of a method with keywords.
 function get_expression(bound::BoundProgram, call::TracedCall)
-    thing = find_slot_thing(bound, call.slot)
+    thing = find_code_thing(bound, call.slot)
     if call.node <= 0 || thing == 0
         return ""
     end
@@ -823,7 +824,11 @@ function describe_end_of_run(bound::BoundProgram, fault::RunFault, call::TracedC
     if is_condition_fault(fault.kind) || call.node <= 0
         return reason
     end
-    definition = show_definition(bound, find_slot_thing(bound, call.slot))
+    thing = find_code_thing(bound, call.slot)
+    if thing == 0
+        return reason
+    end
+    definition = show_definition(bound, thing)
     return describe_fault_at_node(read_shown_tree(bound, definition), definition, get_text(bound.program.names, call.slot), call.node, reason)
 end
 

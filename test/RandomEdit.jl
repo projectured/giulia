@@ -166,7 +166,7 @@ function make_test(random, program, julia_module, name, slot, type)
     catch exception
         exception isa MethodError && return nothing
         # A call that breaks a condition or a declaration stops in each system, so the test compares with any value of its type.
-        exception isa ConditionError || exception isa ErrorException && is_broken_declaration(exception.msg) || rethrow()
+        exception isa Union{ConditionError,DeclarationError} || rethrow()
         type in ("Int", "Bool") && return "function $name()\n return $call == $(type == "Int" ? 0 : false)\nend"
         return "function $name()\n value = $call\n return true\nend"
     end
@@ -186,12 +186,27 @@ is_broken_condition(message) = startswith(message, "the caller broke `") || occu
 
 """
 Whether the message of an error in stock Julia is the reason of a run that broke a declaration: it reached a C function while a declaration
-`no_outside_effect` was active, or it changed what a declaration `reads_only` or `writes` keeps.
+`no_outside_effect` was active, it reached another result while a `same_result` was active, it changed what a declaration `reads_only` or `writes` keeps, or the measure of a declaration `ends` was
+below 0 or did not get smaller, or an exception left a method whose declaration does not name it.
 """
-is_broken_declaration(message) = occursin(", and its run called the C function `", message) || is_broken_writes(message)
+is_broken_declaration(message) =
+    occursin(", and its run called the C function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message) ||
+    is_broken_throws(message)
+
+"Whether the message of an error in stock Julia is the reason of a run in which an exception left a method whose declaration does not name its type."
+is_broken_throws(message) = occursin("`, and its run threw `", message)
+
+"Whether the message of an error in stock Julia is the reason of a run that reached another result while a declaration `same_result` was active."
+is_broken_result(message) = occursin("` declares `same_result`, and its run called the function `", message)
 
 "Whether the message of an error in stock Julia is the reason of a run that changed what a declaration `reads_only` or `writes` keeps."
 is_broken_writes(message) = occursin("`, and its run changed the ", message)
+
+"Whether the message of an error in stock Julia is the reason of a run with a measure below 0, or with a measure that did not get smaller."
+is_broken_measure(message) = occursin("` declares `ends`, and its measure is ", message)
+
+"Whether the message of an error in stock Julia is the reason of a run with such a measure of a loop."
+is_broken_loop(message) = occursin("` declares `ends` for a `while`, and its measure `", message)
 
 "Change a number, a `Bool` or an operator in a definition."
 function make_edit(random, definition)
