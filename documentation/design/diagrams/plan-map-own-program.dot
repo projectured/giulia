@@ -13,7 +13,7 @@ digraph plan_map_own_program {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
-  T7 [label="Tools 7 · the comparison\nwith agents\n(the 100 runs start\ntoday at 20:00)", group=T];
+  T7 [label="Tools 7 · the comparison\nwith agents\n(done on a branch)", group=T];
   N4 [label="No Julia 4 · tests of\nthe compiler\n(in work)", group=N];
 
   // waits for the steps that its arrows come from
