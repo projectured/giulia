@@ -7,6 +7,7 @@ its version and its licence. The notice of each licence is at the end.
 | --- | --- | --- | --- | --- |
 | [probe/library-in-own-code.jl](probe/library-in-own-code.jl) | the rules of `thisind` and `nextind` of a `String` | `base/strings/string.jl` of Julia | v1.14.0-beta2 | MIT |
 | [probe/library-in-own-code.jl](probe/library-in-own-code.jl) | the order of the additions of `sum` | `base/reduce.jl` of Julia | v1.14.0-beta2 | MIT |
+| [probe/library-of-arrays/function.gl](probe/library-of-arrays/function.gl) | the order of the additions of `sum` | `base/reduce.jl` of Julia | v1.14.0-beta2 | MIT |
 | [library/library/text.gl](library/library/text.gl) | the rules of `thisind` and `nextind` of a `String` | `base/strings/string.jl` of Julia | v1.14.0-beta2 | MIT |
 | [library/library/character.gl](library/library/character.gl) | the classes, the cases and the widths of characters, which [test/make-character-tables.jl](test/make-character-tables.jl) reads from the functions of Julia | the library utf8proc, with the data of Unicode | the copy in Julia v1.14.0-beta2 | MIT and Unicode |
 | [runtime/FloatText.c](runtime/FloatText.c) | the algorithm Ryū and the rules of `writeshortest` for the text of a float | `base/ryu/shortest.jl` and `base/ryu/utils.jl` of Julia | v1.14.0-beta2 | Boost |
