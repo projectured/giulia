@@ -252,13 +252,14 @@ const INSTANCE_PROGRAM = """
 "An instance of a compiled program in the run process, its connection, and the names and the types of its variables as the tests know them."
 mutable struct TestInstance
     compiled::CompiledProgram
-    process::Base.Process
-    process_number::Int                      # of the process that the tests started
+    process::Union{Base.Process,Nothing}     # `nothing` for a copy of an instance, which the tests did not start
+    process_number::Int                      # of the process that the tests started, or of the copy
     path::String                             # of the socket
-    connection::Base.PipeEndpoint
+    connection::Union{Base.PipeEndpoint,Nothing}        # `nothing` when no process listened
     names::Vector{String}
     types::Vector{String}
     slots::Set{String}                       # the slots that have code in the table of the instance
+    control::Cint                            # the end of the control socket of a copy in the tests, or -1
 end
 
 "The slots that the code of each slot uses, for each slot that a request added to the code file of a compiled program."
@@ -305,7 +306,7 @@ function start_instance(compiled::CompiledProgram; has_backup = true, memory_lim
     close(input)
     @test read(output, UInt8) == UInt8('r')
     close(output)
-    return TestInstance(compiled, process, getpid(process), path, Sockets.connect(path), String[], String[], Set(keys(compiled.offsets)))
+    return TestInstance(compiled, process, getpid(process), path, Sockets.connect(path), String[], String[], Set(keys(compiled.offsets)), -1)
 end
 
 "The name that Julia prints of the type of a slot `type X`, which the print of the instance reads."
@@ -316,8 +317,71 @@ end
 
 "Close the connection of an instance, and open a new one."
 function connect_again!(instance::TestInstance)
-    close(instance.connection)
+    close_connection!(instance)
     instance.connection = Sockets.connect(instance.path)
+end
+
+function close_connection!(instance::TestInstance)
+    instance.connection === nothing || close(instance.connection)
+    instance.connection = nothing
+end
+
+close_descriptor(file) = @test ccall(:close, Cint, (Cint,), file) == 0
+
+"The two ends of a pair of sockets, as the server makes one for the control of an instance."
+function make_control_pair()
+    ends = zeros(Cint, 2)
+    @test ccall(:socketpair, Cint, (Cint, Cint, Cint, Ptr{Cint}), 1, 5 | 0x80000, 0, ends) == 0
+    return ends
+end
+
+"""
+The file of a new socket that listens at a path, as the server makes one for a copy. Julia deletes the path of a socket that it closes, so this is no socket
+of Julia.
+"""
+function listen_at(path)
+    address = zeros(UInt8, 110)
+    address[1:2] = reinterpret(UInt8, [UInt16(1)])
+    address[3:ncodeunits(path)+2] = codeunits(path)
+    listener = ccall(:socket, Cint, (Cint, Cint, Cint), 1, 1 | 0x80000, 0)
+    @test ccall(:bind, Cint, (Cint, Ptr{UInt8}, UInt32), listener, address, length(address)) == 0
+    @test ccall(:listen, Cint, (Cint, Cint), listener, 8) == 0
+    return listener
+end
+
+"Send a number with files on a connection."
+function send_files(connection, files::Vector{Cint})
+    number, size = Int64[0], 16 + 4 * length(files)
+    part = zeros(UInt8, cld(size, 8) * 8)
+    part[1:size] = [reinterpret(UInt8, [UInt(size)]); reinterpret(UInt8, Cint[1, 1]); reinterpret(UInt8, files)]
+    GC.@preserve number part begin
+        place = [UInt(pointer(number)), UInt(8)]
+        GC.@preserve place begin
+            message = [UInt(0), UInt(0), UInt(pointer(place)), UInt(1), UInt(pointer(part)), UInt(length(part)), UInt(0)]
+            @test ccall(:sendmsg, Cssize_t, (Cint, Ptr{UInt}, Cint), Base._fd(connection), message, 0x4000) == 8
+        end
+    end
+end
+
+"""
+Make a copy of an instance as the server does: the tests make the sockets of the copy, and send them behind the request. Return the first number of the
+answer, or `nothing` when none came, and the copy.
+"""
+function copy_instance!(instance::TestInstance, name)
+    path = joinpath(INSTANCE_FOLDER, "instance-$(INSTANCE_COUNT[] += 1)")
+    ends, listener = make_control_pair(), listen_at(path)
+    message = IOBuffer()
+    write(message, Int64(6))
+    write_instance_text(message, name)
+    io = request!(instance, take!(message); files = [ends[2], listener])
+    foreach(close_descriptor, (ends[2], listener))
+    outcome, process = io === nothing ? (nothing, 0) : (read(io, Int64), read(io, Int64))
+    # After the answer, the connection closes, so no later request of the client reaches the copy by it.
+    outcome === nothing || @test read_instance_text(io) == "" && eof(instance.connection)
+    connection = try Sockets.connect(path) catch exception; exception isa Base.IOError || rethrow(); nothing end
+    close_connection!(instance)
+    names, types, slots = copy(instance.names), copy(instance.types), copy(instance.slots)
+    return outcome, TestInstance(instance.compiled, nothing, process, path, connection, names, types, slots, ends[1])
 end
 
 number_slot!(compiled::CompiledProgram, slot) = get!(() -> length(compiled.slot_numbers) + 1, compiled.slot_numbers, slot)
@@ -362,12 +426,14 @@ write_instance_text(io, text) = (write(io, Int64(ncodeunits(text))); write(io, t
 read_instance_text(io) = String(read(io, read(io, Int64)))
 
 """
-Send a request on the connection of an instance. Return its answer as an `IOBuffer`, or `nothing` when the instance or the connection is gone. The tests
-answer each question of the code with `answer_question`, which gives the bytes of the answer to the text of a question.
+Send a request on the connection of an instance, and `files` behind it. Return its answer as an `IOBuffer`, or `nothing` when the instance or the connection
+is gone. The tests answer each question of the code with `answer_question`, which gives the bytes of the answer to the text of a question.
 """
-function request!(instance::TestInstance, message::Vector{UInt8}; answer_question = nothing)
+function request!(instance::TestInstance, message::Vector{UInt8}; answer_question = nothing, files = Cint[])
+    instance.connection === nothing && return nothing
     try
         write(instance.connection, Int64(length(message)), message)
+        isempty(files) || send_files(instance.connection, files)
         size = read(instance.connection, Int64)
         bytes = read(instance.connection, size)
         while answer_question !== nothing && length(bytes) == size && size >= 8 && reinterpret(Int64, bytes[1:8])[1] == -2
@@ -449,23 +515,30 @@ function get_state(instance::TestInstance)
     io = request!(instance, collect(reinterpret(UInt8, Int64[3])))
     io === nothing && return nothing
     process, memory, program, code_file, age, backup, safety_level = (read(io, Int64) for _ in 1:7)
-    name, branch = read_instance_text(io), read_instance_text(io)
+    name, branch, origin = read_instance_text(io), read_instance_text(io), read_instance_text(io)
     variables = [read_instance_text(io) => read_instance_text(io) for _ in 1:read(io, Int64)]
-    return (; process, memory, program, code_file, age, has_backup = backup == 1, safety_level, name, branch, variables)
+    return (; process, memory, program, code_file, age, has_backup = backup == 1, safety_level, name, branch, origin, variables)
 end
 
-"Give an instance the number of a newer program. Return the outcome, 0 or -1, the process and the reason of a refusal, or `nothing` when it is gone."
-function update!(instance::TestInstance, program::Integer)
-    io = request!(instance, collect(reinterpret(UInt8, Int64[5, program])))
+"""
+Give an instance the number of a newer program and its branch. Return the outcome, 0 or -1, the process and the reason of a refusal, or `nothing` when it is
+gone.
+"""
+function update!(instance::TestInstance, program::Integer; branch = "main")
+    message = IOBuffer()
+    write(message, Int64[5, program])
+    write_instance_text(message, branch)
+    io = request!(instance, take!(message))
     io === nothing && return nothing
     return (read(io, Int64), read(io, Int64), read_instance_text(io))
 end
 
-"Stop an instance, and wait for the end of the process that the tests started. Return the process that answered, or `nothing`."
+"Stop an instance, and wait for the end of the process that the tests started, or of each process of a copy. Return the process that answered, or `nothing`."
 function stop_instance(instance::TestInstance)
     io = request!(instance, collect(reinterpret(UInt8, Int64[4])))
-    close(instance.connection)
-    wait(instance.process)
+    close_connection!(instance)
+    instance.process === nothing ? (@test is_gone(instance)) : wait(instance.process)
+    instance.control >= 0 && close_descriptor(instance.control)
     return io === nothing ? nothing : read(io, Int64)
 end
 
@@ -491,8 +564,7 @@ end
 
 "Whether an instance ended with each of its processes, so that no process listens on its socket."
 function is_gone(instance::TestInstance)
-    timedwait(() -> process_exited(instance.process), 30.0)
-    process_exited(instance.process) || return false
+    instance.process === nothing || timedwait(() -> process_exited(instance.process), 30.0) == :ok || return false
     for _ in 1:300
         connection = try
             Sockets.connect(instance.path)
@@ -537,6 +609,25 @@ function stop_at_points(compiled, runtime, points, code)
     state isa InstanceAnswer && @test (points, evaluate!(instance, "is_filled(values)").text) == (points, "true")
     stop_instance(instance)
     return (answer isa InstanceAnswer ? answer.outcome : answer, state isa InstanceAnswer ? state.text : state)
+end
+
+"""
+Copy an instance with test points after its second request. Return the first number of the answer, and then the value of `values[1]` in the instance and in
+the copy, or `:gone` when no process of it is there.
+"""
+function copy_at_points(compiled, runtime, points)
+    instance = start_instance(compiled; runtime, points)
+    evaluate!(instance, "values = make_values(10)")
+    evaluate!(instance, "fill_values!(values, 1)")
+    outcome, copy = copy_instance!(instance, "copy")
+    found = map((instance, copy)) do process
+        process === instance && (process.connection = try Sockets.connect(process.path) catch; nothing end)
+        answer = evaluate!(process, "values[1]")
+        value = answer isa InstanceAnswer ? answer.text : is_gone(process) ? :gone : :there
+        stop_instance(process)
+        value
+    end
+    return (outcome, found...)
 end
 
 "What the answer shows of `repr` of stock Julia for the value of a request that uses no variable."
@@ -643,19 +734,78 @@ end
         @test stop_instance(instance) == instance.process_number
     end
 
-    @testset "an update takes the number of a newer program, and waits while C keeps the address of a value" begin
+    @testset "an update takes the number of a newer program and its branch, and waits while C keeps the address of a value" begin
         instance = start_instance(compiled)
         evaluate!(instance, "table = make_table(2)")
-        @test update!(instance, 5) == (0, instance.process_number, "")
-        @test (get_state(instance).program, evaluate!(instance, "table.rows").text) == (5, "[1, 2]")
+        @test update!(instance, 5; branch = "work") == (0, instance.process_number, "")
+        @test (get_state(instance).program, get_state(instance).branch, evaluate!(instance, "table.rows").text) == (5, "work", "[1, 2]")
         evaluate!(instance, "fix_address!(table.rows)\n0")
         @test update!(instance, 6) ==
               (-1, instance.process_number, "the update waits until `free_address!` frees each value whose address C keeps, and C keeps 1 now")
-        @test get_state(instance).program == 5
+        @test (get_state(instance).program, get_state(instance).branch) == (5, "work")
         evaluate!(instance, "free_address!(table.rows)\n0")
         @test first(update!(instance, 6)) == 0
         @test get_state(instance).program == 6
         @test stop_instance(instance) == instance.process_number
+    end
+
+    @testset "a copy has the variables, a name and an origin of its own, and lives on alone" begin
+        instance = start_instance(compiled; name = "first", branch = "work")
+        evaluate!(instance, "table = make_table(4)\nsame = table\nvalues = make_values(200000)\nfill_values!(values, 1)")
+        # The backup is the instance after a request that failed, so this is a copy of the process that was the backup.
+        @test evaluate!(instance, "error(\"no\")").outcome == Giulia.stopped
+        first_process = get_state(instance).process
+        outcome, copy = copy_instance!(instance, "second")
+        connect_again!(instance)
+        state = get_state(copy)
+        @test (outcome, state.process, state.name, state.origin, state.branch, state.program, state.code_file, state.has_backup, state.safety_level) ==
+              (0, copy.process_number, "second", "first", "work", 1, 1, true, 2)
+        @test (get_state(instance).process, get_state(instance).name, get_state(instance).origin) == (first_process, "first", "")
+        @test sort(state.variables) == sort(get_state(instance).variables)
+        # Each process changes only its own values, and two variables with one value still share it.
+        @test evaluate!(copy, "push!(table.rows, 5)\nlength(same.rows)").text == "5"
+        @test evaluate!(instance, "fill_values!(values, 2)\nmake_short_lived(20000)\nlength(same.rows)").text == "4"
+        @test evaluate!(copy, "make_short_lived(20000)\nis_filled(values) && values[1] == 1").text == "true"
+        @test evaluate!(instance, "is_filled(values) && values[1] == 2").text == "true"
+        # A request that fails takes no effect in the copy, and a request that crashes ends neither of them.
+        @test evaluate!(copy, "push!(table.rows, 6)\ncrash()").outcome == Giulia.crashed
+        @test (evaluate!(copy, "table.rows").text, evaluate!(instance, "table.rows").text) == ("[1, 2, 3, 4, 5]", "[1, 2, 3, 4]")
+        # The end of the instance does not reach the copy, and a copy of a copy names the copy.
+        stop_instance(instance)
+        outcome, last = copy_instance!(copy, "third")
+        connect_again!(copy)
+        @test (outcome, get_state(last).name, get_state(last).origin) == (0, "third", "second")
+        @test evaluate!(last, "table.rows").text == "[1, 2, 3, 4, 5]"
+        stop_instance(last)
+        @test evaluate!(copy, "length(table.rows)").text == "5"
+        # A copy gives back the memory that no variable reaches: here 16 MB, which this process keeps until its next search.
+        evaluate!(copy, "dead = make_values(2000000)")
+        forget!(copy, "dead")
+        _, small = copy_instance!(copy, "small")
+        connect_again!(copy)
+        @test get_state(small).memory + 15000000 < get_state(copy).memory
+        @test evaluate!(small, "is_filled(values) && values[1] == 1 && length(table.rows) == 5").text == "true"
+        stop_instance(small)
+        # A copy that ended leaves no process behind after the next connection.
+        connect_again!(copy)
+        get_state(copy)
+        @test !isdir("/proc/$(last.process_number)")
+        stop_instance(copy)
+    end
+
+    @testset "the control socket of a copy ends only the copy, and C keeps an address in both" begin
+        instance = start_instance(compiled)
+        evaluate!(instance, "table = make_table(2)\nfix_address!(table.rows)\n0")
+        _, copy = copy_instance!(instance, "copy")
+        connect_again!(instance)
+        @test evaluate!(copy, "free_address!(table.rows)\n0").outcome == Giulia.passed
+        @test (first(update!(copy, 2)), first(update!(instance, 2))) == (0, -1)
+        close_descriptor(copy.control)
+        copy.control = -1
+        @test evaluate!(copy, "1") === nothing
+        @test is_gone(copy)
+        @test evaluate!(instance, "table.rows").text == "[1, 2]"
+        stop_instance(instance)
     end
 
     @testset "a request that does not fit the variables of the instance is refused, and the instance stays" begin
@@ -708,20 +858,19 @@ end
 
     @testset "the control socket ends the instance between two requests" begin
         for how in (:message, :close)
-            ends = zeros(Cint, 2)
-            @test ccall(:socketpair, Cint, (Cint, Cint, Cint, Ptr{Cint}), 1, 5 | 0x80000, 0, ends) == 0
+            ends = make_control_pair()
             instance = start_instance(compiled; control = ends[2])
-            ccall(:close, Cint, (Cint,), ends[2])
+            close_descriptor(ends[2])
             @test evaluate!(instance, "1 + 1").text == "2"
             if how == :message
                 @test ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], "e", 1) == 1
             else
-                ccall(:close, Cint, (Cint,), ends[1])
+                close_descriptor(ends[1])
             end
             wait(instance.process)
             @test (how, success(instance.process)) == (how, true)
             @test evaluate!(instance, "1 + 1") === nothing
-            how == :message && ccall(:close, Cint, (Cint,), ends[1])
+            how == :message && close_descriptor(ends[1])
             close(instance.connection)
         end
     end
@@ -839,6 +988,25 @@ end
         @test evaluate!(instance, "fill_values!(values, 2)\nask_copy(\"show\\nmain\\n\\n\")"; answer_question = reads).text == "2"
         @test evaluate!(instance, "values[1]").text == "2"
         stop_instance(instance)
+    end
+
+    @testset "a kill of a copy at each point of its start leaves the instance as it was, and a kill of the instance leaves a whole copy or none" begin
+        # For each point: the first number of the answer, and `values[1]` in the instance and in the copy. The points 19 and 24 kill the instance before and
+        # after the copy exists, and the others kill the copy. Point 23 comes after the answer.
+        expected = ["" => (0, "1", "1"),
+                    "19" => (nothing, :gone, :gone),
+                    "20" => (nothing, "1", :gone),
+                    "21" => (nothing, "1", :gone),
+                    "22" => (nothing, "1", :gone),
+                    "23" => (0, "1", :gone),
+                    "24" => (0, :gone, "1"),
+                    "20,24" => (nothing, :gone, :gone)]
+        mktempdir() do folder
+            runtime = build_test_point_runtime(folder)
+            for (points, outcomes) in expected
+                @test (points, copy_at_points(compiled, runtime, points)) == (points, outcomes)
+            end
+        end
     end
 
     @testset "a kill during a request gives one answer, and the old values or no instance" begin

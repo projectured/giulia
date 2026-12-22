@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 12:52. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 13:19. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 22 open plans in [plan/pending/](../../plan/pending/) have 137 steps: 38 are done and on `main`, and 99 are open. The port of the editor is a
+The 22 open plans in [plan/pending/](../../plan/pending/) have 137 steps: 40 are done and on `main`, and 97 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -23,6 +23,8 @@ Nobody works on these steps, and they wait for no other step:
 | --- | --- |
 | part 2 of the converter, which puts each definition of the editor that Giulia accepts into a store. Part 1, the report, is done: Giulia accepts 16.1 % of the methods of the editor today | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
 | the documents that make the server in the language the one that agents use | [the compiler](../../plan/pending/the-compiler-compiles-itself.md), item 4 of part 7 of step 6 |
+| the change of places of an instance and its copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md), step 3 |
+| the small merge: `giulia merge alice main --only wrap`, with an origin for each definition | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 2 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -134,9 +136,8 @@ those of `main`.
 | `short-comparisons` | Short tests 5 | Built: each random comparison has the count of a short run and the count of a night. The owner approved the land, and the last tests run. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The comparison in a program of about 50 times the size is in work: the limit of the answers and the generator of the program are done. |
 | `addresses` | Window 2 | Built: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. The last tests before the land are open. |
-| `live-copy` | Live copy 2 | Built: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. The last tests before the land run. |
+| `live-copy` | Live copy 2 | On `main`: the commands `copy-instance` and `update --branch`, and the refusal of a copy when the memory is full. Step 3, the change of places, is next. |
 | `holder-reads` | Holder 4 | Started: a holder answers a read itself, without a copy of its process. |
-| `small-merge` | Small merge 1 | Started: the probe of the origin of each definition, and of what a definition needs from its program. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 | `result-probe` | Results 1 | Started: the probe of a second kind of processor, of the size of the results, and of the tests that reach a C function. |
 
