@@ -930,9 +930,9 @@ call that it leaves. An exception that only one of the two runs has is a differe
   result of either test.
 - [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
   *Done when* the list names the function and the expression of each call, in both servers.
-- [ ] **Part 5: the report of a fault compares exceptions.** *Done when* a random fault that throws in one of two runs gives a report that names the changed function or
+- [ ] **Part 5: the report of a fault compares exceptions.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). *Done when* a random fault that throws in one of two runs gives a report that names the changed function or
   one that calls it, 100 of 100 times.
-- [ ] **Part 6: the proof and the measures.** Random programs with `try`, `catch`, `finally` and `throw` in the comparisons with stock Julia, and measures 4, 5, 6 and 10.
+- [ ] **Part 6: the proof and the measures.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). Random programs with `try`, `catch`, `finally` and `throw` in the comparisons with stock Julia, and measures 4, 5, 6 and 10.
 
 **Open questions.** The owner answers them one at a time, before the part that needs the answer.
 
