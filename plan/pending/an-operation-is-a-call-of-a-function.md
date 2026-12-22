@@ -2,7 +2,7 @@
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
 > (section 2). Step 1, the probe, is done (2026-12-22): [what it showed](#what-the-probe-of-step-1-showed). The owner approved its seven
-> corrections C1 to C7 on the same day, and the rules below have them. Step 3 is done (2026-12-22). Step 2 is in work, on the branch `own-operations`, and step 4 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
+> corrections C1 to C7 on the same day, and the rules below have them. Steps 2 and 3 are done (2026-12-22): [what step 2 gave](#what-step-2-gave). Step 4 can start. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -440,7 +440,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
      them are in `*`, `==`, `-`, `+`, `copy`, `getindex` and `length`.
 
   *Done when* this plan has the list and the numbers. **If a limit does not hold, or a method of the editor does not fit a rule, the plan stops for a decision of the owner.**
-- [ ] **Step 2: brackets and operations of a struct, with exact types.** Section 4: the names with `Base.`, the methods in the store, P1, the fallbacks, and `==` of two arrays with the same type of elements.
+- [x] **Step 2: brackets and operations of a struct, with exact types** (2026-12-22). Section 4: the names with `Base.`, the methods in the store, P1, the fallbacks, and `==` of two arrays with the same type of elements.
   *Done when* each form of section 4 has a test with a struct that compares with stock Julia, a program without such a method has the machine code of today, and the first two rows of section 10 come from the real server.
 - [x] **Step 3: keywords and `invoke`** (2026-12-22). Sections 7 and 8. The owner approved the land and the push on 2026-12-22.
   - [x] *Part 1: the keywords* (2026-12-22), with [decision 144](../../documentation/design/architecture-decisions.md#144-a-call-with-keywords-selects-its-method-when-the-program-runs).
@@ -479,6 +479,73 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 **The order.** Steps 2 and 3 come first, because the tests of the cells need them. Steps 2, 3 and 4 do not need each other. The JSON editor needs steps 5 and 6 too: the kernel finds the wrappers and
 the backends of an editor in the methods of a function.
 
+### What step 2 gave
+
+**A program writes methods of brackets, of 16 operators, of 12 functions of the language and of its types of plain values for its structs,** as in Julia. [language.md](../../documentation/package/compiler/language.md#the-own-methods-of-an-operation) has the
+list, the rules and the messages, and [decision 143](../../documentation/design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs) the design.
+
+**A program without such a method has the machine code of before.** The compiler of `main` and that of the branch compiled the same 302 programs with 18,793 functions: the compiler itself, the program of the language tests, and 300 random
+programs. The texts for LLVM of 300 programs are equal. In the other two, a function that only a default value calls has no number in the code any more, so each later number is one lower. This is the
+correction of a fault of `main`, below. Without the numbers, the code of these two is equal too.
+
+**The cost of an edit,** from the server in the language, in a program with 401 functions, where 100 functions compare two colors and 100 tests reach them:
+
+| Edit | Functions that compile | Tests that run |
+|---|---|---|
+| a new struct with its own `length` | 0, because no test reaches it | 0 of 200 |
+| the first own `==` of `Color` | 101 | 100 of 201 |
+| a new body of it, of which each caller holds a copy | 101 | 100 of 201 |
+| a new body of it that is too large for a copy | 1 | 100 of 201 |
+
+Section 10 expected 1 function for the first edit. The server compiles a function only when a test needs it.
+
+**The cost for a program without such a method,** from `run-measures.jl exact` on 2026-12-22, against the records of `main` (4465401):
+
+| What | Instructions |
+|---|---|
+| an edit with its tests, 10,000 functions | the same, inside the step of the row |
+| the compiler compiles its source of 2bb1785, which has no new part | 0.46 % more; measure 6 allows 2 % |
+| `load` of 10,000 functions into an empty store, and `load` of one commit of ten | 0.72 % and 0.67 % more; the step of the rows is 0.5 % |
+| the first build of the compiler, which has 1,082 functions in place of 1,044 | 3.4 % more, and its file has 3.1 % more bytes |
+
+The first form cost 0.93 % in the second row. It made the text of the slot, such as `+(Int, Int)`, for each operation, also when no method of the program could take the values. After the third row was measured, three parts of a load
+became smaller: the question if a name is a function of the language, the look at each expression for `x[]`, and the walk over all things for the file `numbers`. The run before the land measures this row again.
+
+**The proof against stock Julia.** The random programs have up to eight own operations each. In the last 52 rounds of `language`, all 6,240 calls gave the result of stock Julia. The other kinds of random comparisons have own
+operations in their programs too, where the kind makes programs, and none of them found a difference at the end.
+
+**What the assistant decided in the work.** These are proposals, and the owner can change each one:
+
+1. *The function of the language is a thing that no program has.* Its number is its name. So a method of `length` can belong to it, and an edit of the function itself stops with an error.
+2. *The name alone means its own methods.* `giulia show main length` shows the one own method, or the answer lists all and asks for the types.
+3. *The fallbacks are trees of the language,* in made slots such as `language !=(Color, Color)`. So the first own `==` compiles the callers of `!=` again without a rule of its own.
+4. *Only brackets call `getindex` and `setindex!`.* A call by the name is refused, because one meaning has one form. The editor has one such call, `setindex!(get_document(x), get_document(value), key)` in `ReferencedDocument.jl`, and
+   the converter can write it with brackets.
+5. *`isless` of two numbers of one type, two characters and two `Bool`* came with this step, because an own `isless` of a struct compares its fields with it.
+6. *An operator with a written negative exponent,* `color ^ -1`, is refused. Julia calls `inv` there, and Giulia has no `inv`.
+7. *In git,* the line of an own method in the file `numbers` starts with the name of the function: `==(12, 12) v5t8q1x4zn`.
+8. *`uses` and the callers of an own method* come from the answers of the checker, because the text `a + b` names no method. They go through the methods that the compiler makes, so `uses` of `==(Color, Color)` finds `a != b`. The field
+   `callers` names no function that selects the method only when it runs, as before this step.
+9. *A small merge* of an own method, `giulia merge alice main --only '==(Color, Color)'`, brings its group and not the function, which each program has.
+
+**Faults of `main` that the work found, and that are corrected:**
+
+- The reader took `2true` for two values, where Julia reads a product.
+- A default value that calls a function, such as `f(x::Int = large(2))`, gave code that LLVM refused, when another function with a copy of its body called `large` too.
+- The server in Julia did not name a function that calls itself as one of its callers.
+- `giulia explain` stopped with an error when the way to the difference goes through a function that the compiler makes, such as that of a default value.
+- A call that selects the default constructor of a struct when it runs, such as `Row(a)` with a value of an open type, named the struct as the obstacle. When the error is in the type of a field, such as `Union{Paint,Oil}` with a
+  wrong `Paint`, the struct itself has no error, and the answer was "a fault in the server". Now the obstacle is `Paint`.
+- The reader took `Base.:==(a, b)` for the function `==`, where Julia reads `:=` and `=`.
+- The printer wrote `(!a) ^ 2` as `!a ^ 2`, which Julia and the reader take for `!(a ^ 2)`. Without an own `!`, no program without an error has this form. The random comparison `printer` found it before the land.
+
+**The merge with the open types of [plan B](a-call-selects-its-method-when-the-program-runs.md)** gave the random programs own operations and open types together. The arguments of an own operation have exact types, because an operation with a
+value of an open type waits for step 5. The random edits can make a function that calls itself again, and this found two faults: the one with the default constructor above, and a circle of calls that goes through an operator of the language,
+such as an `isless` that uses `a > b`. The error of such a circle now belongs to `isless`, and each caller of `a > b` names `isless` as its obstacle. One seed of 70 shows a limit that `main` has too: of two methods with an error that a call can
+select, the compiler names the first one in the order of the random numbers. The plan [the compiler names all](the-compiler-names-all-and-never-picks-one.md) corrects it.
+
+**What stays out until a later step:** an operation with a value of an open type (step 5), two kinds of numbers (step 4), `hasmethod(length, …)`, which needs a function as a value, and `NAME[]` with a constant.
+
 ## 12. The proof and the measures
 
 **The proof.** 10,000 random edits of random programs with all parts of this plan. Four things must hold:
@@ -510,7 +577,7 @@ If a limit does not hold, the report names the cause. The owner then decides how
   [Selection.gl](../../compiler/Selection.gl). [Keyword.gl](../../compiler/Keyword.gl) gives the entries of a block, and [LlvmOperation.gl](../../compiler/LlvmOperation.gl) the methods of the language for open types.
 - **The run process:** the table of selections with the types in its rows, the operations of two numbers and of an array whose types only the run knows, the names of now, and the stop of P2.
 - **The record of a test:** the rows `name T` and the rows with a list.
-- **The store:** a method can belong to a function of the language. The seed is made again.
+- **The store:** a method can belong to a function of the language. The old seed starts a clone of step 2, so this step has no new seed.
 - **The documents:** [language.md](../../documentation/package/compiler/language.md) gets the forms, and three of its limits go away: a call with keywords, a function of the library that only takes a float, and a value of an open type for the default constructor. Decision 1 gets P2 as an exception: a program can stop where Julia goes on.
 - **Two other plans change with this one.** A row of the design of [plan A](the-language-gets-the-values-of-julia.md) says that `1.5 + 1` stays an error, and [the plan of the
   calls](a-call-selects-its-method-when-the-program-runs.md) refuses operations with open types and leaves `invoke` and `methods` out. Both say now that this plan changes it.

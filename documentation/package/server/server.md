@@ -109,6 +109,10 @@ this program, and reads from the store only what the holder does not have.
 - **An edit** writes its program, the check of the program and the move of the branch in one transaction
   ([StoreWrite.gl](../../../server/StoreWrite.gl)). When another agent moved the branch first, the request merges its edit into the new program and
   writes again.
+- **The answer of an edit** is made in two parts ([EditAnswer.gl](../../../server/EditAnswer.gl)). `start_change_answer` says what changed and what is wrong now,
+  before the end of the transaction. So a fault in it changes nothing. `end_change_answer` runs the tests after the transaction, because a process of its own
+  reads the program from the store. `merge` works in the same way. `merge` and `load` make the answer before their transaction when the branch only moves
+  to a program that the store has.
 - **A check names its compiler.** A request that opens a program with another compiler checks it again
   ([decision 78](../../design/architecture-decisions.md#78-a-check-is-apart-from-its-program)). The new check has only the answers that this
   request brings into the memory. So each thing brings its inputs: its name, its source, and for a method the list of the methods of its name.
@@ -149,6 +153,9 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 | --- | --- |
 | `reads_only` | The method changes no object of its arguments, and not the memory of the run. With a `no`, `changes` has what the method can change: the name of an argument for the object of the argument, `the parts of` with the name for the objects that the argument holds, and `the memory of the run` when the method reaches `GC.gc`, `fix_address!`, `free_address!`, or `objectid` of a value that can change. `fields` has each field that the method can change in these objects, as `Counter.total`. An assignment to a field gives a field. A write of an array gives none: an assignment to an element, `push!`, `pop!`, and a C function without the pure declaration, which can change each array that it gets. Where the compiler can not say and the method declares `reads_only` or `writes`, the fact has the declared changes and `"from": "the declaration"`. A declared field can be in each object that the method reaches, so `changes` then has each argument that holds an object. |
 | `no_outside_effect` | The method has no effect outside of the program: it reaches no C function without the pure declaration. A call that shows an effect makes the fact a `no`, also when nothing more is known about the method. Where the compiler can not say and the method has a `declares`, the value is that of the declaration. The fact then has `"from": "the declaration"`, and its `cause` says why the compiler can not find the value. |
+| `ends` | A run of the method ends. A fault ends the run too. The compiler gives `yes` or `unknown`, and never `no`. The fact is `unknown` when the method has a `while` without a measure, a `for` over an array whose body can change the array, or a C function without the pure declaration, which can wait for the outside. It is also `unknown` when the method calls a method that is not known to end, also in a condition, and when it is in a cycle of calls that the measures do not cut. A method of a cycle of calls that the measures cut has `yes` with `"from": "the measures of the cycle of calls"`, and its `cause` is its call of a method of the cycle. A method that ends by the measure of a `while` has `yes` with `"from": "the measure of a loop"`, and its `cause` is this `while`. A `for` over a range ends. The body of a `for` can change its array when it writes an array that can be the same one: both are arrays that the method made, or both come from outside of the method. So `add_all!(target, items)`, which pushes each element of `items` into `target`, is `unknown`: a caller can give one array two times. |
+| `same_result` | The method gives the same result each time: its result and what it changes in its arguments depend only on the values of the arguments. The fact is `no` when the method reaches a C function without the pure declaration, or `objectid` of a value that can change, which gives a number of the run. So a method with this `yes` has the `yes` of `no_outside_effect` too. Where the compiler can not say, `same_result` in a `declares` gives both facts a `yes`, and `outside_effect` gives both a `no`, each with `"from": "the declaration"`. |
+| `throws_nothing` | No exception leaves the method. The compiler gives `yes` or `unknown`, and never `no`. With an `unknown`, `types` has the types of the exceptions that can leave the method, and `Any` when nothing is known. The exceptions of the `requires` and of the measure of the method are the fault of its caller, so `types` of the caller has them. A full stack is no part of the fact. Where the compiler finds a type that the declaration does not have, `throws_nothing` in a `declares` gives a `yes`, and `throws` gives a `no` with its types, each with `"from": "the declaration"`. |
 
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
 line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without
@@ -160,13 +167,17 @@ $ giulia explain main add_two --facts
   "reads_only": {"value": "no", "changes": ["values"], "cause": [
     {"method": "add_two(Vector{Int}, Vector{Int})", "line": 3, "step": "calls add(Vector{Int}, Int)"},
     {"method": "add(Vector{Int}, Int)", "line": 3, "step": "`push!` changes a value"}]},
-  "no_outside_effect": {"value": "yes"}}}]}
+  "no_outside_effect": {"value": "yes"},
+  "ends": {"value": "yes"},
+  "same_result": {"value": "yes"},
+  "throws_nothing": {"value": "yes"}}}]}
 ```
 
 Nothing is known about a method with an error, about a method that the compiler can not check because another definition has an error, and about
 a method that calls one of them. The last step of the cause says which one. The summary of a method names only the first step of the method
 itself that made a fact so. The server follows the calls from one summary to the next one (`write_cause!`), and a method that it saw already ends
-the way.
+the way. For `ends`, a call of a method of the same cycle of calls is the cause itself, so the way ends there: "calls step(Vector{Int}, Int),
+which is in the same cycle of calls".
 
 ## The keeper
 

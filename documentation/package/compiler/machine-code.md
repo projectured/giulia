@@ -61,6 +61,11 @@ machine. So a block has the same bytes in each process, and its key can be the h
   code of `function f(a::Int) b = 2; return f(a, b) end`, which the compiler makes from the definition. The call in it selects its method as
   each other call does, so the method with the fewest types wins, as in Julia. No caller holds a copy of it, so a new default value changes
   only this code.
+- **The methods of the language.** `a + b` of two `Int` is an instruction in the code of the caller. `a != b` of two structs has the made slot
+  `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays, and `isless` of two numbers
+  ([LanguageMethod.gl](../../../compiler/LanguageMethod.gl),
+  [decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
+  A caller can hold a copy of such a code, as of each small function.
 - **The keywords.** A call with keywords goes to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the
   order of the call. The definition `function draw(text::String; color::Int = 0, size::Int)` stays in the slot `draw(String)`, whose code is
   the small code for a call without keywords. The body has the slot `draw(String; color::Int, size::Int)`, with all keywords in the order
@@ -90,9 +95,11 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 33 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 99 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
-`try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The others are functions of
+`try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
+measures ([The measure of a method](#the-measure-of-a-method)), and the last one is the record of the newest declaration of exceptions
+([The exceptions that leave a method](#the-exceptions-that-leave-a-method)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -180,19 +187,21 @@ an array or over numbers costs the same. Two loops cost more:
 
 ## The declaration that is active
 
-At the safety level 2, the run checks the declaration `no_outside_effect` of a method
-([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
+At the safety level 2, the run checks the declarations `no_outside_effect` and `same_result` of a method
+([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement),
+[decision 140](../../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
 The word `active_declaration` of the machine holds the slot of the method whose declaration is active, with the number of the fact times
 `CONDITION_PLACE_UNIT`, or 0.
 
 | Code | What it does with the word |
 | --- | --- |
-| a method that declares `no_outside_effect`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
+| a method that declares `no_outside_effect` or `same_result`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method with the number of its fact. The word of an active `same_result` stays when the method declares only `no_outside_effect`, because `same_result` is the stronger one. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
 | a C function without the pure declaration | `write_declaration_check` reads the word before the code asks for the address of the function. When the word is not 0, the run ends with the fault `FAULT_DECLARES`: the word, and the address of the name of the C function. |
+| `objectid` of a value that can change | `check_same_result` of the machine ends the run with the same fault when the word has the number of `same_result` |
 | a `try` | keeps the word at its start, and writes it back at the start of its `catch` and of its `finally` ([Exceptions](#exceptions)) |
 | each other code, and all code at the levels 1 and 0 | nothing |
 
-`has_active_declaration` decides from the text of the method and from the role of its name, so the code does not wait for the facts of the method.
+`find_active_declaration` decides from the text of the method and from the role of its name, so the code does not wait for the facts of the method.
 A copy of a small method brings this code, with the slot of the small method. `start_run` gives each run the word 0. A traced run has two machines
 for each side, so `start_call` of [TracedRun.c](../../../runtime/TracedRun.c) gives the inner machine the word of the outer one when a call goes
 to traced code.
@@ -228,6 +237,60 @@ machine the declared arguments. A kept argument that reaches an object of a decl
 number of it at the end. A throw that leaves the method skips the check, because the method has no end then.
 The memory of a kept argument is on the stack, so a search of the memory does not move the object of the argument,
 and it can move each object behind it.
+
+### The measure of a method
+
+At the safety level 2, the run checks the measure of a method that declares `ends`, as in `declares(ends, measure = depth)`
+([decision 138](../../design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)). A method with a
+measure has a record in its frame: the slot of the method, the measure, and the address of the record of its group before it. The methods are in
+64 groups (`MEASURE_GROUP_COUNT`), by their slots modulo 64, and the machine has a word for each group, `active_measures`, with the address of the
+newest record of the group, or 0.
+
+| Code | What it does |
+| --- | --- |
+| a method that declares `ends` | `write_measure_start!` computes the measure before the conditions of the method. It walks from the newest record of its group to the nearest record of the same method. The run ends with the fault `FAULT_DECLARES` when the measure is not smaller than the measure there, and when it is less than 0: the slot of the method with the number of the fact and `MEASURE_NOT_SMALLER` or `MEASURE_NEGATIVE`, and 0. Then the code fills its record and writes its address into the word of its group. `write_end!` writes the old address back at each end, after the checks of the `provides`. |
+| an exception, of a `throw` or of a fault | The machine takes the records of the calls that the exception leaves out of each group before it continues at the handler (`leave_measures`). A record lies in the frame of its call, and each frame that the exception leaves is below the stack pointer of the handler. |
+| each other code, and all code at the levels 1 and 0 | nothing |
+
+So the calls of one method inside each other have measures that get smaller and are at least 0, which gives them a limit. The check compares
+with the same method, and not with the method that calls. So the code of a method comes from its text alone (`has_active_measure`), and the check
+holds for a call that selects its method when the program runs. The walk takes one step when a method calls itself, and one step for each call of
+another method of its group between two calls of the same method. With one word for all methods, a walk passed each call with a measure: a method
+that runs inside of 1 to 1,000 calls of another one made its program 120 times slower at the level 2, and with the groups 1.4 times. `start_run`
+gives each run words of 0, and `start_call` of a traced run gives the inner machine the words of the outer one.
+
+### The measure of a loop
+
+At the safety level 2, the run also checks the measure of each `while` whose body starts with a `declares`
+([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). The check needs no word of the
+machine: the frame has one number for each such loop, the largest value that its next measure can have.
+
+| Code | What it does |
+| --- | --- |
+| the start of the loop | The limit gets the largest `Int`, so the loop of each call and each new start of an inner loop has a limit of its own. |
+| the start of a pass, after the condition | `write_loop_measure!` computes the measure. The run ends with the fault `FAULT_DECLARES` when the measure is above the limit, and when it is less than 0. Then the limit is the measure minus 1. |
+
+The place of the fault is that of `get_measure_place`: the number of the fact, and 2 times the place of the loop among the loops with a measure in the
+text of the method plus the kind, `MEASURE_NEGATIVE` or `MEASURE_NOT_SMALLER`, times `DECLARATION_ARGUMENT_UNIT`. The place 0 is the measure of the method. The reason
+reads the text of the measure at this place.
+
+### The exceptions that leave a method
+
+At the safety level 2, the run also checks the declarations `throws_nothing` and `throws` of a method
+([decision 152](../../design/architecture-decisions.md#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). Such a
+method has a record in its frame: the address of a constant with its declaration, and the address of the record before it. The word `active_throws` of
+the machine has the address of the newest record, or 0. The constant (`ThrowsDeclaration`) has the slot of the method, a bit for each kind of fault
+whose exception the declaration has, and the numbers of the declared types. A fault has no value at its throw, so its kind is enough.
+
+| Code | What it does |
+| --- | --- |
+| a method that declares `throws_nothing` or `throws` | `write_throws_start!` fills the record and writes its address into the word, after the measure and each `requires`, whose exceptions are a fault of the caller. `write_end!` writes the old address back at each end, after the checks of the `provides`. |
+| an exception, of a `throw` or of a fault | `leave_throws` reads the record of each call that the exception leaves, as for the measures, or each record when no `try` waits. The run ends with the fault `FAULT_DECLARES` at the first declaration without the type of the exception: the slot of the method with the number of the fact, and the address of the name of the type. The run ends at the place of the throw, so the report still has the calls that wait. |
+| a full stack | takes the records away, and checks nothing, because the declaration says nothing about it |
+| a method that declares `throws, Any`, each other code, and all code at the levels 1 and 0 | nothing |
+
+A `try` in a method with a declaration that takes the exception is no fault, because the exception does not leave the method. `start_run` gives each run
+the word 0, and `start_call` of a traced run gives the inner machine the word of the outer one.
 
 ## Floats
 
@@ -283,6 +346,8 @@ last handler from the machine and continues at its place, with its frame pointer
 A throw jumps over the ends of the methods that it leaves, and each of them would write the old value of its active declaration back. So at
 the safety level 2, the last two words of a handler keep `active_declaration` and `active_writes_declaration` at the start of the `try`, and the
 code of the `catch` and of the `finally` writes them back before each other thing. The code of the levels 1 and 0 does not use these two words.
+The words of the measures and of the declared exceptions need no place in the handler: the machine takes the records of the calls that an exception leaves away
+([The measure of a method](#the-measure-of-a-method), [The exceptions that leave a method](#the-exceptions-that-leave-a-method)).
 
 The code after the `setjmp` runs two times: before the body, and after a throw. So the call has the attribute `returns_twice`. Without it, LLVM gives one
 place of the frame to two values that are never needed at the same time in one pass. The body then changes a place that the code after the throw reads.
@@ -338,7 +403,8 @@ compiler says how small: the default is 20 ([questions.md](questions.md#the-sett
 function, so the marks of a test name each function whose code ran, also as a copy. The text of the copy is a part of the text of the caller,
 so an edit of the small function gives the caller another key. A method of default values, such as `default f(Int)`, a slot with keywords and
 the definition of a method with keywords are never copied, so an edit of a default value or of a keyword gives no caller another key. A function
-with a `try` is never copied either, because its handler belongs to its own frame.
+with a `try` is never copied either, because its handler belongs to its own frame. At the safety level 2, a method that declares `ends`,
+`throws_nothing` or `throws` is never copied: its record is in its frame, and the run finds the calls that an exception leaves by the places of their frames.
 
 The nodes of a side statement without code do not count for the limit: a condition whose check does not run at the safety level, and a
 `declares` that the run does not check. So such a statement does not change which callers hold a copy of the method.

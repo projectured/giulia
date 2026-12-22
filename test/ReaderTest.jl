@@ -122,9 +122,30 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         for signature in ("f(x::Int...)",)
             @test is_rejected("function $signature\n return 1\nend", 1, "`name::Type`")
         end
-        for signature in ("(x::Int)", "Base.f()", "f(x::Int) where T")
+        for signature in ("(x::Int)", "f(x::Int) where T")
             @test is_rejected("function $signature\n return 1\nend", 1, "write a function as")
         end
+        for (signature, message) in ("Base.f()" => "`f` of Julia takes no method of a program here; a program can write methods of `length`", "Base.error(x::Row)" => "`error` of Julia takes no method",
+                                     "Base.:(===)(x::Row, y::Row)" => "`===` of Julia takes no method", "Base.:()(x::Row)" => "write a method of a function of the language as",
+                                     "Main.length(x::Row)" => "write a function as", "Base.length" => "write a method of a function of the language as", "length(x::Row)" => "has the name `Base.length`",
+                                     "Base.length(x::Vector{Row})" => "the method of `Base.length` needs an argument that takes only structs", "Base.length()" => "needs an argument that takes only structs",
+                                     "Base.length(x)" => "needs an argument that takes only structs", "Base.:+(x::Int, y::Any)" => "the method of `Base.:(+)` needs an argument that takes only structs",
+                                     "Base.length(x::Union{Row,Nothing})" => "needs an argument that takes only structs", "Base.length(x::Int; y::Row)" => "needs an argument that takes only structs",
+                                     "Base.:(==)(x::Row)" => "a method of `Base.:(==)` has two arguments", "Base.:!(x::Row, y::Row)" => "a method of `Base.:(!)` has one argument",
+                                     "Base.:-(x::Row, y::Row, z::Row)" => "a method of `Base.:(-)` has one or two arguments", "Base.setindex!(x::Row)" => "has the object, the new value and then the parts of the index")
+            @test is_rejected("function $signature\n return 1\nend", 1, message)
+        end
+        # One place with a type of the program is enough, and Julia has three texts for one name.
+        for signature in ("Base.length(x::Row)", "Base.length(x::Union{Row,Shape})", "Base.push!(x::Vector{Int}, y::Row)", "Base.getindex(x::Row)", "Base.getindex(x::Row, y::Int, z)", "Base.setindex!(x::Row, y)",
+                          "Base.:(==)(x::Row, y::Row)", "Base.:-(x::Row)", "Base.:-(x::Int, y::Row)", "Base.:!(x::Row)", "Base.isless(x::Row, y::Row)", "Base.Int(x::Row)", "Base.Bool(x::Row)", "Base.String(x::Row)",
+                          "Base.length(x::Row; is_deep::Bool = false)")
+            @test isempty(find_read_errors("function $signature\n return 1\nend"))
+        end
+        # Julia reads `:==` as `:=` and `=`, so an operator with `=` at its start needs the parentheses.
+        for (name, function_name) in ("Base.:(==)" => "==", "Base.:(+)" => "+", "Base.:+" => "+", "Base.:!=" => "!=", "Base.length" => "length", "Base.:length" => "length", "Base.:(length)" => "length")
+            @test only(read_definitions("function $name(x::Row, y::Row)\n return true\nend")).name == function_name
+        end
+        @test is_rejected("function Base.:==(x::Row, y::Row)\n return true\nend", 1, "write a method of a function of the language as")
         @test is_rejected("function f", 1, "an `end` is missing")
         @test only(read_definitions("function f\nend")) isa Giulia.FunctionName                 # a function without a method
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")
@@ -178,21 +199,21 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                 "0x10" => "decimal digits", "0b1" => "decimal digits", "0x1p3" => "decimal digits", "-0x10" => "decimal digits",
                 "1e309" => "does not fit into a `Float64`", "-1e309" => "does not fit into a `Float64`", "1f39" => "does not fit into a `Float32`",
                 "1e1_0" => "write `*`", "1.5e" => "write `*`", "1.5F0" => "write `*`", "2.0a" => "write `*`", "1.+a" => "a digit after the point", "1.5.a" => "no point right after",
-                "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs 1 or 2 values",
-                "round(Int, a, a)" => "`round` needs 1 or 2 values", "sqrt(a, a)" => "`sqrt` needs 1 value", "reinterpret(a)" => "`reinterpret` needs 2 values",
+                "1e5.a" => "no point right after", "-1.5f0.a" => "no point right after", "1.5." => "no point right after", "round()" => "`round` needs a value",
+                "getindex(a, 1)" => "write `object[index]` for `getindex`", "setindex!(a, 1, 2)" => "`object[index] = value` for `setindex!`", "reinterpret(a)" => "`reinterpret` needs 2 values",
                 "''" => "a character has the form", "'ab'" => "a character has the form", "'\\x41'" => "a character has the form",
                 "'\\0'" => "a character has the form", "'\\u41'" => "a character has the form", "'\x01'" => "a character has the form",
                 "'\u202e'" => "a character has the form", "'\xff'" => "a character has the form", "2a" => "",
                 "(a, a)" => "", "f(a...)" => "", "f(a; b::Int = 1)" => "write a keyword of a call as", "f(b = 1, a)" => "write the keywords of a call after",
-                "f(a; b = 1, b = 2)" => "the keyword b two times", "length(a; b = 1)" => "`length` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
+                "f(a; b = 1, b = 2)" => "the keyword b two times", "typeof(a; b = 1)" => "`typeof` takes no keyword", "f(a; b; c)" => "", "f(a;)" => "", "f(a, ;)" => "", "a .+ a" => "",
                 ":end" => "a symbol has the form", ":+" => "a symbol has the form", ":(a)" => "a symbol has the form",
-                "f{Int}(a)" => "", "true(1)" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1, 2]" => "", "a[1:2]" => "", "a[]" => "",
-                "\"\$a\"" => "", "String(a)" => "empties the array", "1:3" => "", "div(a)" => "`div` needs 2 values", "length()" => "`length` needs 1 value",
+                "f{Int}(a)" => "", "true(1)" => "write `*`", "2true" => "write `*`", "1.5false" => "write `*`", "(5)(a)" => "write `*`", "[a b]" => "", "[x for x in a]" => "", "a[1:2]" => "", "a[1; 2]" => "write the parts of an index with a `,` between them", "a[1, b = 2]" => "",
+                "\"\$a\"" => "", "1:3" => "", "length()" => "`length` needs a value", "Int()" => "`Int` needs a value",
                 "ccall(:strlen, Int, (Ptr{UInt8},), a)" => "", "ccall((:f, LIBC), Int, (Int,), a, a)" => "number of values",
                 "ccall((:f, LIBC), Row, ())" => "a struct only by its address", "ccall((:f, LIBC), Int, (Row,), a)" => "a struct only by its address",
                 "ccall((:f, LIBC), Int, (String,), a)" => "only numbers, `Bool` and addresses", "Ptr{UInt8}()" => "`Ptr{UInt8}` needs 1 value",
                 "Ptr{UInt8}(a, a)" => "`Ptr{UInt8}` needs 1 value", "Ptr{UInt8}(a; b = 1)" => "`Ptr{UInt8}` takes no keyword", "Vector{Int}(a)" => "",
-                "Cint(a, a)" => "`Int32` needs 1 value", "Cvoid" => "a type is",
+                "Cvoid" => "a type is",
                 "9223372036854775808" => "64 bits", "-9223372036854775809" => "64 bits", "fix_address!(a)" => "this call gives no value",
                 "GC.gc()" => "this call gives no value",
                 "objectid()" => "`objectid` needs 1 value", "objectid(a, b)" => "`objectid` needs 1 value",
@@ -208,6 +229,8 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         end
         @test is_rejected(in_function("GC.gc(true, true)\nreturn 1"), 2, "`GC.gc` needs 0 or 1 values")
         @test isempty(find_read_errors(in_function("return -a")))
+        # An index has any number of parts, and `a[]` of a variable is an index without a part.
+        @test isempty(find_read_errors(in_function("a[1, 2] = a[]\na[] = 1\nx = Int[]\nreturn f(a)[] + a[1, b, a]")))
         @test isempty(find_read_errors(in_function("return 1.5 + .5 + 1. + 1e3 + 1_000.5 + -2.5e-3 + 1.5f0 / Inf - NaN32 + a ^ 2")))
         @test isempty(find_read_errors(in_function("return round(Int, sqrt(1e-400)) + reinterpret(Int, 1.0)")))
         @test isempty(find_read_errors(in_function("x = [1., 2.]\nreturn f(1.) + (1.) + 1.#c\n")))
@@ -241,6 +264,13 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         # Julia reads a list after an operator as the arguments of a call of the operator, without a space before the list.
         for closure in ("() -> 1", "(x, y) -> 1", "(x,) -> 1"), sign in ('!', '-', '+', '~')
             @test is_rejected(in_function("return $sign $closure"), 2, "write a closure after an operator in parentheses")
+        end
+        # Julia reads a text right after a name as the call of a macro, and `abstract type` as the start of a definition.
+        for value in ("a", "a.b")
+            @test is_rejected(in_function("if $value\"c\" == 1\n return 1\nend\nreturn 2"), 2, "this is not in the language")
+        end
+        for word in ("abstract", "primitive")
+            @test is_rejected(in_function("if b || $word type == 1\n return 1\nend\nreturn 2"), 2, "a value is missing")
         end
         # The block of a closure has the rules of the body of a method.
         @test is_rejected(in_function("return function (x)\n x + 1\nend"), 3, "nothing uses this value")
@@ -358,7 +388,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors(in_function("declares(terminates)\nreturn a")))
         @test isempty(find_read_errors(in_function("requires(a > 0)\nprovides(r -> r > a)\n# why it ends\ndeclares(terminates, decreases = a)\ndeclares(pure)\nreturn a")))
         @test isempty(find_read_errors(in_function("declares(terminates, decreases = a, bound = a + 1)\nreturn a")))
-        place = "a `declares` stands only at the start of the body of a method, after each condition and before each other statement"
+        place = "a `declares` stands only at the start of the body of a method, after each condition and before each other statement, and as the first statement of a `while`"
         @test is_rejected(in_function("x = 1\ndeclares(terminates)\nreturn x"), 3, place)
         @test is_rejected(in_function("if b\ndeclares(terminates)\nend\nreturn a"), 3, place)
         @test is_rejected(in_function("declares(terminates)\nrequires(a > 0)\nreturn a"), 3, "each condition stands before each `declares`")
@@ -374,6 +404,12 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("declares (terminates)\nreturn a"), 2, "a new line or `;` is missing between two statements")
         # A value reads the values of the call, as a `requires` does.
         @test is_rejected(in_function("declares(terminates, decreases = x)\nx = a\nreturn x"), 2, "a path reads x before it has a value")
+        # The first statement of a `while` can be a `declares`, which reads the variables that have a value there.
+        @test isempty(find_read_errors(in_function("x = a\nwhile x > 0\n# why it ends\ndeclares(ends, measure = x)\nx = x - 1\nend\nreturn x")))
+        @test is_rejected(in_function("while a > 0\ndeclares(ends, measure = x)\nx = 1\na = a - x\nend\nreturn a"), 3, "a path reads x before it has a value")
+        @test is_rejected(in_function("while a > 0\na = a - 1\ndeclares(ends, measure = a)\nend\nreturn a"), 4, place)
+        @test is_rejected(in_function("while a > 0\ndeclares(ends, measure = a)\ndeclares(ends, measure = a)\na = a - 1\nend\nreturn a"), 4, place)
+        @test is_rejected(in_function("for x in 1:a\ndeclares(ends, measure = x)\na = x\nend\nreturn a"), 3, place)
         # `declares` is no name of a variable or of a function, but a field can have it.
         @test is_rejected(in_function("x = declares(a)\nreturn a"), 2, "`declares` can not be a name here")
         @test is_rejected("function declares(a::Int)\n    return a\nend", 1, "`declares` can not be a name here")

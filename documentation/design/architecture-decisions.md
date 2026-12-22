@@ -819,7 +819,8 @@ field. If not, the use stays open.
 
 ## 56. The library is our own code, and only its hard parts are copies
 
-**Planned** in [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md). **The owner.** A function of the library comes in when a program needs it, for the
+**Built** for texts, characters and numbers in the folder [library/](../../library/) ([library.md](../package/library/library.md)); the other groups are **planned** in
+[the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md). **The owner.** A function of the library comes in when a program needs it, for the
 kinds of values that the program gives it. Hard and stable parts are copies from Julia with their notice: the print of floats, functions such as `sin`, and dates. Each function has a test against stock
 Julia with many random arguments.
 
@@ -827,10 +828,15 @@ Julia with many random arguments.
   changes a function meets all these layers.
 - **Rejected:** a copy of the whole library. 206 of these methods also call the C code inside Julia, which Giulia does not have. **Rejected:** our own code for everything. The print of a float is easy to get wrong.
 - **A kind of value that is missing** is an error, and never a wrong result.
-- **Where it is, a proposal:** in a branch `library` of the store. A program starts from it, and gets a fix with `merge`.
+- **Where it is, a proposal:** in a branch `library` of the store, and in git in the folder `library/`. A program starts from it, and gets a fix with `merge`.
+- **Its definitions are things as all others. The owner, 2026-12-22.** A use holds the number of its thing, so a function of the library and an own function can have the same name, and
+  the library needs no rule for names.
+- **The classes, the cases and the widths of characters are tables of our own. The owner, 2026-12-22.** A script writes them from the functions of Julia. **Rejected:** the C library utf8proc. Each
+  machine and each executable would need it, and another version of it gives other results than Julia.
 - **Shown by:** [count-library.jl](../../probe/count-library.jl) and [count-library-calls.jl](../../probe/count-library-calls.jl) for the need. [library-in-own-code.jl](../../probe/library-in-own-code.jl)
   for the way: ten functions in 511 lines of our own code give the results of Julia for 220,000 random arguments, and need at most 1.22 times its time. Julia reaches 81 to 758 methods from
-  each of these calls. [library-against-julia.jl](../../probe/library-against-julia.jl) compares them.
+  each of these calls. [library-against-julia.jl](../../probe/library-against-julia.jl) compares them. The library itself has the comparison `library` of
+  [run-comparisons.jl](../../test/run-comparisons.jl): its random calls of 54 methods gave no result that differs from Julia.
 
 ## 57. A small code fills in the keywords that a caller does not give
 
@@ -853,6 +859,9 @@ Julia with many random arguments.
   definition covers each default value and the body, so the definition is not valid when such a slot is not valid. Both servers take such a
   slot whose answer is not valid as blocked by the definition, also when its caller has a type from a written result type. Its errors are those
   of the definition, and it does not count as a blocked function.
+  A default constructor `new Row(Int)` is made from its struct, so the struct is its definition (`find_made_definition`). Its check finds no error that the
+  struct does not have. Without this rule, the walk asked for the answer about the slot of the constructor. No other question asks for it when no valid
+  function calls the constructor, so the answer of the edit stopped with a fault.
 - **Shown by:** [count-keywords.jl](../../probe/count-keywords.jl) for the number of sets, the tests "a default value gives a method of default
   values" and "a call with keywords calls the slot of the keywords that it gives" of [CheckerTest.jl](../../test/CheckerTest.jl), and
   `run_default_values` and `run_keywords` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which `LanguageTest` compares with stock
@@ -862,6 +871,8 @@ Julia with many random arguments.
   `printer` and `executables` run them. The test "a slot with keywords or of default values that is not valid is blocked by the definition of
   its method" of [CheckedProgramTest.jl](../../test/CheckedProgramTest.jl) and the test "a test that calls a slot with keywords or of default
   values is blocked by the definition of its method" of [NewServerTest.jl](../../test/NewServerTest.jl) show the walk in both servers.
+  For a default constructor, the test "a call that can select the default constructor of a struct with an error is blocked by the struct" of
+  the same two files shows it.
 
 ## 58. A float has the bits that it has in Julia
 
@@ -1104,6 +1115,14 @@ reaches, and put their results into the answer.
 makes a copy of itself for each request. The copy opens the store, reads only what the compiler asks for, and writes its edit in one transaction, which also moves the branch.
 
 - **Why:** a request that ends in the middle wrote nothing, so the rule "completely, or not at all" needs no code. Requests work at the same time, and a server without requests has almost no memory.
+- **The answer comes before the end of the transaction** (the owner, 2026-12-22): what an edit changed, the errors and the warnings. So a fault of the compiler in this answer changes nothing. The
+  tests run after it, because their process reads the program from the store. The server in Julia makes this answer before it takes the lock of the store.
+  - **Why:** each answer about the errors reads all errors of the program. After an answer that came behind the transaction, one fault left its edit in the store, and each later answer of the
+    branch had the same fault.
+  - **Cost:** the transaction holds the lock of the writes longer. In a program with 10,000 functions this is 0.02 ms for a usual edit, 194 ms while 10,000 functions are blocked, and
+    248 ms for the first `set` of all functions.
+  - **Rejected:** an answer that says that the edit is in the store and its report has a fault. The later answers still stop.
+  - **Rejected:** a move of the branch back after a fault. Another agent can have made an edit in between.
 - **Why the store gives the questions one at a time:** an edit of one definition reaches about 50 questions of a program with 10,000 functions. To read the 120,000 questions of such a program needs much more time and memory.
 - **When another agent was faster:** the transaction sees that the branch has another program. The request cancels the transaction, opens the new program, merges its edit into it, and writes again.
 - **The keeper** is the one process that stays: a copy of the server that holds the store open and brings the log of SQLite into the database after each pause of 10 s.
@@ -1115,7 +1134,8 @@ makes a copy of itself for each request. The copy opens the store, reads only wh
   plans a holder for each branch, which keeps this program in memory.
 - **Shown by:** [ServerComparison.jl](../../test/ServerComparison.jl), which compares the answers and the stores of the two servers, the probe [store-requests.c](../../probe/store-requests.c), and the
   testsets "a process of the server that gets SIGKILL stops only its own work" and "a copy of load that gets SIGKILL stops the load, and the store keeps each program whole" of
-  [NewServerTest.jl](../../test/NewServerTest.jl). They kill each kind of process, and a process that holds the lock of SQLite for a write.
+  [NewServerTest.jl](../../test/NewServerTest.jl). They kill each kind of process, and a process that holds the lock of SQLite for a write. The test "a fault in the answer of a request changes no branch" of
+  the same file and of [ServerTest.jl](../../test/ServerTest.jl) puts a fault into the answers of `set`, `merge` and `load`, and in the server in the language into that of `evaluate` too.
 
 ## 78. A check is apart from its program
 
@@ -2449,8 +2469,8 @@ end
   **Rejected:** code that reads the fact of its own method, so that only a method with an unknown has the check. The answer about a body then
   waits for the summary of its method, which reads the calls of each body in its cycle. **Rejected:** two functions of the machine for the start
   and the end of a method that declares. A call of the machine costs more than a load and two stores.
-- **Open for the exceptions:** a method that an exception leaves must write the old value of the word back. The plan of the exceptions gets
-  this as a note.
+- **An exception:** a throw jumps over the ends of the methods that it leaves. So at the level 2 each `try` keeps the word, and its `catch` and its
+  `finally` write it back ([machine-code.md](../package/compiler/machine-code.md#exceptions)).
 - **A limit:** a call with a value of an open type selects its method when the program runs, also when one method fits. So the compiler gives
   unknown for each method that makes such a call, and a declaration of the called method does not help the caller. The plan
   [a call selects its method when the program runs](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) says which methods such
@@ -2846,6 +2866,189 @@ gives to others goes through the system, so an end before each system call shows
 - **Shown by:** the kind `kills` of [run-comparisons.jl](../../test/run-comparisons.jl), and two cases of it in [HolderTest.jl](../../test/HolderTest.jl): a process of a
   holder gets `SIGKILL` before each of its system calls in nine cases. The same test file has a server that closes a connection early.
 
+## 138. A method declares that it ends with a measure, and a condition calls only methods that end
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and
+[Machine.c](../../runtime/Machine.c)** by step 4 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **That a condition calls only methods that
+end, and that an agent can declare the fact: the owner, 2026-12-19. That a call that selects its method when the program runs stays unknown
+for now, and that a `while` gets a measure of its own later: the owner, 2026-12-22. The rest is a proposal.** The fact `ends` says that each
+call of a method ends. A fault ends a call too.
+
+```julia
+function count_nodes(node::Node)           # in a cycle of calls: it calls itself
+    declares(ends, measure = node.depth)   # the measure is at least 0, and smaller at each call inside of a call
+    count = 1
+    for child in node.children             # a `for` over an array that its body does not change: it ends
+        count = count + count_nodes(child)
+    end
+    return count
+end
+```
+
+- **The fact is a yes or an unknown.** The compiler finds no method that never ends, so it gives no no. The fact is unknown for a method with a
+  `while`, with a `for` over an array that its body can change, with a C function without the pure declaration, in a cycle of calls, and for each
+  method that calls such a method. A `for` over a range ends.
+- **Two arrays from outside of a method can be one array.** So `add_all!(target, items)`, which pushes each element of `items` into `target`, is
+  unknown, because a caller can give one array two times. An array that the method made is no array from outside.
+- **A measure is for a cycle of calls.** It is an expression of the arguments that gives an `Int`. It only reads, it ends, and it calls no method of
+  the cycle. When the methods with a measure cut each cycle of calls among the methods of the cycle, each of them ends "by the declaration". So one
+  measure is enough for two methods that call each other. A measure counts for nothing else: the run can not check a `while` or a call of another
+  method with it.
+- **The rule of a condition:** a `requires`, a `provides` and a measure call only methods whose fact is a yes. The error names the method, and
+  `explain --facts` gives the cause. A call of a condition is a call of the method, so a cycle of calls through a `requires` is a cycle.
+- **The run checks the measure at the safety level 2.** At the start of a method with a measure, the measure is at least 0, and it is smaller than
+  the measure of the nearest call of the same method that did not end yet. So the calls of one method inside each other have a limit, and the
+  run ends. The fault is data, as in [decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement):
+  "`count_up(Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `count_up(Int, Int)` that it runs in". A
+  `catch` takes no broken declaration, so the run ends there.
+- **The records of the measures** are in the frames of the calls, and the machine has 64 words with the newest record of each group of methods
+  ([machine-code.md](../package/compiler/machine-code.md#the-measure-of-a-method)). With one word, a method that runs inside of 1 to 1,000 calls of
+  another method with a measure made its program 120 times slower, and with 64 words 1.4 times.
+- **An exception takes the records of the calls that it leaves away,** that of a `throw`, that of a fault and that of a full stack. Each record below the
+  stack pointer of the handler goes. A `try` has no work for the measures. **Rejected:** each handler keeps the 64 words, which makes each `try`
+  pay for a check that few methods have.
+- **Stock Julia has the same check:** a scoped value holds the measure of the nearest call of each method, and an exception restores it.
+- **Rejected:** a measure that is smaller than the measure of the calling method. The code of a call then depends on the cycle of its target, and
+  a call that selects its method when the program runs has no check. **Rejected:** a measure for each method of a cycle. The largest cycle of the
+  compiler has 278 methods. **Rejected:** a condition that can call a method that is not known to end, with a limit of the time. The outcome then
+  depends on the load of the machine.
+- **A limit:** the measure of a method says nothing about a `while` in it. A `while` takes a measure of its own
+  ([decision 139](#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). **A second limit:** the fact of a call that selects its method when the program
+  runs is unknown, so a condition calls no method with such a call. **A third limit:** all objects that a method made are one object for the
+  compiler. So a `for` over an array that the method made is unknown when its body changes another array that the method made.
+- **Cost:** of the 1,334 methods of the compiler, 389 are known to end. The rule refuses none of the conditions of the compiler and of the
+  server. The facts of all methods of the compiler take 0.52 times the time of one check of the program. A call of a small method with a measure
+  takes about 1 ns more at the level 2: 1.4 to 2.6 times the time of the level 0 in three programs, by
+  [declaration-costs.jl](../../probe/declaration-costs.jl). The levels 1 and 0 have none of this code.
+- **Shown by:** "a method ends when each of its loops has a last pass and each method that it calls ends" and "the measures of a cycle of calls make
+  its methods end, and a call of a condition is a call of the method" in [QuestionTest.jl](../../test/QuestionTest.jl); "a method declares that it
+  ends, with a measure for its cycle of calls" in [CheckerTest.jl](../../test/CheckerTest.jl), with each error and each warning; "a run at level 2 ends
+  when the measure of a method or of a loop is not smaller, or below 0" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a report and
+  an instance; "the measures of more methods than the machine has groups stay apart", "a full stack ends the calls that it leaves, also for the measures and
+  the declarations of their methods", and "a throw ends the calls that it leaves, also for the measures of their methods", which stock Julia runs too, in
+  [LanguageTest.jl](../../test/LanguageTest.jl); and "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" in [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of
+  [ConditionComparison.jl](../../test/ConditionComparison.jl) edits the measure of a cycle of calls, with right and with wrong measures: 8 rounds end 1,416
+  runs at a measure, with the outcome of stock Julia and of an empty store. The comparison `questions` compares the fact for random cycles, loops and measures:
+  8 rounds give no difference in 6,468,806 answers.
+
+## 139. A `while` has a measure of its own, at the start of its body
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [LlvmText.gl](../../compiler/LlvmText.gl)** by
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), as a part after its step 4. **That a `while` can have a
+measure of its own: the owner, 2026-12-22, "yes, allow the loop measure". The rest is a proposal.** The compiler can not say that a `while` has a
+last pass. The measure says why it has one:
+
+```julia
+function search(values::Vector{Int}, value::Int)
+    low = 1
+    high = length(values)
+    while low < high
+        declares(ends, measure = high - low)   # at the start of each pass: at least 0, and smaller than at the pass before
+        middle = div(low + high, 2)
+        if values[middle] < value
+            low = middle + 1
+        else
+            high = middle
+        end
+    end
+    return low
+end
+```
+
+- **The text** is the statement of [decision 138](#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end), as the first
+  statement of the body. It names only `ends`. The measure reads the variables, which a measure of the method can not do. A `for` takes none.
+- **It is a part of the content of the method,** because a loop is no thing of its own in the store. So a merge of the content merges the loop with
+  its measure. **Rejected:** a `declares` of the method that names the loop. A loop has no name, and its place changes with an edit of the body.
+- **The fact:** the method ends "by the declaration", as far as this loop goes, and a caller of the method ends too. So a condition can call the method. A
+  method with two loops needs two measures.
+- **The measure follows the rule of a condition.** It can call a method of the cycle of calls of its method, which the measure of a method can not: the
+  run computes it inside of a call of the method, whose own measure the run compared already. Such a call counts as a call of the method.
+- **The run checks the measure at the safety level 2** at the start of each pass, after the condition. The limit of the next measure is a number in the
+  frame ([machine-code.md](../package/compiler/machine-code.md#the-measure-of-a-loop)), so the machine has no part in it. The reason has the text of the measure, because
+  a method can have more than one loop: "`search(Vector{Int}, Int)` declares `ends` for a `while`, and its measure `high + low` is not smaller than at the pass
+  before". The levels 1 and 0 have none of this code.
+- **Stock Julia has the same check,** made from the text of the loop.
+- **A limit:** a request has no facts and no slot that a fault can name, so its run does not check the measure of a loop in its own text.
+- **Shown by:** "the measure of a `while` makes it end, and a call in it is a call of the method" in [QuestionTest.jl](../../test/QuestionTest.jl); "a `while` declares
+  that it ends, with a measure that reads the variables" in [CheckerTest.jl](../../test/CheckerTest.jl); "a run at level 2 ends when the measure of a method or of a loop
+  is not smaller, or below 0" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, two loops in one method, a loop in a call inside of a call, and
+  an exception that leaves a loop; and "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" in
+  [BuildTest.jl](../../test/BuildTest.jl). The comparisons `questions` and `conditions` have loops with right and with wrong measures.
+
+## 140. A method declares that it gives the same result each time, and the run ends at the first step that can give another one
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl), and
+the check of a run in [LlvmText.gl](../../compiler/LlvmText.gl) and [Machine.c](../../runtime/Machine.c)** by step 5 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, that an agent can declare it, and
+that level 2 ends the run at the first use of another result, and not with a second call: the owner, 2026-12-19 and 2026-12-22. The word, and that it says
+something about two facts: a proposal.** The fact is a yes when the result of the method, and what it changes in its arguments, depend only on the values
+of the arguments.
+
+```julia
+function get_key(shape::Shape)                       # unknown by the compiler: the call selects its method when the program runs
+    declares(same_result)                            # yes by the declaration
+    return compute_key(shape)
+end
+
+function compute_key(box::Box)                       # no: the number of a value that can change comes from the run
+    return objectid(box)
+end
+```
+
+- **Two steps make the fact a no:** a C function without the pure declaration of [decision 9](#9-a-library-is-a-definition), and `objectid` of a value that
+  can change, which gives the next number of the run at the first ask ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)).
+  `GC.gc`, `fix_address!` and `free_address!` give no value, so they make no other result.
+- **This fact is stronger than "no effect outside of the program"** of
+  [decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement): a yes here is a yes there,
+  and a no there is a no here. So `same_result` says a yes about both facts, and `outside_effect` says a no about both. The two words in one method are an
+  error. The comparison `questions` checks this order for each function.
+- **A declaration counts only where the compiler can not say,** as in decision 122: a computed no against `same_result` is an error at the step that is the
+  cause, and a computed yes gives a warning.
+- **The run checks the declaration at the safety level 2** with the word `active_declaration` of the machine, which has the number of the fact. A C function
+  without the pure declaration ends the run while a declaration of one of the two facts is active, and `objectid` of a value that can change ends it while
+  `same_result` is active. A method that declares only `no_outside_effect` keeps the word of an active `same_result`, so one word is enough for both facts.
+  The reason is "`get_key(Shape)` declares `same_result`, and its run called the function `objectid`".
+- **Rejected: a second call.** The run calls the method again with copies of the arguments, and compares both results. This misses a function that gives the
+  same value two times in one run, such as `getppid`. It doubles the time for each declared method in a chain of calls, and it needs a copy and a comparison
+  of each value with all that it holds. **What the check gives up:** the run also ends when the result does not depend on the value of the step. The compiler
+  gives such a method a no in the same way.
+- **A limit:** the fact says nothing about a full stack. A method that takes a `StackOverflowError` with a `catch` can give another result when more calls
+  wait below it, and its fact is still a yes. Else each method with a `try` around a call would be a no.
+- **A test declares nothing about this fact without a statement.** Each run of a test starts with the same memory, so `objectid` gives it the same numbers.
+- **The store does not use the fact for a kept result:** the record of the run decides that
+  ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
+- **Shown by:** "a method declares that it gives the same result each time" in [CheckerTest.jl](../../test/CheckerTest.jl), "a method gives the same result
+  each time unless it reaches a C function or the number of a value that can change" in [QuestionTest.jl](../../test/QuestionTest.jl), "a run at level 2 ends
+  when a method that declares `same_result` reaches a C function or the number of a value that can change" in [LanguageTest.jl](../../test/LanguageTest.jl),
+  with stock Julia, and the tests of decision 122 in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl).
+
+## 143. An operation is a call of a function, and a program writes methods of it for its structs
+
+**Built** in step 2 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md) ([LanguageMethod.gl](../../compiler/LanguageMethod.gl),
+[Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [Thing.gl](../../compiler/Thing.gl), [Edit.gl](../../compiler/Edit.gl)). **The owner**, on
+2026-12-22: brackets on a struct call `getindex` and `setindex!`, and the operations of the language are functions with methods. The owner approved the rules P1 and P3 of the
+plan with it. The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#the-own-methods-of-an-operation) has the forms.
+
+- **A call whose values have only types of the language** has the instructions that it had before. The rule P1 makes this sure: an own method takes at one place or more only
+  structs and abstract types of the program. The compiler asks no question for such a call, so no answer, no code and no record of a test gets a new part.
+- **A call with a value of a struct** selects from the own methods. When none fits, it takes the method of the language: `a === b` for `==`, and the fallbacks of Julia for the other
+  comparisons. Such a method has a tree and a made slot, such as `language !=(Color, Color)`. So the first own `==` compiles the callers of `!=` again, as each new method that wins does.
+- **The function belongs to the language, and its methods to the program.** The thing of `length` has its name as its number, and it is in no store. A method names it as its owner. So
+  `rename` and `move` of `length` have nothing to change, and two branches that add methods of it have no conflict.
+- **A name such as `length` in a command** means the own methods of the program, because the function has no definition that a command could show.
+- **In git**, the line of such a method in the file `numbers` starts with the name of the function: `==(12, 12) v5t8q1x4zn`. A small number for `length` would be a number that
+  no thing of the program has, and another one in each store.
+- **The callers** of an own method come from the answers of the checker, also through made slots, because a content has only the operator `+`. For the same reason, `uses` of
+  `==(Color, Color)` finds `a != b`.
+- **Rejected:** a method with an argument `Any`, as in Julia. One edit could then change what `values[1]` means in the whole program. **Rejected:** a call `getindex(values, 1)` by its
+  name. One form for one meaning keeps the text of a program equal to its tree, and the editor has only one such call. **Rejected:** `Base.:==` without parentheses, which Julia does not read.
+- **Cost:** an operation whose values have an open type stays an error until step 5 of the plan, also when the struct has an own method for it. `a ^ -1` is an error for a struct, because Julia calls `inv` there.
+- **Shown by:** the functions `run_own_operators`, `run_equal_fallbacks` and `run_order_fallbacks` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which give the results of stock Julia; the random programs of
+  [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) and [RandomOperation.jl](../../test/RandomOperation.jl); the tests of the rules in [CheckerTest.jl](../../test/CheckerTest.jl) and
+  [ReaderTest.jl](../../test/ReaderTest.jl); [OperationServerTest.jl](../../test/OperationServerTest.jl) for the edits, the counts and the commands in both servers; [LoadTest.jl](../../test/LoadTest.jl) and
+  [MergeTest.jl](../../test/MergeTest.jl) for git and two branches. The plan has the comparison of the machine code of 18,793 functions with that of the compiler before this decision.
+
 ## 144. A call with keywords selects its method when the program runs
 
 **Built in [Keyword.gl](../../compiler/Keyword.gl), [Selection.gl](../../compiler/Selection.gl) and [SelectionCode.gl](../../compiler/SelectionCode.gl)** by step 3 of
@@ -2869,6 +3072,8 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
   of the slot has the test. A type that always fits becomes the declared type, so two calls with other types share one small code.
 - **A method of default values** calls the function again with all values and the keywords, and this call selects its method again. So the method
   with all values can throw where the method of the default values has the keyword. The call gets the error of the second call then.
+- **An own method of a function of the language** follows the same rules ([decision 143](#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). No method
+  of the language has a keyword, so `length(shape; deep = true)` with `shape::Shape` selects among the own methods of `length`. The same call without a keyword needs an exact type until step 5 of the plan.
 - **`TypeError`** is a type of the language with the fields of Julia. A program can not read `expected` and `got` yet, because Julia gives two tuples there for
   an `invoke`.
 - **Rejected:** only a function with one method takes such a call. A second method then breaks callers that worked before.
@@ -2909,6 +3114,70 @@ Julia. When none of them has it, the edit is refused. The rest is **a proposal**
   each exception, the test "invoke calls the method that the written types select" of [CheckerTest.jl](../../test/CheckerTest.jl), the test "a new method runs again only the tests whose
   invoke it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of [NewServerTest.jl](../../test/NewServerTest.jl), and the random programs of
   [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl), whose calls of families have both forms.
+
+## 146. The tests before a land have a budget, and GitHub does the heavy work
+
+**Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
+of the night in its step 6. **The owner**, on 2026-12-20 and 2026-12-22: GitHub runs all test files after each push and the heavy random work each
+night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **Proposals of the assistant**, approved with the plan: the rest.
+
+- **Why:** each plan adds tests, and no single test is the cause when all of them are slow. On 2026-12-20, the test jobs of all sessions took 442
+  minutes, and 326 of them were random comparisons and runs with faults.
+- **The budget counts instructions in user mode.** The clock moves with the work of other sessions: the same files took 60 to 116 s on one day. A run of
+  all files over the budget does not pass, and only the owner changes the budget.
+- **Each random comparison has two counts.** The short one takes at most 30 s with 8 free cores, and an agent runs it before a land. The count of a night
+  takes about 30 minutes on GitHub.
+- **GitHub uses its standard runner and the official Julia.** It also shows that a clean machine with only the needs of the README runs Giulia.
+- **A fault of a night opens an issue** with the seed and the command that repeats the round. A second night adds a comment. A fault in the compiler that no
+  test finds is only in the summary of the run, because some faults change nothing that a program can see.
+- **Rejected:** a limit for each file only, because a file that reaches it is split, and the whole still grows. A runner on the machine of the agents, because a
+  pull request of a stranger can run code on it. The same seeds each night, because they test the same work again. An agent that starts for each
+  fault of a night.
+- **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. GitHub can not count instructions,
+  so only the machine of the agents checks the budget.
+- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 to 16 of the plan for the measures.
+
+## 152. A method declares which exceptions can leave it, and the run ends where another one is thrown
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl), and
+the check of a run in [LlvmText.gl](../../compiler/LlvmText.gl) and [Machine.c](../../runtime/Machine.c)** by step 6 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, and that an agent can declare
+it: the owner, 2026-12-19 and 2026-12-20. The form of the data, the two words, and the check of a run: a proposal.** The compiler finds the types of the
+exceptions that can leave a method. The fact is a yes when there are none.
+
+```julia
+function get_part(values::Vector{Int}, index::Int, count::Int)     # can throw `BoundsError` and `DivideError`
+    return div(values[index], count)
+end
+
+function get_half(values::Vector{Int}, index::Int)
+    requires(index >= 1 && index <= length(values))
+    declares(throws_nothing)                                       # yes by the declaration
+    return get_part(values, index, 2)
+end
+```
+
+- **The data are the types, by their names and in order,** because a fault of a program is an exception with a type
+  ([decision 50](#50-a-fault-is-an-exception)). An unknown fact has the list, and `Any` in it says that nothing is known. The compiler never gives a no,
+  because it can not say that the run comes to a step that throws, as for the fact that a method ends
+  ([decision 138](#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)).
+- **The exceptions of a `requires` and of a measure are the fault of the caller.** They are a second list of the summary. The fact of the method does not have
+  them, and the fact of its caller does. **Rejected: one list.** Then no method with a `requires` can declare that it throws nothing.
+- **Two words:** `throws_nothing` says a yes, and `throws` says a no and names the types that remain. A type stands for each type under it. The declaration counts only
+  where the compiler finds a type that the declaration does not have. Else it gives a warning. No step that throws is an error against it.
+- **The run checks the declaration at the safety level 2,** at the throw. A method that declares has a record in its frame, and the machine reads the records of the
+  calls that an exception leaves. So the run ends at the place of the throw, with the calls that wait, and the reason is "`get_half(Vector{Int}, Int)` declares
+  `throws_nothing`, and its run threw `DivideError`". No `catch` takes this end, as for each other declaration.
+- **Rejected: a hidden `try` around the body** that tests the type and throws the exception again. Each call then pays for a handler, and the run ends
+  after the throw, where the place of the exception is lost.
+- **What the check costs:** 1 ns for each call of such a method. A throw reads one record for each such call that it leaves. A method with a record has no copies
+  in its callers at the level 2, as a method with a measure.
+- **A full stack and full memory are no part of the fact.** They depend on the calls before this one and on the machine, so with them no method has a yes.
+  An exponent of a float outside of its range and `free_address!` of a value without a fix end the run and are no exceptions, so the fact does not have them either.
+- **Shown by:** "a method declares which exceptions can leave it" in [CheckerTest.jl](../../test/CheckerTest.jl), "the types of the exceptions that can leave a method" in
+  [QuestionTest.jl](../../test/QuestionTest.jl), "a run at level 2 ends when an exception leaves a method whose declaration does not name it" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
+  `conditions`, each exception that ends a run must be in the list of the method.
 
 ## Open decisions
 

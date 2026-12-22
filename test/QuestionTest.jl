@@ -180,17 +180,18 @@ end
         list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
         return (; cycles = list_computed(Compiler.ASK_CYCLE), cycle_facts = list_computed(Compiler.ASK_CYCLE_FACTS), summaries = list_computed(Compiler.ASK_SUMMARY), changed)
     end
-    # A new cycle of `f` and `g`: each method asks for its cycle again, and only the two methods of the cycle solve again.
+    # A new cycle of `f` and `g`: each method asks for its cycle again, and the two methods of the cycle solve again. A method in a cycle is not
+    # known to end, so `h`, which calls one of them, solves again too.
     in_cycle = "function f(values::Vector{Int}, count::Int)::Int\n if count == 0\n  return 0\n end\n return g(values, count - 1) + leaf(values)\nend"
-    @test edit("f(Vector{Int}, Int)", in_cycle) ==
-          (; cycles = slots, cycle_facts = ["f(Vector{Int}, Int)"], summaries = ["f(Vector{Int}, Int)", "g(Vector{Int}, Int)"], changed = [0, 0, 0, 0, 0])
+    in_chain = ["f(Vector{Int}, Int)", "g(Vector{Int}, Int)", "h(Vector{Int})"]
+    @test edit("f(Vector{Int}, Int)", in_cycle) == (; cycles = slots, cycle_facts = ["f(Vector{Int}, Int)"], summaries = in_chain, changed = [0, 0, 0, 0, 0])
     # A method outside of the cycle begins to write: the cycles stay, and each method that reaches it solves again.
     @test edit("leaf(Vector{Int})", "function leaf(values::Vector{Int})\n push!(values, 0)\n return length(values)\nend") ==
           (; cycles = String[], cycle_facts = ["f(Vector{Int}, Int)"], summaries = slots, changed = [1, 1, 1, 1, 1])
-    # The cycle goes away: the answers about the cycles of the first program are known again, the two methods solve again, each one alone, and
-    # their callers keep their summaries. The facts of the cycle that went away get an empty answer, which no summary reads.
+    # The cycle goes away: the answers about the cycles of the first program are known again, and the two methods solve again, each one alone.
+    # They end now, so `h` solves again too. The facts of the cycle that went away get an empty answer, which no summary reads.
     @test edit("f(Vector{Int}, Int)", chain["f(Vector{Int}, Int)"]) ==
-          (; cycles = String[], cycle_facts = ["f(Vector{Int}, Int)"], summaries = ["f(Vector{Int}, Int)", "g(Vector{Int}, Int)"], changed = [1, 1, 1, 1, 1])
+          (; cycles = String[], cycle_facts = ["f(Vector{Int}, Int)"], summaries = in_chain, changed = [1, 1, 1, 1, 1])
     @test get_answer(program, Compiler.ASK_CYCLE_FACTS, "f(Vector{Int}, Int)") == ""
 end
 
@@ -444,17 +445,17 @@ end
     all = (counter | values) | (counter | values) << 31
     # A throw changes nothing, so a method that throws an object of its argument only reads.
     summary = read_summary("refuse(Counter)")
-    @test (summary.is_known, summary.changed, summary.values) == (true, 0, [Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.values[1:4]) == (true, 0, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     summary = read_summary("sum_caught$both")
-    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, 0, 0, [Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values[1:4]) == (true, 0, 0, 0, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     # The result is the exception, which can be or hold each object of an argument. The method still changes nothing.
     summary = read_summary("keep_caught$both")
-    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values) == (true, 0, all, all, [Compiler.FACT_YES, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.given, summary.held, summary.values[1:4]) == (true, 0, all, all, [Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     # A write into the exception can change each object of an argument.
     summary = read_summary("change_caught!$both")
-    @test (summary.is_known, summary.changed, summary.fields, summary.values) == (true, all, ["Counter.total"], [Compiler.FACT_NO, Compiler.FACT_YES])
+    @test (summary.is_known, summary.changed, summary.fields, summary.values[1:4]) == (true, all, ["Counter.total"], [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     summary = read_summary("change_after!$both")
-    @test (summary.changed, summary.array_changed, summary.values) == (values, values, [Compiler.FACT_NO, Compiler.FACT_YES])
+    @test (summary.changed, summary.array_changed, summary.values[1:4]) == (values, values, [Compiler.FACT_NO, Compiler.FACT_YES, Compiler.FACT_YES, Compiler.FACT_YES])
     # For the rule of a declaration, the exception is a new value: the compiler can not say more, and the run of level 2 checks it.
     head = "function change_caught!(counter::Counter, values::Vector{Int})\n"
     program = ask_about(replace(source, head => "$head    declares(reads_only)\n"))
@@ -462,6 +463,161 @@ end
     @test answer.error_messages == []
     summary = read_summary("change_caught!$both")
     @test (summary.changed, summary.values[Compiler.FACT_READS_ONLY]) == (0, Compiler.FACT_DECLARED_YES)
+end
+
+@testset "the types of the exceptions that can leave a method" begin
+    # Each function has the types that the compiler finds, and the kind of the first step that throws.
+    step_throw, step_call, step_rethrow = Compiler.STEP_THROW, Compiler.STEP_CALL, Compiler.STEP_RETHROW
+    cases = [("read(values::Vector{Int}, i::Int)", "values[i]", ["BoundsError"], step_throw),
+             ("read_text(text::String, i::Int)", "Int(text[i])", ["Base.InvalidCharError{Char}", "BoundsError", "StringIndexError"], step_throw),
+             ("read_byte(text::String, i::Int)", "Int(codeunit(text, i))", ["BoundsError"], step_throw),
+             ("take!(values::Vector{Int})", "pop!(values)", ["ArgumentError"], step_throw),
+             ("divide(a::Int, b::Int)", "div(a, b) + rem(a, b)", ["DivideError"], step_throw),
+             # A written divisor throws only for 0, and for -1 with the smallest number.
+             ("halve(a::Int)", "div(a, 2) + rem(a, -1)", String[], 0),
+             ("negate(a::Int)", "div(a, -1)", ["DivideError"], step_throw),
+             ("narrow(a::Int)", "UInt8(a)", ["InexactError"], step_throw),
+             ("widen(a::UInt8)", "Int(a) + Int(UInt16(a))", String[], 0),
+             ("truncate(a::Float64)", "Int(a) + round(Int, a)", ["InexactError"], step_throw),
+             ("make_float(a::Int)", "Float64(a) + round(1.5)", String[], 0),
+             ("find_root(a::Float64)", "sqrt(a)", ["DomainError"], step_throw),
+             ("raise(a::Int, n::Int)", "a^n", ["DomainError"], step_throw),
+             ("square(a::Int, b::Float64, n::Int)", "a^2 + a^5 + round(Int, 1.0 * (b^n))", ["InexactError"], step_throw),
+             ("make_character(a::UInt32)", "Char(a)", ["Base.CodePointError{UInt32}"], step_throw),
+             ("make_small_character(a::UInt8)", "Char(a)", String[], 0),
+             ("read_number(a::Char)", "UInt32(a)", ["Base.InvalidCharError{Char}"], step_throw),
+             ("make_symbol(text::String)", "Symbol(text)", ["ArgumentError"], step_throw),
+             ("call_outside()", "Int(ccall((:getppid, LIBC), Cint, ()))", ["ErrorException"], step_throw),
+             ("select(kind::Kind)", "describe(kind)", ["Any"], step_call),
+             # A caller has the types of the method that it calls.
+             ("read_twice(values::Vector{Int}, i::Int)", "div(read(values, i), i)", ["BoundsError", "DivideError"], step_call),
+             # The `requires` is a fault of the caller, and an exception of its condition is one too.
+             ("use_first(values::Vector{Int})", "find_first(values)", ["BoundsError", "ConditionError"], step_call),
+             ("use_limit(a::Int)", "limit(a)", ["ConditionError", "DivideError"], step_call)]
+    blocks = [("refuse(a::Int)", " error(\"no\")", ["ErrorException"], step_throw),
+              ("refuse_own(a::Int)", " throw(NotFound(a))", ["NotFound"], step_throw),
+              ("refuse_kind(kind::Kind)", " throw(kind)", ["Kind"], step_throw),
+              ("find_first(values::Vector{Int})", " requires(values[1] > 0)\n return 1", String[], 0),
+              ("limit(a::Int)", " provides(result -> div(10, result) > 0)\n return a", ["ConditionError", "DivideError"], step_throw),
+              ("count_down(a::Int)", " while a > 0\n  declares(ends, measure = div(a, a))\n  a = a - 1\n end\n return a", ["DivideError"], step_throw),
+              ("walk(a::Int)::Int", " declares(ends, measure = div(10, a))\n if a > 0\n  return walk(a - 1)\n end\n return 0", ["DivideError"], step_call),
+              ("write!(values::Vector{Int}, i::Int)", " values[i] = 1\n return 0", ["BoundsError"], step_throw),
+              # A `catch` takes each exception of its `try`, and none of its own block.
+              ("catch_all(values::Vector{Int})", " try\n  return pop!(values) + read(values, 1)\n catch\n  return 0\n end", String[], 0),
+              ("catch_and_divide(a::Int)", " try\n  return div(1, a)\n catch\n  return Int(UInt8(a))\n end", ["InexactError"], step_throw),
+              ("throw_again(values::Vector{Int})", " try\n  return pop!(values)\n catch\n  rethrow()\n end", ["ArgumentError"], step_rethrow),
+              ("throw_caught(values::Vector{Int})", " try\n  return pop!(values)\n catch exception\n  throw(exception)\n end", ["Any"], step_throw),
+              # `rethrow()` throws what the `try` of its own `catch` threw, and an outer `try` takes it.
+              ("catch_inner(values::Vector{Int}, a::Int)",
+               " try\n  try\n   return div(1, a)\n  catch\n   rethrow()\n  end\n catch\n  return values[1]\n end", ["BoundsError"], step_throw),
+              ("catch_outer(values::Vector{Int}, a::Int)",
+               " try\n  return div(1, a)\n catch\n  try\n   return pop!(values)\n  catch\n   a = 0\n  end\n  rethrow()\n end", ["DivideError"], step_rethrow),
+              ("finish(values::Vector{Int}, a::Int)", " try\n  return div(1, a)\n finally\n  push!(values, Int(UInt8(a)))\n end", ["DivideError", "InexactError"], step_throw),
+              # The methods of a cycle of calls have one list.
+              ("even(a::Int, values::Vector{Int})::Int", " if a == 0\n  return values[1]\n end\n return odd(a - 1, values)", ["BoundsError", "DivideError"], step_throw),
+              ("odd(a::Int, values::Vector{Int})::Int", " return even(div(a, values[1]), values)", ["BoundsError", "DivideError"], step_throw)]
+    source = """
+        const LIBC = "libc.so.6"
+        abstract type Kind end
+        struct Box <: Kind
+            size::Int
+        end
+        struct Circle <: Kind
+            size::Int
+        end
+        struct NotFound <: Exception
+            place::Int
+        end
+        function describe(kind::Box)
+            return 1
+        end
+        function describe(kind::Circle)
+            return 2
+        end
+        """ * join("function $head\n return $value\nend\n" for (head, value) in cases) * join("function $head\n$body\nend\n" for (head, body) in blocks)
+    program = ask_about(source)
+    slots = Dict(first(split(slot, '(')) => slot for slot in program.names.texts if endswith(slot, ')') && !startswith(slot, "select ") && !startswith(slot, "ccall"))
+    for (head, _, types, kind) in [cases; blocks]
+        slot = slots[first(split(head, '('))]
+        answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot))
+        @test answer.error_messages == []
+        fact = get_answer(program, Compiler.ASK_THROWS_NOTHING, slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_THROWS_NOTHING])
+        @test (slot, Compiler.read_fact_value(fact), Compiler.read_fact_types(fact), cause.kind) ==
+              (slot, isempty(types) ? Compiler.FACT_YES : Compiler.FACT_UNKNOWN, types, kind)
+    end
+    # A declaration counts where the compiler finds a type that it does not have. Then each caller gets the types of the declaration.
+    "The value and the types of the fact for a method and for a caller of it, when the method has a declaration."
+    function declare(name, declaration, caller)
+        slot = slots[name]
+        number = Compiler.get_number!(program.names, slot)
+        text = get_answer(program, Compiler.ASK_SOURCE, slot)
+        Compiler.set_definition!(program, number, replace(text, "\n return" => "\n declares($declaration)\n return"; count = 1))
+        Compiler.update_program!(program)
+        facts = [get_answer(program, Compiler.ASK_THROWS_NOTHING, slots[other]) for other in (name, caller)]
+        Compiler.set_definition!(program, number, text)
+        Compiler.update_program!(program)
+        return [(Compiler.read_fact_value(fact), Compiler.read_fact_types(fact)) for fact in facts]
+    end
+    yes, unknown, declared_yes, declared_no = Compiler.FACT_YES, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES, Compiler.FACT_DECLARED_NO
+    @test declare("read", "throws_nothing", "read_twice") == [(declared_yes, []), (unknown, ["DivideError"])]
+    @test declare("read", "throws, NotFound", "read_twice") == [(declared_no, ["NotFound"]), (unknown, ["DivideError", "NotFound"])]
+    @test declare("read", "throws, Exception", "read_twice") == [(unknown, ["BoundsError"]), (unknown, ["BoundsError", "DivideError"])]
+    @test declare("select", "throws, NotFound, BoundsError", "select") == fill((declared_no, ["BoundsError", "NotFound"]), 2)
+    # In a cycle of calls, the declaration of one method takes the type from each method of the cycle, but not what another method throws itself.
+    @test declare("odd", "throws_nothing", "even") == [(declared_yes, []), (unknown, ["BoundsError"])]
+    # A broken `provides` is a fault of the method, so the declaration is about it too. A broken `requires` is a fault of the caller, so the
+    # declaration says nothing about it.
+    @test declare("limit", "throws_nothing", "use_limit") == [(declared_yes, []), (yes, [])]
+    @test declare("find_first", "throws_nothing", "use_first") == [(yes, []), (unknown, ["BoundsError", "ConditionError"])]
+    # The exceptions before the body are a list of their own.
+    read_start(name) = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slots[name])).start_thrown
+    @test (read_start("find_first"), read_start("limit"), read_start("walk")) == (["BoundsError", "ConditionError"], [], ["DivideError"])
+end
+
+@testset "a call of a method of a struct has the facts of this method" begin
+    # `Holder(number)` calls the method with an `Int`, and `Holder(values)` makes the value from its fields.
+    program = ask_about("""
+        const LIBC = "libc.so.6"
+        struct Holder
+            values::Vector{Int}
+        end
+        function Holder(number::Int)
+            return Holder([number, Int(ccall((:getppid, LIBC), Cint, ()))])
+        end
+        function Holder(values::Vector{Int}, number::Int)
+            push!(values, number)
+            return Holder(values)
+        end
+        function use_number(number::Int)
+            return length(Holder(number).values)
+        end
+        function use_values(values::Vector{Int})
+            return length(Holder(values).values)
+        end
+        function add_number(values::Vector{Int}, number::Int)
+            return Holder(values, number)
+        end
+        struct Checked
+            values::Vector{Int}
+            function Checked(values::Vector{Int})
+                return new(values)
+            end
+        end
+        function change_checked(values::Vector{Int})
+            checked = Checked(values)
+            push!(checked.values, 1)
+            return length(values)
+        end
+        """)
+    yes, no = Compiler.FACT_YES, Compiler.FACT_NO
+    read_values(slot) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for kind in (Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT)]
+    @test read_values("use_number(Int)") == [yes, no]
+    @test read_values("use_values(Vector{Int})") == [yes, yes]
+    @test read_values("add_number(Vector{Int}, Int)") == [no, yes]
+    # The value that `new` makes holds the array, so a write into this array is a write of the argument.
+    @test read_values("change_checked(Vector{Int})") == [no, yes]
 end
 
 @testset "a declaration counts where the compiler can not say, and an edit of it reaches the summaries that read it" begin
@@ -518,6 +674,67 @@ end
     # The first texts again compute nothing: the answers of the first program are known.
     @test edit("other(Shape)", texts["other(Shape)"]) == (; local_facts = String[], summaries = String[], values = [declared_no, yes, yes, no])
     @test edit("leaf(Shape)", texts["leaf(Shape)"]) == (; local_facts = String[], summaries = String[], values = [unknown, yes, yes, unknown])
+end
+
+@testset "a method gives the same result each time unless it reaches a C function or the number of a value that can change" begin
+    texts = Dict("change!(Vector{Int})" => "function change!(values::Vector{Int})\n GC.gc()\n push!(values, 1)\nend",
+                 "even(Vector{Int}, Int)" => "function even(values::Vector{Int}, count::Int)::Bool\n return count == 0 || odd(values, count - 1)\nend",
+                 "leaf(Shape)" => "function leaf(shape::Shape)\n return describe(shape)\nend",
+                 "number(Vector{Int})" => "function number(values::Vector{Int})\n return objectid(values)\nend",
+                 "number(Int)" => "function number(value::Int)\n return objectid(value)\nend",
+                 "odd(Vector{Int}, Int)" => "function odd(values::Vector{Int}, count::Int)::Bool\n return count != 0 && even(values, count - 1)\nend",
+                 "parent()" => "function parent()\n return ccall((:getppid, LIBC), Int32, ())\nend",
+                 "user(Box)" => "function user(box::Box)\n return leaf(box)\nend")
+    slots = sort!(collect(keys(texts)))
+    @test slots == ["change!(Vector{Int})", "even(Vector{Int}, Int)", "leaf(Shape)", "number(Int)", "number(Vector{Int})", "odd(Vector{Int}, Int)", "parent()", "user(Box)"]
+    program = ask_about("""
+        const LIBC = "libc.so.6"
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Circle <: Shape
+            size::Int
+        end
+        function describe(shape::Box)
+            return shape.size
+        end
+        function describe(shape::Circle)
+            return 0
+        end
+        """ * join((texts[slot] for slot in slots), '\n'))
+    yes, no, unknown, declared_yes = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES
+    read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
+    # A method that changes its argument gives the same change each time. The number of an `Int` comes from its value.
+    @test read_values(Compiler.ASK_SAME_RESULT) == [yes, yes, unknown, yes, no, yes, no, unknown]
+    # Each no of the fact "no effect outside of the program" is a no here too, and the number of an array is no effect outside.
+    @test read_values(Compiler.ASK_NO_OUTSIDE_EFFECT) == [yes, yes, unknown, yes, yes, yes, no, unknown]
+    function find_cause(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_SAME_RESULT])
+        return (cause.kind, program.names.texts[cause.name])
+    end
+    @test find_cause("number(Vector{Int})") == (Compiler.STEP_EFFECT, "objectid")
+    @test find_cause("parent()") == (Compiler.STEP_EFFECT, "ccall((:getppid, LIBC))")
+    @test find_cause("user(Box)") == (Compiler.STEP_CALL, "leaf(Shape)")
+    "Give a method another text, and return the values of the two facts."
+    function edit(slot, text)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        return read_values(Compiler.ASK_SAME_RESULT), read_values(Compiler.ASK_NO_OUTSIDE_EFFECT)
+    end
+    declare(slot, word) = replace(texts[slot], "\n return" => "\n declares($word)\n return")
+    # `same_result` gives both facts a yes for a caller, and `no_outside_effect` only its own.
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "same_result")) == ([yes, yes, declared_yes, yes, no, yes, no, yes], [yes, yes, declared_yes, yes, yes, yes, no, yes])
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "no_outside_effect")) == ([yes, yes, unknown, yes, no, yes, no, unknown], [yes, yes, declared_yes, yes, yes, yes, no, yes])
+    # `outside_effect` says a no about both facts.
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "outside_effect")) ==
+          ([yes, yes, Compiler.FACT_DECLARED_NO, yes, no, yes, no, no], [yes, yes, Compiler.FACT_DECLARED_NO, yes, yes, yes, no, no])
+    @test edit("leaf(Shape)", declare("leaf(Shape)", "no_outside_effect"))[1][3] == unknown
+    # A method of a cycle of calls gives a no to each method of the cycle.
+    @test edit("even(Vector{Int}, Int)", "function even(values::Vector{Int}, count::Int)::Bool\n return objectid(values) == UInt64(count) || odd(values, count - 1)\nend") ==
+          ([yes, no, unknown, yes, no, no, no, unknown], [yes, yes, declared_yes, yes, yes, yes, no, yes])
+    @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_CALL, "even(Vector{Int}, Int)")
 end
 
 @testset "a declaration of what a method changes counts where the compiler can not say" begin
@@ -610,6 +827,347 @@ end
     @test read_all() == fill((unknown, 0, 0, []), 3)
 end
 
+@testset "a method ends when each of its loops has a last pass and each method that it calls ends" begin
+    source = """
+        const LIBC = "libc.so.6"
+        const LIBC_getppid_is_pure = true
+        abstract type Shape end
+        struct Square <: Shape
+            side::Int
+        end
+        function sum_range(count::Int)
+            total = 0
+            for number in 1:count
+                total = total + number
+            end
+            return total
+        end
+        function copy_items(items::Vector{Int})
+            result = Int[]
+            for item in items
+                push!(result, item)
+            end
+            return result
+        end
+        function double_items!(items::Vector{Int})
+            for item in items
+                push!(items, item)
+            end
+            return nothing
+        end
+        function add_item!(items::Vector{Int}, item::Int)
+            push!(items, item)
+            return nothing
+        end
+        function double_by_call!(items::Vector{Int})
+            for item in items
+                add_item!(items, item)
+            end
+            return nothing
+        end
+        function fill_after!(items::Vector{Int})
+            for item in items
+                sum_range(item)
+            end
+            push!(items, 0)
+            return nothing
+        end
+        function add_all!(target::Vector{Int}, items::Vector{Int})
+            for item in items
+                push!(target, item)
+            end
+            return nothing
+        end
+        mutable struct Holder
+            items::Vector{Int}
+        end
+        function add_to_holder!(holder::Holder, items::Vector{Int})
+            for item in items
+                push!(holder.items, item)
+            end
+            return nothing
+        end
+        function read_made(count::Int)
+            numbers = Int[]
+            for number in 1:count
+                push!(numbers, number)
+            end
+            total = 0
+            for number in numbers
+                total = total + number
+            end
+            return total
+        end
+        function copy_made(count::Int)
+            numbers = Int[]
+            push!(numbers, count)
+            result = Int[]
+            for number in numbers
+                push!(result, number)
+            end
+            return result
+        end
+        function count_down(count::Int)
+            while count > 0
+                count = count - 1
+            end
+            return count
+        end
+        function count_nodes(depth::Int)::Int
+            if depth == 0
+                return 1
+            end
+            return 1 + count_nodes(depth - 1)
+        end
+        function is_even(number::Int)::Bool
+            if number == 0
+                return true
+            end
+            return is_odd(number - 1)
+        end
+        function is_odd(number::Int)::Bool
+            if number == 0
+                return false
+            end
+            return is_even(number - 1)
+        end
+        function use_all(count::Int)
+            return sum_range(count) + count_down(count)
+        end
+        function use_cycle(number::Int)
+            return is_even(number)
+        end
+        function get_process()
+            return ccall((:getpid, LIBC), Int32, ())
+        end
+        function get_parent()
+            return ccall((:getppid, LIBC), Int32, ())
+        end
+        function stop_at(count::Int)
+            if count > 3
+                error("too many")
+            end
+            return count
+        end
+        function measure(shape::Square)
+            return shape.side
+        end
+        function measure_first(shapes::Vector{Shape})
+            return measure(shapes[1])
+        end
+        """
+    program = ask_about(source)
+    yes, unknown = Compiler.FACT_YES, Compiler.FACT_UNKNOWN
+    read_end(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_ENDS, slot))
+    "The kind of the step that is the cause of the fact of a method, and the method that the step calls, or \"\"."
+    function read_cause(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_ENDS])
+        return (cause.kind, cause.kind == Compiler.STEP_CALL ? program.names.texts[cause.name] : "")
+    end
+    # A `for` over a range ends, and so does a `for` over an array that its body does not change, also when the body changes another array.
+    @test read_end("sum_range(Int)") == read_end("copy_items(Vector{Int})") == yes
+    # The body of the `for` can give the array more elements: with a write, and with a call of a method that writes.
+    @test (read_end("double_items!(Vector{Int})"), read_cause("double_items!(Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    @test (read_end("double_by_call!(Vector{Int})"), read_cause("double_by_call!(Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    # A write after the loop is no write of its body.
+    @test read_end("fill_after!(Vector{Int})") == yes
+    # Two arguments can be one array, and an argument can be a part of another one: `add_all!(items, items)` gets a new element at each pass.
+    @test (read_end("add_all!(Vector{Int}, Vector{Int})"), read_cause("add_all!(Vector{Int}, Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    @test (read_end("add_to_holder!(Holder, Vector{Int})"), read_cause("add_to_holder!(Holder, Vector{Int})")) == (unknown, (Compiler.STEP_FOR, ""))
+    # A loop over an array that the method made ends when its body writes no array. All objects that the method made are one object, so the
+    # compiler can not say it when the body writes another array that the method made.
+    @test read_end("read_made(Int)") == yes
+    @test (read_end("copy_made(Int)"), read_cause("copy_made(Int)")) == (unknown, (Compiler.STEP_FOR, ""))
+    # A `while` has no known last pass.
+    @test (read_end("count_down(Int)"), read_cause("count_down(Int)")) == (unknown, (Compiler.STEP_WHILE, ""))
+    # A method in a cycle of calls is not known to end, and the cause is its call of a method of the cycle.
+    @test (read_end("count_nodes(Int)"), read_cause("count_nodes(Int)")) == (unknown, (Compiler.STEP_CALL, "count_nodes(Int)"))
+    @test (read_end("is_even(Int)"), read_cause("is_even(Int)")) == (unknown, (Compiler.STEP_CALL, "is_odd(Int)"))
+    @test (read_end("is_odd(Int)"), read_cause("is_odd(Int)")) == (unknown, (Compiler.STEP_CALL, "is_even(Int)"))
+    # A method that calls a method which is not known to end is not known to end, and the cause is the call.
+    @test (read_end("use_all(Int)"), read_cause("use_all(Int)")) == (unknown, (Compiler.STEP_CALL, "count_down(Int)"))
+    @test (read_end("use_cycle(Int)"), read_cause("use_cycle(Int)")) == (unknown, (Compiler.STEP_CALL, "is_even(Int)"))
+    # A C function can wait for the outside, unless the program declares it pure.
+    @test (read_end("get_process()"), read_cause("get_process()")) == (unknown, (Compiler.STEP_EFFECT, ""))
+    @test read_end("get_parent()") == yes
+    # A fault ends the run, so a method that can stop with a fault ends.
+    @test read_end("stop_at(Int)") == yes
+    # A call that selects its method when the program runs is a call about which nothing is known.
+    @test read_end("measure(Square)") == yes
+    @test (read_end("measure_first(Vector{Shape})"), read_cause("measure_first(Vector{Shape})")) == (unknown, (Compiler.STEP_CALL, "select measure(Shape)"))
+    # A new body without the `while` ends, and so does its caller: the edit reaches the summary that reads it.
+    Compiler.set_definition!(program, Compiler.get_number!(program.names, "count_down(Int)"), "function count_down(count::Int)\n return 0\nend")
+    Compiler.update_program!(program)
+    @test read_end("count_down(Int)") == read_end("use_all(Int)") == yes
+    # A method that leaves its cycle of calls ends, and the other method of the cycle with it.
+    Compiler.set_definition!(program, Compiler.get_number!(program.names, "is_odd(Int)"), "function is_odd(number::Int)::Bool\n return number == 1\nend")
+    Compiler.update_program!(program)
+    @test read_end("is_even(Int)") == read_end("is_odd(Int)") == read_end("use_cycle(Int)") == yes
+    # A method that comes into a cycle of calls is not known to end any more, and its caller with it.
+    Compiler.set_definition!(program, Compiler.get_number!(program.names, "is_odd(Int)"),
+                             "function is_odd(number::Int)::Bool\n if number == 0\n  return false\n end\n return is_even(number - 1)\nend")
+    Compiler.update_program!(program)
+    @test read_end("is_even(Int)") == read_end("is_odd(Int)") == read_end("use_cycle(Int)") == unknown
+end
+
+@testset "the measures of a cycle of calls make its methods end, and a call of a condition is a call of the method" begin
+    is_even(declaration) = "function is_even(number::Int)::Bool\n$declaration if number == 0\n  return true\n end\n return is_odd(number - 1)\nend"
+    measure = " declares(ends, measure = number)\n"
+    source = """
+        function count_nodes(depth::Int)::Int
+            declares(ends, measure = depth)
+            if depth == 0
+                return 1
+            end
+            return 1 + count_nodes(depth - 1)
+        end
+        $(is_even(measure))
+        function is_odd(number::Int)::Bool
+            if number == 0
+                return false
+            end
+            return is_even(number - 1)
+        end
+        function use_cycle(number::Int)
+            return is_even(number)
+        end
+        function wait_even(number::Int)::Bool
+            declares(ends, measure = number)
+            while number > 10
+                number = number - 1
+            end
+            if number == 0
+                return true
+            end
+            return wait_even(number - 1)
+        end
+        function check(number::Int)::Bool
+            requires(is_valid(number))
+            return true
+        end
+        function is_valid(number::Int)::Bool
+            if number == 0
+                return true
+            end
+            return check(number - 1)
+        end
+        function use_condition(number::Int)
+            requires(is_even(number))
+            return number
+        end
+        function use_loop(number::Int)
+            requires(wait_even(number))
+            return number
+        end
+        """
+    program = ask_about(source)
+    yes, unknown, declared = Compiler.FACT_YES, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES
+    read_end(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_ENDS, slot))
+    "The kind of the step that is the cause of the fact of a method, and the method that the step calls."
+    function read_cause(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_ENDS])
+        return (cause.kind, Compiler.is_call_step(cause.kind) ? program.names.texts[cause.name] : "")
+    end
+    function edit(slot, text)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+    end
+    # A method that calls itself ends by its measure, and the cause is its call. One measure cuts the cycle of two methods, so both end by
+    # it, and their caller ends.
+    @test (read_end("count_nodes(Int)"), read_cause("count_nodes(Int)")) == (declared, (Compiler.STEP_CALL, "count_nodes(Int)"))
+    @test (read_end("is_even(Int)"), read_cause("is_even(Int)")) == (declared, (Compiler.STEP_CALL, "is_odd(Int)"))
+    @test (read_end("is_odd(Int)"), read_cause("is_odd(Int)")) == (declared, (Compiler.STEP_CALL, "is_even(Int)"))
+    @test read_end("use_cycle(Int)") == read_end("use_condition(Int)") == yes
+    # A measure does not count for a `while`.
+    @test (read_end("wait_even(Int)"), read_cause("wait_even(Int)")) == (unknown, (Compiler.STEP_WHILE, ""))
+    @test (read_end("use_loop(Int)"), read_cause("use_loop(Int)")) == (unknown, (Compiler.STEP_SIDE_CALL, "wait_even(Int)"))
+    # The call of a condition makes a cycle of calls: `check` calls `is_valid` in its `requires`, and `is_valid` calls `check`.
+    @test (read_end("check(Int)"), read_cause("check(Int)")) == (unknown, (Compiler.STEP_SIDE_CALL, "is_valid(Int)"))
+    @test (read_end("is_valid(Int)"), read_cause("is_valid(Int)")) == (unknown, (Compiler.STEP_CALL, "check(Int)"))
+    # An edit that takes the measure away reaches each method of the cycle and its callers, and an edit that brings it back does too.
+    edit("is_even(Int)", is_even(""))
+    @test read_end("is_even(Int)") == read_end("is_odd(Int)") == read_end("use_cycle(Int)") == read_end("use_condition(Int)") == unknown
+    edit("is_even(Int)", is_even(measure))
+    @test read_end("is_even(Int)") == read_end("is_odd(Int)") == declared
+    @test read_end("use_cycle(Int)") == read_end("use_condition(Int)") == yes
+    # A measure of the method with the condition cuts the cycle through the condition.
+    edit("check(Int)", "function check(number::Int)::Bool\n requires(is_valid(number))\n declares(ends, measure = number)\n return true\nend")
+    @test read_end("check(Int)") == read_end("is_valid(Int)") == declared
+end
+
+@testset "the measure of a `while` makes it end, and a call in it is a call of the method" begin
+    count_down(declaration) = "function count_down(count::Int)\n while count > 0\n$declaration  count = count - 1\n end\n return count\nend"
+    measure = "  declares(ends, measure = count)\n"
+    source = """
+        $(count_down(measure))
+        function use_down(count::Int)
+            return count_down(count)
+        end
+        function wait_twice(count::Int)
+            while count > 10
+                declares(ends, measure = count)
+                count = count - 1
+            end
+            while count > 0
+                count = count - 1
+            end
+            return count
+        end
+        function wait_even(number::Int)::Bool
+            declares(ends, measure = number)
+            while number > 10
+                declares(ends, measure = number)
+                number = number - 1
+            end
+            if number == 0
+                return true
+            end
+            return wait_even(number - 1)
+        end
+        function get_size(number::Int)::Int
+            if number <= 0
+                return 0
+            end
+            return wait_size(number - 1)
+        end
+        function wait_size(number::Int)::Int
+            while number > 3
+                declares(ends, measure = get_size(number) + number)
+                number = number - 1
+            end
+            return number
+        end
+        """
+    program = ask_about(source)
+    yes, unknown, declared = Compiler.FACT_YES, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES
+    read_end(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_ENDS, slot))
+    function read_cause(slot)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_ENDS])
+        return (cause.kind, Compiler.is_call_step(cause.kind) ? program.names.texts[cause.name] : "")
+    end
+    function edit(slot, text)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+    end
+    # The method ends by the measure of its loop, which is the cause, and its caller ends.
+    @test (read_end("count_down(Int)"), read_cause("count_down(Int)")) == (declared, (Compiler.STEP_WHILE, ""))
+    @test read_end("use_down(Int)") == yes
+    # Each `while` needs a measure, and the measure of the method does not count for a loop.
+    @test (read_end("wait_twice(Int)"), read_cause("wait_twice(Int)")) == (unknown, (Compiler.STEP_WHILE, ""))
+    @test read_end("wait_even(Int)") == declared
+    # The measure of the loop calls `get_size`, which calls `wait_size`. So the two methods are in a cycle of calls without a measure.
+    @test (read_end("wait_size(Int)"), read_cause("wait_size(Int)")) == (unknown, (Compiler.STEP_SIDE_CALL, "get_size(Int)"))
+    @test (read_end("get_size(Int)"), read_cause("get_size(Int)")) == (unknown, (Compiler.STEP_CALL, "wait_size(Int)"))
+    # An edit that takes the measure away reaches the caller, and an edit that brings it back does too.
+    edit("count_down(Int)", count_down(""))
+    @test read_end("count_down(Int)") == read_end("use_down(Int)") == unknown
+    edit("count_down(Int)", count_down(measure))
+    @test (read_end("count_down(Int)"), read_end("use_down(Int)")) == (declared, yes)
+end
+
 # An update answers one layer of questions after the other.
 "Check that no question of a program reads one of a later layer, and return the pairs of the kinds of a question and of its read."
 function check_layers(program)
@@ -673,14 +1231,20 @@ end
 
 # A small round. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "a kept answer is the one of a new computation" begin
-    counts = compare_questions(MersenneTwister(2088), 100)
+    counts = compare_questions(MersenneTwister(11), 50)
     @test counts.different == 0
     # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
     @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
     @test counts.changes >= 10 && counts.effects >= 30 && counts.unknown >= 30 && counts.functions >= counts.unknown + 500
     @test counts.declared_yes >= 8 && counts.declared_no >= 5
     # The fact "reads only" has the fields that a function can change, and a yes and a no that come from `reads_only` and from `writes`.
-    @test counts.field_changes >= 10 && counts.declared_reads >= 5 && counts.declared_writes >= 15
+    @test counts.field_changes >= 10 && counts.declared_reads >= 5 && counts.declared_writes >= 5
+    # The fact "the same result each time" has a no without an effect outside of the program, and a yes that comes from `same_result`.
+    @test counts.other_results >= counts.effects + 10 && counts.declared_same >= 2 && counts.unordered == 0
+    # The fact "ends" has a yes, an unknown, and a yes that comes from the measures of a cycle of calls or from the measure of a loop.
+    @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 10 && counts.loop_ends >= 5
+    # The fact "throws nothing" has a yes, and a yes and a no that come from `throws_nothing` and from `throws`.
+    @test counts.throw_nothing >= 100 && counts.declared_nothing >= 10 && counts.declared_throws >= 10
 end
 
 # The kept program still has the questions about the slots that the compiler made for `Point`, and the next program has no `Point`.

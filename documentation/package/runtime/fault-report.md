@@ -80,16 +80,18 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 
 ## Calls of functions that have no text in the program
 
-The compiler makes the function that a call with fewer arguments or with keywords calls. The list of the callers has its calls with their names and
-their arguments. The field `expression` of such a call is `null`, because the program has no text of it:
+The compiler makes some functions itself: `==` of two arrays, `!=` and `<=` of a struct, and the function that a call with fewer arguments
+or with keywords calls ([decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)). The list of the callers has their calls with their names
+and their arguments. The field `expression` of such a call is `null`, because the program has no text of it:
 
 ```json
-{"call": "grow(1, 5, 0)", "place": "result", "before": "8", "now": "4",
- "callers": [{"call": "grow(1, 5)", "expression": null},
-             {"call": "test_grow()", "expression": "grow(1; by = 5)"}]}
+{"call": "==(Color(1), Color(1))", "place": "result", "before": "true", "now": "false",
+ "callers": [{"call": "==([Color(1)], [Color(1)])", "expression": null},
+             {"call": "test_same()", "expression": "make_colors() == [Color(1)]"}]}
 ```
 
-The first call is that of the body of `grow(size; by, more)`. It has the value of each keyword, and its expressions are those of the definition.
+The function behind a call with keywords calls the one with the body of the method, such as `grow(1, 5, 0)` for `grow(size; by, more)`. This call has the
+value of each keyword, and its expressions are those of the definition.
 
 ## The bounds of a traced run
 

@@ -255,6 +255,24 @@ const LETTER_PROGRAM = """
         @test read_difference(answer) == ("get_absolute(Int32(-5))", nothing, "Int32(5)", "Aborted")
     end
 
+    @testset "a run that ends in a method with a keyword" begin
+        # The body of such a method has a slot of its own, and the report has the text of the method. The code for a call without the keyword is
+        # one that the compiler makes, so it has no text.
+        program = """
+            function read_at(values::Vector{Int}; place::Int = 5)
+                next = place + 1
+                return values[next]
+            end
+            function test_read()
+                return read_at([1, 2]) == 1
+            end
+            """
+        answer = explain_edits("test_read()", program)
+        @test contains(answer, "\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"the index 6 is outside, the number of elements is 2\", \"call\": \"read_at(")
+        @test contains(answer, "\"expression\": \"values[next]\"")
+        @test contains(answer, "{\"call\": \"test_read()\", \"expression\": \"read_at([1, 2])\"}")
+    end
+
     @testset "only the edit that matters is in the report" begin
         # Other edits make more objects, give a name to a part, and add a field and a function. None of them changes a result.
         harmless = replace(TABLE_PROGRAM, "table = Table(String[], Int[], \"\")" => "other = [1, 2, 3]\n table = Table(String[], Int[], \"\", other)",

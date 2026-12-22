@@ -351,8 +351,8 @@ describe_call(call::TracedCall) = Compiler.get_called_name(call.slot) * call.arg
 
 """
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
-function ended before its first call and before its first operation that can end the run, and for a function whose code the
-compiler makes.
+function ended before its first call and before its first operation that can end the run, and for a function without a definition
+whose text has the expression, such as `==` of two arrays or the small code of a method with keywords.
 """
 function get_expression(program::TracedProgram, call::TracedCall)
     call.node <= 0 && return nothing

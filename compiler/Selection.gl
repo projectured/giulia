@@ -4,15 +4,22 @@
 # wins that accepts the fewest types: each call that fits it also fits each other one. Only the values before the `;` of a call select its method.
 
 # The methods of a function that fit a slot of a call best, one in each line. One line names the method that wins. No line says that no
-# method fits. Two or more lines are methods that fit, where none accepts fewer types than the others.
+# method fits. Two or more lines are methods that fit, where none accepts fewer types than the others. When the language has instructions for the
+# types, its method is one of them, as in `push!(colors, color)`.
 function compute_selection(program::Program, slot::Int)
     names = program.names
     if has_keyword_part(names, slot)
         return compute_keyword_selection(program, slot)
     end
     texts = String[]
+    types = get_slot_types(names, slot)
+    is_in_place = find_language_method(names, find_function_name(program, slot), types) == LANGUAGE_IN_PLACE
     for method in list_best_methods(program, slot)
         push!(texts, get_text(names, method))
+        is_in_place = is_in_place && meets_language_method(program, method, types)
+    end
+    if is_in_place
+        push!(texts, get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, slot)))
     end
     return join_texts(texts, "\n")
 end
@@ -106,9 +113,9 @@ function find_default_constructor(program::Program, name::Int)
 end
 
 # The slot of a method as a person sees it. The default constructor `new Row(String, Int)` is `Row(String, Int)`, and the method of default values
-# `default f(Int)` is `f(Int)`, as in Julia.
+# `default f(Int)` is `f(Int)`, as in Julia. The method `language ==(Color, Color)` is `==(Color, Color)`.
 function get_shown_method(names::TextTable, method::Int)
-    if has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START)
+    if has_slot_start(names, method, NEW_SLOT_START) || has_slot_start(names, method, DEFAULT_SLOT_START) || has_slot_start(names, method, LANGUAGE_SLOT_START)
         return get_inner_slot(names, method)
     end
     return method
