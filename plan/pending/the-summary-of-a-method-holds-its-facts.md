@@ -1519,6 +1519,9 @@ one decision; and a test that the rule for a kept result did not change.
 - **Found in the work of step 6, two faults of the facts since step 1:** a call of a struct that selects a method of the struct, such as `Holder(number)`, counted as a new value
   from its fields, so the facts missed all that this method does. And the value of `new(...)` counted as one that holds no object, so a write into an array that
   it holds was no write of the argument. Now the first one is a call, and the second one a new value that holds its fields.
+- **Found in the work of step 6, a fault of the measures:** a caller holds a copy of a small method, and then the record of the measure lies in the frame of the caller. An
+  exception that a `catch` of this caller takes did not take the record away, so the next call ended the run with a wrong fault. A method with a
+  record has no copies now, which changes only the code of level 2. `LanguageTest` has this case.
 - **Open:** a new seed, all test files and the exact measures. They come after the merge with `main`, because each merge needs a new seed.
 
 ## 20. Step 6: the design in the work
