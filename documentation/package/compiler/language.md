@@ -145,7 +145,7 @@ unsafe_store!(rows, Row(row.count + Cint(1), row.next), 2)
   an exception, the `ArgumentError` of Julia. The address can be at each byte.
 - **The result is a value of the program.** A text and a struct are copies, and they keep no memory of C alive.
 - **A test that reached one of the three functions runs each time,** as one that reached a C function without the pure declaration
-  ([decision 134](../../design/architecture-decisions.md#134-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
+  ([decision 147](../../design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
 - **The facts.** A read changes nothing and is no effect outside. `unsafe_store!` changes the memory of C, where a value of the program can be too. So a method
   with it has an effect outside, and it changes the memory of the run. A test with it needs `declares(outside_effect)`.
 

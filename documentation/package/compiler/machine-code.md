@@ -256,7 +256,7 @@ gives a text for each type becomes a table of the addresses of the texts in LLVM
 `getelementptr` first. A plain struct is a struct of LLVM, so its fields have the places that C gives them on x86-64. A value without data needs no instruction.
 
 Each of `unsafe_load`, `unsafe_store!` and `unsafe_string` has a slot with its own name, such as `unsafe_load`, which counts as the slot of a C function without the pure
-declaration ([decision 134](../../design/architecture-decisions.md#134-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
+declaration ([decision 147](../../design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
 The code of a function that uses one of them marks its slot at the start of the function, before the first loop. So a loop of reads holds no
 mark, and LLVM makes vector instructions from it:
 

@@ -240,7 +240,7 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
 - [x] **Step 3: the memory of C.** Sections 5.3 and 5.4, plain structs, and the forms of step 3.
   *Done when* a small C library and a program exchange 1,000 random plain structs with the values and the layout of stock Julia, `explain --facts` gives the
   table of section 5.4, a test shows that a read of a wrong address gives `crashed`, and measures 1 to 4 hold.
-  **Done on 2026-12-22** ([decision 134](../../documentation/design/architecture-decisions.md#134-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
+  **Done on 2026-12-22** ([decision 147](../../documentation/design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
   Section 8 has the results of the measures. What the work found and decided, as proposals of the assistant:
   - An address does not always come from C, as section 5.2 now says. So each of the three functions has a slot with its name, which counts as that of a C
     function without the pure declaration.
