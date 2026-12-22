@@ -1,10 +1,10 @@
 # A call selects its method when the program runs
 
-> **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
+> **Status (2026-12-22):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, is done. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). A call by name gives no value when a method that can fit comes back without one (decision 131). The method that a call with open values names as its obstacle depends on the long numbers of the store, and [a plan of its own](the-compiler-names-all-and-never-picks-one.md) corrects this. Parts 6.3 and 6.4 are open. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 130). Part 6.2, the programs with tests and the edits of the servers, is done. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). A call by name gives no value when a method that can fit comes back without one (decision 131). The method that a call with open values names as its obstacle depends on the long numbers of the store, and [a plan of its own](the-compiler-names-all-and-never-picks-one.md) corrects this. The obstacle of a default constructor is its struct. Part 6 is on `main` up to here since 2026-12-22. Parts 6.3 and 6.4 are open and get a branch of their own. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -473,8 +473,8 @@ The tests of the cells have 459 checks:
 | 2 | step 3 of this plan | each computation is a closure |
 | 3 | step 4 of this plan | `ReactiveCell{T}` |
 | 4 | step 3 of [plan C](the-program-gets-its-memory-back.md) | a computation that throws |
-| 5 | symbols, tuples and keyword arguments of [plan A](the-language-gets-the-values-of-julia.md) | the small values that the cells use |
-| 6 | scoped values and sets of step 4 of plan C. A `WeakRef` keeps its value until the search exists. | the scope of a fault, and the list of the readers |
+| 5 | symbols, plain tuples and keyword arguments of [plan A](the-language-gets-the-values-of-julia.md) | the small values that the cells use |
+| 6 | weak references, scoped values and sets, which are parts 1, 2 and 4 of [step 4 of plan C](the-program-gets-its-memory-back.md#18-the-design-of-step-4) | the scope of a fault, and the list of the readers |
 | 7 | a small converter in the repository of projectured | the cells and their tests as a Giulia program |
 
 The report of the converter found on 2026-12-22 that this table misses two parts: the brackets of a cell, `c[]`, and a method with a default value for a keyword and an argument of an
@@ -497,8 +497,8 @@ Three rules make the way short:
 
 ### What goes first while many sessions work
 
-One chain decides when the JSON editor is ready, and each step of it needs the one before it: abstract types, closures, type parameters, scoped values and tuples, the cells, the JSON
-editor. More sessions can not make this chain shorter, but they can slow it: on 2026-12-22 at 14:55, the tests of the exceptions waited for free processors while seven jobs of other
+One chain decides when the JSON editor is ready, and each step of it needs the one before it: abstract types, closures, type parameters, dictionaries, the cells, the JSON
+editor. The plain tuples, the weak references and the scoped values, which the cells need too, go on beside this chain. More sessions can not make this chain shorter, but they can slow it: on 2026-12-22 at 14:55, the tests of the exceptions waited for free processors while seven jobs of other
 plans ran.
 
 **The owner, 2026-12-22,** agreed to three more rules. No session stops because of them:
@@ -1401,6 +1401,41 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
        ([instance.md](../../documentation/package/runtime/instance.md) has this difference from the REPL of Julia).
   - **The merge of `main` 7636742** (2026-12-22), with the measures and the reads in the holder. All 43 test files pass, and 13 comparisons that use the server give no
     difference, with 2 to 8 rounds each.
+  - **The merge of `main` ed14cc9** (2026-12-22), with the short comparisons before a land. They run more rounds than the checks before, and found four more differences:
+    1. *A build that reaches a method with an error* (`builds`, seed 1020). When only a call with values of open types selects the method, `giulia build` did not see
+       the error, and the answer was "the machine code has no function". The build now goes from the method to each function that can select it, as the tests do. Test:
+       "a function that can not start an executable gives the reason, and no file" of `BuildTest.jl`.
+    2. *A call in code that never runs* (`queries`, 3 of 120 rounds). It calls no method, so `uses f(Int)` does not give it when `f` has more methods. With one method,
+       both names mean the same, and the answer has it. The comparison did not know this, and [the guide](../../documentation/guide/command-reference.md) says it now.
+       240 rounds give no difference.
+    3. *A merge with a decision that puts a constant in the place of a struct* (`merges`, seed 1011). A name keeps its kind in an edit, so the server refuses it. The
+       comparison counts this as `unclear`, and the documents say the limit.
+    4. *A method that loses the name of its struct* (`texts`, 3 of 200 rounds). This fault is on `main` too, as an open fault of
+       [the plan of the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md), and the owner approved a land with it open. Its cause: the whole text of a group removes a
+       struct, and a method of the struct stands in another group.
+  - **The merges before the land** (2026-12-22). `main` came in at 90ec3dc, dad8fde, d106fcb, ec9aaac, 865bb0e and 4465401: the reports of the exceptions, the short
+    tests, the proof of the holder, the small merge and the measures. The seed is new, with 2,408 functions. The last checks found three more things:
+    1. *The obstacle of a default constructor.* When a struct has an error, a call of its default constructor that selects its method when the program runs gave
+       `new Box(…)` as its obstacle. This slot has no definition and no check, so the server in Julia stopped with a fault. The obstacle is now the struct, as for
+       a call with exact types. The fault was on `main` too. Test: "a slot without a definition that is not valid is blocked by the definition that it comes from"
+       of `CheckedProgramTest.jl`.
+    2. *A race of `HolderTest.jl`,* on `main` too. The test read the open files of a holder before the holder had read its program and closed the store. It now
+       waits until the holder waits for a request. 2,100 rounds of this case show no failure; before, 3 of 1,000 did.
+    3. *The budget of the test files.* A program with open types has more methods and more tests, so a random round costs up to two times as much as on `main`,
+       and all files needed 103.9 % of the budget. Seven test files have fewer random rounds now: `ProofTest.jl` 24 edits in place of
+       60, `BinderTest.jl` 600 in place of 1,800, `LanguageServerTest.jl` 10 in place of 40, `MergeTest.jl` 200 in place of 300, `ReaderComparisonTest.jl` 500
+       texts in place of 1,000, `PrinterTest.jl` 40 in place of 60, and `InstanceComparisonTest.jl` 8 in place of 12. `CollectTest.jl` has a cheaper seed. The
+       random comparisons before a land keep their number of rounds.
+  - **A second case of the open fault of `texts`** (seed 1027). A whole text removes the struct `Row` with its methods and gives a function `Row`. The function gets
+    a new number, and the comparison expects the number of the struct. With a method of `Row` in the text beside the line `function Row end`, the method loses its
+    number too, against decision 109. `main` gives the same answers. **The owner, 2026-12-22,** approved
+    the land with this case open.
+  - **The checks before the land** (2026-12-22, with `main` 4465401). All 44 test files pass with 29,454 checks and 96.3 % of the budget. Of the 26 random
+    comparisons, 25 find no difference, and `texts` finds the 3 rounds of its open fault in 200.
+  - **The measures.** The compiler has 1,063 functions in place of 1,044, and this makes nine rows worse. Eight of them are 1.0 % to 3.9 % worse, and the owner accepted
+    up to 5 % for this reason. The largest memory while the compiler compiles its source is 5.8 % more, 338,576 kB in place of 319,880 kB. A search for free
+    memory starts after each 256 MB, so this row jumps: the branch with 0.6 % more source needs 329,872 kB, and `main` with 1.9 % more source needs
+    331,400 kB. The owner accepted this row too. `GrownArray` is 1.0 % better and `Shapes` 1.5 %.
 
 - [ ] **6.3: the rows of section 10 from the real server.** A test of `NewServerTest.jl` makes the seven rows without closures in the
   server in the language, with 3 callers of each thing, and compares the names that each edit compiles and runs with the names that the rows
@@ -1857,10 +1892,12 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 | Part on `main` | What can start |
 |---|---|
-| 2 | the tuples, part 6 of step 2 of [plan A](the-language-gets-the-values-of-julia.md); `Ref`, step 4 of [the window](a-program-opens-a-window.md) |
-| 3 | the dictionaries, step 4 of [plan C](the-program-gets-its-memory-back.md); the index of an array of unknown elements in step 5 of the operations |
+| 2 | `Ref`, step 4 of [the window](a-program-opens-a-window.md) |
+| 3 | the dictionaries, step 4 of [plan C](the-program-gets-its-memory-back.md); the index of an array of unknown elements in step 5 of the operations; the tuples of each length, part 6.2 of step 2 of [plan A](the-language-gets-the-values-of-julia.md#part-6-tuples-and-named-tuples) |
 | 4 | `Type{T}` and `Val{key}` in step 6 of the operations |
 | 5 | the cells, step 3 of the port, when the other steps that they need are ready too |
+
+**The plain tuples do not wait for this step.** Part 6.1 of step 2 of plan A needs only `open-types-proof` on `main`.
 
 **The order with the closures.** Part 1 touches the text only, so it can go on beside part 2 of the closures.
 

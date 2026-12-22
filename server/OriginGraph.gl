@@ -1,0 +1,298 @@
+# The programs that each program was made from. An entry of the table `origins` counts for all definitions, or for one of them. So the programs make a graph for
+# each definition: it has each entry for all definitions, and the entries for this one. A merge starts from the last common programs in the graph of
+# each definition, and `collect` keeps each program from which a merge can start.
+
+const WORD_SIZE = 64                         # the bits of an Int
+const ALL_BITS = -1                          # an Int with a 1 in each bit
+const ORIGIN_ROOM = 4294967296               # the key of an entry is `graph * ORIGIN_ROOM + program`
+
+# Some programs with their entries, from the oldest program to the newest one. So the origins of a program stand before it.
+struct OriginGraph
+    numbers::Vector{Int}                     # the programs
+    places::NumberMap                        # the place of each program in `numbers`
+    starts::Vector{Int}                      # the place of the first entry of each program, and at the end the place after the last entry
+    origins::Vector{Int}                     # for each entry, the place of its program in `numbers`
+    graphs::Vector{Int}                      # for each entry, the place of its definition in `definitions`, or 0 when it is for all definitions
+    definitions::Vector{Int}                 # each thing that an entry names, by its number in the store
+end
+
+# Read a graph. The rows of the statement have a program, an origin and the definition of the entry, and the programs rise. A program without an origin has a
+# row with the origin 0.
+function read_origin_graph!(statement::Int)
+    graph = OriginGraph(Int[], make_number_map(), Int[], Int[], Int[], Int[])
+    definition_places = make_number_map()
+    while next_row!(statement)
+        number = read_number_column(statement, 1)
+        origin = read_number_column(statement, 2)
+        definition = read_number_column(statement, 3)
+        if find_value(graph.places, number) == 0
+            push!(graph.numbers, number)
+            push!(graph.starts, length(graph.origins) + 1)
+            set_value!(graph.places, number, length(graph.numbers))
+        end
+        if origin != 0
+            place = 0
+            if definition != 0
+                place = find_value(definition_places, definition)
+                if place == 0
+                    push!(graph.definitions, definition)
+                    place = length(graph.definitions)
+                    set_value!(definition_places, definition, place)
+                end
+            end
+            push!(graph.origins, find_value(graph.places, origin))
+            push!(graph.graphs, place)
+        end
+    end
+    push!(graph.starts, length(graph.origins) + 1)
+    return graph
+end
+
+# Add an entry to the table: a program was made from another one, for one definition, or with the definition 0 for all of them.
+function add_origin!(store::Store, program::Int, origin::Int, definition::Int)
+    statement = prepare_query!(store, QUERY_ADD_ORIGIN, "INSERT INTO origins VALUES (?, ?, ?)")
+    bind_number!(statement, 1, program)
+    bind_number!(statement, 2, origin)
+    bind_number!(statement, 3, definition)
+    run_statement!(statement)
+end
+
+# --------------------------------------------------------------------------------------------------------------------- the start of a merge
+
+# The programs from which a merge of two programs starts, and what the merge read of them.
+struct MergeBases
+    store::Store
+    lists::Vector{Vector{Int}}               # the first list is for each definition without a list of its own
+    places::NumberMap                        # the place in `lists` of a definition that has one: an entry behind one of the two programs names it
+    lines::Vector{ProgramLine}               # the lines of the programs that the merge read
+    line_places::NumberMap                   # the place in `lines` of a program
+end
+
+function make_merge_bases(store::Store, lists::Vector{Vector{Int}})
+    return MergeBases(store, lists, make_number_map(), ProgramLine[], make_number_map())
+end
+
+# The programs that both programs were made from, without those that another one of them was made from. After merges in both directions there can be more
+# than one. Two programs from two git repositories were made from no common one, and then it is the program 0, which is empty.
+#
+# One loop goes over the programs, from the newest one to the oldest one. It has a bit for each of 64 graphs, and the graph 0 has only the entries for
+# all definitions.
+function find_merge_bases(store::Store, source::Int, target::Int)
+    statement = prepare_query!(store, QUERY_MERGE_BASES, "WITH RECURSIVE ancestors(number) AS (
+        SELECT ? UNION SELECT ? UNION SELECT origins.origin FROM ancestors JOIN origins ON origins.program = ancestors.number)
+        SELECT ancestors.number, IFNULL(origins.origin, 0), IFNULL(origins.definition, 0) FROM ancestors
+        LEFT JOIN origins ON origins.program = ancestors.number ORDER BY ancestors.number")
+    bind_number!(statement, 1, source)
+    bind_number!(statement, 2, target)
+    graph = read_origin_graph!(statement)
+    bases = make_merge_bases(store, [Int[]])
+    for place in 1:length(graph.definitions)
+        push!(bases.lists, Int[])
+        set_value!(bases.places, graph.definitions[place], place + 1)
+    end
+    first = 0
+    while first <= length(graph.definitions)
+        add_common_programs!(bases.lists, graph, first, find_value(graph.places, source), find_value(graph.places, target))
+        first = first + WORD_SIZE
+    end
+    for list in bases.lists
+        if length(list) == 0
+            push!(list, 0)
+        end
+    end
+    return bases
+end
+
+# Add to the lists of the graphs from `first` on, which have a bit in one word, the last common programs of two programs.
+function add_common_programs!(lists::Vector{Vector{Int}}, graph::OriginGraph, first::Int, source::Int, target::Int)
+    count = length(graph.numbers)
+    sources = make_zeros(count)              # the graphs in which the source was made from a program, or is this program
+    targets = make_zeros(count)
+    olds = make_zeros(count)                 # the graphs in which a common program was made from it
+    sources[source] = ALL_BITS
+    targets[target] = ALL_BITS
+    place = count
+    while place > 0
+        common = sources[place] & targets[place]
+        last_common = common & xor(olds[place], ALL_BITS)
+        if last_common != 0
+            for bit in 0:(WORD_SIZE - 1)
+                if (last_common >>> bit) & 1 != 0 && first + bit < length(lists)
+                    push!(lists[first + bit + 1], graph.numbers[place])
+                end
+            end
+        end
+        for entry in graph.starts[place]:(graph.starts[place + 1] - 1)
+            bits = get_graph_bits(graph.graphs[entry], first)
+            origin = graph.origins[entry]
+            sources[origin] = sources[origin] | sources[place] & bits
+            targets[origin] = targets[origin] | targets[place] & bits
+            olds[origin] = olds[origin] | (common | olds[place]) & bits
+        end
+        place = place - 1
+    end
+end
+
+# The graphs that have an entry, in the word of the graphs from `first` on. `graph` is the graph of the definition of the entry.
+function get_graph_bits(graph::Int, first::Int)
+    if graph == 0
+        return ALL_BITS
+    elseif graph < first || graph >= first + WORD_SIZE
+        return 0
+    end
+    return 1 << (graph - first)
+end
+
+# The programs from which the merge of a thing starts.
+function get_bases(bases::MergeBases, thing::Int)
+    place = find_value(bases.places, thing)
+    if place == 0
+        return bases.lists[1]
+    end
+    return bases.lists[place]
+end
+
+# The text of a part of a thing in a program from which a merge starts, or "" when the program has no such part.
+function read_base_part(bases::MergeBases, program::Int, thing::Int, part::Int)
+    if program == 0
+        return ""
+    end
+    place = find_value(bases.line_places, program)
+    if place == 0
+        push!(bases.lines, read_line(bases.store, QUERY_PROGRAM, PROGRAM_QUERY, program))
+        place = length(bases.lines)
+        set_value!(bases.line_places, program, place)
+    end
+    version = read_line_version(bases.store, bases.lines[place], thing, part)
+    if version == 0
+        return ""
+    elseif part == PART_SHORT_NUMBER
+        return make_number_text(version)
+    end
+    return read_text(bases.store, version)
+end
+
+# ------------------------------------------------------------------------------------------------------------------- what `collect` keeps
+
+# Whether a merge needs each program of a graph. `heads` are the programs that stay anyway. A merge of two of them starts from the last programs that both were made
+# from. Such a program is behind more heads than each program that was made from it. So a program can go when a program that was made from it is behind the
+# same heads, in the graph of each definition.
+function find_needed_programs(graph::OriginGraph, heads::Vector{Int})
+    count = length(graph.numbers)
+    needed = Bool[]
+    for place in 1:count
+        push!(needed, false)
+    end
+    head_places = Int[]
+    for head in heads
+        place = find_value(graph.places, head)
+        if place > 0
+            needed[place] = true
+            push!(head_places, place)
+        end
+    end
+    size = div(length(head_places) + WORD_SIZE - 1, WORD_SIZE)
+    users = make_zeros(count * size)         # `size` words for each program, with a bit for each head that is the program or was made from it
+    most = make_zeros(count)                 # the largest number of heads behind which a program is that was made from this one
+    for definition in 0:length(graph.definitions)
+        for index in 1:length(users)
+            users[index] = 0
+        end
+        for place in 1:count
+            most[place] = 0
+        end
+        for index in 1:length(head_places)
+            word = (head_places[index] - 1) * size + div(index - 1, WORD_SIZE) + 1
+            users[word] = users[word] | 1 << rem(index - 1, WORD_SIZE)
+        end
+        place = count
+        while place > 0
+            start = (place - 1) * size
+            head_count = 0
+            for word in 1:size
+                head_count = head_count + count_bits(users[start + word])
+            end
+            if head_count > most[place]
+                needed[place] = true
+            end
+            if head_count > 0
+                for entry in graph.starts[place]:(graph.starts[place + 1] - 1)
+                    if graph.graphs[entry] == 0 || graph.graphs[entry] == definition
+                        origin = graph.origins[entry]
+                        for word in 1:size
+                            other = (origin - 1) * size + word
+                            users[other] = users[other] | users[start + word]
+                        end
+                        if head_count > most[origin]
+                            most[origin] = head_count
+                        end
+                    end
+                end
+            end
+            place = place - 1
+        end
+    end
+    return needed
+end
+
+# The number of the bits of a word that are 1. Each step adds the counts of two parts that are beside each other: of 1 bit, of 2 bits and of 4 bits. The
+# product adds the counts of the 8 bytes.
+function count_bits(word::Int)
+    count = word - (word >>> 1 & 6148914691236517205)
+    count = (count & 3689348814741910323) + (count >>> 2 & 3689348814741910323)
+    count = (count + count >>> 4) & 1085102592571150095
+    return (count * 72340172838076673) >>> 56
+end
+
+# The entries of each program when only the programs of `kept` stay. An entry about a program that goes away names the nearest programs behind it that stay, in
+# the graph of its definition. Each entry is `graph * ORIGIN_ROOM + program`. An entry for one definition goes away when another one for all has its program.
+function find_kept_origins(graph::OriginGraph, kept::Vector{Bool})
+    lists = Vector{Int}[]
+    key_places = make_number_map()           # the place of each entry in `marks`
+    marks = Int[]                            # the last program whose list got the entry
+    for place in 1:length(graph.numbers)
+        found = Int[]
+        for entry in graph.starts[place]:(graph.starts[place + 1] - 1)
+            definition = graph.graphs[entry]
+            origin = graph.origins[entry]
+            if kept[origin]
+                add_marked_key!(found, key_places, marks, place, make_origin_key(definition, graph.numbers[origin]))
+            else
+                for key in lists[origin]
+                    if definition == 0
+                        add_marked_key!(found, key_places, marks, place, key)
+                    elseif div(key, ORIGIN_ROOM) == 0 || div(key, ORIGIN_ROOM) == definition
+                        add_marked_key!(found, key_places, marks, place, make_origin_key(definition, rem(key, ORIGIN_ROOM)))
+                    end
+                end
+            end
+        end
+        list = Int[]
+        for key in found
+            general_place = find_value(key_places, rem(key, ORIGIN_ROOM))
+            if key < ORIGIN_ROOM || general_place == 0 || marks[general_place] != place
+                push!(list, key)
+            end
+        end
+        push!(lists, list)
+    end
+    return lists
+end
+
+function make_origin_key(graph::Int, program::Int)
+    return graph * ORIGIN_ROOM + program
+end
+
+# Add an entry to the list of a program that does not have it yet.
+function add_marked_key!(found::Vector{Int}, key_places::NumberMap, marks::Vector{Int}, program::Int, key::Int)
+    place = find_value(key_places, key)
+    if place == 0
+        push!(marks, 0)
+        place = length(marks)
+        set_value!(key_places, key, place)
+    end
+    if marks[place] != program
+        marks[place] = program
+        push!(found, key)
+    end
+end

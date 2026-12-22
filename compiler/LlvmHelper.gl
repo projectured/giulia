@@ -85,10 +85,11 @@ const FAULT_DECLARES = 19                    # a broken declaration: the word of
 const FAULT_THROWN = 20                      # an exception that no `catch` took and that no other kind describes: the number of its type
 const FAULT_TEXT_BOUNDS = 21                 # an index outside of a text: the index, and the address of the text
 const FAULT_METHOD = 22                      # a call that selects its method and finds none, or two without a winner
-const FAULT_CALL = 24                        # the call of a value that takes no such values: the address of the called value, and the number of
+const FAULT_STACK = 24                       # a full stack, which the run process finds
+const FAULT_CALL = 25                        # the call of a value that takes no such values: the address of the called value, and the number of
                                              # the values, or this number below 0 when a value has another type than the function takes
-const FAULT_TYPE = 25                        # `value::Type` of a value of another type: the address of the value, and the number of the type
-const FAULT_NO_VALUE = 26                    # a use of the value of a call whose function gives none
+const FAULT_TYPE = 26                        # `value::Type` of a value of another type: the address of the value, and the number of the type
+const FAULT_NO_VALUE = 27                    # a use of the value of a call whose function gives none
 
 # The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 # number of a broken declaration, which is the word of the machine, is the slot of the method, and the number of the fact times this number.

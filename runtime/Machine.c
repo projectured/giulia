@@ -58,7 +58,11 @@ static int64_t read_bits(float number) {
 }
 
 static size_t get_memory_size(const Machine *run);
+static char *allocate_in_region(char **table, int64_t size);
 static char *allocate_in_pages(char **table, int64_t size);
+
+// Whether the values of a run lie in pages, as in each run of `call_function`, and not one after the other.
+static bool has_pages(const Machine *run) { return run->allocate != allocate_in_region; }
 
 // Prints the value of a broken `provides`, whose address is `value`. The code of the compiler in Julia gives each type the number 0 and has no
 // descriptions, so its fault has no value.
@@ -93,6 +97,13 @@ _Noreturn static void jump_to_handler(Machine *machine) {
     machine->handler = handler->before;
     __asm__ volatile("movq 8(%0), %%rcx\n\tmovq (%0), %%rbp\n\tmovq 16(%0), %%rsp\n\tjmpq *%%rcx" : : "a"(handler) : "rcx", "memory");
     __builtin_unreachable();
+}
+
+// Makes a full stack the fault that ended the run.
+void note_full_stack(void) {
+    clear_fault();
+    fault.kind = FAULT_STACK;
+    set_fault(sprintf(fault_text, "the stack is full"));
 }
 
 // The name of the type of a value of an open type, as the program shows it.
@@ -194,6 +205,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         set_fault(strlen(fault_text));
         fault.first = 0;
         break;
+    case FAULT_STACK: note_full_stack(); break;
     case FAULT_CALL: break;             // it is a `FAULT_METHOD` now
     case FAULT_TYPE: {
         const Text *type = machine->names ? machine->names[second] : NULL;
@@ -234,6 +246,63 @@ static bool has_type_name(char **table, const char *value, const char *type_name
     return name && has_text(name, type_name);
 }
 
+// A full stack.
+//
+// The exception is one value for the process, outside of the region, because the run can have no stack for a function that makes it. It has no
+// fields, so the program can not tell it from another one. The handler of the signal writes the number of its type, which it finds by the name.
+static const char FULL_STACK_TYPE[] = "StackOverflowError";
+static struct { _Alignas(8) char header[HEADER_SIZE]; char data[8]; } full_stack_exception;
+
+// Gives the last handler for a full stack and takes it from the list, or gives NULL without a `try` that waits. The caller, which handles a signal,
+// continues the run at the handler.
+const Handler *take_full_stack_handler(const Program *program) {
+    const Handler *handler = machine.handler;
+    if (!handler) return NULL;
+    int64_t slot = program->slot_count;
+    while (slot > 0 && !(program->names[slot] && has_text(program->names[slot], FULL_STACK_TYPE))) slot--;
+    if (slot == 0) fail("the program has no type for the exception of a full stack");
+    memcpy(full_stack_exception.header, &slot, sizeof slot);
+    machine.exception = full_stack_exception.data;
+    machine.handler = handler->before;
+    return handler;
+}
+
+// The code of a program calls a function of the machine through its entry, which uses no stack. When less than the reserve of `Call.c` is left, the
+// entry reads the page without access at the end of the stack, and the handler of the signal throws the exception, before the function starts. So a
+// function of the machine stops in the middle of its work only when it needs more than the reserve. The functions of the machine call each other
+// without the entry. The process of a traced run sets no limit.
+__attribute__((used)) static const char *limit_page, *stack_limit;
+
+void set_stack_limit(const char *page, const char *limit) {
+    limit_page = page;
+    stack_limit = limit;
+}
+
+_Noreturn __attribute__((visibility("hidden"))) void read_limit_page(void);
+__attribute__((visibility("hidden"))) extern const char full_stack_access[];
+__asm__(".pushsection .text\n"
+        ".type read_limit_page, @function\n"
+        "read_limit_page:\n"
+        "\tmovq limit_page(%rip), %rax\n"
+        "full_stack_access:\n"
+        "\tmovb (%rax), %al\n"
+        "\tud2\n"
+        ".popsection\n");
+
+// Whether the instruction is the one that reads the page.
+bool is_full_stack_access(const char *instruction) { return instruction == full_stack_access; }
+
+#define MAKE_ENTRY(function, start) \
+    static __typeof__(function) function __attribute__((used)); \
+    __attribute__((visibility("hidden"))) extern __typeof__(function) enter_##function; \
+    __asm__(".pushsection .text\n.type enter_" #function ", @function\nenter_" #function ":\n" start \
+            "\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp read_limit_page\n.popsection\n")
+
+// A function of the machine that calls itself for the values in a value does this check before such a call.
+static void check_stack(void) {
+    if ((const char *)__builtin_frame_address(0) < stack_limit) read_limit_page();
+}
+
 // The texts of Julia 1.14 in its exceptions.
 static const char SQRT_MESSAGE[] = "sqrt was called with a negative real argument but will only return a complex result if called with a complex "
                                    "argument. Try sqrt(Complex(x)).";
@@ -261,6 +330,8 @@ _Noreturn static void stop_at_exception(char **table, char *exception) {
         stop(table, FAULT_TEXT_INDEX, fields[1], fields[0]);
     } else if (has_type_name(table, exception, "DivideError")) {
         stop(table, FAULT_DIVISION, 0, 0);
+    } else if (has_type_name(table, exception, FULL_STACK_TYPE)) {
+        stop(table, FAULT_STACK, 0, 0);
     } else if (has_type_name(table, exception, "InexactError")) {
         const char *number = (const char *)fields[1];
         if (has_type_name(table, number, "Float64")) stop(table, FAULT_FLOAT, *(const int64_t *)number, 0);
@@ -327,12 +398,18 @@ static int64_t raise_whole(char **table, int64_t x, int64_t n, int64_t bits) {
 
 static int64_t round_size(int64_t size) { return (size + 7) & -8; }
 
-// Gives memory from the room of the machine, from `next` to `end`, or from its `allocate` when the room has no space, as the code of a
-// program does.
+// Gives memory when the room of the machine has no space. It is no part of `allocate_memory`, which stays so short that the C compiler puts it into
+// its callers.
+__attribute__((noinline)) static char *allocate_outside_room(char **table, int64_t size) {
+    return has_pages(get_machine(table)) ? allocate_in_pages(table, size) : allocate_in_region(table, size);
+}
+
+// Gives memory from the room of the machine, from `next` to `end`, or from another place when the room has no space, as the code of a program
+// does.
 static char *allocate_memory(char **table, int64_t size) {
     Machine *machine = get_machine(table);
     size = round_size(size);
-    if (size > (intptr_t)machine->end - (intptr_t)machine->next) return machine->allocate(table, size);
+    if (size > (intptr_t)machine->end - (intptr_t)machine->next) return allocate_outside_room(table, size);
     char *memory = machine->next;
     machine->next += size;
     return memory;
@@ -486,8 +563,8 @@ static const Text *find_symbol(char **table, const Text *text) {
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
 // the values in them.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
-                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, CONDITION_ERROR, TYPE_ERROR, TEXT_TYPE, INT_TYPE, FLOAT64_TYPE,
-                     FLOAT32_TYPE, NOTHING_TYPE };
+                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TYPE_ERROR, TEXT_TYPE,
+                     INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE, NOTHING_TYPE };
 
 // Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
 // memory sees them in the stack.
@@ -853,6 +930,7 @@ static bool is_same_value(char **table, const char *value, const char *other) {
         int64_t place = identity[2 + 2 * part], size = identity[3 + 2 * part];
         if (memcmp(value + place, other + place, size) != 0) return false;
     }
+    check_stack();
     for (int64_t index = 0; index < description->place_count; index++) {
         int64_t place = description->places[index];
         if (!is_same_value(table, *(char *const *)(value + place), *(char *const *)(other + place))) return false;
@@ -937,6 +1015,7 @@ static uint64_t compute_value_id(char **table, int64_t type, char *value) {
 // `objectid` of a value of an open type, at the address `value`. A text, an array and a struct that can change are this address, and another
 // value is in a box at it.
 static int64_t compute_open_object_id(char **table, char *value) {
+    check_stack();
     int32_t type = get_type(value);
     int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
     if (kind == VALUE_TEXT || kind == VALUE_ARRAY || kind == VALUE_MUTABLE_STRUCT) return compute_value_id(table, type, (char *)&value);
@@ -1205,17 +1284,44 @@ static uint64_t compute_content(char **table, int64_t type, const char *value, c
     return number ? number : 1;
 }
 
+// The entries of the machine for the code of a program. A `catch` or a `finally` near the end of the stack can have no stack for a function, so the
+// entry of `take_exception` gives an exception that is there itself: 256 is the place of `exception` in the machine.
+_Static_assert(offsetof(Machine, exception) == 256, "the entry of `take_exception` reads the wrong place");
+MAKE_ENTRY(take_exception, "\tmovq (%rdi), %rax\n\tmovq 256(%rax), %rax\n\ttestq %rax, %rax\n\tje 1f\n\tret\n1:\n");
+MAKE_ENTRY(stop, "");
+MAKE_ENTRY(grow_array, "");
+MAKE_ENTRY(copy_array, "");
+MAKE_ENTRY(make_text, "");
+MAKE_ENTRY(find_c_function, "");
+MAKE_ENTRY(fix_address, "");
+MAKE_ENTRY(free_address, "");
+MAKE_ENTRY(search_on_request, "");
+MAKE_ENTRY(note_c_address, "");
+MAKE_ENTRY(compute_object_number, "");
+MAKE_ENTRY(select_method, "");
+MAKE_ENTRY(is_same_value, "");
+MAKE_ENTRY(has_method, "");
+MAKE_ENTRY(raise_float, "");
+MAKE_ENTRY(raise_single, "");
+MAKE_ENTRY(raise_whole, "");
+MAKE_ENTRY(find_symbol, "");
+MAKE_ENTRY(arrive_at_check, "");
+MAKE_ENTRY(compute_open_object_id, "");
+MAKE_ENTRY(compute_content, "");
+MAKE_ENTRY(throw_exception, "");
+MAKE_ENTRY(allocate_in_pages, "");
+
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
     char *region = map_memory(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     fixed_count = 0;
-    return (Machine){.next = region, .end = region + size, .stop = stop, .allocate = allocate_in_region, .grow = grow_array, .copy = copy_array,
-                     .make_text = make_text, .compare = memcmp, .find_c_function = find_c_function, .fix_address = fix_address,
-                     .free_address = free_address, .search = search_on_request, .note_c_address = note_c_address,
-                     .compute_object_number = compute_object_number, .select_method = select_method, .is_same_value = is_same_value, .has_method = has_method,
-                     .compute_float_power = raise_float, .compute_single_power = raise_single, .compute_whole_power = raise_whole, .find_symbol = find_symbol,
-                     .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = arrive_at_check, .compute_open_object_id = compute_open_object_id,
-                     .compute_content = compute_content, .throw_exception = throw_exception, .take_exception = take_exception,
+    return (Machine){.next = region, .end = region + size, .stop = enter_stop, .allocate = allocate_in_region, .grow = enter_grow_array, .copy = enter_copy_array,
+                     .make_text = enter_make_text, .compare = memcmp, .find_c_function = enter_find_c_function, .fix_address = enter_fix_address,
+                     .free_address = enter_free_address, .search = enter_search_on_request, .note_c_address = enter_note_c_address,
+                     .compute_object_number = enter_compute_object_number, .select_method = enter_select_method, .is_same_value = enter_is_same_value, .has_method = enter_has_method,
+                     .compute_float_power = enter_raise_float, .compute_single_power = enter_raise_single, .compute_whole_power = enter_raise_whole, .find_symbol = enter_find_symbol,
+                     .checks_left = CHECKS_WITHOUT_STOP, .arrive_at_check = enter_arrive_at_check, .compute_open_object_id = enter_compute_open_object_id,
+                     .compute_content = enter_compute_content, .throw_exception = enter_throw_exception, .take_exception = enter_take_exception,
                      .region = region, .leave = leave};
 }
 
@@ -1284,7 +1390,7 @@ typedef struct {
 
 static Memory memory;
 
-static size_t get_memory_size(const Machine *run) { return run->allocate == allocate_in_pages ? memory.size : (size_t)(run->end - run->region); }
+static size_t get_memory_size(const Machine *run) { return has_pages(run) ? memory.size : (size_t)(run->end - run->region); }
 
 static char *get_page_start(int64_t page) { return memory.region + page * PAGE_SIZE; }
 static int64_t find_page(const char *address) { return (address - memory.region) / PAGE_SIZE; }
@@ -1737,13 +1843,13 @@ void report_searches(void) {
 // the block of the code, which does not change, and never moves. A traced run has its own function, because it has two regions.
 static void note_c_address(char **table, char *value) {
     const Machine *run = get_machine(table);
-    if (run->allocate == allocate_in_pages ? is_value_in_pages(value) : value >= run->region && value < run->next) set_c_address_bit(value);
+    if (has_pages(run) ? is_value_in_pages(value) : value >= run->region && value < run->next) set_c_address_bit(value);
 }
 
 // `GC.gc()`: a search now, in a run with pages. In a region nothing becomes free during a run.
 static void search_on_request(char **table) {
     check_memory_change(table, "GC.gc");
-    if (get_machine(table)->allocate == allocate_in_pages) search_memory(table);
+    if (has_pages(get_machine(table))) search_memory(table);
 }
 
 // The first value of `checks_left` in a run.
@@ -1754,7 +1860,7 @@ static int64_t get_first_checks(void) { return memory.checks_between_searches ? 
 // stack or in the registers that the search reads, as at a call of `allocate`.
 static void arrive_at_check(char **table) {
     Machine *run = get_machine(table);
-    if (run->allocate == allocate_in_pages && memory.checks_between_searches) {
+    if (has_pages(run) && memory.checks_between_searches) {
         search_memory(table);
         run->checks_left = (memory.live_values > memory.checks_between_searches ? memory.live_values : memory.checks_between_searches) - 1;
     } else {
@@ -1910,7 +2016,7 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     memory.marks = map_memory(size / 64 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.work = map_memory(size / 2 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);                          // a value has 16 bytes or more
     memory.held = map_memory(HELD_ROOM * sizeof *memory.held, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-    machine.allocate = allocate_in_pages;
+    machine.allocate = enter_allocate_in_pages;
     machine.next = machine.end = NULL;
 }
 

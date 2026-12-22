@@ -149,10 +149,18 @@ static void print_fault(int64_t step, enum Outcome outcome) {
     end_line();
 }
 
+// Prints the fault of the process of the server, whose first bytes are in the place of the header of a message, and ends the program.
+static _Noreturn void end_with_fault(const MessageHeader *message) {
+    fwrite((const char *)message + 2, 1, sizeof *message - 2, stdout);
+    for (char byte; read_bytes(server, &byte, 1);) putchar(byte);
+    exit(1);
+}
+
 // Takes a new program of the branch. Gives whether it changes code of the program that runs.
 static bool take_message(void) {
     MessageHeader message;
     read_from_server(&message, sizeof message);
+    if (!memcmp(&message, FAULT_START, sizeof FAULT_START - 1)) end_with_fault(&message);
     if (message.name_size > 0) {
         char *path = read_code_path(message.name_size);
         replace_code(&program, path, message.slot_count);

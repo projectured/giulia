@@ -119,9 +119,23 @@ declarations that are active in the run ([The declaration that is active](#the-d
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
 
-A function with a large frame touches each page of the frame. So a full stack always reaches the pages without access at its end, and the run
-ends as `stack_full`. Only a function with a `try` keeps a frame pointer, because its handler holds the address of the frame. A frame pointer in
+A function with a large frame touches each page of the frame. So a full stack always reaches the page without access at its end, and the signal handler
+throws a `StackOverflowError` ([runtime.md](../runtime/runtime.md#a-full-stack)). Only a function with a `try` keeps a frame pointer, because its handler holds the address of the frame. A frame pointer in
 each function costs up to 14 % more instructions in a program with many small calls. The code calls no function of the C library by itself, because it can hold no address.
+
+## The entries of the machine
+
+The machine holds for each of its functions an entry in assembler, which `MAKE_ENTRY` of [Machine.c](../../../runtime/Machine.c) makes:
+
+```text
+enter_grow_array:
+    cmpq stack_limit(%rip), %rsp      the first address of the stack that is not in the reserve
+    jae grow_array                    the function starts with the reserve of 128 KB, or more
+    jmp read_limit_page               reads the page without access, so the signal handler throws a StackOverflowError
+```
+
+So a function of the machine never stops in the middle of its work, and a call of it costs two instructions more: one comparison and one jump. The functions of the machine call
+each other without the entry. `compare` needs no entry, because `memcmp` of the C library uses no stack. The process of a traced run sets no limit.
 
 ## The checks
 
@@ -271,6 +285,10 @@ A throw jumps over the ends of the methods that it leaves, and each of them woul
 the safety level 2, the last two words of a handler keep `active_declaration` and `active_writes_declaration` at the start of the `try`, and the
 code of the `catch` and of the `finally` writes them back before each other thing. The code of the levels 1 and 0 does not use these two words.
 
+The code after the `setjmp` runs two times: before the body, and after a throw. So the call has the attribute `returns_twice`. Without it, LLVM gives one
+place of the frame to two values that are never needed at the same time in one pass. The body then changes a place that the code after the throw reads.
+[LanguageTest.jl](../../../test/LanguageTest.jl) has a small program that shows it.
+
 LLVM keeps no value in a register across the `setjmp`. A variable that gets a value inside a `try`, or inside the `catch` of a `try` with a
 `finally`, lives in the frame, and each read and write of it is volatile. So the `catch` and the code after the `try` see its last value.
 
@@ -296,6 +314,9 @@ the code of the `catch`       take_exception(table, types) makes BoundsError(num
 needs these types, and a program without a `try` holds none of them. The limits of the language and a broken declaration end the
 run also when a `try` waits: `is_exception` of [Machine.c](../../../runtime/Machine.c) and `get_exception_type` of
 [Condition.gl](../../../compiler/Condition.gl) have the list.
+
+A full stack uses no function of the machine, because there can be no stack for one. The signal handler puts the exception, which is one value for the
+process, into the machine, and the entry of `take_exception` gives an exception that is there without the use of stack.
 
 A broken `provides` gives `stop` the address of the result as a value of an open type, so the code makes a box for a number and for a struct that can
 not change. The box is in the memory of the run, so it lives on after the jump out of the method. A `ConditionError` has a third field with the first number of the

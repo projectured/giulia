@@ -24,7 +24,7 @@ reject a Julia program, but a Julia program that it accepts gives the result tha
   numbers that `objectid` gives ([decision 98](#98-objectid-gives-a-value-its-number-as-julia-does-from-its-contents-or-from-the-run-at-the-first-ask)), and the bits of a
   `NaN` ([decision 58](#58-a-float-has-the-bits-that-it-has-in-julia)). A struct whose inner method does not call `new` keeps its default constructor
   ([decision 110](#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). A program can also stop with a message where Julia goes on: at a use of the result of a method
-  without a `return`, and at a call for which only Julia finds a winner. A difference that is not in this list is a fault.
+  without a `return`, at a call for which only Julia finds a winner, and at the two places of a dictionary that decision 52 names. A difference that is not in this list is a fault.
 - **Later:** when the editor runs in Giulia, the owner decides whether this rule stays ([the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md)).
 
 ## 2. The program is in a database
@@ -195,7 +195,8 @@ from that program, and reads only what agents wrote in the main program.
 ## 12. A merge uses each last common program
 
 **Built in [Merge.gl](../../compiler/Merge.gl). A proposal.** Two programs can have more than one last common program, after merges in both
-directions. A side did not change a part of a thing only when the part is equal in all of them.
+directions. A side did not change a part of a thing only when the part is equal in all of them. After a small merge, a definition can have other
+last common programs than the rest ([decision 134](#134-a-small-merge-notes-an-origin-for-each-definition)).
 
 - **Why:** with only one common program, a merge dropped a resolution without a message. A test shows this
   case.
@@ -223,7 +224,8 @@ the run process makes. The store keeps a result under the keys of the functions 
   must not be in it.
 - **Rejected:** a limit in clock time, which makes a test fail when other agents use the machine. The stack of the
   process, whose size is a setting. A kept `stack_full`: the function that could not start has no mark, so the
-  record of the test would not name it.
+  record of the test would not name it. For the same reason, the store keeps no result of a test that caught a `StackOverflowError`
+  and passed.
 - **Shown by:** [TestRunTest.jl](../../test/TestRunTest.jl). A test reaches the same depth with each setting, and
   20 tests that share one processor pass. [ServerTest.jl](../../test/ServerTest.jl) makes random edits and merges.
   10,000 of them kept 222,970 results, and all were equal to those of an empty store.
@@ -721,8 +723,8 @@ with its type and its first value. Only `with` sets it, for the call inside. A n
 
 ## 50. A fault is an exception
 
-**Built in part** by parts 1 and 2 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
-`finally`, `throw`, `rethrow()`, `error` as a throw, and the exceptions of the faults. A full stack as an exception and the list of the calls are planned
+**Built in part** by parts 1 to 3 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
+`finally`, `throw`, `rethrow()`, `error` as a throw, the exceptions of the faults, and a full stack as an exception. The list of the calls is planned
 there. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
 full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
 
@@ -745,6 +747,10 @@ full stack. Full memory ends the process. An exception holds the list of the cal
 - **The `catch` makes the exception, a proposal:** a check gives the kind of its fault and two numbers to the machine, and the code of the `catch` asks the machine
   for the value. So a check costs what it costs without exceptions, and only a function with a `try` needs the types. **Rejected:** each check
   makes the value, which puts the types into the code of each function with an index.
+- **A full stack is a proposal in its form:** a function of the machine starts only when the stack has 128 KB or more for it, and else the exception comes before its
+  start ([runtime.md](../package/runtime/runtime.md#a-full-stack)). A C library that needs more ends the run. **Rejected:** a jump out of each C function,
+  which can leave a table of the machine half changed or a lock of the library taken. **Rejected:** a page that opens for the functions of the
+  machine and closes after them. The last `catch` left it open, and the next recursion then ended inside a C function.
 - **The reason without a `catch` is a proposal:** the type of the exception and its fields give it: the text of an `ErrorException`, as for `error(text)`,
   the reason of the fault for an exception of a fault, and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first
   throw. The answer of a run that stopped names the type in the field `exception`. `giulia run` and an executable write only the reason.
@@ -775,6 +781,10 @@ stayed, and the agent writes an expression for the rest ([its plan](../../plan/p
 
 **Planned** in the same plan. **The owner.** `Dict`, `IdDict` and `Set` give their entries in the order in which the program put them in. A new value for a key keeps the place of
 the key. `==` ignores the order.
+
+**Two rules of the owner, 2026-12-22.** A loop can remove entries from its dictionary, and after a new key its next step throws an exception. A struct with its own `==` and without its own
+`hash` can not be a key. In both cases Julia goes on, and the result can be wrong. The design is in
+[section 18 of the plan](../../plan/pending/the-program-gets-its-memory-back.md#18-the-design-of-step-4).
 
 - **Why:** the order of Julia comes from the hash. For keys that are objects, it differs from process to process, so the result of a test can differ too.
 - **Rejected:** the order of Julia for texts and numbers. Giulia must then copy the hash and the growth of its tables exactly.
@@ -1021,6 +1031,8 @@ the file `hash` has the hash of all others.
 **Built. A proposal.** `giulia save` compares the files in the folder with the file `hash`. When they do not fit, it is refused and names the files that changed.
 
 - **Why:** a person can change a file by hand, and git does not have this change yet. A save would destroy it.
+- **A save that does not end:** it first writes into `hash` that it did not end, and the hash at its end. So the next save writes the folder again. An empty `hash` means the same,
+  because a process can end after it opened the file and before it wrote the text.
 - **Rejected:** a save that always writes, because nobody sees the loss. **Rejected:** a list of the saved files in the store, because the files can come from another machine.
 - **Cost:** a save reads all files of the folder. This needs 0.4 ms for 100 files, and their hash needs 4 ms for 2.27 MB.
 - **Shown by:** [SaveTest.jl](../../test/SaveTest.jl).
@@ -1399,7 +1411,7 @@ each. A search marks each fixed value, and its page does not move.
 
 ## 94. A holder keeps the newest program of a branch
 
-**Built in** [Holder.gl](../../server/Holder.gl), with [the plan of the holder](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
+**Built in** [Holder.gl](../../server/Holder.gl), with [the plan of the holder](../../plan/done/a-holder-keeps-the-program-of-a-branch.md). **The owner**, who decided that each request of a branch starts from the program of a holder, that the
 request that wrote a new program becomes the holder, that each branch has a holder of its own and the server none, and that a holder answers each read
 itself while each edit runs in a copy of it. The owner also agreed that `test` and `explain` run in a copy, that an agent that leaves
 during a read ends the holder, and when a holder searches for free memory. The other parts are proposals in the plan. A holder is a copy of the server that keeps the newest program of its
@@ -2625,8 +2637,8 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
 - **The table:** [record.tsv](../../measure/record.tsv) has a row for each number: its name, unit, kind, limit, step, record and reason. A
   smaller value is better in each row.
 - **The kinds:** an `exact` row has a count of instructions in user mode, a size in bytes or in kB, or a count. Each other row is a `time`. An
-  exact run gives the counted server and each executable fixed addresses, gives each server 8 processors, and runs three groups at a time. The
-  instructions of a request are the least of its runs, in different states of the holder, so that they contain no search for free memory.
+  exact run gives the counted server and each executable fixed addresses, gives each server 8 processors, and does six parts of the groups at a time.
+  The instructions of a request are the least of its runs, and each counted request waits until the server is quiet, so that they contain no other work.
 - **The record** moves in one direction without a word: a value better than the record by more than the step must become the new record, and
   a worse one needs the word of the owner and a reason.
 - **The history** of each result is outside of git, in `~/.local/state/giulia-measures/`.
@@ -2634,8 +2646,9 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
 - **Why:** a count of instructions holds under the load of the machine, so an agent can check it before each land. A record in git shows each
   move of a number in the diff of the branch.
 - **Rejected:** times before a land, because the load moves a time. A run of `main` beside each branch, which takes two times as long. A record
-  outside of git, which a branch can not show. The history in git, which each land changes and each merge must join.
-- **Cost:** about 90 s for each land on 8 cores. A record holds for one configuration: the processor and the versions of LLVM, of the C
+  outside of git, which a branch can not show. Three edits of 125 functions before each counted request, which bring the holder into other states: a wait for a
+  quiet server gives a smaller spread and costs no processor time. The history in git, which each land changes and each merge must join.
+- **Cost:** about one minute for each land on 8 cores. A record holds for one configuration: the processor and the versions of LLVM, of the C
   compiler, of the C library and of Julia. A new version is a commit of its own with the new records.
 - **Shown by:** [MeasureTableTest.jl](../../test/MeasureTableTest.jl), which checks each rule with made rows, and the proof of step 5 of the
   plan: 20 exact runs of one commit, and ten changes with a known cost.
@@ -2774,6 +2787,28 @@ end
   [LanguageProgram.gl](../../test/LanguageProgram.gl), and the random programs of the language, whose functions with many methods can have a method that never
   comes back.
 
+## 134. A small merge notes an origin for each definition
+
+**Built** in step 2 of [the plan of the small merge](../../plan/pending/a-merge-brings-single-definitions.md) ([MergeAnswer.gl](../../server/MergeAnswer.gl),
+[OriginGraph.gl](../../server/OriginGraph.gl), [program.md](../package/compiler/program.md#a-merge-of-single-definitions)). **The owner**, on 2026-12-22, on
+proposals of the assistant. `giulia merge <from> <into> --only <definition>...` brings only the named definitions. The new program notes for each of
+them that it was made from the program of the source. A later merge of this definition starts from there.
+
+- **How:** the table `origins` has a column `definition`, which is 0 for all definitions. So the programs make a graph for each definition, and the
+  rule of [decision 12](#12-a-merge-uses-each-last-common-program) holds in each graph. Each question about all edits of a program reads only the
+  entries for all definitions.
+- **Why:** without the note, the next full merge sees two changes of one definition, although one came from the other. In a model with 10,000 histories,
+  28 % of the conflicts were then no question for an agent, and 5.5 % with the note.
+- **`collect`** keeps each program from which the merge of a definition can start, and moves an entry to the nearest programs that stay. A `collect` changes no
+  answer.
+- **Rejected:** a command `take` that always gives the version of the source, because it deletes a change of the target without a word. Also
+  rejected: a second table for these notes, because two tables then say the same thing. Also rejected: `collect` keeps the programs that an entry
+  names. A merge could then start from a version that is too old.
+- **Cost:** a merge looks at the graph of each definition that an entry behind one of the two branches names. One loop does this for 64 definitions at the
+  same time. A small merge writes a row for each of its definitions.
+- **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, where a plain model with a slow search says what
+  each merge gives, and a second server collects between the commands.
+
 ## 136. An agent can run a test again although a result is there
 
 **Built** in step 2 of [the plan of the test results](../../plan/pending/the-test-results-go-with-a-version.md) ([TestRun.gl](../../server/TestRun.gl),
@@ -2790,6 +2825,30 @@ proposal of the assistant: `giulia test <branch> --again [<test>...]`.
 - **Cost:** the server in Julia does not have it, because it goes away.
 - **Shown by:** the test "a test runs again with --again, and the answer names each kept outcome that is not the new one" of
   [NewServerTest.jl](../../test/NewServerTest.jl), and the random comparison `again` of [AgainComparison.jl](../../test/AgainComparison.jl).
+
+## 137. A process of a holder can end at each place
+
+**Built in [server/Holder.gl](../../server/Holder.gl), [server/Server.gl](../../server/Server.gl) and [runtime/Client.c](../../runtime/Client.c). A proposal of the
+assistant from 2026-12-22.** The system can end a process with `SIGKILL` between two of its calls, for example when the machine has no memory. What a process
+gives to others goes through the system, so an end before each system call shows each state that an end can leave.
+
+- **A fault after a zero byte.** The server can not know how much of an answer a process sent before its end. So it sends a zero byte and then the fault as a
+  whole answer, and the command `giulia` takes what follows the zero byte. A comment of a program can have a zero byte too, so the command looks for one with
+  the start of the error after it.
+- **An answer ends with a line end.** The server never waits for an agent, so it can not give the fault to an agent that takes no bytes. The command then
+  finds no line end, prints nothing of the part, and ends with the exit code 100.
+- **The mark before the copy.** The server and the process of a request share a file in memory for the reason of a fault. A holder writes a line end into it before
+  it makes the copy for a request, and it sends the number of the copy after it. When the holder ends without this message, the server answers the request in a copy of its own only when the file is empty.
+- **Why no second try after the mark:** the copy can live without its holder, and nobody knows its number. A second try would do an edit two times. The agent
+  gets the fault, as for each other end of a process, and looks with `show` whether the store has the edit.
+- **What stays:** a copy without a holder ends its work without a watch, so the server does not end it when its agent leaves. After its end the system keeps its number until the
+  server ends, because the server does not know that it must ask for it.
+- **Rejected:** a pipe through which the holder lets the copy start: each edit would wait for one more change of the process. Also rejected: a message
+  before the copy. It wakes the server one more time, and a rename then took 1.5 % more instructions. Also rejected: an answer in a file in memory
+  that the process and the server share, with its offset as the count of the bytes that went out: each request would pay for a second file.
+- **Cost:** one more call of the system for each request that is no read, and one byte for a fault.
+- **Shown by:** the kind `kills` of [run-comparisons.jl](../../test/run-comparisons.jl), and two cases of it in [HolderTest.jl](../../test/HolderTest.jl): a process of a
+  holder gets `SIGKILL` before each of its system calls in nine cases. The same test file has a server that closes a connection early.
 
 ## 142. The call of a value finds its code in the description of the type of the value
 
