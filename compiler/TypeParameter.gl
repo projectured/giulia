@@ -47,7 +47,7 @@ function check_type_parameters!(reading::Reading, node::Node)
         end
     end
     if length(parameters) > 0
-        node.children[length(node.children)].children = right_parameters
+        node.children[find_type_parameters(node)].children = right_parameters
     end
 end
 
@@ -66,12 +66,14 @@ function read_braces_type!(reading::Reading, node::Node)::Int
     elseif family == NAME_PTR && length(parts) == 1
         check_address_target!(reading, parts[1])
         return get_address_type(names, parts[1].name)
+    elseif family == NAME_TUPLE || family == NAME_NTUPLE
+        return read_tuple_type!(reading, node)
     elseif has_number(reading.type_parameters, family)
         add_code_error!(reading, node, combine_texts([get_text(names, family), " is a type parameter, so nothing stands in braces behind it"]))
         return 0
     end
     text = get_text(names, family)
-    if length(parts) == 0 || is_family_name(family) && length(parts) != 1 || family == NAME_UNION || family == NAME_PTR || text == "Tuple" || text == "NTuple"
+    if length(parts) == 0 || is_family_name(family) && length(parts) != 1 || family == NAME_UNION || family == NAME_PTR
         add_code_error!(reading, node, TYPES_ARE)
         return 0
     elseif !is_family_name(family) && is_language_name(family)
@@ -146,7 +148,7 @@ function check_made_type!(reader::PathReader, type::Node)
         type.kind = NODE_NAME
         type.children = Node[]
         return
-    elseif type.name == NAME_NEW || type.name == NAME_VECTOR || type.name == NAME_UNION || type.name == NAME_TYPE_TYPE
+    elseif type.name == NAME_NEW || type.name >= NAME_VECTOR && type.name <= NAME_TYPE_TYPE && type.name != NAME_PTR
         add_code_error!(reading, type, NOT_IN_LANGUAGE)
     end
     check_inner_type!(reader, type)
@@ -168,7 +170,7 @@ function describe_unchecked_type(names::TextTable, type::Int)::String
         return ""
     elseif has_braces(names, type)
         parts = get_type_arguments(names, type)
-        is_known = is_vector_type(names, type) || is_address_type(names, type) || is_union_type(names, type)
+        is_known = is_vector_type(names, type) || is_address_type(names, type) || is_union_type(names, type) || is_tuple_type(names, type)
         if is_known && !has_limit(names, parts)
             for part in parts
                 message = describe_unchecked_type(names, part)
@@ -262,7 +264,7 @@ function compute_slot_types(names::TextTable, types::Vector{Int}, parameters::Ve
 end
 
 # Where a type names a type parameter: at each place, only where it bounds other types from above, or only where it is the type itself or a member of
-# the union.
+# the union or a part of the tuple.
 const USE_AT_EACH_PLACE = 1
 const USE_AS_LIMIT = 2
 const USE_ALONE = 3
@@ -276,13 +278,18 @@ function count_uses(names::TextTable, type::Int, name::Int, place::Int)::Int
         return 0
     end
     count = 0
-    is_union = is_union_type(names, type)
+    is_wider = grows_with_parts(names, type)
     for part in get_type_arguments(names, type)
-        if is_union || place == USE_AT_EACH_PLACE || place == USE_AS_LIMIT && is_limit(names, part)
+        if is_wider || place == USE_AT_EACH_PLACE || place == USE_AS_LIMIT && is_limit(names, part)
             count = count + count_uses(names, part, name, place)
         end
     end
     return count
+end
+
+# Whether a type accepts more values when a part in its braces does: `Tuple{Any}` and `Union{Any}` do, and `Vector{Any}` is no wider type than `Vector{Int}`.
+function grows_with_parts(names::TextTable, type::Int)
+    return is_union_type(names, type) || is_tuple_type(names, type)
 end
 
 # Put the limit of a type parameter into its places when the types then accept the same calls. Return whether this is so. No type names it then.
@@ -331,19 +338,16 @@ function put_limit_into_braces(names::TextTable, type::Int, parameter::Int, limi
     if !has_braces(names, type)
         return type
     end
-    is_union = is_union_type(names, type)
+    is_wider = grows_with_parts(names, type)
     parts = Int[]
     for part in get_type_arguments(names, type)
-        if is_union
+        if is_wider
             push!(parts, put_limit_into_braces(names, part, parameter, limit))
         elseif part == parameter
             push!(parts, make_limit(names, limit))
         else
             push!(parts, part)
         end
-    end
-    if is_union
-        return make_union_type(names, parts)
     end
     return make_braces_type(names, get_type_family(names, type), parts)
 end

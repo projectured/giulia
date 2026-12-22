@@ -191,7 +191,18 @@ end
 # each exception type with the fields of Julia, such as `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
 # `ConditionError`: `kind` is `:requires` when the caller is wrong and `:provides` when the method is wrong, and `value` is what the method gave, or
 # `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
+# `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
+# The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 function make_defined_type_tree(names::TextTable, name::Int)
+    if name == NAME_WEAK_REFERENCE
+        fields = Node[]
+        add_field!(fields, names, "value", NAME_ANY)
+        return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    elseif name == NAME_BACKTRACE
+        fields = Node[]
+        add_field!(fields, names, "calls", get_vector_type(names, NAME_INT))
+        return make_node(NODE_MUTABLE_STRUCT, name, fields)
+    end
     children = [make_node(NODE_SUPERTYPE, NAME_EXCEPTION, Node[])]
     if name == NAME_EXCEPTION || name == NAME_FUNCTION_TYPE
         return make_node(NODE_ABSTRACT_TYPE, name, Node[])
@@ -223,7 +234,7 @@ function make_defined_type_tree(names::TextTable, name::Int)
         add_field!(children, names, "condition", NAME_INT)
     elseif name == NAME_TYPE_ERROR
         add_field!(children, names, "func", NAME_SYMBOL)
-        add_field!(children, names, "context", NAME_STRING)
+        add_field!(children, names, "context", make_union_type(names, [NAME_STRING, NAME_SYMBOL]))
         add_field!(children, names, "expected", NAME_DATA_TYPE)
         add_field!(children, names, "got", NAME_ANY)
     end
@@ -235,23 +246,29 @@ function add_field!(children::Vector{Node}, names::TextTable, field::String, typ
 end
 
 # The number of the fields of a type that the print and `objectid` show. The last field of a `ConditionError` is the first number of its fault,
-# which names the condition by the slot of its method. Two stores give a method different slots, so no program sees this number.
+# which names the condition by the slot of its method. The field of the value of `catch_backtrace()` names each call by the slot of its method. Two stores
+# give a method different slots, so no program sees these numbers.
 function count_shown_fields(type::Int, count::Int)
-    if type == NAME_CONDITION_ERROR
+    if type == NAME_CONDITION_ERROR || type == NAME_BACKTRACE
         return count - 1
     end
     return count
 end
 
-# Why a program can not use a field of an exception, or "". Three fields of Julia hold a tuple or a function, which the language does not
-# have. Here they hold what the reason of the exception needs: the index, the number, and the text of the reason.
+# Why a program can not use a field of an exception, or "". Some fields of Julia hold a tuple or a function, which the language does not
+# have. Here they hold what the reason of the exception needs: the index, the number, and the text of the reason. A `TypeError` of an `invoke` has
+# the types of all its values and all the values in Julia, and here the type and the value of the first place that does not fit.
 function describe_missing_field(type::Int, field::String)
     if type == NAME_BOUNDS_ERROR && field == "i" || (type == NAME_INEXACT_ERROR || type == NAME_METHOD_ERROR) && field == "args"
         return "is not in the language yet, because it is a tuple: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
     elseif type == NAME_METHOD_ERROR && (field == "f" || field == "world")
         return "is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it together with `args`"
+    elseif type == NAME_TYPE_ERROR && (field == "expected" || field == "got")
+        return "is not in the language yet, because it is a tuple for an `invoke`: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
     elseif type == NAME_CONDITION_ERROR && field == "condition"
         return "is not for a program: it names the broken condition for the reason of the run"
+    elseif type == NAME_BACKTRACE
+        return "is not for a program: it names the calls by numbers of the store"
     end
     return ""
 end
@@ -413,6 +430,11 @@ end
 
 # The type with a family and with what stands in its braces. `Pair{Int,<:Any}` accepts the same values as `Pair{Int}`, so it is this type.
 function make_braces_type(names::TextTable, family::Int, arguments::Vector{Int})
+    if family == NAME_UNION
+        return make_union_type(names, arguments)
+    elseif family == NAME_TUPLE
+        return make_tuple_type(names, arguments)
+    end
     count = length(arguments)
     while count > 0 && get_text(names, arguments[count]) == "<:Any"
         count = count - 1
@@ -480,9 +502,6 @@ function replace_named_type(names::TextTable, type::Int, from::Int, to::Int)::In
     parts = Int[]
     for part in get_type_arguments(names, type)
         push!(parts, replace_named_type(names, part, from, to))
-    end
-    if is_union_type(names, type)
-        return make_union_type(names, parts)
     end
     return make_braces_type(names, replace_named_type(names, get_type_family(names, type), from, to), parts)
 end

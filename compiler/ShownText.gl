@@ -130,11 +130,11 @@ end
 # Put names into a definition. `unfit` are the nodes with the uses of fields that do not fit their objects.
 function show_names!(bound::BoundProgram, definition::Definition, unfit::Vector{Int}, is_for_file::Bool)
     names = bound.program.names
-    variables = collect_definition_variables(definition.tree)
+    variables = collect_definition_variables(names, definition.tree)
     for name in collect_result_names(definition.tree)
         push!(variables, name)
     end
-    add_closure_variables!(variables, definition.tree)
+    add_closure_variables!(variables, names, definition.tree)
     for use in collect_uses(names, definition.tree)
         name = get_used_name(names, use)
         if is_thing_number(get_text(names, name))
@@ -240,8 +240,8 @@ function find_slot_thing(bound::BoundProgram, slot::Int)
     return 0
 end
 
-# The thing whose text has the code of a slot, or 0 when the compiler makes the code. The slot that names each keyword of a method has the code of
-# its body.
+# The thing whose text has the expressions of the code of a slot, or 0 when the compiler makes this code. The code of the body of a function with
+# keywords has the expressions of its method.
 function find_code_thing(bound::BoundProgram, slot::Int)
     definition = find_code_definition(bound.program, slot)
     if definition == 0

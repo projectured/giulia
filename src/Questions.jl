@@ -173,12 +173,14 @@ is_selection_slot(slot::String) =
                                           Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START))
 
 """
-The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran.
-`select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
+The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran, and
+with the keywords of the call. `select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
 """
 function make_selected_name(select::String, type_slots)
     call = select[findfirst(' ', select)+1:end]
-    return string(Compiler.SELECTED_NAME_START, call[1:findfirst('(', call)], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "), ")")
+    keywords = Compiler.find_slot_byte(call, Int(';'))
+    return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "),
+                  keywords == 0 ? ")" : call[keywords:end])
 end
 
 is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START)
@@ -189,9 +191,12 @@ constructor of a struct, a method of the language, a method of default values, a
 """
 is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selection_slot(slot) || startswith(slot, Compiler.NEW_SLOT_START) || has_made_tree(slot)
 
-"Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, or the code of a closure."
-has_made_tree(slot::String) = is_closure_slot(slot) ||
-    startswith(slot, Compiler.LANGUAGE_SLOT_START) || startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
+"""
+Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, or the code of a closure. A slot
+behind a call with values of open types has none.
+"""
+has_made_tree(slot::String) = is_closure_slot(slot) || startswith(slot, Compiler.LANGUAGE_SLOT_START) || startswith(slot, Compiler.DEFAULT_SLOT_START) ||
+    !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
 
 "Whether a slot is that of the code of a closure."
 is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)

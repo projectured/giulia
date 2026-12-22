@@ -25,9 +25,10 @@ function make_random_signature(random)
     end
     make_part(depth) = rand(random) < 0.3 ? "<:" * make_type(depth) : make_type(depth)
     function make_braces_type(depth)
-        choice = rand(random, 1:6)
+        choice = rand(random, 1:7)
         choice == 1 && return rand(random, ("Vector", "Box", "Type"))
         choice == 2 && return "Union{Nothing,$(make_type(depth - 1))}"
+        choice == 4 && return "Tuple{$(join((make_type(depth - 1) for _ in 1:rand(random, 0:2)), ", "))}"
         choice == 3 && return "Couple{$(make_part(depth - 1)),$(make_part(depth - 1))}"
         return "$(rand(random, ("Vector", "Box", "Type"))){$(make_part(depth - 1))}"
     end

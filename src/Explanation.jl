@@ -98,9 +98,10 @@ function answer_explanation!(server::Server, branch::String, reference::String)
 end
 
 function describe_outcome(checked::CheckedProgram, result::TestResult)
-    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)...)
+    calls = describe_waiting_calls(checked, result.calls)
+    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)..., calls...)
     result.outcome == crashed && return (; outcome = string(crashed), result.signal)
-    return (; outcome = string(result.outcome))
+    return (; outcome = string(result.outcome), calls...)
 end
 
 "The kept result of a test, or that of a new run."
@@ -142,7 +143,7 @@ const TYPE_KINDS = Dict("nothing" => 1, "Nothing" => 1, "Int" => 2, "UInt8" => 3
                         "UInt16" => 9, "Float64" => 10, "Float32" => 11, "Char" => 12, "Symbol" => 13, "Bool" => 14, "String" => 15,
                         "DataType" => 21)
 const KIND_ADDRESS = 16
-const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION = 17, 18, 19, 20, 22
+const KIND_ARRAY, KIND_STRUCT, KIND_MUTABLE_STRUCT, KIND_OPEN, KIND_FUNCTION, KIND_TUPLE, KIND_OPEN_TUPLE = 17, 18, 19, 20, 22, 23, 24
 
 """
 The definitions of the types that the compiler defines, such as `ErrorException`. No program holds them. A field that no program sees has no name,
@@ -160,7 +161,8 @@ function make_defined_types()
             fields = CompilerInJulia.get_fields(tree)
             shown_count = CompilerInJulia.count_shown_fields(number, length(fields))
             typed_names = [TypedName(index <= shown_count ? names.texts[field.name] : "", names.texts[only(field.children).name], 0) for (index, field) in enumerate(fields)]
-            definitions[name] = StructDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)], false, typed_names, 0, "")
+            definitions[name] = StructDefinition(name, names.texts[CompilerInJulia.get_supertype(tree)],
+                                                 tree.kind == CompilerInJulia.NODE_MUTABLE_STRUCT, typed_names, 0, "")
         end
     end
     return definitions
@@ -177,11 +179,12 @@ is_function_type(type::String) = startswith(type, Compiler.CLOSURE_TYPE_START) |
 "Whether a type is that of the box of a variable that closures share, such as `Shared {Int}`."
 is_shared_type(type::String) = startswith(type, Compiler.SHARED_TYPE_START)
 
-"The fields of a struct, the variables that a closure uses, or the value in a box, which has no name, with their types. Each other type has none."
+"The fields of a struct, the variables that a closure uses, the parts of a tuple, or the value in a box, which has no name, with their types. Each other type has none."
 function list_type_fields(checked::CheckedProgram, type::String)
     definition = find_type_definition(checked.program, type)
     definition isa StructDefinition && return definition.fields
     is_shared_type(type) && return [TypedName("", String(chopprefix(chopsuffix(type, "}"), Compiler.SHARED_TYPE_START)), 0)]
+    startswith(type, Compiler.TUPLE_TYPE_START) && return list_tuple_parts(checked, type)
     startswith(type, Compiler.CLOSURE_TYPE_START) || return TypedName[]
     return @lock COMPILER_LOCK begin
         (; program) = use_questions!(checked)
@@ -192,6 +195,12 @@ function list_type_fields(checked::CheckedProgram, type::String)
     end
 end
 
+"The parts of a tuple type. The name of each one is its place."
+list_tuple_parts(checked::CheckedProgram, type::String) = @lock COMPILER_LOCK begin
+    (; names) = use_questions!(checked).program
+    [TypedName(string(index), names.texts[part], 0) for (index, part) in enumerate(Compiler.get_part_types(names, Compiler.get_number!(names, type)))]
+end
+
 "The kind of a type in `runtime/TracedRun.h`. `Any`, an abstract type and a union are open types."
 function get_type_kind(program::Program, type::String)
     is_function_type(type) && return KIND_FUNCTION
@@ -200,6 +209,8 @@ function get_type_kind(program::Program, type::String)
     definition isa StructDefinition && return definition.is_mutable ? KIND_MUTABLE_STRUCT : KIND_STRUCT
     (definition isa AbstractTypeDefinition || type == "Any" || startswith(type, "Union{")) && return KIND_OPEN
     startswith(type, "Ptr{") && return KIND_ADDRESS
+    startswith(type, Compiler.TUPLE_TYPE_START) && return KIND_TUPLE
+    type == "Tuple" && return KIND_OPEN_TUPLE
     return get(TYPE_KINDS, type, KIND_ARRAY)
 end
 
@@ -395,12 +406,15 @@ The text of the expression that a function computes in a call, on one line, with
 function ended before its first call and before its first operation that can end the run, and for a function without a definition
 whose text has the expression, such as `==` of two arrays or the small code of a method with keywords.
 """
-function get_expression(program::TracedProgram, call::TracedCall)
-    call.node <= 0 && return nothing
+get_expression(program::TracedProgram, call::TracedCall) = show_expression(program.checked, call.slot, call.node)
+
+"The same for the expression with a number in the code of a slot. It is `nothing` for code that the compiler makes."
+function show_expression(checked::CheckedProgram, slot::String, node::Int)
+    node <= 0 && return nothing
     text = @lock COMPILER_LOCK begin
-        questions = use_questions!(program.checked)
-        slot = Compiler.get_number!(questions.program.names, call.slot)
-        Compiler.find_code_thing(questions.bound, slot) == 0 ? "" : Compiler.find_shown_expression(questions.bound, slot, call.node)
+        questions = use_questions!(checked)
+        number = Compiler.get_number!(questions.program.names, slot)
+        Compiler.find_code_thing(questions.bound, number) == 0 ? "" : Compiler.find_shown_expression(questions.bound, number, node)
     end
     isempty(text) && return nothing
     line = replace(text, r"\s+" => " ")

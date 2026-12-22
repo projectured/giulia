@@ -105,7 +105,7 @@ end
 # The place where the signature of a function ends.
 function get_signature_last(node::Node)
     if has_type_parameters(node)
-        return node.children[length(node.children)].last
+        return node.children[find_type_parameters(node)].last
     elseif node.children[2].kind != NODE_NONE
         return node.children[2].last
     end

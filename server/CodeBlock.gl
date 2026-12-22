@@ -1,6 +1,9 @@
-# Takes the machine code out of an object file. The result is one block of bytes that runs at each address, so it holds no address. LLVM puts constants and jump
-# tables into sections beside the code. The block holds these sections too, and the distances between them are fixed. A block that needs something outside
-# it, or an address, is refused.
+# Takes the machine code out of an object file that LLVM made. The result is one block of bytes that runs at each address, so it holds no address. LLVM puts
+# constants and jump tables into sections beside the code. The block holds these sections too, and the distances between them are fixed. A block that needs
+# something outside it, or an address, is refused.
+#
+# The code file of a store has more for each function: before the block a number of 8 bytes, which is the size of the block, and behind it the table of its
+# calls, which `CallTable.gl` describes.
 
 # A section of an object file in the 64-bit ELF format. `first` is the offset of its first byte in the file, and `place` is its offset in the block, or -1.
 mutable struct ObjectSection
@@ -23,6 +26,9 @@ const SYMBOL_GLOBAL = 1
 const RELOCATION_PC32 = 2                    # both kinds hold a distance from their own place
 const RELOCATION_PLT32 = 4
 const BLOCK_ALIGNMENT = 64
+const BLOCK_START_SIZE = 8                   # the bytes before a block in the code file, which have its size
+const FRAME_SECTION = ".eh_frame"
+const LINE_SECTION = ".debug_line"
 
 # The number with `size` bytes at an offset, with the lowest byte first. A number of 8 bytes can be negative.
 function read_number(bytes::Vector{UInt8}, offset::Int, size::Int)
@@ -65,7 +71,22 @@ end
 
 # The block of the function that an object file gives to others. This function starts at the first byte, and its helpers come after it.
 function make_code_block(object::Vector{UInt8})
+    return join_sections!(object, read_sections(object))
+end
+
+# The same block as the code file of a store has it. `chains` has the chains of its calls, as `CallTable.gl` describes them.
+function make_stored_block(object::Vector{UInt8}, chains::Vector{Int})
     sections = read_sections(object)
+    code = join_sections!(object, sections)
+    block = UInt8[]
+    append_word!(block, length(code))
+    append_bytes!(block, code)
+    append_call_table!(block, object, sections, chains)
+    return block
+end
+
+# Put the sections of an object file together to the block, and give each of them its place there.
+function join_sections!(object::Vector{UInt8}, sections::Vector{ObjectSection})
     block = UInt8[]
     function_section = find_function_section(object, sections)
     add_section!(block, object, sections[function_section])
@@ -86,7 +107,7 @@ function make_code_block(object::Vector{UInt8})
 end
 
 function add_section!(block::Vector{UInt8}, object::Vector{UInt8}, section::ObjectSection)
-    if (section.flags & FLAG_MEMORY) == 0 || section.size == 0 || section.name == ".eh_frame"
+    if (section.flags & FLAG_MEMORY) == 0 || section.size == 0 || section.name == FRAME_SECTION
         return
     end
     if section.type != SECTION_PROGRAM || (section.flags & FLAG_WRITE) != 0
@@ -115,9 +136,14 @@ function find_symbols(sections::Vector{ObjectSection})
     error("the machine code has no symbols")
 end
 
-# The section of the function that the object file gives to others. LLVM puts a function that it expects to run only a few times, such as one that always ends
-# with an error, into another section.
+# The section of the function that the object file gives to others.
 function find_function_section(object::Vector{UInt8}, sections::Vector{ObjectSection})
+    return read_number(object, find_function_symbol(object, sections) + 6, 2) + 1
+end
+
+# The offset of the symbol of the function that the object file gives to others. The function is at the start of its section. LLVM puts a function that it
+# expects to run only a few times, such as one that always ends with an error, into another section.
+function find_function_symbol(object::Vector{UInt8}, sections::Vector{ObjectSection})
     symbols = find_symbols(sections)
     symbol = symbols.first
     while symbol < symbols.first + symbols.size
@@ -126,7 +152,7 @@ function find_function_section(object::Vector{UInt8}, sections::Vector{ObjectSec
             if read_number(object, symbol + 8, 8) != 0
                 error("the machine code: the function is not at the start of its section")
             end
-            return owner + 1
+            return symbol
         end
         symbol = symbol + 24
     end
@@ -144,13 +170,22 @@ function resolve_references!(block::Vector{UInt8}, object::Vector{UInt8}, sectio
     while entry < relocations.first + relocations.size
         place = user.place + read_number(object, entry, 8)
         type = read_number(object, entry + 8, 4)
-        symbol = symbols + 24 * read_number(object, entry + 12, 4)
-        owner = read_number(object, symbol + 6, 2)
-        if (type != RELOCATION_PC32 && type != RELOCATION_PLT32) || owner == 0 || owner >= length(sections) || sections[owner + 1].place < 0
+        target = find_target(object, sections, symbols, entry)
+        if (type != RELOCATION_PC32 && type != RELOCATION_PLT32) || target < 0
             error("the machine code holds an address or needs something outside it")
         end
-        target = sections[owner + 1].place + read_number(object, symbol + 8, 8) + read_number(object, entry + 16, 8)
-        write_number!(block, place, target - place, 4)
+        write_number!(block, place, target + read_number(object, entry + 16, 8) - place, 4)
         entry = entry + 24
     end
+end
+
+# The place in the block of the symbol that an entry of a section of relocations names, or -1 when the block does not have it. `symbols` is the offset of the
+# first symbol.
+function find_target(object::Vector{UInt8}, sections::Vector{ObjectSection}, symbols::Int, entry::Int)
+    symbol = symbols + 24 * read_number(object, entry + 12, 4)
+    owner = read_number(object, symbol + 6, 2)
+    if owner == 0 || owner >= length(sections) || sections[owner + 1].place < 0
+        return 0 - 1
+    end
+    return sections[owner + 1].place + read_number(object, symbol + 8, 8)
 end

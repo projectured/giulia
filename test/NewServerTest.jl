@@ -25,8 +25,8 @@ function find_block_faults(folder)
     end
     bytes = read(get_code_path(folder))
     hash(block) = Int(Giulia.CompilerInJulia.compute_text_hash(String(block)) >>> 1)
-    faults = ["$answer has other bytes" for (answer, place, size, stored) in rows if hash(bytes[place+1:place+size]) != stored]
-    return append!(faults, ["$(rows[index][1]) has a place of another block" for index in 2:length(rows) if rows[index][2] < rows[index-1][2] + rows[index-1][3]])
+    faults = ["$answer has other bytes" for (answer, place, size, stored) in rows if hash(bytes[place-7:place+size]) != stored]
+    return append!(faults, ["$(rows[index][1]) has a place of another block" for index in 2:length(rows) if rows[index][2] - 8 < rows[index-1][2] + rows[index-1][3]])
 end
 
 "The number of the rows of some tables in a store of the server in the language."
@@ -241,6 +241,19 @@ end
         end
     end
 
+    @testset "a test runs each time when a search made one of its weak references empty" begin
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = WEAK_REFERENCE_TESTS)
+                @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 2}}\n")
+                for _ in 1:2
+                    code, answer = send("test", "main")
+                    @test code == 0 && startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": [\"test_empty()\"]}\n")
+                end
+            end
+        end
+    end
+
     # The declaration of `access` is wrong: whether a file exists is no argument. So the test gives three outcomes with one code, and other functions run.
     @testset "a test runs again with --again, and the answer names each kept outcome that is not the new one" begin
         mktempdir() do folder
@@ -355,7 +368,8 @@ end
     end
 
     # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
-    @testset "a new method runs again only the tests whose selection it changes" begin
+    # The call selects in the same way with a keyword.
+    @testset "a new method runs again only the tests whose selection it changes$given" for (keyword, given) in (("", ""), ("; scale::Int = 1", "; scale = 2"))
         program = """
             abstract type Shape end
             struct Box <: Shape
@@ -364,13 +378,13 @@ end
             struct Circle <: Shape
                 size::Int
             end
-            function area(shape::Shape)
+            function area(shape::Shape$keyword)
                 return 0
             end
             function measure(shapes::Vector{Shape})
                 total = 0
                 for shape in shapes
-                    total = total + area(shape)
+                    total = total + area(shape$given)
                 end
                 return total
             end
@@ -388,10 +402,10 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 @test first(send("set", "main"; input = program)) == 0
-                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 4\nend\n")
+                code, answer = send("set", "main"; input = "function area(box::Box$keyword)\n    return 4\nend\n")
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
-                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 0\nend\n")
+                code, answer = send("set", "main"; input = "function area(box::Box$keyword)\n    return 0\nend\n")
                 @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 1}}\n")
             end
             # A new server finds the selections of the kept results in the store.
@@ -456,6 +470,59 @@ end
                 code, answer = send("set", "main"; input = program)
                 @test code == 0 && contains(answer, "\"passed\": 2, ")
                 code, answer = send("set", "main"; input = "function corner(box::Box)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+            end
+            with_new_server(folder) do send
+                code, answer = send("test", "main")
+                @test contains(answer, "\"passed\": 1, ") && endswith(answer, "\"ran\": []}\n")
+            end
+        end
+    end
+
+    # The run process selects the method of the `invoke` of both tests for the type of the shape and for `Any`. A new method for a `Box` and an `Int`
+    # changes nothing, and one for a `Box` and `Any` changes one test.
+    @testset "a new method runs again only the tests whose invoke it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function corner(circle::Shape, scale::Any)
+                return 0
+            end
+            function corner(circle::Circle, scale::Any)
+                return 1
+            end
+            function count_corners(shapes::Vector{Shape})
+                count = 0
+                for shape in shapes
+                    count = count + invoke(corner, Tuple{typeof(shape), Any}, shape, 2)
+                end
+                return count
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return count_corners(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return count_corners(shapes) == 1
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"passed\": 2, ")
+                # The call selects for `Any` at the second place, so a method for an `Int` there does not take part.
+                code, answer = send("set", "main"; input = "function corner(box::Box, scale::Int)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 0}}\n")
+                code, answer = send("set", "main"; input = "function corner(box::Box, scale::Any)\n    return 4\nend\n")
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
             end
@@ -1383,6 +1450,14 @@ end
             function test_default()
                 return d(1) == 1
             end
+            function f(a::Any; k::Int = 1)
+                return k
+            end
+            function test_selected()
+                items = Any[]
+                push!(items, "a")
+                return f(items[1]; k = 3) == 3
+            end
             """
         row = """
             struct Row
@@ -1398,7 +1473,8 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 explain(test) = last(send("explain", "main", test))
-                @test contains(last(send("set", "main"; input = program)), "\"blocked_count\": 4, ")
+                @test contains(last(send("set", "main"; input = program)), "\"blocked_count\": 5, ")
+                @test explain("test_selected()") == "{\"error\": \"test_selected() can not run, because bad() has an error\"}\n"
                 @test explain("test_keyword()") == "{\"error\": \"test_keyword() can not run, because bad() has an error\"}\n"
                 @test explain("test_written()") == "{\"error\": \"test_written() can not run, because h(Int) has an error\"}\n"
                 @test explain("test_default()") == "{\"error\": \"test_default() can not run, because d(Int, Int) has an error\"}\n"
@@ -1408,7 +1484,7 @@ end
                     struct_error = "{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Missing\"}"
                     for text in (row, "function other()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
-                        @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 5, ")
+                        @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 6, ")
                     end
                     @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
                     # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor.
@@ -1416,7 +1492,7 @@ end
                              "function hold(part)\n    return Holder(part)\nend\n"
                     for text in (holder, "function third()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
-                        @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 6, ")
+                        @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 7, ")
                     end
                     @test endswith(last(send("show", "main", "hold")), "\"errors\": [], \"blocked_by\": \"Loop\"}\n")
                 end
@@ -2220,6 +2296,111 @@ end
         @test has_answer(""""last_calls": [{"call": "make_adder(1)", "result": "closure 1 of make_adder(Int)"}, {"call": "closure 1 of make_adder(Int)(2)", "result": "3"}]""")
         @test has_answer(""""blocked": [{"test": "test_cell()", "error_in": "double(Int)"}, {"test": "test_nothing()", "error_in": "double(Int)"}, {"test": "test_sum()", "error_in": "double(Int)"}]""")
         @test has_answer(r"if number > limit\\n +push!\(found, limit[₀-₉]+\(number\)\)") && has_answer(r"if number > 2\\n +push!\(found, twice\(number\)\)")
+    end
+
+    @testset "the answers about a program with tuples are those of the server in Julia" begin
+        program = """
+            abstract type Source end
+            mutable struct Counter <: Source
+                total::Int
+            end
+            struct Problem <: Exception
+                value::Any
+            end
+            function read_total(counter::Counter)
+                counter.total = counter.total + 1
+                return counter.total
+            end
+            function add_total(pair::Tuple{Counter,Int}, limit::Int)::Int
+                requires(pair[2] < limit)
+                counter, number = pair
+                return counter.total + number
+            end
+            function read_pair(pair::Tuple{Source,Int})
+                declares(reads_only)
+                return read_total(pair[1]) + pair[2]
+            end
+            function read_items(items::Vector{Any}, pair::Tuple{Source,Int})
+                declares(writes, pair)
+                item = items[1]
+                if item isa Tuple{Source,Int}
+                    return read_total(item[1]) + read_total(pair[1])
+                end
+                return 0
+            end
+            function make_items(total::Int)
+                items = Any[]
+                push!(items, (Counter(total), 2))
+                return items
+            end
+            function test_add()
+                return add_total((Counter(1), 2), 5) == 3
+            end
+            function test_limit()
+                return add_total((Counter(1), 7), 5) == 8
+            end
+            function test_pair()
+                return read_pair((Counter(1), 2)) == 4
+            end
+            function test_items()
+                return read_items(make_items(1), (Counter(3), 1)) == 6
+            end
+            function test_shared()
+                counter = Counter(1)
+                items = Any[]
+                push!(items, (counter, 2))
+                return read_items(items, (counter, 1)) == 5
+            end
+            function test_throw()
+                items = make_items(1)
+                if length(items) == 1
+                    throw(Problem((1, items[1], ())))
+                end
+                return true
+            end
+            """
+        function drive(send, folder, with_other)
+            answers = String[]
+            ask(arguments...; input = "") = push!(answers, send(arguments...; input))
+            ask("set", "main"; input = program)
+            ask("test", "main")
+            foreach(thing -> ask("uses", "main", thing), ("Counter", "Counter.total"))
+            foreach(test -> ask("explain", "main", test), ("test_limit", "test_pair", "test_items", "test_throw"))
+            # One branch gives the struct another name, and the other one uses it in a new tuple type.
+            ask("branch", "agent", "main")
+            ask("rename", "main", "Counter", "Tally")
+            ask("test", "main")
+            ask("set", "agent"; input = "function swap(pair::Tuple{Counter,Int})::Tuple{Int,Counter}\n    return (pair[2], pair[1])\nend\nfunction test_swap()\n    return swap((Counter(1), 3))[1] == 3\nend")
+            ask("merge", "agent", "main")
+            ask("show", "main", "swap")
+            # A struct in a tuple of an open place gets a field.
+            ask("set", "main"; input = "mutable struct Tally <: Source\n    total::Int\n    uses::Int\nend")
+            foreach(slot -> ask("show", "main", slot), ("make_items", "test_swap"))
+            repository = joinpath(folder, "work")
+            git(folder, "init", "-q", "-b", "main", repository)
+            send("save", "main", repository)
+            append!(answers, [readline(joinpath(repository, "main.gl")), join(filter(contains('('), [replace(line, r" \S+$" => "") for line in eachline(joinpath(repository, "numbers"))]), ' ')])
+            commit_folder(repository)
+            with_other() do other
+                other("load", repository, "main")
+                push!(answers, replace(other("show", "main", "--numbers"), r"^# program \d+" => "# program"), other("test", "main"))
+            end
+            return answers
+        end
+        ask_julia(server) = (arguments...; input = "") -> chomp(ask_server(server, arguments...; input).text)
+        ask_new(send) = (arguments...; input = "") -> chomp(last(send(arguments...; input)))
+        julia_answers = mktempdir(folder -> with_server(server -> drive(ask_julia(server), folder, action -> with_server(other -> action(ask_julia(other))))))
+        answers = mktempdir(folder -> with_new_server(send -> drive(ask_new(send), folder, action -> mktempdir(second -> with_new_server(other -> action(ask_new(other)), second))), folder))
+        @test answers == julia_answers
+        has_answer(part) = any(answer -> contains(answer, part), answers)
+        @test has_answer(""""reason": "the caller broke `pair[2] < limit` of `add_total(Tuple{Counter,Int}, Int)`", "call": "add_total((Counter(1), 7), 5)", "expression": "requires(pair[2] < limit)\"""")
+        # The check of a declaration reads the objects that a tuple holds, also in a place of an open type. An object in two arguments, of which the declaration names one, has no check.
+        @test has_answer(""""reason": "`read_pair(Tuple{Source,Int})` declares `reads_only`, and its run changed the argument `pair`", "call": "read_pair((Counter(2), 2))\"""")
+        @test has_answer("its run changed the argument `items` at a place that the declaration does not name\", \"call\": \"read_items([(Counter(2), 2)], (Counter(4), 1))\"")
+        @test has_answer("{\"passed\": 2, ") && has_answer(""""reason": "Problem((1, (Counter(1), 2), ()))\"""") && has_answer(""""reason": "Problem((1, (Tally(1), 2), ()))\"""")
+        # A new name compiles nothing, and the merge gives it to the types in the tuple types.
+        @test has_answer("function swap(pair::Tuple{Tally,Int})::Tuple{Int,Tally}")
+        @test has_answer(""""message": "Tally has 2 fields, it gets 1 values\"""")
     end
 
     @testset "a request runs at its safety level" begin
