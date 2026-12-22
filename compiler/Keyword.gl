@@ -197,7 +197,7 @@ function compute_keyword_result_type(program::Program, slot::Int)
         return make_call_error([shown, " needs the keyword ", get_text(names, missing.name)])
     elseif !is_exact
         return NO_FUNCTION
-    elseif length(get_type_parameters(tree)) > 0
+    elseif has_type_parameters(tree)
         return ""
     end
     return compute_method_result_type(program, get_body_slot(names, method, keywords), tree)
@@ -206,7 +206,7 @@ end
 # Whether the checker refuses the method or the type of a keyword of it, so that a value of the keyword gives no error of the call. `tree` is that of the
 # method.
 function is_keyword_unchecked(program::Program, tree::Node, declared::Int)
-    return length(get_type_parameters(tree)) > 0 || describe_unchecked_type(program.names, declared) != "" || has_type_name(program, declared)
+    return has_type_parameters(tree) || describe_unchecked_type(program.names, declared) != "" || has_type_name(program, declared)
 end
 
 # The error of a call without keywords of a method with a keyword that has no default value, or "". `tree` is the tree in the slot.

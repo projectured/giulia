@@ -20,8 +20,10 @@ end
 # The type parameters of a definition as names.
 function collect_type_parameters(tree::Node)
     names = Int[]
-    for parameter in get_type_parameters(tree)
-        push!(names, parameter.name)
+    if has_type_parameters(tree)
+        for parameter in get_type_parameters(tree)
+            push!(names, parameter.name)
+        end
     end
     return names
 end
@@ -81,8 +83,10 @@ end
 function collect_uses(names::TextTable, tree::Node)
     uses = [make_use(tree, USE_OWNER)]
     parameters = collect_type_parameters(tree)
-    for parameter in get_type_parameters(tree)
-        add_type_uses!(uses, names, parameter.children[1], parameters)
+    if has_type_parameters(tree)
+        for parameter in get_type_parameters(tree)
+            add_type_uses!(uses, names, parameter.children[1], parameters)
+        end
     end
     if is_type_definition(tree)
         if get_supertype(tree) != NAME_ANY

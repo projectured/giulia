@@ -1694,11 +1694,14 @@ function parse_function!(parser::Parser)::Node
     name = take_token!(parser)
     next = get_token(parser)
     if name.kind == TOKEN_NAME && is_sign(next, NAME_LEFT_PARENTHESIS) && is_adjacent(parser)
-        signature = parse_signature!(parser)
-        if length(signature) > 0
-            children = [signature[1], signature[2], parse_block!(parser)]
-            if length(signature) == 3
-                push!(children, signature[3])
+        children = parse_signature!(parser)
+        if length(children) > 0
+            push!(children, parse_block!(parser))
+            if length(children) == 4
+                # The type parameters stand behind the block.
+                parameters = children[3]
+                children[3] = children[4]
+                children[4] = parameters
             end
             take_end!(parser, start)
             return finish_node(parser, start, NODE_FUNCTION, name.name, children)
@@ -1755,11 +1758,11 @@ function parse_inner_function!(parser::Parser)::Node
         take_token!(parser)
     end
     if is_sign(get_token(parser), NAME_LEFT_PARENTHESIS) && (name == 0 || is_adjacent(parser))
-        signature = parse_signature!(parser)
-        if length(signature) > 0
-            children = [signature[1], signature[2], parse_block!(parser)]
+        children = parse_signature!(parser)
+        if length(children) > 0
+            push!(children, parse_block!(parser))
             take_end!(parser, start)
-            if length(signature) == 3
+            if length(children) == 4
                 return finish_other(parser, start, WHERE_OF_METHOD)
             end
             return finish_node(parser, start, NODE_CLOSURE, name, children)

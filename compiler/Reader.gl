@@ -326,7 +326,10 @@ function find_slot(names::TextTable, tree::Node)
             push!(types, argument.children[1].name)
         end
     end
-    return get_slot!(names, tree.name, compute_slot_types(names, types, get_type_parameters(tree)))
+    if has_type_parameters(tree)
+        types = compute_slot_types(names, types, get_type_parameters(tree))
+    end
+    return get_slot!(names, tree.name, types)
 end
 
 function get_slot!(names::TextTable, name::Int, types::Vector{Int})
@@ -385,6 +388,10 @@ function check_definition!(reading::Reading, node::Node)
     requires(node.name >= 1 && node.name <= length(reading.names.texts))
     if node.kind == NODE_OTHER
         add_code_error!(reading, node, get_text(reading.names, node.name))
+        return
+    end
+    if !has_type_parameters(node) && length(reading.type_parameters) == 0
+        check_definition_parts!(reading, node)
         return
     end
     outer = reading.type_parameters
@@ -481,7 +488,7 @@ function check_struct_fields!(reading::Reading, node::Node)
             field_place = field_place + 1
         end
     end
-    if length(get_type_parameters(node)) > 0
+    if has_type_parameters(node)
         push!(children, node.children[length(node.children)])
     end
     node.children = children

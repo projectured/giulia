@@ -129,7 +129,7 @@ function compute_body(program::Program, slot::Int)
     tree = ask_tree(program, slot)
     if tree.kind != NODE_FUNCTION
         return ""
-    elseif has_keywords(tree) && !has_keyword_part(program.names, slot) && length(get_type_parameters(tree)) == 0
+    elseif has_keywords(tree) && !has_keyword_part(program.names, slot) && !has_type_parameters(tree)
         return write_keyword_definition(program, slot, tree)
     end
     return write_checked_function(program, slot, tree)
@@ -2441,7 +2441,7 @@ function find_struct_type!(checker::FunctionChecker, node::Node, name::Int, type
     program = checker.program
     type = find_type!(checker, name, node)
     layout = get_layout!(checker, name)
-    if type == 0 && length(get_type_parameters(ask_tree(program, name))) > 0
+    if type == 0 && has_type_parameters(ask_tree(program, name))
         # The struct has the error, and the types of its fields name its type parameters.
         return 0
     elseif length(node.children) != length(layout.field_names)

@@ -133,11 +133,15 @@ end
 
 # The type parameters of a method, a struct or an abstract type, such as `T` and `S<:Item` of `where {T, S<:Item}`: typed names whose type is the limit.
 function get_type_parameters(node::Node)
-    count = length(node.children)
-    if count > 0 && node.children[count].kind == NODE_TYPE_PARAMETERS
-        return node.children[count].children
+    if has_type_parameters(node)
+        return node.children[length(node.children)].children
     end
     return Node[]
+end
+
+function has_type_parameters(node::Node)
+    count = length(node.children)
+    return count > 0 && node.children[count].kind == NODE_TYPE_PARAMETERS
 end
 
 # Whether a node is a statement in the form `condition || statement` or `condition && statement`.

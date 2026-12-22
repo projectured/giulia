@@ -196,7 +196,7 @@ function describe_unchecked_definition(tree::Node)
     kind = ""
     if is_type_name(tree)
         kind = "a name for a type"
-    elseif length(get_type_parameters(tree)) == 0
+    elseif !has_type_parameters(tree)
         return ""
     elseif is_struct(tree)
         kind = "a struct with type parameters"
@@ -238,9 +238,6 @@ end
 # The types of the arguments in the slot of a method.
 function compute_slot_types(names::TextTable, types::Vector{Int}, parameters::Vector{Node})
     slot_types = copy(types)
-    if length(parameters) == 0
-        return slot_types
-    end
     numbers = SlotParameters(names, Int[], Int[], make_zeros(length(parameters)), 0)
     for parameter in parameters
         push!(numbers.parameters, parameter.name)
