@@ -1654,7 +1654,7 @@ functions in [area-parts.txt](../../test/agent-tasks/area-parts.txt). All 2,914 
 - **Each error has a call that ends with it,** in the text of the functions. The check of task 8 needs it.
 - **A change in the history** gives a function another one of its forms, so the program does the same.
 
-**Step 3, the ten tasks in the large program,** is done on 2026-12-22. `check-agent-tasks.jl --program large` accepts the ten solutions and refuses all 45 wrong ones. In each task, the
+**Step 3, the ten tasks in the large program,** is done on 2026-12-22. `check-agent-tasks.jl --program large` accepts the ten solutions, and refuses the ten starts and all 35 wrong solutions. In each task, the
 same tests fail at the start in Giulia and in stock Julia. The part `large` of a `Task.jl` says what is different in the large program, so the text of a task has one form for both programs.
 
 - **In task 3, 136 tests fail at the start,** and 134 of them are tests of the areas. The function with the fault, `is_before`, is one that the areas use too. This stays, because it is what an
