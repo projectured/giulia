@@ -1,6 +1,23 @@
 # Makes random programs that are correct. Each function calls only functions before it, and a new method fits no call before it, so each call
 # ends. The methods of a name are apart or nested, so Julia and the language select the same method.
 
+"The parts of a list of types, split at each comma outside of braces."
+function split_top_level(text)
+    parts, depth, start = String[], 0, 1
+    for (index, character) in pairs(text)
+        depth += (character == '{') - (character == '}')
+        if character == ',' && depth == 0
+            push!(parts, text[start:prevind(text, index)])
+            start = nextind(text, index)
+        end
+    end
+    isempty(strip(text)) || push!(parts, text[start:end])
+    return parts
+end
+
+"The members of a union."
+get_members(type) = String.(strip.(split_top_level(type[7:end-1])))
+
 struct RandomFunction
     name::String
     argument_types::Vector{String}

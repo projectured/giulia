@@ -128,6 +128,15 @@ function is_adjacent(parser::Parser)
     return previous.last + 1 == token.first && previous.kind != TOKEN_NEW_LINE
 end
 
+# Whether a comma is the last sign before the `)` that the parser took. New lines can stand between them.
+function has_last_comma(parser::Parser)
+    place = parser.place - 2
+    while place > 1 && parser.tokens[place].kind == TOKEN_NEW_LINE
+        place = place - 1
+    end
+    return place > 0 && is_sign(parser.tokens[place], NAME_COMMA)
+end
+
 function skip_new_lines!(parser::Parser)
     while parser.tokens[parser.place].kind == TOKEN_NEW_LINE
         parser.place = parser.place + 1
@@ -812,8 +821,7 @@ function parse_prefix!(parser::Parser)::Node
         # `+(a, b)` is a call, and `-(a)` is the operator before a value in parentheses.
         place = parser.place
         arguments = parse_arguments!(parser)
-        has_last_comma = is_sign(parser.tokens[parser.place - 2], NAME_COMMA)
-        if length(arguments) != 1 || arguments[1].kind == NODE_OTHER || has_last_comma || !is_prefix_operator(start.name)
+        if length(arguments) != 1 || arguments[1].kind == NODE_OTHER || has_last_comma(parser) || !is_prefix_operator(start.name)
             return parse_suffixes!(parser, start, finish_node(parser, start, NODE_CALL, start.name, arguments))
         end
         if !parser.has_fault
@@ -833,7 +841,7 @@ function parse_prefix!(parser::Parser)::Node
         is_closure = has_arrow_after_bracket(parser)
         place = parser.place
         arguments = parse_arguments!(parser)
-        is_list = length(arguments) != 1 || is_sign(parser.tokens[parser.place - 2], NAME_COMMA)
+        is_list = length(arguments) != 1 || has_last_comma(parser)
         if !parser.has_fault
             parser.place = place
             if is_list && is_closure
@@ -1338,7 +1346,7 @@ function parse_sign_value!(parser::Parser)::Node
     if start.name == NAME_LEFT_PARENTHESIS && has_arrow_after_bracket(parser)
         arguments = parse_arguments!(parser)
         # `((x, y)) -> x` has two arguments, and `((x, y),) -> x` has one that is taken apart.
-        if length(arguments) == 1 && arguments[1].kind == NODE_TUPLE && !is_sign(parser.tokens[parser.place - 2], NAME_COMMA)
+        if length(arguments) == 1 && arguments[1].kind == NODE_TUPLE && !has_last_comma(parser)
             arguments = arguments[1].children
         end
         return finish_node(parser, start, NODE_LIST, 0, arguments)

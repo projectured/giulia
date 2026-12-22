@@ -195,7 +195,6 @@ A tuple has a known number of parts, and each part has its own type
 | a value that is taken apart | `a, b = value`, `(a, b) = value`, `x[1], point.y = value`. A name of `_` only takes a part that nobody uses. |
 | a loop that takes each element apart | `for (a, b) in pairs` |
 | an argument of a closure that is taken apart | `((a, b),) -> a + b`, `((a, _)::Tuple{Int,Any}, c) -> a + c`, `do (a, b), c` … `end` |
-
 | a part | `pair[2]`, `pair[place]`, `length(pair)`, and `for part in (1, "a")` |
 | a comparison | `==`, `!=`, `===`, `!==`, `value isa Tuple{Int,Any}`, `typeof(pair)`, `objectid(pair)` |
 

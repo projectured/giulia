@@ -18,6 +18,11 @@ load_helpers("LanguageComparison", "LanguageText")
     # An assignment such as `*=` has no `=` after it, so `a *==(b)` is `a * ==(b)`. The language refuses the call of `==` with one value.
     signs = ("+", "-", "*", "/", "\\", "^", "%", "&", "|", "//", "<<", ">>", ">>>", "||", "&&", ":", "\$", "<", ">")
     @test compare_readers(["function f(a::Int, b::Int)\n return a $sign==(b)\nend" for sign in signs]).different == 0
+    # The last comma makes a tuple with one part, or one argument that is taken apart, also when a new line or a comment follows it.
+    lists = ["x = (a|)", "x = (a,|)", "x = (a, b,|)", "x = ((a, b),|)", "(a,|) = x", "x = f((a, b),|)", "x = -(a,|) ^ 2", "x = -(a|) ^ 2", "x = ((a, b)|) -> a", "x = ((a, b),|) -> a",
+             "x = ((a, b), c|) -> a", "x = (a,|) -> a", "x = function ((a, b),|)\n return a\nend", "x = function ((a, b)|)\n return a\nend", "for (a, b,|) in x\n f(a)\nend", "for (a,|) in x\n f(a)\nend"]
+    texts = ["function f(x, a, b)\n $(replace(list, "|" => gap))\n return x\nend" for list in lists for gap in ("", " ", "\n", "\n\n", " # c\n", "\n # c\n # d\n ", " #= c =# ")]
+    @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
     result = compare_readers(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 400

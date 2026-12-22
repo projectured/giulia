@@ -352,6 +352,55 @@ make_calls(program::String) = [String(m.captures[1]) => argument for m in eachma
     end
 end
 
+# Each use of a tuple whose types the code knows, and two functions that make a value in memory.
+const REGISTER_PROGRAM = """
+    struct Point
+        x::Int
+        corner::Tuple{Int,Float64}
+    end
+    mutable struct Cell
+        value::Int
+    end
+    function split_number(value::Int, unit::Int)
+        return div(value, unit), rem(value, unit)
+    end
+    function add_parts(pair::Tuple{Int,Float64}, scale::Int)
+        count, size = pair
+        return (count * scale, (size, true))
+    end
+    function use_tuples(value::Int, pairs::Vector{Tuple{Int,Int}})
+        high, low = split_number(value, 10)
+        high, low = low, high
+        point = Point(high, (low, 1.5))
+        total = add_parts(point.corner, 2)[1]
+        for (a, b) in pairs
+            total = total + a * b
+        end
+        for part in (high, low, total)
+            total = total + part
+        end
+        pairs[1], total = (total, 1), total + length((1, 2))
+        if (high, low) == (low, high) || (high, point) === (low, point) || typeof((high, 1)) === Tuple{Int,Int}
+            return (total, nothing)
+        end
+        return (high, nothing)
+    end
+    function make_open(value::Int)::Any
+        return (value, 1.5)
+    end
+    function make_cell(value::Int)
+        return (Cell(value), 1)
+    end
+    """
+
+@testset "a tuple whose types the code knows makes no value in memory" begin
+    program = ask_about(REGISTER_PROGRAM)
+    @test find_errors(program) == []
+    takes_memory(slot) = occursin(r"call [^\n]*@(make_object|make_tuple|allocate|make_array)\(", get_answer(program, Compiler.ASK_CODE, slot))
+    @test takes_memory.(["split_number(Int, Int)", "add_parts(Tuple{Int,Float64}, Int)", "use_tuples(Int, Vector{Tuple{Int,Int}})"]) == [false, false, false]
+    @test takes_memory.(["make_open(Int)", "make_cell(Int)"]) == [true, true]
+end
+
 # ---------------------------------------------------------------------------------------------------------------- tuples in the places of open types
 
 const OPEN_TUPLES = TUPLE_FUNCTIONS * """

@@ -116,6 +116,29 @@ const INSTANCE_PROGRAM = """
         end
         return total
     end
+    # Make `count` tuples with different lists of types: the digits of the index say which types the parts have.
+    function make_tuples(count::Int)
+        values = Any[]
+        push!(values, 1)
+        push!(values, "a")
+        push!(values, 1.5)
+        push!(values, UInt8(1))
+        push!(values, true)
+        push!(values, nothing)
+        push!(values, Point(1, 2))
+        push!(values, [1])
+        kept = Any[]
+        push!(kept, nothing)
+        size = 0
+        for index in 1:count
+            kept[1] = (values[rem(index, 8) + 1], values[rem(div(index, 8), 8) + 1], values[rem(div(index, 64), 8) + 1],
+                values[rem(div(index, 512), 8) + 1], values[rem(div(index, 4096), 8) + 1])
+            if kept[1] isa Tuple{Int,Any,Any,Any,Any}
+                size = size + 1
+            end
+        end
+        return size
+    end
     function make_wide()
         return Wide(Int32(-3), UInt8(7), UInt32(9), UInt64(11), true, "w")
     end
@@ -683,6 +706,20 @@ end
         @test evaluate!(instance, "name").text == "\"kept\""
         @test evaluate!(instance, "trees").text == repr_in_julia(program_module, "[make_tree()]")
         stop_instance(instance)
+    end
+
+    @testset "tuples with 10,000 different lists of types leave nothing behind" begin
+        # An update of the instance searches its memory, and the state names the memory after it. From some hundred values on, the searches use a page
+        # more than for 100 values, also when all tuples have the same types.
+        memory = map((100, 1000, 10000)) do count
+            instance = start_instance(compiled)
+            @test evaluate!(instance, "make_tuples($count)").text == string(div(count, 8))
+            @test first(update!(instance, 5)) == 0
+            memory = get_state(instance).memory
+            stop_instance(instance)
+            memory
+        end
+        @test memory[2] == memory[3] <= memory[1] + 65536
     end
 
     @testset "a request that fails takes no effect" begin

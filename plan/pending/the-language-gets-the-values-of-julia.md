@@ -4,7 +4,7 @@
 > the results of Julia for 220,000 random arguments, in at most 1.22 times its time. The probe found two limits, and the owner decided both on 2026-12-20: two `NaN`s are equal in the comparisons, and `sum`
 > of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
-> Since 2026-12-22, the plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) wait only for step 2 of plan B.
+> The plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) are done on 2026-12-22, with [how they are built](#how-part-61-is-built).
 > Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5). Parts 4.1 and 5.1 need nothing that is open.
 
 ## 1. The goal
@@ -322,7 +322,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   decision of the owner.**
 - [ ] **Step 2: the values.** Floats, characters, symbols, tuples, named tuples, and the copies for floats. Started on 2026-12-20 on the branch
   `values-step-2`. [Section 13](#13-the-design-of-step-2) has its design and its parts. Parts 1 to 5 are on `main` since 2026-12-20: the
-  owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B.
+  owner chose to land them and to let parts 6 and 7 wait for step 4 of plan B. Part 6.1, the plain tuples, is done on 2026-12-22. Part 6.3 needs nothing that is open.
   *Done when* 3,000 random programs with these values give the result of stock Julia, with equal bits for floats.
 - [ ] **Step 3: the arguments.** Section 6. Started on 2026-12-20 on the branch `values-step-3`, without the rows that need tuples. [Section 14](#14-the-design-of-step-3) has its design and its parts.
   Parts 1 to 4 are done on 2026-12-20. The two rows that need tuples, `f(items...)` and `draw(text; options...)`, are parts 5 and 6. They wait for parts 6.2 and 6.3 of step 2.
@@ -689,7 +689,7 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
 
 **The parts.** Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Part 6.1: plain tuples.** The text, `Tuple{…}` and `NTuple{4,Int}` with a known number of parts, the form in a place of an open type, the search, `===`, `==`, `length`, the print, the
+- [x] **Part 6.1: plain tuples.** Done on 2026-12-22 ([how it is built](#how-part-61-is-built)). The text, `Tuple{…}` and `NTuple{4,Int}` with a known number of parts, the form in a place of an open type, the search, `===`, `==`, `length`, the print, the
   index, the assignment, the loop, and the names in an argument of a closure. *Done when* each rule above for these forms has a test that compares with stock Julia, a tuple with a known number of parts makes no value in memory, and a process that made
   10,000 tuples with different lists of types has the memory of one that made 100. *Needs* `open-types-proof` on `main`, and no other step.
 - [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
@@ -757,7 +757,19 @@ The steps of part 6.1:
   check of the code.
 - [x] The requests of an instance and the facts of a method. The types of 13 requests with tuples are those of stock Julia, and 28 requests show the text that it prints.
 - [x] The comparison of two runs and the values of an instance after an edit of a struct, in both servers.
-- [ ] The random programs, and the measure of the memory with 100 and with 10,000 lists of types.
+- [x] The random programs, and the measure of the memory with 100 and with 10,000 lists of types.
+
+What the last step showed:
+
+- **500 random programs with 3,000 calls give the results of stock Julia.** 60 % of the programs have tuple types. They make tuples, take them apart, run loops over them, and ask `isa`, `==`, `===` and `typeof`. About 1,800 programs
+  of the earlier versions of the generator also gave no difference.
+- **The random texts found one fault of the parser,** which is corrected. With a new line or a comment between the last comma and the `)`, as in `((left, right), # c` and `) -> left + right` in the next line, the parser did
+  not see the comma. The closure then had two arguments in place of one. `ReaderComparisonTest.jl` compares 16 such lists with seven texts after the comma. After the correction, 3,018 random layouts and 39,000 random texts gave
+  no difference.
+- **A tuple whose types the code knows makes no value in memory.** The code of three functions that make, return and take apart such tuples calls no function that gets memory.
+- **The memory does not grow with the lists of types.** After a search, the memory of an instance has 128 KB with 100 different lists, and 192 KB with 1,000, 3,000, 10,000 and 32,000 lists. The numbers are the same when all tuples
+  have one list of types, so the second page of 64 KB comes from the way of the search. The test allows this one page.
+- **The random edits of `QuestionTest.jl` have a new seed.** With the new generator, the old seed no longer reached each kind of fact.
 
 ### Part 7: the proof of the step
 

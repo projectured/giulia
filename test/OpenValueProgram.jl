@@ -124,7 +124,7 @@ const ADDRESS_PROGRAM = """
     """
 
 # Tuples whose types the code knows, and the same tuples in places of open types.
-const TUPLE_PROGRAM = """
+const TUPLE_TEST_PROGRAM = """
     mutable struct Counter
         total::Int
     end
@@ -172,7 +172,7 @@ const TUPLE_PROGRAM = """
     """
 
 change_shapes(edit) = (SHAPE_PROGRAM, replace(SHAPE_PROGRAM, edit))
-change_tuples(edit) = (TUPLE_PROGRAM, replace(TUPLE_PROGRAM, edit))
+change_tuples(edit) = (TUPLE_TEST_PROGRAM, replace(TUPLE_TEST_PROGRAM, edit))
 
 """
 For each test: the test, its programs, and the first difference that the report gives: the call, the place, and the value before and now, as they

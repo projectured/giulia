@@ -305,20 +305,6 @@ function normalize_signature(text)
     return "$(found[1])($(join(normalize_type.(split_top_level(found[2])), ", ")))"
 end
 
-"The parts of a list of types, split at each comma outside of braces."
-function split_top_level(text)
-    parts, depth, start = String[], 0, 1
-    for (index, character) in pairs(text)
-        depth += (character == '{') - (character == '}')
-        if character == ',' && depth == 0
-            push!(parts, text[start:prevind(text, index)])
-            start = nextind(text, index)
-        end
-    end
-    isempty(strip(text)) || push!(parts, text[start:end])
-    return parts
-end
-
 """
 The settings of the run process for the proof of the search. With the first one, a search starts only when the memory is full. The second one has
 the settings of the tests: a search after each 100 values, each move, and the check. The third one searches after each value, and the fourth one

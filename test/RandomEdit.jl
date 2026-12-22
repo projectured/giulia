@@ -80,7 +80,7 @@ function make_narrower_method(random, program)
     supertypes = Dict(definition.name => definition.supertype for definition in definitions if is_struct(definition))
     function list_narrower_types(type)
         type == "Any" && return ["Bool"; "Int"; sort!(collect(keys(supertypes)))]
-        startswith(type, "Union{") && return sort!(split(type[7:end-1], r", ?"))
+        startswith(type, "Union{") && return sort!(get_members(type))
         return sort!([name for (name, other) in supertypes if other == type])
     end
     places = [(definition, place, narrower) for definition in definitions
@@ -123,7 +123,7 @@ function make_test(random, program, julia_module, name, slot, type)
     is_exact(type) = type in ("Int", "Bool", "Nothing") || haskey(structs, type)
     function list_exact_types(type)
         type == "Any" && return ["Bool"; "Int"; "Nothing"; sort!(collect(keys(structs)))]
-        startswith(type, "Union{") && return sort!(split(type[7:end-1], r", ?"))
+        startswith(type, "Union{") && return sort!(get_members(type))
         return sort!([name for (name, definition) in structs if definition.supertype == type])
     end
     has_helper(type) = any(definition -> definition isa Giulia.FunctionDefinition && definition.name == name_helper(type), values(program.definitions))
