@@ -1,6 +1,7 @@
 // Sends one command of an agent to the server of the store, and prints the answer. The executable
 // lies in the folder of the store, and so does the socket of the server. The first byte of an answer is
-// `0` for a good request, `1` for another one, and `r` when this process must run a program.
+// `0` for a good request, `1` for another one, and `r` when this process must run a program. An answer ends with
+// a line end. The fault of a process that sent a part of its answer comes after this part, and takes its place.
 
 #include "Runtime.h"
 #include <errno.h>
@@ -14,7 +15,8 @@ typedef struct {
     size_t size, capacity;
 } Buffer;
 
-// Reads until the end of a file, or until the other side closes.
+// Reads until the end of a file, or until the other side closes. A server that did not read the whole request
+// gives an error in place of the end.
 static void read_all(Buffer *buffer, int file) {
     for (;;) {
         if (buffer->size == buffer->capacity) {
@@ -23,8 +25,8 @@ static void read_all(Buffer *buffer, int file) {
         }
         ssize_t count = read(file, buffer->bytes + buffer->size, buffer->capacity - buffer->size);
         if (count < 0 && errno == EINTR) continue;
-        if (count < 0) fail("cannot read");
-        if (count == 0) return;
+        if (count < 0 && errno != ECONNRESET) fail("cannot read");
+        if (count <= 0) return;
         buffer->size += count;
     }
 }
@@ -77,6 +79,18 @@ static void make_build_path_whole(int argument_count, char **arguments) {
     }
 }
 
+// Sends a part of the request. When the server closed the connection, its answer tells the reason.
+static void send_bytes(int connection, const void *bytes, size_t size) {
+    while (size > 0) {
+        ssize_t count = send(connection, bytes, size, MSG_NOSIGNAL);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0 && errno != EPIPE && errno != ECONNRESET) fail("cannot write");
+        if (count < 0) return;
+        bytes = (const char *)bytes + count;
+        size -= count;
+    }
+}
+
 int run_client(int argument_count, char **arguments) {
     if (argument_count == 3 && (strcmp(arguments[0], "save") == 0 || strcmp(arguments[0], "write-seed") == 0)) arguments[2] = make_whole_path(arguments[2]);
     if (argument_count >= 4 && strcmp(arguments[0], "build") == 0) make_build_path_whole(argument_count, arguments);
@@ -95,13 +109,18 @@ int run_client(int argument_count, char **arguments) {
     if (has_input) read_all(&request, STDIN_FILENO);
     int connection = connect_to_server();
     int64_t header[2] = {request.size, argument_count};
-    write_bytes(connection, header, sizeof header);
-    write_bytes(connection, request.bytes, request.size);
-    char kind;
-    if (!read_bytes(connection, &kind, 1)) fail("the server gave no answer");
-    if (kind == 'r') run_program(connection, make_store_path(""));
-    Buffer answer = {0};
+    send_bytes(connection, header, sizeof header);
+    send_bytes(connection, request.bytes, request.size);
+    Buffer answer = {allocate(1, 1), 1, 1};
+    if (!read_bytes(connection, answer.bytes, 1)) fail("the server gave no answer");
+    if (answer.bytes[0] == 'r') run_program(connection, make_store_path(""));
     read_all(&answer, connection);
-    write_bytes(STDOUT_FILENO, answer.bytes, answer.size);
-    return kind == '0' ? 0 : 1;
+    char *start = answer.bytes, *end = start + answer.size, *zero = memrchr(start, 0, answer.size);
+    if (zero && end - zero >= (ptrdiff_t)sizeof FAULT_START && !memcmp(zero, FAULT_START, sizeof FAULT_START - 1)) start = zero + 1;
+    if (end[-1] != '\n') {
+        errno = 0;
+        fail("the server gave only a part of the answer");
+    }
+    write_bytes(STDOUT_FILENO, start + 1, end - start - 1);
+    return start[0] == '0' ? 0 : 1;
 }

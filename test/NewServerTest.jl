@@ -1750,8 +1750,11 @@ end
                 mark[] += 1
                 request = start_set(mark[])
                 @test endswith(read_message(run), """"changed": []}""") && first(fetch(request)) == 0
-                kill(run)
+                # The request of the run. Its program prints the fault in the place of the next message.
+                ccall(:kill, Cint, (Cint, Cint), runner, 9)
+                @test read_message(run) == "{\"error\": \"a fault in the server: the process of the request ended with the signal 9\"}"
                 wait(run)
+                @test run.exitcode == 1
                 # The keeper. Without it, the last request that closes the store writes the log of SQLite into it.
                 ccall(:kill, Cint, (Cint, Cint), keeper, 9)
                 @test first(send("set", "main"; input = make_fault_program(0))) == 0
