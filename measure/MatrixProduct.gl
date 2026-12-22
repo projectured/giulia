@@ -1,0 +1,51 @@
+# Three loops over arrays of floats, after the matrix multiply of the micro benchmarks of Julia, with the loops in place of the library call.
+# A round fills two matrices of 40 by 40 in flat arrays, multiplies them, and adds the diagonal of the product.
+
+const MATRIX_SIZE = 40
+
+function fill_matrix!(matrix::Vector{Float64}, shift::Int)
+    for i in 1:MATRIX_SIZE
+        for j in 1:MATRIX_SIZE
+            matrix[(i - 1) * MATRIX_SIZE + j] = Float64(rem(i * 7 + j * 3 + shift, 17)) / 17.0
+        end
+    end
+    return
+end
+
+function multiply_matrices!(left::Vector{Float64}, right::Vector{Float64}, product::Vector{Float64})
+    for i in 1:MATRIX_SIZE
+        for j in 1:MATRIX_SIZE
+            sum = 0.0
+            for k in 1:MATRIX_SIZE
+                sum = sum + left[(i - 1) * MATRIX_SIZE + k] * right[(k - 1) * MATRIX_SIZE + j]
+            end
+            product[(i - 1) * MATRIX_SIZE + j] = sum
+        end
+    end
+    return
+end
+
+function run_matrix_product(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    left = Float64[]
+    right = Float64[]
+    product = Float64[]
+    for index in 1:(MATRIX_SIZE * MATRIX_SIZE)
+        push!(left, 0.0)
+        push!(right, 0.0)
+        push!(product, 0.0)
+    end
+    total = 0
+    for turn in 1:rounds
+        fill_matrix!(left, turn)
+        fill_matrix!(right, 2 * turn)
+        multiply_matrices!(left, right, product)
+        trace = 0.0
+        for i in 1:MATRIX_SIZE
+            trace = trace + product[(i - 1) * MATRIX_SIZE + i]
+        end
+        total = rem(total * 31 + round(Int, trace * 1e6), 1_000_000_007)
+    end
+    write_number(total)
+    return 0
+end
