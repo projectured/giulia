@@ -14,6 +14,7 @@ This guide says what a machine needs for Giulia, how to start a server for a sto
 | LLVM with a version from 20 to 23 | both servers | Ubuntu has it in the packages `libllvm20` to `libllvm23`. The variable `GIULIA_LLVM` names another library. |
 | `git` and `sh` | `load`, the build | |
 | Julia 1.14 | the server in Julia, and the tests | not for the server in the language |
+| SDL2 | the test of a window | the library `libSDL2-2.0.so.0`. Ubuntu has it in the package `libsdl2-2.0-0`. Without it, the tests skip this one. |
 
 An executable that `giulia build` wrote needs none of these. It needs the GNU C library 2.34 or newer and the C libraries that its program calls.
 
