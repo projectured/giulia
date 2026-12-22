@@ -838,6 +838,10 @@ function measure_programs()
             push!(results, MeasureResult("$name: the size of its file", filesize(paths[program.file])))
             push!(results, MeasureResult("$name: instructions of a round in Giulia", giulia_instructions))
             push!(results, MeasureResult("$name: memory of the work in Giulia", giulia_memory))
+            # `MeasureProgramTest` compares the small programs with stock Julia, but not the compiler, whose build costs too much for a test.
+            if IS_EXACT && program.is_compiler
+                readchomp(make_command(1)) == readchomp(make_julia_command([(program, 1)])) || push!(CHECK_FAILURES, "$name: Giulia and Julia write other numbers")
+            end
             IS_EXACT && continue
             push!(results, MeasureResult("$name: longest search for free memory", measure_longest_search(make_command(rounds))))
             single, double, quadruple = [count_program_runs(make_command, count, 1; has_fixed_addresses = true) for count in (rounds, 2rounds, 4rounds)]
