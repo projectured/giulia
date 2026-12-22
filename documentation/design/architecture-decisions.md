@@ -3242,6 +3242,9 @@ end
 - **"Makes nothing" is a no when a step takes memory for a value:** an array, a struct that can change, `copy`, `push!`, a text or a symbol that is made, a
   value of an exact type in a place of an open type, which gets a box, the exception that a `catch` gets, `objectid` of a value that can change, and
   `fix_address!`. A struct that can not change is a part of its place, and a written text is a part of the program. Neither of them needs memory.
+- **A closure needs no memory, but each variable that it shares with its method does:** the variable lies in a box ([decision 20](#20-a-closure-is-named-by-its-place)). A closure
+  is a struct that can not change, so it only needs a box in a place of the type `Function`. A closure that puts an argument into a shared variable lets the box
+  keep it, and nothing more when the box goes away with the call. For the call of a value whose code the run finds, both facts are unknown.
 - **"Keeps nothing" is a no with its data:** for each argument and for C, the objects of the arguments that it can hold after the call, and those of the
   result. An argument that keeps its own parts, as in a swap of two fields, keeps nothing new. C keeps the address of each value that a C function
   without the pure declaration gets, and of a value of `fix_address!`.

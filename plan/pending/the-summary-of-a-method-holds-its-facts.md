@@ -1754,3 +1754,11 @@ functions of the compiler that are not known to end now get a yes.
 - **The number of part 1:** 424 of the 1,450 functions of the compiler are known to end, against 410 of 1,419 before. The objects of the made values do not help the others: each of them has a call that
   selects its method when the program runs (556), a cycle of calls (311), a `while` without a measure (103), or a `for` whose array the body can change (56) as its first cause.
 - **The comparison `language` takes 22 % more time,** 47.7 s in place of 39.1 s for 6 rounds, so a night has 500 rounds in place of 600.
+
+**The closures, which came to `main` in the meantime.** A closure is a new way to make a value and to keep one, so the merge of 2026-12-23 gave the two facts rules for it:
+
+- A variable that a closure shares with its method lies in a box, and the method makes the box: "makes nothing" is a no. The closure itself needs no memory, until a place of
+  the type `Function` gives it a box.
+- A closure that writes a shared variable has the box as a keeper in its summary. So the caller knows what the box holds, and not only that it can hold everything that the call reaches.
+- **An object that can hold no other one is no keeper.** Without this rule, a method that put two arrays into one shared variable had a no for "keeps nothing", but no keeper.
+- The random programs of objects have four functions with closures, and 6 more faults on purpose, one for each new rule, are all found by 40 programs. `ClosureTest` runs its programs with both proofs too.
