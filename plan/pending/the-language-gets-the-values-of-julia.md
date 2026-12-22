@@ -1081,7 +1081,8 @@ need part 4.4 too.
 
 ### What part 5.1 found
 
-The library is in the folder [library/](../../library/), with 23 functions of Julia in 41 methods. [library.md](../../documentation/package/library/library.md) describes it. The comparison `library` made
+The library is in the folder [library/](../../library/), with 23 functions of Julia in 41 methods. [library.md](../../documentation/package/library/library.md) describes it. `giulia load` brings it from a clone
+with 784 commits into a new store in 0.95 s. The comparison `library` made
 80,000 random calls of each method, 3,280,000 in total, and no result differs from Julia. 37,015 results were a `NaN` with other bits than in Julia, which decision 9 allows. The arguments reach each line of the library but one:
 the error for a character whose bytes are not the UTF-8 of its code point, which has a test of its own.
 

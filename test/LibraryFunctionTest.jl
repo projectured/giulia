@@ -35,9 +35,9 @@ end
     @testset "each function has a comparison, and gives what the function of Julia gives" begin
         @test allunique(describe_call.(LIBRARY_CALLS))
         @test symdiff(list_library_methods(), describe_call.(LIBRARY_CALLS)) == []
-        result = compare_library(MersenneTwister(1), 100, 2)
+        result = compare_library_calls(MersenneTwister(1), 100)
         @test result.different == 0
-        @test result.calls == 100 * length(LIBRARY_CALLS) && result.thrown > 50 && result.program_calls > 0
+        @test result.calls == 100 * length(LIBRARY_CALLS) && result.thrown > 50
     end
 
     @testset "a store loads the library, and a program with a function of an equal name takes it" begin

@@ -67,8 +67,8 @@ Each kind of call gets the same random arguments in three ways, and the three re
 - **Random programs of the whole language** also call the functions of the library, so each function is copied into other code and runs beside it.
 - **The short comparison** before a land gives each kind of call 20,000 random arguments ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
-[LibraryFunctionTest.jl](../../../test/LibraryFunctionTest.jl) does the same with less work. It also loads the folder into a new store, writes it again and compares the files, and merges the library
-into a program that has a `max` of its own.
+[LibraryFunctionTest.jl](../../../test/LibraryFunctionTest.jl) makes 100 calls of each kind in the three ways, without the random programs. It also loads the folder into a new store, writes it
+again and compares the files, and merges the library into a program that has a `max` of its own.
 
 ## Limits of today
 
