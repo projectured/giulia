@@ -49,10 +49,12 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
 
 @testset "the queue of the lands" begin
     @testset "a green branch lands as the tested commit, and the checkout of main follows" begin
-        with_queue("facts") do (; run_git, land)
+        with_queue("facts", "other") do (; run_git, land)
+            # The message names the last commit of the branch that is no merge.
+            foreach(arguments -> run_git(arguments...), [("push", "-q", "origin", "other:main"), ("checkout", "-q", "facts"), ("merge", "-q", "--no-edit", "other"), ("checkout", "-q", "main")])
             (; code, text) = land("facts", "--compare", "proof,merges")
-            @test code == 0 && contains(text, r"^landed queue/3-facts$"m)
-            @test read_state(run_git) == (; files = ["facts", "start"], entries = [])
+            @test code == 0 && contains(text, r"^landed queue/5-facts$"m)
+            @test read_state(run_git) == (; files = ["facts", "other", "start"], entries = [])
             @test run_git("log", "-1", "--format=%B", "origin/main") == "Merge facts: add facts\n\nComparisons: proof merges\n"
             @test run_git("rev-parse", "main") == run_git("rev-parse", "origin/main")
             @test land("facts") == (; code = 2, text = "facts is already in main\n")
@@ -113,6 +115,23 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
             (; code, text) = land("tasks")
             @test code == 0 && contains(text, "is entry 2 of the queue") && contains(text, "landed queue/3-facts\n") && contains(text, "landed queue/5-tasks\n")
             @test read_state(run_git) == (; files = ["facts", "start", "tasks"], entries = [])
+        end
+    end
+
+    @testset "a gap in the network does not end the command" begin
+        with_queue("facts") do (; folder, run_git, hold, start, land)
+            github, away, errors = joinpath.(folder, ("github", "away", "errors"))
+            hold("facts")
+            process = start("facts")
+            readline(process)
+            count_failed_looks() = count("Could not read from remote repository", read(errors, String))
+            mv(github, away)
+            @test timedwait(() -> count_failed_looks() >= 3, 30.0; pollint = 0.02) == :ok
+            (; code, text) = land("facts")
+            @test code == 3 && contains(text, "GitHub gives no answer\n")
+            mv(away, github)
+            hold()
+            @test finish(process).code == 0 && read_state(run_git) == (; files = ["facts", "start"], entries = [])
         end
     end
 
