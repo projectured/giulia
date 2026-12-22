@@ -1,17 +1,46 @@
 # The test files, and the process that runs one of them.
 
-# The file that takes the longest comes first.
-const TEST_FILES = ["CloneTest", "SeedTest", "ExplanationTest", "QuestionTest", "ProgramRunTest", "WorkersTest", "ManyAgentsTest", "FaultsTest", "CloneErrorTest", "SelfCompileTest", "ProofTest",
-                    "CollectTest", "LanguageServerTest", "CodeTest", "LanguageTest", "CheckerTest", "QueryTest", "WholeTextTest", "ServerTest", "MergeTest", "BinderTest",
-                    "SaveTest", "LoadTest", "TestRunTest", "PrinterTest", "ReaderComparisonTest", "LibraryTest", "StoreTest", "CheckedProgramTest", "MutationTest",
-                    "NamesTest", "DocumentationTest", "ReaderTest", "NewServerTest", "HolderTest", "BuildTest", "RequestTest", "InstanceTest",
-                    "InstanceCommandTest", "InstanceComparisonTest"]
+# The files start in this order: the one that takes the longest with 8 processes comes first, so that no long file starts near the end of a
+# run. A new file takes the place of its time.
+const TEST_FILES = ["CloneTest", "LanguageTest", "ExplanationTest", "NewServerTest", "WorkersTest", "CloneErrorTest", "InstanceCommandTest", "BinderTest",
+                    "SelfCompileTest", "InstanceTest", "QuestionTest", "ProofTest", "LanguageServerTest", "FaultsTest", "ProgramRunTest", "CodeTest",
+                    "MergeTest", "BuildTest", "ManyAgentsTest", "CollectTest",
+                    "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest",
+                    "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest", "SaveTest",
+                    "LibraryTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 
 # These tests say which functions an edit compiles. They hold when no function is copied into another.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",
                               "ProgramRunTest", "ProofTest", "ServerTest", "StoreTest", "TestRunTest"]
 
 issetequal(TEST_FILES, chopsuffix.(filter(endswith("Test.jl"), readdir(@__DIR__)), ".jl")) || error("the list of the test files is not the one of the folder")
+
+# The instructions in user mode that all test files can use: 60 s with 8 free cores, as decision 2 of the plan of the short tests says. Only
+# the owner changes it. The count holds for the processor and the versions of Julia and of LLVM of the machine that measured it, an AMD Ryzen
+# AI Max+ 395, and a change of one of them measures the budget again.
+const BUDGET = 3_300 * 10^9
+# One file can use this share of the budget. From the second share on, a run of all files says that the budget is nearly full.
+const FILE_SHARE, FULL_SHARE = 0.13, 0.9
+const LARGEST_COUNT = 5
+
+"The share of the budget that a count of instructions is, for example `8.1 %`."
+format_share(instructions) = "$(round(100 * instructions / BUDGET; digits = 1)) %"
+
+"""
+What a run of all test files says about the budget: the share of the budget that the files used, or `nothing` when this machine can not count,
+the lines to print, and whether the files are over the budget. A budget that is nearly full or over names the files with the largest cost.
+"""
+function describe_budget(results)
+    any(result -> result.instructions === nothing, results) &&
+        return (; share = nothing, lines = ["this machine can not count instructions, so the command checks no budget"], is_over = false)
+    total = sum(result -> result.instructions, results)
+    largest = first(sort(results; by = result -> result.instructions, rev = true), LARGEST_COUNT)
+    names = join(("$(basename(result.job.name)) $(format_share(result.instructions))" for result in largest), ", ")
+    is_over = total > BUDGET
+    lines = is_over ? ["the test files are over the budget. The files with the largest cost: $names"] :
+            total > FULL_SHARE * BUDGET ? ["the budget is nearly full. The files with the largest cost: $names"] : String[]
+    return (; share = format_share(total), lines, is_over)
+end
 
 "Stop the command when a name is no test file and no path of a file."
 function check_names(names)

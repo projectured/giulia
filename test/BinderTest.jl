@@ -109,6 +109,24 @@ const MOTION = """
         @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(A, B, C)"), "a.y + b.x + c.a.x")
     end
 
+    @testset "the names in a closure and in a local function" begin
+        # An argument of a closure is a variable only in the closure, and a name that no closure around it has means its thing.
+        text = "function use(count::Int)\n    add(slow) = slow + LIMIT\n    run(count) do step\n        total = add(slow(step))\n        return total::Int\n    end\n    return each -> LIMIT + slow(each)\nend"
+        checked = set(start_program(MOTION), text)
+        number = get_exact_name(checked, "slow")[5:end]
+        @test show_thing(checked, "use(Int)") == replace(text, "slow(" => "slow$number(")                          # a closure has a variable `slow`
+        @test count_parts(last(change(checked, "set"; input = show_thing(checked, "use(Int)")))) == 0
+        checked, _ = change(first(change(checked, "rename", "slow", "slower")), "rename", "LIMIT", "BOUND")
+        @test show_thing(checked, "use(Int)") == replace(text, "slow(" => "slower(", "LIMIT" => "BOUND")
+        # A new name that a variable of a closure or a local function has gets its number.
+        for name in ("total", "each", "add")
+            renamed, _ = change(checked, "rename", "slower", name)
+            shown = show_thing(renamed, "use(Int)")
+            @test shown == replace(text, "slow(" => "$name$number(", "LIMIT" => "BOUND")
+            @test count_parts(last(change(renamed, "set"; input = shown))) == 0
+        end
+    end
+
     @testset "a struct in the type of an array" begin
         checked = set(start_program(MOTION), "function stop(cars::Vector{Car}, all::Vector{Vector{Car}})\n return length(cars) + cars[1].speed\nend\nfunction use(cars::Vector{Car}, all::Vector{Vector{Car}})\n return stop(cars, all)\nend")
         checked, edited = change(checked, "rename", "Car", "Truck")

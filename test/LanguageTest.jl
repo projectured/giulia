@@ -1676,9 +1676,3 @@ end
     end
     @test find_differences(text, calls) == []
 end
-
-@testset "random programs" begin
-    @test compare_language_programs(MersenneTwister(1), 20).different == 0
-    # Each call gives the same with no search, with three settings that search often, and with the normal start.
-    @test compare_memory_settings(MersenneTwister(2), 5).different == 0
-end

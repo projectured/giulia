@@ -245,14 +245,15 @@ an instance. The same copy gives an agent three tools for a live program:
 | Tool | What the agent does |
 |---|---|
 | a try | It applies an edit to a copy of the live program, with the data of now, and looks at the result. Then it applies the edit to the program itself. |
-| the way back | The copy from before an update stays until the person accepts the update. It brings back the data too, which a move of a branch can not. |
+| the way back | The copy from before an update stays until the person accepts the update. On a command, the two processes change places. This brings back the data too, which a move of a branch can not, and the newer process stays as a copy. |
 | a question | It asks a copy with the code of a request, so the question changes nothing in the program. |
 
 A copy with another program is also the answer to goal 4: two versions of a program run on the same data, and each one has only the pages that it
 writes. For the simulation IDE, N copies of one simulation at one time run N versions of a model.
 
-A copy does not own the window, and it keeps one thread. Section 10 of plan E says what each task does in a copy. The application gives the rest
-(section 5.3).
+A copy of an instance is an instance, so an agent uses it with the same commands. All its tasks stand still, and the agent controls all of it: it changes
+state, it starts and stops tasks, and it calls each function. A copy does not own the window. The application gives the rest (section 5.3).
+[The plan of the copy](an-agent-works-on-a-copy-of-a-live-program.md) has the design.
 
 ### 5.3 What a live application gives
 
@@ -436,7 +437,8 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
   *Done when* a small program with a window and a background task takes three updates without a stop: a new function, a closure with other
   variables, and a changed struct with a conversion. A conversion that fails changes nothing.
 - [ ] **Stage 5: the copy of a live program.** Section 5.2: the try, the way back and the question.
-  *Plans:* a new plan. It builds on the backup of plan E.
+  *Plans:* [an agent works on a copy of a live program](an-agent-works-on-a-copy-of-a-live-program.md), approved by the owner on 2026-12-22. It starts
+  with a probe of a copy that lives long, and of a window in a copy.
   *Done when* an agent tries an edit on a copy of the program of stage 4, goes back to the copy after an update that gave a wrong result, and N
   copies of one program run N versions with only the memory of the pages that they write.
 - [ ] **Stage 6: the editor is developed from within.** The three examples of section 1.1, in the live editor, with an agent that the
@@ -476,7 +478,7 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
 | 2 | stage 1; steps 2 to 7 of [the tools of an agent](the-tools-of-an-agent-are-functions.md) |
 | 3 | stage 2. This is a choice and not a need: the first change of the run process then already goes through the server. |
 | 4 | plans B, C and E as far as stage 4 names them; the instances, which only the server in the language has |
-| 5 | stage 4 |
+| 5 | stage 4 and step 6 of plan E, for steps 4 to 6 of its plan. Steps 1 to 3 need no other plan: the copy of an instance of an agent, and the change of places. |
 | 6 | stages 4 and 5; the plans of the language |
 | 7 | step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), after which the server in the language is the server of the agents. This is a choice and not a need: the name is a new form of the store, and two servers would need it two times. |
 | 8 | stage 7 |

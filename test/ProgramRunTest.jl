@@ -306,9 +306,10 @@ const OTHER_STATE = "State, or a struct in it, changed; the program runs with th
     end
 
     @testset "random edits give the states of Julia" begin
-        counts = compare_runs(MersenneTwister(27), 2, 40)
+        # A small round. The comparison `programs` of `run-comparisons.jl` does the large rounds, with new seeds.
+        counts = compare_runs(MersenneTwister(27), 1, 40)
         @test counts[:different] == 0
         @test counts[:equal] > 100
-        @test counts[:taken] > 20 && counts[:refused] > 10
+        @test counts[:taken] > 15 && counts[:refused] > 3
     end
 end

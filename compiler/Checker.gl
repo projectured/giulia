@@ -603,6 +603,14 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)
         statement.type = find_call_type!(checker, statement)
     elseif statement.kind == NODE_C_CALL
         statement.type = find_c_call_type!(checker, statement)
+    elseif statement.kind == NODE_VALUE_CALL
+        find_value_type!(checker, statement)
+    elseif statement.kind == NODE_CLOSURE
+        find_value_type!(checker, statement)
+        # The other uses of the name are no errors of their own.
+        if find_checked_variable(checker, statement.name) == 0
+            add_assigned_variable!(checker, statement.name, 0)
+        end
     elseif statement.kind == NODE_REQUIRES
         check_type_of!(checker, statement.children[1], NAME_BOOL, "`requires`")
     elseif statement.kind == NODE_DECLARES
@@ -1280,6 +1288,12 @@ function find_value_type!(checker::FunctionChecker, node::Node)::Int
         end
     elseif node.kind == NODE_C_CALL
         type = find_c_call_type!(checker, node)
+    elseif node.kind == NODE_CLOSURE
+        add_check_error!(checker, node, "a function inside another one is not in the language yet")
+    elseif node.kind == NODE_VALUE_CALL
+        add_check_error!(checker, node, "the call of a value is not in the language yet")
+    elseif node.kind == NODE_TYPED_VALUE
+        add_check_error!(checker, node, "the type of a value, as `value::Type`, is not in the language yet")
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN
         type = find_operation_type!(checker, node)
     else

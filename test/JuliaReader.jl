@@ -18,7 +18,7 @@ get_parts(block) = filter(!is_line, block.args)
 "The definitions of a text, or `nothing` when the text holds anything else."
 function describe_definitions(text::String)
     try
-        return map(describe_definition, collect_definitions(Meta.parseall(text)))
+        return map(describe_definition, mapreduce(split_struct, vcat, collect_definitions(Meta.parseall(text)); init = []))
     catch exception
         exception isa NotInLanguageException && return nothing
         # The parser of Julia stops with such errors for some wrong texts, such as `.:=`.
@@ -29,6 +29,18 @@ end
 
 "The definitions of a text. Those with a `;` between them are a list in the list."
 collect_definitions(expression) = Meta.isexpr(expression, :toplevel) ? mapreduce(collect_definitions, vcat, get_parts(expression); init = []) : [expression]
+
+"A struct and the methods inside it, which stand after the fields and have its name, as definitions of their own. Another definition stays alone."
+function split_struct(definition)
+    Meta.isexpr(definition, :struct) || return [definition]
+    is_mutable, head, block = definition.args
+    parts = get_parts(block)
+    count = something(findfirst(part -> Meta.isexpr(part, :function), parts), length(parts) + 1) - 1
+    methods = parts[(count + 1):end]
+    name = Meta.isexpr(head, :(<:)) ? head.args[1] : head
+    check(all(method -> Meta.isexpr(method, :function, 2) && Meta.isexpr(method.args[1], :call) && method.args[1].args[1] === name, methods))
+    return [Expr(:struct, is_mutable, head, Expr(:block, parts[1:count]...)); methods]
+end
 
 "The name of a definition or of a type."
 describe_name(name) = (check(name isa Symbol && Base.isidentifier(name)); string(name))
@@ -73,6 +85,44 @@ function split_keywords(arguments)
     positional = filter(argument -> !Meta.isexpr(argument, :parameters), arguments)
     return positional, isempty(parameters) ? Any[] : parameters[1].args
 end
+
+# The forms of a closure and of a local function. A closure without a name has the name `-` here.
+
+is_call_definition(target) = Meta.isexpr(target, :call) || Meta.isexpr(target, :(::), 2) && Meta.isexpr(target.args[1], :call)
+
+"`f(x) = value`, `f(x)::Type = value` and `function f(x) ... end` inside a function."
+function describe_local_function(signature, block)
+    signature, result_type = Meta.isexpr(signature, :(::), 2) ? signature.args : (signature, nothing)
+    name = signature.args[1]
+    check(name isa Symbol && !(name in OPERATORS))
+    return describe_closure(describe_variable(name), signature.args[2:end], result_type, block)
+end
+
+function describe_closure(name, arguments, result_type, block)
+    check(all(argument -> argument isa Symbol || Meta.isexpr(argument, :(::)), arguments))
+    return join_parts("closure", name, join_parts(map(describe_argument, arguments)...), result_type === nothing ? "-" : describe_type(result_type), describe_closure_block(block))
+end
+
+"""
+The block of a closure. Julia has one tree for `x -> f(x)` and for `x -> begin f(x) end`, and the language has two. So both readers give a block with one
+statement as that statement here, and a `return` as its value.
+"""
+function describe_closure_block(block)
+    check(Meta.isexpr(block, :block))
+    statements = get_parts(block)
+    length(statements) == 1 || return describe_block(block)
+    statement = only(statements)
+    Meta.isexpr(statement, :return) && statement.args[1] !== nothing && return describe_value(statement.args[1])
+    return describe_single_statement(statement)
+end
+
+"A statement that can stand where the value of a closure stands. A guard is an operation here."
+function describe_single_statement(statement)
+    Meta.isexpr(statement, (:&&, :||)) && return join_parts(statement.head, describe_value(statement.args[1]), describe_single_statement(statement.args[2]))
+    return Meta.isexpr(statement, (:(=), :if, :while, :for, :return, :break, :continue, :try)) || is_named_function(statement) ? describe_statement(statement) : describe_value(statement)
+end
+
+is_named_function(value) = Meta.isexpr(value, :function, 2) && is_call_definition(value.args[1])
 
 "An argument is a variable, so its name is no part of a type. An argument with a default value is `(name type value)`."
 function describe_argument(expression)
@@ -166,7 +216,11 @@ end
 function describe_statement(statement)
     check(statement isa Expr)
     (; head, args) = statement
-    if head === :(=)
+    if head === :(=) && is_call_definition(args[1])
+        return describe_local_function(args[1], args[2])
+    elseif is_named_function(statement)
+        return describe_local_function(args[1], args[2])
+    elseif head === :(=)
         check(args[1] isa Symbol || Meta.isexpr(args[1], :., 2) || Meta.isexpr(args[1], :ref, 2))
         return join_parts("=", describe_value(args[1]), describe_value(args[2]))
     elseif head in (:if, :elseif)
@@ -194,12 +248,12 @@ function describe_statement(statement)
     elseif head in (:&&, :||)
         # A guard is an `if`. Its last part is a statement, and not a value that nothing uses.
         condition, guarded = args
-        check(Meta.isexpr(guarded, (:(=), :return, :break, :continue, :&&, :||, :call)))
+        check(Meta.isexpr(guarded, (:(=), :return, :break, :continue, :&&, :||, :call, :do)))
         check(!Meta.isexpr(guarded, :call) || !(guarded.args[1] in OPERATORS))
         block = join_parts("block", describe_statement(guarded))
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
-    check(head === :call)
+    check(head in (:call, :do))
     return describe_value(statement)
 end
 
@@ -228,8 +282,27 @@ function describe_value(value)
     elseif head === :vect
         check(!isempty(args))
         return join_parts("array", map(describe_value, args)...)
+    elseif head === :-> || head === :function
+        check(length(args) == 2)
+        signature, result_type = head === :function && Meta.isexpr(args[1], :(::), 2) ? args[1].args : (args[1], nothing)
+        check(head === :-> || Meta.isexpr(signature, :tuple))
+        return describe_closure("-", Meta.isexpr(signature, :tuple) ? signature.args : [signature], result_type, args[2])
+    elseif head === :do
+        # The closure of a `do` block is the first value of the call.
+        call, closure = args
+        check(Meta.isexpr(call, :call))
+        place = length(call.args) > 1 && Meta.isexpr(call.args[2], :parameters) ? 3 : 2
+        return describe_value(Expr(:call, call.args[1:(place - 1)]..., closure, call.args[place:end]...))
+    elseif head === :(::)
+        check(length(args) == 2)
+        return join_parts("::", describe_value(args[1]), describe_type(args[2]))
     end
-    check(head === :call && args[1] isa Symbol)
+    check(head === :call)
+    args[1] == :(GC.gc) && return join_parts("GC.gc", map(describe_value, args[2:end])...)
+    if !(args[1] isa Symbol)
+        check(!Meta.isexpr(args[1], :curly) && !any(argument -> Meta.isexpr(argument, (:kw, :parameters)), args))
+        return join_parts("call", map(describe_value, args)...)
+    end
     args[1] === :ccall && return describe_c_call(args)
     args[1] === :hasmethod && return describe_question(args)
     args[1] === :isa && return (check(length(args) == 3); join_parts("isa", describe_value(args[2]), describe_type(args[3])))
@@ -330,9 +403,25 @@ function describe_node(names, node)
     kind == Compiler.NODE_TRY && return join_parts("try", name == "" ? "-" : name, parts...)
     kind == Compiler.NODE_C_CALL && return join_parts("ccall", name, parts...)
     kind == Compiler.NODE_PARAMETERS && return join_parts("curly", name, parts...)
+    kind == Compiler.NODE_CLOSURE && return join_parts("closure", name == "" ? "-" : name, parts[1], parts[2], describe_closure_block(names, children[3]))
+    # A call of a variable is a call as each other one in the tree of Julia.
+    kind == Compiler.NODE_VALUE_CALL && return children[1].kind == Compiler.NODE_NAME ? join_parts(parts...) : join_parts("call", parts...)
+    kind == Compiler.NODE_TYPED_VALUE && return join_parts("::", parts...)
     kind == Compiler.NODE_REQUIRES && return join_parts("requires", parts...)
     kind == Compiler.NODE_PROVIDES && return join_parts("provides", name == "" ? "-" : name, parts...)
     error("a tree holds a node of kind $kind")
+end
+
+"The block of a closure, where one statement stands as `describe_closure_block` of `JuliaReader` gives it."
+function describe_closure_block(names, block)
+    length(block.children) == 1 || return describe_node(names, block)
+    statement = only(block.children)
+    return statement.kind == Compiler.NODE_RETURN && length(statement.children) == 1 ? describe_node(names, only(statement.children)) : describe_single_statement(names, statement)
+end
+
+function describe_single_statement(names, statement)
+    Compiler.is_guard(statement) || return describe_node(names, statement)
+    return JuliaReader.join_parts(names.texts[statement.name], describe_node(names, statement.children[1]), describe_single_statement(names, Compiler.get_guarded_statement(statement)))
 end
 
 "A float as the compiler reads its text, as Julia shows it."

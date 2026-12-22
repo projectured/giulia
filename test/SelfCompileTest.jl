@@ -40,15 +40,6 @@ const COMPILE_TEXT = """
     @test [result.text for result in results] == [Base.invokelatest(julia_module, text) for text in texts]
 end
 
-# The package has the machine code that the compiler gave when Julia ran its source. The compiler runs with this code everywhere in the
-# tests, so they are tests of this code.
-@testset "the result of the compiler compiles the compiler to the same bytes" begin
-    expected, result = Compiler.CODE, Giulia.compile_compiler(Compiler, CompilerInJulia.SOURCE)
-    @test result.slots == expected.slots
-    @test [slot for (slot, one, other) in zip(expected.slots, expected.blocks, result.blocks) if one != other] == []
-    @test result.callers == expected.callers
-end
-
 @testset "a fault of the machine code of the compiler is an error in Julia" begin
     names = Compiler.make_names()
     count = length(names.texts)

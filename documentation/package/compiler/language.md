@@ -123,6 +123,32 @@ A call of C takes and gives only numbers, `Bool` and `Ptr{UInt8}`. A text or an 
 `fix_address!` and `free_address!` are not functions of stock Julia. The file that gives a program to stock Julia defines them there, and
 they only keep the value alive ([decision 93](../../design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
 
+## Closures: the text has them, and the checker refuses them
+
+The reader, the printer, the edits and the merge know the forms of this table. The checker refuses each one with a message, so no program
+runs them today. Step 3 of
+[a-call-selects-its-method-when-the-program-runs.md](../../../plan/pending/a-call-selects-its-method-when-the-program-runs.md#18-the-design-of-step-3)
+gives them their code.
+
+| Construct | Form |
+| --- | --- |
+| a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end`, with an optional `::Type` after the arguments |
+| a closure as the first value of a call | `each(items) do item` … `end` |
+| a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
+| a call of a value | `action(x)` where `action` is a variable, `cell.compute(x)`, `make(1)(2)` |
+| the type of a value | `value::Type` |
+
+- **The value.** The value after `->` is the value of the closure. A block gives a value only with `return`, as a method does.
+- **What stands after `->`.** An assignment, an `if`, a loop, a `try` and a call of a function without a value, such as `push!(values, x)`,
+  are statements. A closure with such a statement gives no value.
+- **The variables.** A name that has a value around the closure is that variable. Each other name that the closure assigns is a variable of the
+  closure. A closure reads only variables that have a value on each path to it.
+- **A local function** has one method, and its name gets no other value. A use of it stands after its definition.
+- **An argument** is `name`, `name::Type` or `::Type`. It is no keyword, and it has no default value.
+- **One closure has one printed form.** It is `x -> value` when the block is one short statement without a comment. A longer block is `do` when
+  the closure is the first value of a call and has no written result type, and else it is `function (x)` … `end`. A local function is
+  `name(x) = value` or `function name(x)` … `end` by the same rule.
+
 ## The cases where the result of Julia needs care
 
 - A throw that no `catch` takes ends the run in both systems. The reason is the text of an `ErrorException`, and the print of another value,
@@ -255,6 +281,18 @@ definition, and a function that makes such a call is blocked by the definition o
 | ``` `length` takes no keyword``` | a keyword in a call of a function of the language |
 | ``the call gives the keyword b two times`` | the same keyword two times in one call |
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
+| ``a function inside another one is not in the language yet`` | a closure or a local function |
+| ``the call of a value is not in the language yet`` | a call of a variable, a field or another value |
+| ``the type of a value, as `value::Type`, is not in the language yet`` | `value::Type` |
+| ``write a function inside another one as `argument -> value`, …`` | another form of closure or local function, such as one with `where` |
+| ``a function with a name is a statement; …`` | a local function in the place of a value |
+| ``a path through the closure ends without `return` `` | a block of a closure that gives a value on another path |
+| ``an argument of a closure has no default value and is no keyword`` | `(x = 1) -> x`, `(x; y) -> x` |
+| ``a call of a value takes no keyword`` | `cell.compute(x; size = 1)` |
+| ``a local function has one method, and g has one before this one`` | a second method of a local function |
+| ``g is a local function here, so it gets no other value`` | an assignment to the name of a local function |
+| ``a has a value before this place, so a local function needs another name`` | a local function with the name of a variable that has a value |
+| ``a condition and a `declares` hold no closure; …`` | a closure in a `requires`, a `provides` or a `declares` |
 | ``… needs a value of an exact type, … gives …; test it with `isa` first`` | a use of a value of an open type without a test |
 | ``a type is `Int`, `UInt8`, …`` | another type |
 | ``C takes and gives only numbers, `Bool` and `Ptr{UInt8}`; …`` | another type in a `ccall` |
@@ -264,7 +302,7 @@ messages about types come from [Checker.gl](../../../compiler/Checker.gl).
 
 ## What the language does not have
 
-The language has no macros, no global state, no closures, no type parameters of the program, no tasks and no `Dict`.
+The language has no macros, no global state, no closures that run, no type parameters of the program, no tasks and no `Dict`.
 Each of them has a plan:
 
 | Not in the language | Plan |
