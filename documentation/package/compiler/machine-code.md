@@ -119,12 +119,13 @@ The machine holds for each of its functions an entry in assembler, which `MAKE_E
 
 ```text
 enter_grow_array:
+    movq %rsp, entry_stack(%rip)      the place of the return address, where a list of the calls that waited starts
     cmpq stack_limit(%rip), %rsp      the first address of the stack that is not in the reserve
     jae grow_array                    the function starts with the reserve of 128 KB, or more
     jmp read_limit_page               reads the page without access, so the signal handler throws a StackOverflowError
 ```
 
-So a function of the machine never stops in the middle of its work, and a call of it costs two instructions more: one comparison and one jump. The functions of the machine call
+So a function of the machine never stops in the middle of its work, and a call of it costs three instructions more: one write, one comparison and one jump. The functions of the machine call
 each other without the entry. `compare` needs no entry, because `memcmp` of the C library uses no stack. The process of a traced run sets no limit.
 
 ## The checks
@@ -320,13 +321,13 @@ Behind the code of a block lies a table. With it, the run process can walk from 
 The code itself does nothing for this. The table answers two questions about a place in the code ([CallTable.gl](../../../server/CallTable.gl) has its form):
 
 - **How many words lie between the stack pointer and the return address of the function.** LLVM writes it into the section `.eh_frame` of the object file.
-- **Which call is this?** The answer is a chain, because a small function can lie in the block as a copy. The chain has the call of the function itself, and then
-  the slot of each copy with the call in it.
+- **Which call is this?** The answer is a chain, because a small function can lie in the block as a copy. The chain has the slot of each copy with the call in it, the inner
+  one first, and then the call of the function itself.
 
 ```text
 function check_twice(x::Int)               the return address behind the second `throw` in the block:
-    return check(x) + check(x * 2)           check_twice(Int), call 3      check(x * 2)
-end                                          check(Int), call 2            throw(Oops(x))
+    return check(x) + check(x * 2)           check(Int), call 2            throw(Oops(x))
+end                                          check_twice(Int), call 3      check(x * 2)
 ```
 
 A call has the number of its place among the calls in the text for LLVM of its function, from 1. The text itself does not have these numbers. The server gives them to LLVM as
@@ -334,11 +335,19 @@ the lines of a debugger, before LLVM copies a function into another, and LLVM ke
 ([Llvm.gl](../../../server/Llvm.gl)). Two things keep the numbers right: the attribute `nomerge` of each call keeps LLVM from making one call from two, and the
 attribute `expressions` in the text says which functions have numbers. The callers, the helpers and the code of a made slot have the number 0.
 
+A block can have code behind its function. LLVM keeps a helper such as `@throw` as a function of its own there, and also a copy of a small function that calls itself. The table has a row at the start of
+each of them. A call in such a copy has its own chain, and a call in a helper has an empty one.
+
 `ASK_CALL_NODES` gives the expression of each number: the compiler writes the text of the function again and notes the innermost expression at each call
 (`list_call_nodes`). So the names and the expressions stay out of the code file, and an edit of a comment changes no block.
 
-Two calls are not in a list. A call at the end of a function can be a jump, and then the function has no frame any more. The first call of a function, which looks
-whether its test must stop, belongs to no expression. The table has about 96 bytes for each 1,000 bytes of code.
+Two calls are not in a list. A call at the end of a function can be a jump, and then the function has no frame any more. When the function is a copy, it has no frame of its own, and the list
+has this call. The first call of a function, which looks whether its test must stop, belongs to no expression. The table has about 96 bytes for each 1,000 bytes of code.
+
+A function with a frame of more than 32 KB touches the pages of its frame one after the other at its start. The distance changes there with each page, so the table says that nobody knows it. No call
+and no fault that has a list lies there, but a full stack does. Then the outcome has no list.
+
+[WaitingCalls.c](../../../runtime/WaitingCalls.c) does the walk ([runtime.md](../runtime/runtime.md#the-calls-that-waited)).
 
 A function must not have a frame of a size that the program computes. Then LLVM needs a frame pointer, and the server refuses the block. So each `alloca` of the text
 stands at the start of the function, before the first call.

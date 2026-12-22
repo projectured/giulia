@@ -106,6 +106,14 @@ void note_full_stack(void) {
     set_fault(sprintf(fault_text, "the stack is full"));
 }
 
+// Each function of the machine that the code calls keeps the stack pointer of its start here, where the return address lies.
+__attribute__((used)) static const char *const *entry_stack;
+
+// Give the fault that ended the run the calls that waited: at an instruction of the code that did not run, or at the last entry of the machine.
+void note_calls_at(const char *instruction, const char *const *stack) { list_waiting_calls(instruction, false, stack, &fault.calls); }
+
+void note_calls_at_entry(void) { list_waiting_calls(*entry_stack, true, entry_stack + 1, &fault.calls); }
+
 // Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends. The fault then keeps the numbers that
 // its reason needs: none for `error`, whose text is the reason, and the slot of the method with the place of
 // the condition for a broken condition, whose text is the value of the method or "". A broken declaration keeps the slot of the method with
@@ -120,6 +128,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         jump_to_handler(machine);
     }
     fault = (Fault){.kind = kind, .first = first, .second = second, .text = fault_text, .size = 0};
+    if (is_exception(kind)) note_calls_at_entry();
     switch ((enum FaultKind)kind) {
     case FAULT_ERROR: {
         const Text *text = (const Text *)first;
@@ -178,7 +187,7 @@ _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t se
         set_fault(strlen(fault_text));
         fault.first = 0;
         break;
-    case FAULT_STACK: note_full_stack(); break;
+    case FAULT_STACK: set_fault(sprintf(fault_text, "the stack is full")); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
     case FAULT_DECLARES:
@@ -259,7 +268,7 @@ bool is_full_stack_access(const char *instruction) { return instruction == full_
     static __typeof__(function) function __attribute__((used)); \
     __attribute__((visibility("hidden"))) extern __typeof__(function) enter_##function; \
     __asm__(".pushsection .text\n.type enter_" #function ", @function\nenter_" #function ":\n" start \
-            "\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp read_limit_page\n.popsection\n")
+            "\tmovq %rsp, entry_stack(%rip)\n\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp read_limit_page\n.popsection\n")
 
 // A function of the machine that calls itself for the values in a value does this check before such a call.
 static void check_stack(void) {

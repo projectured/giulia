@@ -24,6 +24,7 @@ typedef struct {
     char *marks;                        // the first page of the marks
     size_t marks_size;
     struct Text **names;                // for each slot of a type that has one, the name that Julia prints of the type; the server gives it
+    bool has_call_tables;               // the size of its code lies before each block, and the table of its calls behind it, as in the code file of a store
 } Program;
 
 // A struct that can change, an array and a text is the address of its data. The 8 bytes before the data start with 4 bytes with the number of
@@ -196,12 +197,26 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
 enum { DECLARATION_ARGUMENT_UNIT = 256 };
 
-// Why the last run ended, as data: the kind of the fault, two numbers, and a text. The text is that of `error`, the value of a broken `provides`,
-// or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.
+// The calls that waited when a run ended, the innermost one first. A call is the slot of its method and its place among the calls in the text for LLVM of
+// the method, from 1. The compiler has the expression at this place (`ASK_CALL_NODES`). Of a list with more than `WAITING_CALL_LIMIT` calls, only the first
+// ones and the last ones are here.
+enum { WAITING_CALL_LIMIT = 20, LAST_CALL_COUNT = 5 };
+typedef struct {
+    int64_t count;                      // of all calls
+    struct { int64_t slot, call; } calls[WAITING_CALL_LIMIT];
+} WaitingCalls;
+
+// The numbers of a list in an answer: the count of all calls, and the slot and the place of each call that is here.
+enum { WAITING_CALL_NUMBERS = 1 + 2 * WAITING_CALL_LIMIT };
+int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers);
+
+// Why the last run ended, as data: the kind of the fault, two numbers, a text, and the calls that waited. The text is that of `error`, the value of a broken
+// `provides`, or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.
 typedef struct {
     int64_t kind, first, second;
     const char *text;
     int64_t size;
+    WaitingCalls calls;
 } Fault;
 
 // Calls a function of one signature from outside of the language.
@@ -249,7 +264,12 @@ void set_stack_limit(const char *page, const char *limit);
 bool is_full_stack_access(const char *instruction);
 const Handler *take_full_stack_handler(const Program *program);
 void note_full_stack(void);
+void note_calls_at(const char *instruction, const char *const *stack);
+void note_calls_at_entry(void);
 void start_run(Program *program, const char *stack_end);
+void prepare_walk(const Program *program, const char *start_code, const char *stack_end);
+void list_waiting_calls(const char *place, bool is_after_call, const char *const *stack, WaitingCalls *list);
+void forget_frames(void);
 void keep_region(void);
 void search_kept_region(Program *program);
 void hold_words(const char *words, int64_t size);

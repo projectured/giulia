@@ -191,32 +191,39 @@ function set_line!(context::Ptr{Cvoid}, instruction::Ptr{Cvoid}, line::Int, scop
 end
 
 """
-Give each call of the optimized function a chain, as `server/CallTable.gl` describes it. The place of its first number in the list `chains` becomes the line
+Give each call of the optimized functions a chain, as `server/CallTable.gl` describes it. The place of its first number in the list `chains` becomes the line
 of the call.
 """
 function number_chains!(chains::Vector{Int}, context::Ptr{Cvoid}, main_function::Ptr{Cvoid})
-    main_function == C_NULL && return
-    scope = @ccall libllvm.LLVMGetSubprogram(main_function::Ptr{Cvoid})::Ptr{Cvoid}
-    foreach_instruction(main_function) do instruction
-        place = @ccall libllvm.LLVMInstructionGetDebugLoc(instruction::Ptr{Cvoid})::Ptr{Cvoid}
-        place == C_NULL && return
-        if @ccall(libllvm.LLVMIsACallInst(instruction::Ptr{Cvoid})::Ptr{Cvoid}) == C_NULL
-            @ccall libllvm.LLVMInstructionSetDebugLoc(instruction::Ptr{Cvoid}, C_NULL::Ptr{Cvoid})::Cvoid
-        else
-            set_line!(context, instruction, add_chain!(chains, place), scope)
+    current = main_function
+    while current != C_NULL
+        scope = @ccall libllvm.LLVMGetSubprogram(current::Ptr{Cvoid})::Ptr{Cvoid}
+        foreach_instruction(current) do instruction
+            place = @ccall libllvm.LLVMInstructionGetDebugLoc(instruction::Ptr{Cvoid})::Ptr{Cvoid}
+            place == C_NULL && return
+            if @ccall(libllvm.LLVMIsACallInst(instruction::Ptr{Cvoid})::Ptr{Cvoid}) == C_NULL
+                @ccall libllvm.LLVMInstructionSetDebugLoc(instruction::Ptr{Cvoid}, C_NULL::Ptr{Cvoid})::Cvoid
+            else
+                set_line!(context, instruction, add_chain!(chains, place, current == main_function), scope)
+            end
         end
+        current = @ccall libllvm.LLVMGetNextFunction(current::Ptr{Cvoid})::Ptr{Cvoid}
     end
 end
 
-"Add the chain of a call to the list. Return the place of its first number. LLVM gives the innermost call first, and the chain has the outer one first."
-function add_chain!(chains::Vector{Int}, place::Ptr{Cvoid})
+"""
+Add the chain of a call to the list. Return the place of its first number. LLVM gives the innermost call first. A copy that calls itself has code of its own
+behind the main function, and then it is the last copy of the chain.
+"""
+function add_chain!(chains::Vector{Int}, place::Ptr{Cvoid}, is_main::Bool)
     steps = Int[]
     while place != C_NULL
         scope = @ccall libllvm.LLVMDILocationGetScope(place::Ptr{Cvoid})::Ptr{Cvoid}
-        pushfirst!(steps, @ccall(libllvm.LLVMDISubprogramGetLine(scope::Ptr{Cvoid})::Cuint), @ccall(libllvm.LLVMDILocationGetLine(place::Ptr{Cvoid})::Cuint))
+        push!(steps, @ccall(libllvm.LLVMDISubprogramGetLine(scope::Ptr{Cvoid})::Cuint), @ccall(libllvm.LLVMDILocationGetLine(place::Ptr{Cvoid})::Cuint))
         place = @ccall libllvm.LLVMDILocationGetInlinedAt(place::Ptr{Cvoid})::Ptr{Cvoid}
     end
     first_place = length(chains) + 1
-    push!(chains, length(steps) ÷ 2 - 1, steps[1] == 0 ? 0 : steps[2], steps[3:end]...)
+    own_slot, own_call = is_main ? splice!(steps, length(steps)-1:length(steps)) : (0, 0)
+    push!(chains, length(steps) ÷ 2, steps..., own_slot == 0 ? 0 : own_call)
     return first_place
 end

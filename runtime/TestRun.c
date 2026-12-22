@@ -4,9 +4,10 @@
 //   request: the header, then a slot and an offset for each entry, then the names of the types among them (their count, and the slot, the
 //   size and the bytes of each name), then the slot of each test
 //   answer, one for each test when it ends: slot, outcome, signal, 1 when its stack was full, the kind of the fault and its two numbers, size of
-//   the text of the fault, number of marks, number of the numbers of the selections, marked slots, the selections, and then the text of the
-//   fault, as bytes that fill whole numbers. A test that did not stop has no fault, of the kind 0. The stack of a test that passes was full
-//   when a `catch` took the exception.
+//   the text of the fault, number of marks, number of the numbers of the selections, marked slots, the selections, the calls that waited (the count
+//   of them, and the slot and the place of each one that `WaitingCalls` holds), and then the text of the fault, as bytes that fill whole
+//   numbers. A test that did not stop has no fault, of the kind 0. A test with a full stack has no fault either, but it has the calls. The stack
+//   of a test that passes was full when a `catch` took the exception.
 //
 // A selection is a row that a call with values of open types added to the table of selections: the slot of `select`, the number of the
 // places of the call, and the type at each place.
@@ -38,7 +39,7 @@ typedef struct {
     int64_t slot;
     char *marks;
     int64_t *selections;
-    struct { int64_t was_stack_full, kind, first, second, size; char bytes[FAULT_TEXT_LIMIT]; } *fault;
+    struct { int64_t was_stack_full, kind, first, second, size; WaitingCalls calls; char bytes[FAULT_TEXT_LIMIT]; } *fault;
 } TestCopy;
 
 static RequestHeader header;
@@ -53,8 +54,9 @@ _Noreturn static void run_copy(const TestCopy *copy) {
     unsigned char result = 0;
     enum Outcome outcome = call_function(&program, header.caller_offset, copy->slot, &result, NULL, header.time_limit);
     copy->fault->was_stack_full = was_stack_full();
+    const Fault *fault = get_fault();
+    if (outcome == STOPPED || outcome == STACK_FULL) copy->fault->calls = fault->calls;
     if (outcome == STOPPED) {
-        const Fault *fault = get_fault();
         copy->fault->kind = fault->kind;
         copy->fault->first = fault->first;
         copy->fault->second = fault->second;
@@ -99,6 +101,8 @@ static void write_answer(const TestCopy *copy, int status, int64_t *answer) {
     answer[9] = copy->selections[0];
     write_bytes(STDOUT_FILENO, answer, (ANSWER_HEADER_COUNT + mark_count) * sizeof *answer);
     write_bytes(STDOUT_FILENO, copy->selections + 1, answer[9] * sizeof *answer);
+    int64_t calls[WAITING_CALL_NUMBERS];
+    write_bytes(STDOUT_FILENO, calls, get_call_numbers(&copy->fault->calls, calls) * sizeof *calls);
     write_bytes(STDOUT_FILENO, copy->fault->bytes, (copy->fault->size + 7) / 8 * 8);
 }
 

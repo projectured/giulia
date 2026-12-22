@@ -287,8 +287,11 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
     take_instance_number!(reader)
     text = take_instance_text!(reader)
     printed = AnswerPrint(text, ncodeunits(text), "", String[], Int[])
+    calls = make_waiting_calls(0)
     if outcome == OUTCOME_PASSED
         printed = take_answer_print!(reader, text)
+    else
+        calls = take_waiting_calls!(reader, program)
     end
     if outcome == INSTANCE_REFUSED
         refuse_request(store, combine_texts(["the request does not fit the instance: ", text]))
@@ -313,6 +316,7 @@ function answer_evaluate(store::Store, holder::Holder, name::String, code::Strin
             fault = RunFault(kind, find_slot_of_number(program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
         end
         write_shown_fault!(writer, bound, fault)
+        write_waiting_calls!(writer, bound, calls)
     elseif request.value_type != 0
         write_text_field!(writer, "value", show_answer_print(bound, printed))
         write_text_field!(writer, "type", show_names(bound, get_text(program.names, request.value_type)))
@@ -1197,6 +1201,16 @@ function take_instance_text!(reader::InstanceReader)
     text = read_memory(get_address(reader.bytes) + reader.place, size)
     reader.place = reader.place + size
     return text
+end
+
+# The calls that waited when the code of a request ended.
+function take_waiting_calls!(reader::InstanceReader, program::Program)
+    calls = make_waiting_calls(take_instance_number!(reader))
+    for index in 1:count_kept_calls(calls.count)
+        push!(calls.slots, find_slot_of_number(program, take_instance_number!(reader)))
+        push!(calls.places, take_instance_number!(reader))
+    end
+    return calls
 end
 
 function make_flag(is_set::Bool)

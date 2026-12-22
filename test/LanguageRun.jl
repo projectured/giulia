@@ -16,12 +16,16 @@ struct CompiledProgram
     caller_offset::Int
 end
 
-"What a call of a function gave. `text` is its result, or why the run ended, and `exception` the type of the exception that ended it."
+"""
+What a call of a function gave. `text` is its result, or why the run ended, and `exception` the type of the exception that ended it. `waiting` has the
+calls that waited then.
+"""
 struct CallResult
     outcome::Giulia.TestOutcome
     text::String
     exception::String
     used_slots::Set{String}
+    waiting::Giulia.WaitingCalls
 end
 
 "The questions of the compiler about a program, with the settings of the compiler."
@@ -136,8 +140,11 @@ function run_calls(program::CompiledProgram, calls; time_limit = 10.0, memory_li
         signal = read(answer, Int64)
         used_slots = Set(slots[read(answer, Int64)] for _ in 1:read(answer, Int64))
         kind, first, _ = read(answer, Int64), read(answer, Int64), read(answer, Int64)
+        waiting_count = read(answer, Int64)
+        waiting = [(slots[read(answer, Int64)], read(answer, Int64)) for _ in 1:min(waiting_count, Giulia.WAITING_CALL_LIMIT)]
         text = describe_fault(program, slots, kind, first, String(read(answer, read(answer, Int64))))
-        CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first), used_slots)
+        CallResult(outcome, signal == 0 ? text : "signal $signal", find_exception_name(program, slots, kind, first), used_slots,
+                   Giulia.WaitingCalls(waiting_count, waiting))
     end
 end
 

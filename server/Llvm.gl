@@ -234,15 +234,23 @@ function set_line!(context::Int, instruction::Int, line::Int, scope::Int)
     ccall((:LLVMInstructionSetDebugLoc, LLVM), Cvoid, (Int, Int), instruction, place)
 end
 
-# Give each call of the optimized function a chain, as `CallTable.gl` describes it. The place of its first number in the list becomes the line of the call. Return
-# the list.
+# Give each call of the optimized functions a chain, as `CallTable.gl` describes it. The place of its first number in the list becomes the line of the call.
+# Return the list.
 function number_chains!(context::Int, main_function::Int)
     chains = Int[]
-    if main_function == 0
-        return chains
+    current = main_function
+    while current != 0
+        if ccall((:LLVMGetFirstBasicBlock, LLVM), Int, (Int,), current) != 0
+            number_function_chains!(chains, context, current, current == main_function)
+        end
+        current = ccall((:LLVMGetNextFunction, LLVM), Int, (Int,), current)
     end
-    scope = ccall((:LLVMGetSubprogram, LLVM), Int, (Int,), main_function)
-    block = ccall((:LLVMGetFirstBasicBlock, LLVM), Int, (Int,), main_function)
+    return chains
+end
+
+function number_function_chains!(chains::Vector{Int}, context::Int, llvm_function::Int, is_main::Bool)
+    scope = ccall((:LLVMGetSubprogram, LLVM), Int, (Int,), llvm_function)
+    block = ccall((:LLVMGetFirstBasicBlock, LLVM), Int, (Int,), llvm_function)
     while block != 0
         instruction = ccall((:LLVMGetFirstInstruction, LLVM), Int, (Int,), block)
         while instruction != 0
@@ -251,39 +259,35 @@ function number_chains!(context::Int, main_function::Int)
                 if ccall((:LLVMIsACallInst, LLVM), Int, (Int,), instruction) == 0
                     ccall((:LLVMInstructionSetDebugLoc, LLVM), Cvoid, (Int, Int), instruction, 0)
                 else
-                    set_line!(context, instruction, add_chain!(chains, place), scope)
+                    set_line!(context, instruction, add_chain!(chains, place, is_main), scope)
                 end
             end
             instruction = ccall((:LLVMGetNextInstruction, LLVM), Int, (Int,), instruction)
         end
         block = ccall((:LLVMGetNextBasicBlock, LLVM), Int, (Int,), block)
     end
-    return chains
 end
 
-# Add the chain of a call to the list. Return the place of its first number. LLVM gives the innermost call first, and the chain has the outer one first.
-function add_chain!(chains::Vector{Int}, call_place::Int)
-    slots = Int[]
-    calls = Int[]
+# Add the chain of a call to the list. Return the place of its first number. LLVM gives the innermost call first. A copy that calls itself has code of its own
+# behind the main function, and then it is the last copy of the chain.
+function add_chain!(chains::Vector{Int}, call_place::Int, is_main::Bool)
+    first = length(chains) + 1
+    push!(chains, 0)
+    own_call = 0
     place = call_place
     while place != 0
         scope = ccall((:LLVMDILocationGetScope, LLVM), Int, (Int,), place)
-        push!(slots, Int(ccall((:LLVMDISubprogramGetLine, LLVM), UInt32, (Int,), scope)))
-        push!(calls, Int(ccall((:LLVMDILocationGetLine, LLVM), UInt32, (Int,), place)))
+        slot = Int(ccall((:LLVMDISubprogramGetLine, LLVM), UInt32, (Int,), scope))
+        call = Int(ccall((:LLVMDILocationGetLine, LLVM), UInt32, (Int,), place))
         place = ccall((:LLVMDILocationGetInlinedAt, LLVM), Int, (Int,), place)
+        if place != 0 || !is_main
+            push!(chains, slot)
+            push!(chains, call)
+            chains[first] = chains[first] + 1
+        elseif slot != 0
+            own_call = call
+        end
     end
-    first = length(chains) + 1
-    index = length(slots)
-    push!(chains, index - 1)
-    if slots[index] == 0
-        push!(chains, 0)
-    else
-        push!(chains, calls[index])
-    end
-    while index > 1
-        index = index - 1
-        push!(chains, slots[index])
-        push!(chains, calls[index])
-    end
+    push!(chains, own_call)
     return first
 end

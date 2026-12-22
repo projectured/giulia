@@ -19,6 +19,7 @@ A test that fails says only that it fails. The report says which call gives anot
 
 | Field | What it says |
 | --- | --- |
+| `calls` | the calls that waited when the run ended with an exception or a full stack, the innermost one first ([runtime.md](runtime.md#the-calls-that-waited)) |
 | `passed_in` | the number of the last program of the branch where the test passed, or `null` |
 | `first_difference` | the first call that gives something else than in that program. `place` is `result`, or a way such as `table.counts[2]` from an argument. |
 | `callers` | the calls that wait for it, the innermost one first, with the expression that each one computes. The list ends after some calls, and `more_callers` is the number of the others. |

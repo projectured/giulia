@@ -1,8 +1,8 @@
 # The list of the calls that waited when a run ended. The table of a block names the expression of each call in it, also in the copies of small functions.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("LanguageRun", "LanguageText", "NewServerUse", "ServerUse")
 
-"The table of a block: the place of each row with the words between the stack pointer and the return address, and the place of each call with its chain."
+"The table of a block: the place of each row with one more than the words between the stack pointer and the return address, and the place of each call with its chain."
 function read_call_table(block)
     size = only(reinterpret(Int, block[1:8]))
     table = IOBuffer(block[9+size:end])
@@ -16,7 +16,7 @@ function read_call_table(block)
         end
     end
     read_rows(read_value) = (place = 0; [(place += read_packed_number(), read_value()) for _ in 1:read_packed_number()])
-    read_chain() = (count = read_packed_number(); call = read_packed_number(); (call, [(read_packed_number(), read_packed_number()) for _ in 1:count]))
+    read_chain() = (copies = [(read_packed_number(), read_packed_number()) for _ in 1:read_packed_number()]; (read_packed_number(), copies))
     frames, calls = read_rows(read_packed_number), read_rows(read_chain)
     @test eof(table)
     return (; size, frames, calls)
@@ -80,7 +80,8 @@ const CHAIN_PROGRAM = """
     "The different chains of a function, the innermost expression first."
     function show_chains(slot)
         (; calls, slots) = read_function_table(program, slot)
-        return unique(join(reverse([show_step(slot, call); [show_step(slots[number], step) for (number, step) in copies]]), " < ") for (_, (call, copies)) in calls)
+        return unique(join([[show_step(slots[number], step) for (number, step) in copies]; show_step(slot, call)], " < ")
+                      for (_, (call, copies)) in calls if (call, copies) != (0, []))
     end
     # The first call of a function looks whether its test must stop, and belongs to no expression.
     @test show_chains("check(Int)") == ["check: throw(Oops(x))"]
@@ -103,12 +104,258 @@ end
         # The code of a definition with keywords or with default values can be a small code, whose tree the compiler makes.
         @test isempty(nodes) || length(nodes) == count_calls(code.text)
         (; size, frames, calls) = read_function_table(program, slot)
-        @test issorted(first.(frames)) && issorted(first.(calls)) && first(frames) == (0, 0)
-        for (place, (call, _)) in calls
+        @test issorted(first.(frames)) && issorted(first.(calls)) && first(frames) == (0, 1)
+        # A row without a call is the start of a helper with code of its own.
+        for (place, (call, copies)) in calls
+            call == 0 && isempty(copies) && continue
             # The stack pointer is a multiple of 16 at a call, and the return address lies at the end of the frame. A function that ends with a call
             # can jump to the other function, and then it has no frame left.
-            distance = last(frames[searchsortedlast(frames, place; by = first)])
-            @test place < size && (isodd(distance) || distance == 0) && call > 0 && (isempty(nodes) || call <= length(nodes))
+            distance = last(frames[searchsortedlast(frames, place; by = first)]) - 1
+            @test place < size && (isodd(distance) || distance == 0) && (isempty(nodes) || call <= length(nodes))
+        end
+    end
+end
+
+const WAITING_PROGRAM = """
+    struct Oops <: Exception
+        code::Int
+    end
+
+    abstract type Shape end
+
+    struct Circle <: Shape
+        size::Int
+    end
+
+    struct Square <: Shape
+        size::Int
+    end
+
+    function check(x::Int)
+        if x > 3
+            throw(Oops(x))
+        end
+        return x + 1
+    end
+
+    function measure(shape::Circle, values::Vector{Int})
+        return values[shape.size]
+    end
+
+    function measure(shape::Square, values::Vector{Int})
+        return div(length(values), shape.size)
+    end
+
+    function measure_all(shapes::Vector{Shape}, values::Vector{Int})
+        sum = 0
+        for shape in shapes
+            sum = sum + measure(shape, values)
+        end
+        return sum
+    end
+
+    function outer(x::Int, y::Int = check(x))
+        return x + y
+    end
+
+    function wide(x::Int; y::Int = 1)
+        return check(x) + y
+    end
+
+    function count_down(x::Int)::Int
+        if x == 0
+            error("the end")
+        end
+        return 0 - count_down(x - 1)
+    end
+
+    function sum_values(values::Vector{Int}, first::Int)::Int
+        product = values[first] * values[first + 1]
+        return product - sum_values(values, first + 2)
+    end
+
+    function name_number(x::Int)
+        if x == 0
+            return "zero"
+        end
+        return "another one"
+    end
+
+    function call_throw(text::String)
+        return name_number(1 + check(ncodeunits(text)))
+    end
+
+    function call_select(text::String)
+        shapes = Shape[]
+        push!(shapes, Circle(2))
+        push!(shapes, Square(1))
+        push!(shapes, Circle(ncodeunits(text)))
+        return name_number(measure_all(shapes, [1, 2, 3]))
+    end
+
+    function call_divide(text::String)
+        shapes = Shape[]
+        push!(shapes, Square(0))
+        return name_number(measure_all(shapes, [1, 2, 3]))
+    end
+
+    function call_default(text::String)
+        return name_number(outer(ncodeunits(text)))
+    end
+
+    function call_keyword(text::String)
+        return name_number(wide(ncodeunits(text); y = 2) + wide(ncodeunits(text)))
+    end
+
+    function call_deep(text::String)
+        return name_number(count_down(ncodeunits(text)))
+    end
+
+    function call_forever(text::String)
+        return name_number(count_down(0 - 1))
+    end
+
+    function call_values(text::String)
+        return name_number(sum_values([1, 2, 3, 4, 5], 1))
+    end
+
+    function call_empty(text::String)
+        values = Int[]
+        try
+            check(4)
+        catch
+            push!(values, pop!(values))
+        end
+        return text
+    end
+
+    function step_0(x::Int)
+        return check(x)
+    end
+
+    $(join("function step_$step(x::Int)\n    return step_$(step - 1)(x) + $step\nend\n" for step in 1:11))
+    function call_steps(text::String)
+        return name_number(step_11(ncodeunits(text)))
+    end
+    """
+
+@testset "a run that ended has the calls that waited" begin
+    # Each function is a block of its own, or has a copy of each small one. The list is the same. LLVM makes a loop from a recursion with a sum, so the functions
+    # that call themselves have a difference.
+    for copy_limit in (0, 20, 200), safety_level in (0, 2)
+        program = compile_program(WAITING_PROGRAM; copy_limit, safety_level)
+        reading = Compiler.read_definitions(WAITING_PROGRAM, program.questions.names)
+        trees = Dict(program.questions.names.texts[definition.slot] => definition.tree for definition in reading.definitions)
+        function show_call((slot, call))
+            node = get(get_call_nodes(program.questions, slot), call, 0)
+            node == 0 && return slot
+            found = Compiler.find_node(trees[replace(slot, r"; .*\)" => ")")], node)
+            return "$slot: $(WAITING_PROGRAM[found.first:found.last])"
+        end
+        names = ["call_throw", "call_select", "call_divide", "call_default", "call_keyword", "call_deep", "call_forever", "call_values", "call_empty", "call_steps"]
+        results = Dict(zip(names, run_calls(program, [name => "x" ^ 30 for name in names]; time_limit = 1.0)))
+        show_calls(name) = show_call.(results[name].waiting.calls)
+        @test results["call_throw"].exception == "Oops"
+        @test show_calls("call_throw") == ["check(Int): throw(Oops(x))", "call_throw(String): check(ncodeunits(text))"]
+        @test show_calls("call_select") == ["measure(Circle, Vector{Int}): values[shape.size]", "measure_all(Vector{Shape}, Vector{Int}): measure(shape, values)",
+                                            "call_select(String): measure_all(shapes, [1, 2, 3])"]
+        @test show_calls("call_divide") == ["measure(Square, Vector{Int}): div(length(values), shape.size)", "measure_all(Vector{Shape}, Vector{Int}): measure(shape, values)",
+                                            "call_divide(String): measure_all(shapes, [1, 2, 3])"]
+        @test show_calls("call_default") == ["check(Int): throw(Oops(x))", "default outer(Int)", "call_default(String): outer(ncodeunits(text))"]
+        @test show_calls("call_keyword") == ["check(Int): throw(Oops(x))", "wide(Int; y::Int): check(x)", "call_keyword(String): wide(ncodeunits(text); y = 2)"]
+        # A long list has its first 15 calls and its last 5.
+        @test results["call_deep"].waiting.count == 32
+        @test show_calls("call_deep") == ["count_down(Int): error(\"the end\")"; fill("count_down(Int): count_down(x - 1)", 18); "call_deep(String): count_down(ncodeunits(text))"]
+        @test results["call_forever"].outcome == Giulia.stack_full && results["call_forever"].waiting.count > 10_000
+        @test show_calls("call_forever")[[1, 15, 16, 19, 20]] == [fill("count_down(Int): count_down(x - 1)", 4); "call_forever(String): count_down(0 - 1)"]
+        @test show_calls("call_values") == ["sum_values(Vector{Int}, Int): values[first + 1]"; fill("sum_values(Vector{Int}, Int): sum_values(values, first + 2)", 2);
+                                            "call_values(String): sum_values([1, 2, 3, 4, 5], 1)"]
+        @test show_calls("call_empty")[1] == "call_empty(String): pop!(values)"
+        # The copies lie in one another. The call of `check` is the end of `step_0`, so it is a jump, and `step_0` waits only as a copy.
+        end_call = copy_limit == 0 ? [] : ["step_0(Int): check(x)"]
+        @test show_calls("call_steps") == ["check(Int): throw(Oops(x))"; end_call; ["step_$step(Int): step_$(step - 1)(x)" for step in 1:11]; "call_steps(String): step_11(ncodeunits(text))"]
+    end
+end
+
+const REPORT_PROGRAM = """
+    function get_value(values::Vector{Int}, place::Int)
+        requires(place > 0)
+        return values[place]
+    end
+
+    function sum_values(values::Vector{Int}, last::Int; first::Int = 1)
+        sum = 0
+        for place in first:last
+            sum = sum + get_value(values, place)
+        end
+        return sum
+    end
+
+    function divide(x::Int, y::Int = div(100, x))
+        return div(x, y)
+    end
+
+    function count_down(depth::Int)::Int
+        if depth == 0
+            error("the end")
+        end
+        return 0 - count_down(depth - 1)
+    end
+
+    function test_condition()
+        return sum_values([1, 2], 2; first = 0) == 3
+    end
+
+    function test_default()
+        return divide(0) == 0
+    end
+
+    function test_depth()
+        return count_down(19) == 1
+    end
+
+    function test_forever()
+        return count_down(0 - 1) == 1
+    end
+
+    function test_place()
+        return sum_values([1, 2], 3) == 3
+    end
+    """
+
+@testset "the answers have the method and the expression of each call that waited" begin
+    show_list(calls...) = "\"calls\": [" * join(("{\"method\": \"$(first(call))\"" * (length(call) == 1 ? "}" : ", \"expression\": \"$(last(call))\"}") for call in calls), ", ") * "]"
+    get_value, sum_values, count_down = "get_value(Vector{Int}, Int)", "sum_values(Vector{Int}, Int; first::Int)", ("count_down(Int)", "count_down(depth - 1)")
+    of_condition = show_list((get_value, "requires(place > 0)"), (sum_values, "get_value(values, place)"), ("test_condition()", "sum_values([1, 2], 2; first = 0)"))
+    of_default = show_list(("default divide(Int)",), ("test_default()", "divide(0)"))
+    of_depth = show_list(("count_down(Int)", "error(\\\"the end\\\")"), fill(count_down, 18)..., ("test_depth()", "count_down(19)"))
+    of_forever = show_list(fill(count_down, 19)..., ("test_forever()", "count_down(0 - 1)"))
+    of_place = show_list((get_value, "values[place]"), (sum_values, "get_value(values, place)"), ("test_place()", "sum_values([1, 2], 3)"))
+    # The two servers give the same lists. After the 15 calls and the 5 calls of a long list comes the count of the others.
+    function check_answers(send)
+        answer = send("test", "main")
+        @test contains(answer, "of `get_value(Vector{Int}, Int)`\", $of_condition, \"used\": ")
+        @test contains(answer, "\"exception\": \"DivideError\", \"reason\": \"a division by zero, or the smallest number divided by -1\", $of_default, \"used\": ")
+        @test contains(answer, "\"reason\": \"the end\", $of_depth, \"more_calls\": 1, \"used\": ")
+        @test contains(answer, "\"outcome\": \"stack_full\", \"signal\": 0, $of_forever, \"more_calls\": ")
+        @test contains(answer, "\"reason\": \"the index 3 is outside, the number of elements is 2\", $of_place, \"used\": ")
+        @test contains(send("explain", "main", "test_place()"), "\"reason\": \"the index 3 is outside, the number of elements is 2\", $of_place, \"passed_in\": null, ")
+    end
+    with_server() do server
+        send(arguments...; input = "") = ask_server(server, arguments...; input).text
+        send("set", "main"; input = REPORT_PROGRAM)
+        check_answers(send)
+    end
+    mktempdir() do folder
+        with_new_server(folder) do send_request
+            send(arguments...; input = "") = last(send_request(arguments...; input))
+            send("set", "main"; input = REPORT_PROGRAM)
+            check_answers(send)
+            # The code of a request has no place in the list.
+            send("start", "main", "work")
+            answer = send("evaluate", "work", "values = [1, 2]\nsum_values(values, 3)")
+            @test contains(answer, "$(show_list((get_value, "values[place]"), (sum_values, "get_value(values, place)"))), \"changed\": ")
+            @test contains(send("evaluate", "work", "count_down(30)"), "\"reason\": \"the end\", \"calls\": [{") && !contains(send("evaluate", "work", "[1][2]"), "\"calls\"")
         end
     end
 end

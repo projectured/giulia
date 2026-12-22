@@ -76,6 +76,7 @@ static void open_code(void) {
     if (table < 0 || !read_bytes(table, &header, sizeof header)) fail(path);
     snprintf(path, sizeof path, "%scode", code_folder);
     program = open_program(path, header.slot_count);
+    program.has_call_tables = false;    // the code of a seed is that of an executable
     read_entries(&program, table, header.entry_count);
     read_names(&program, table);
     close(table);

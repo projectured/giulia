@@ -161,11 +161,11 @@ end
 # The number of the expression of each call in the text for LLVM of the function in a slot, one in each line and in the order of the calls. The answer is ""
 # when no text that an agent sees has these expressions: the compiler makes the code from the slot itself, or from a tree that it makes.
 function compute_call_nodes(program::Program, slot::Int)
-    if has_made_code(program.names, slot)
+    if find_code_definition(program, slot) == 0
         return ""
     end
     tree = ask_tree(program, slot)
-    if tree.kind != NODE_FUNCTION || has_slot_start(program.names, slot, DEFAULT_SLOT_START) || has_keywords(tree) != has_keyword_part(program.names, slot)
+    if tree.kind != NODE_FUNCTION
         return ""
     end
     checker = check_function(program, slot, tree)

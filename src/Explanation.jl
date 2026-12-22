@@ -79,9 +79,10 @@ function answer_explanation!(server::Server, branch::String, reference::String)
 end
 
 function describe_outcome(checked::CheckedProgram, result::TestResult)
-    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)...)
+    calls = describe_waiting_calls(checked, result.calls)
+    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)..., calls...)
     result.outcome == crashed && return (; outcome = string(crashed), result.signal)
-    return (; outcome = string(result.outcome))
+    return (; outcome = string(result.outcome), calls...)
 end
 
 "The kept result of a test, or that of a new run."
@@ -347,12 +348,17 @@ end
 The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is `nothing` when the
 function ended before its first call and before its first operation that can end the run.
 """
-function get_expression(program::TracedProgram, call::TracedCall)
-    call.node <= 0 && return nothing
+get_expression(program::TracedProgram, call::TracedCall) = show_expression(program.checked, call.slot, call.node)
+
+"The same for the expression with a number in the code of a slot. It is `nothing` for code that the compiler makes."
+function show_expression(checked::CheckedProgram, slot::String, node::Int)
+    node <= 0 && return nothing
     text = @lock COMPILER_LOCK begin
-        questions = use_questions!(program.checked)
-        Compiler.find_shown_expression(questions.bound, Compiler.find_slot_thing(questions.bound, Compiler.get_number!(questions.program.names, call.slot)), call.node)
+        questions = use_questions!(checked)
+        thing = Compiler.find_code_thing(questions.bound, Compiler.get_number!(questions.program.names, slot))
+        thing == 0 ? "" : Compiler.find_shown_expression(questions.bound, thing, node)
     end
+    isempty(text) && return nothing
     line = replace(text, r"\s+" => " ")
     return length(line) > 100 ? first(line, 99) * "…" : line
 end
@@ -396,7 +402,9 @@ function describe_end_of_run(program::TracedProgram, fault::RunFault, call::Trac
     return @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         (; bound) = questions
-        definition = Compiler.show_definition(bound, Compiler.find_slot_thing(bound, Compiler.get_number!(questions.program.names, call.slot)))
+        thing = Compiler.find_code_thing(bound, Compiler.get_number!(questions.program.names, call.slot))
+        thing == 0 && return reason
+        definition = Compiler.show_definition(bound, thing)
         Compiler.describe_fault_at_node(Compiler.read_shown_tree(bound, definition), definition, call.slot, call.node, reason)
     end
 end

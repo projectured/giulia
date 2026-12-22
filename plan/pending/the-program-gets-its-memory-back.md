@@ -1017,6 +1017,22 @@ call that it leaves. An exception that only one of the two runs has is a differe
     - **The question `ASK_CALL_NODES` gives the expression of each call.** Its numbers are right for all 13,843 calls of the compiler. 1,109 of them have no
       expression: the first call of a function, which looks whether its test must stop.
     - **The form of the store** does not change in the server in the language, because an old block has another key. The store of the server in Julia has the version 7.
+  - [x] **Step 2: the walk, and the list in the answers of both servers, on 2026-12-22.** [runtime.md](../../documentation/package/runtime/runtime.md#the-calls-that-waited)
+    describes the result. What the work decided and found, all by the assistant:
+    - **The form of the answer:** `"calls": [{"method": "check(Int)", "expression": "throw(Oops(x))"}, …]` after the reason, and `"more_calls": n` for the calls that the answer leaves out. A
+      method has the same name as in `used`. A call in the code of a tree that the compiler made has no expression.
+    - **A full stack has the list too.** A limit of the language, a broken declaration and the time limit have none, because they are no exceptions.
+    - **The start of the walk costs one instruction for each call of a function of the machine,** because the entry keeps the stack pointer.
+    - **A copy that calls itself stays a function of its own.** LLVM can not copy a recursion into its caller to the end, so the block has this function behind the main one. The first form of
+      the table left it out, and then the list missed these calls. The table now has the rows of each function of the block.
+    - **A chain has the inner copy first.** The first form had the outer one first, and the walk turned it around in an array for 8 copies. A chain of 9 small functions ended the process. Now the walk
+      reads the chain in its order, and there is no limit. The test has 11 functions in one another.
+    - **The list depends on the copies at one point.** The call at the end of a function is a jump, so the function is not in the list. When the function is a copy, it is there.
+    - **A frame of more than 32 KB** changes the stack pointer page by page at its start, and the table says there that the distance is not known. A full stack at this place has no list.
+    - **The check of the table against the machine code:** at each of the 18,149 calls of the compiler, the distance is an odd number of words, as the alignment of the stack needs, and the call has an
+      expression or belongs to a helper.
+    - **A fault of `explain`, also on main:** the expression of a call in a function with keywords ended the request with `the index 0 is outside`, because its slot has no definition. The branch
+      `keyword-calls` found it too. Both branches have the same function `find_code_thing` for it.
 - [ ] **Part 5: the report of a fault compares exceptions.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). *Done when* a random fault that throws in one of two runs gives a report that names the changed function or
   one that calls it, 100 of 100 times.
 - [ ] **Part 6: the proof and the measures.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). Random programs with `try`, `catch`, `finally` and `throw` in the comparisons with stock Julia, and measures 4, 5, 6 and 10.

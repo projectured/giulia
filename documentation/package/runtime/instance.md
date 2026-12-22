@@ -61,6 +61,8 @@ Before the code runs, the instance makes a copy of itself, the *backup*, which w
 
 So each request gets one answer. A death after `d` loses the instance with no answer.
 
+The fault holds the calls that waited, so the answer of a request that failed has them in the field `calls`, as the answer of a test ([runtime.md](runtime.md#the-calls-that-waited)).
+
 While the code of a request runs, the instance tells the system to write no report of a crash (`prctl` with `PR_SET_DUMPABLE`). The system
 closes the pipe only after it wrote the report, and on many systems this takes seconds. In this time, other processes of the user can not read
 the instance in `/proc`. Between two requests they can.

@@ -86,6 +86,7 @@ function write_outcome!(writer::JsonWriter, bound::BoundProgram, result::TestRes
     elseif result.outcome == OUTCOME_CRASHED
         write_number_field!(writer, "signal", result.signal)
     end
+    write_waiting_calls!(writer, bound, result.calls)
 end
 
 # The kept result of a test, or that of a new run.
@@ -99,7 +100,7 @@ end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
     end_time = get_time() + SEARCH_TIME
-    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault()))
+    none = PassedProgram(0, bound, TestResult(test, 0 - 1, 0, false, Int[], Int[], make_no_fault(), make_waiting_calls(0)))
     # No program before the first one that got the name of the test has it.
     statement = prepare_query!(store, QUERY_FIRST_CHANGE, "SELECT MIN(program) FROM changes WHERE thing = ?")
     bind_number!(statement, 1, find_name_number!(bound.program, find_function_name(bound.program, test)))
@@ -726,10 +727,19 @@ end
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first
 # call and before its first operation that can end the run.
 function get_expression(bound::BoundProgram, call::TracedCall)
-    if call.node <= 0
+    return show_expression(bound, call.slot, call.node)
+end
+
+# The same for the expression with a number in the code of a slot. It is "" for code that the compiler makes.
+function show_expression(bound::BoundProgram, slot::Int, node::Int)
+    if node <= 0
         return ""
     end
-    text = make_one_line(find_shown_expression(bound, find_slot_thing(bound, call.slot), call.node))
+    thing = find_code_thing(bound, slot)
+    if thing == 0
+        return ""
+    end
+    text = make_one_line(find_shown_expression(bound, thing, node))
     bytes = UInt8[]
     append_text!(bytes, text)
     if count_characters(bytes) <= 100
@@ -840,7 +850,11 @@ function describe_end_of_run(bound::BoundProgram, fault::RunFault, call::TracedC
     if is_condition_fault(fault.kind) || call.node <= 0
         return reason
     end
-    definition = show_definition(bound, find_slot_thing(bound, call.slot))
+    thing = find_code_thing(bound, call.slot)
+    if thing == 0
+        return reason
+    end
+    definition = show_definition(bound, thing)
     return describe_fault_at_node(read_shown_tree(bound, definition), definition, get_text(bound.program.names, call.slot), call.node, reason)
 end
 

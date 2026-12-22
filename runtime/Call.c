@@ -79,6 +79,8 @@ static void handle_full_stack(int number, siginfo_t *information, void *context)
         return;
     }
     note_full_stack();
+    if (is_program_code(call.program, instruction)) note_calls_at(instruction, (const char *const *)registers[REG_RSP]);
+    else if (is_full_stack_access(instruction)) note_calls_at_entry();
     end_run(STACK_FULL);
 }
 
@@ -121,6 +123,7 @@ enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot
     call.outcome = COMPLETE;
     is_stack_full = false;
     start_run(program, stack + STACK_LIMIT_SIZE + RESERVE_SIZE + STACK_SIZE);
+    prepare_walk(program, (const char *)call.code, stack + STACK_LIMIT_SIZE + RESERVE_SIZE + STACK_SIZE);
     ucontext_t function;
     getcontext(&function);
     function.uc_stack = (stack_t){.ss_sp = stack + STACK_LIMIT_SIZE, .ss_size = RESERVE_SIZE + STACK_SIZE};
