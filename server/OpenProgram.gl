@@ -13,6 +13,7 @@ function load_compiler!(store::Store, address::Int)
     for index in 1:head[2]
         number = words[2 * index - 1]
         push!(store.part_numbers, number)
+        push!(store.no_marks, UInt8(0))
         if number != 0
             set_value!(store.part_versions, number, words[2 * index])
         end
@@ -189,18 +190,18 @@ function check_again!(bound::BoundProgram)
     end_writing!(link.store)
 end
 
-# Give the compiler the methods of the program, from its things. This list is an input about the whole program, which no thing holds. So it does
-# not come from the old check, which can be one of a compiler without the list.
+# Give the compiler the methods of the program, from its things. The groups of the methods are inputs about the whole program, which no thing
+# holds. So they do not come from the old check, which can be one of a compiler without the groups.
 function give_all_methods!(bound::BoundProgram, count::Int)
     program = bound.program
-    texts = String[]
+    slots = Int[]
     for index in 1:count
         thing = load_thing!(bound, index)
         if thing.kind == NODE_FUNCTION && thing.slot != 0
-            push!(texts, get_text(program.names, thing.slot))
+            push!(slots, thing.slot)
         end
     end
-    set_all_methods!(program, texts)
+    set_all_methods!(program, slots)
 end
 
 # Bring the inputs of a thing into the memory, and find the answers about its definition.

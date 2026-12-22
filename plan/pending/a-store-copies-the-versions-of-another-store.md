@@ -99,6 +99,8 @@ an edit of one part:         sum(new) = sum(old) - term(old value) + term(new va
 
 - **The value of a part** is its text, or its number for the count and for the store of a thing. The text of a place is the long number of the
   group and the key. No number of the store is in a term: not the number of a text, of a slot or of a program.
+- **An origin can count for some definitions only,** after [a small merge](a-merge-brings-single-definitions.md#36-git-and-other-stores). Such an
+  origin is in the name with the long numbers of these definitions, and it goes with a copy. A version without one has the name above.
 - **Each way that writes a row of `programs` gives it a name:** an edit, a merge, a load of a commit, the merge of the tools, and a copy.
 - **The origins of a name never change.** `collect` deletes versions and gives the rows that stay the nearest versions that stay as their
   origins ([Collect.gl](../../server/Collect.gl)). So a row keeps the hash of the names that its name was made from. The table `origins` stays
@@ -264,7 +266,8 @@ functions where the row names none.
 ## 6. Not in this plan
 
 - **The branches that a store shares, and the request for a move of a branch.** They are stage 8 of the roadmap.
-- **A part of a program, and the results of another store.** They are stages 9 and 10.
+- **A part of a program, and the results of another store.** They are stages 9 and 10. Stage 9 has
+  [a plan of its own](a-merge-brings-single-definitions.md).
 - **A way to forget the versions that another store no longer builds on,** and a store that is gone. The rows of `known` only grow in this plan.
 - **A file as the way of a copy.** The stream has a form with a number, so a file can carry it. No command of this plan reads or writes one.
 - **The name of a version as an argument of a command.** A command names a branch, or a branch of another store.

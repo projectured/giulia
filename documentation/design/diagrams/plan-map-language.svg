@@ -99,12 +99,12 @@
 <text xml:space="preserve" text-anchor="middle" x="69.45" y="-502.4" font-family="Helvetica,sans-Serif" font-size="11.00">step 1</text>
 </g>
 <!-- W2 -->
-<g id="node10" class="node">
+<g id="node9" class="node">
 <title>W2</title>
-<path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M126.9,-458.28C126.9,-458.28 12,-458.28 12,-458.28 6,-458.28 0,-452.28 0,-446.28 0,-446.28 0,-421.14 0,-421.14 0,-415.14 6,-409.14 12,-409.14 12,-409.14 126.9,-409.14 126.9,-409.14 132.9,-409.14 138.9,-415.14 138.9,-421.14 138.9,-421.14 138.9,-446.28 138.9,-446.28 138.9,-452.28 132.9,-458.28 126.9,-458.28"/>
+<path fill="#cfe0ff" stroke="#2f5fb3" stroke-width="1.6" d="M126.9,-458.28C126.9,-458.28 12,-458.28 12,-458.28 6,-458.28 0,-452.28 0,-446.28 0,-446.28 0,-421.14 0,-421.14 0,-415.14 6,-409.14 12,-409.14 12,-409.14 126.9,-409.14 126.9,-409.14 132.9,-409.14 138.9,-415.14 138.9,-421.14 138.9,-421.14 138.9,-446.28 138.9,-446.28 138.9,-452.28 132.9,-458.28 126.9,-458.28"/>
 <text xml:space="preserve" text-anchor="middle" x="69.45" y="-443.51" font-family="Helvetica,sans-Serif" font-size="11.00">Window 2 · addresses,</text>
 <text xml:space="preserve" text-anchor="middle" x="69.45" y="-430.01" font-family="Helvetica,sans-Serif" font-size="11.00">names of C</text>
-<text xml:space="preserve" text-anchor="middle" x="69.45" y="-416.51" font-family="Helvetica,sans-Serif" font-size="11.00">(can start now)</text>
+<text xml:space="preserve" text-anchor="middle" x="69.45" y="-416.51" font-family="Helvetica,sans-Serif" font-size="11.00">(in work)</text>
 </g>
 <!-- W1&#45;&gt;W2 -->
 <g id="edge33" class="edge">
@@ -199,8 +199,21 @@
 <path fill="none" stroke="#555555" d="M736.34,-329.28C761.86,-320.54 790.29,-310.8 814.47,-302.52"/>
 <polygon fill="#555555" stroke="#555555" points="815.23,-304.85 821.06,-300.26 813.64,-300.21 815.23,-304.85"/>
 </g>
+<!-- W3 -->
+<g id="node23" class="node">
+<title>W3</title>
+<path fill="#eeeeee" stroke="#777777" stroke-width="1.6" d="M105.9,-372.57C105.9,-372.57 33,-372.57 33,-372.57 27,-372.57 21,-366.57 21,-360.57 21,-360.57 21,-348.57 21,-348.57 21,-342.57 27,-336.57 33,-336.57 33,-336.57 105.9,-336.57 105.9,-336.57 111.9,-336.57 117.9,-342.57 117.9,-348.57 117.9,-348.57 117.9,-360.57 117.9,-360.57 117.9,-366.57 111.9,-372.57 105.9,-372.57"/>
+<text xml:space="preserve" text-anchor="middle" x="69.45" y="-357.62" font-family="Helvetica,sans-Serif" font-size="11.00">Window 3 · the</text>
+<text xml:space="preserve" text-anchor="middle" x="69.45" y="-344.12" font-family="Helvetica,sans-Serif" font-size="11.00">memory of C</text>
+</g>
+<!-- W2&#45;&gt;W3 -->
+<g id="edge34" class="edge">
+<title>W2&#45;&gt;W3</title>
+<path fill="none" stroke="#555555" d="M69.45,-408.73C69.45,-400.1 69.45,-390.34 69.45,-381.55"/>
+<polygon fill="#555555" stroke="#555555" points="71.9,-381.68 69.45,-374.68 67,-381.68 71.9,-381.68"/>
+</g>
 <!-- P1 -->
-<g id="node9" class="node">
+<g id="node10" class="node">
 <title>P1</title>
 <path fill="#ffe9a3" stroke="#a87900" stroke-width="1.6" d="M195.9,-168C195.9,-168 87,-168 87,-168 81,-168 75,-162 75,-156 75,-156 75,-144 75,-144 75,-138 81,-132 87,-132 87,-132 195.9,-132 195.9,-132 201.9,-132 207.9,-138 207.9,-144 207.9,-144 207.9,-156 207.9,-156 207.9,-162 201.9,-168 195.9,-168"/>
 <text xml:space="preserve" text-anchor="middle" x="141.45" y="-153.05" font-family="Helvetica,sans-Serif" font-size="11.00">Port 1 · the converter</text>
@@ -217,19 +230,6 @@
 <title>P1&#45;&gt;P3</title>
 <path fill="none" stroke="#555555" d="M141.45,-131.51C141.45,-125.16 141.45,-117.85 141.45,-110.92"/>
 <polygon fill="#555555" stroke="#555555" points="143.9,-110.98 141.45,-103.98 139,-110.98 143.9,-110.98"/>
-</g>
-<!-- W3 -->
-<g id="node23" class="node">
-<title>W3</title>
-<path fill="#eeeeee" stroke="#777777" stroke-width="1.6" d="M105.9,-372.57C105.9,-372.57 33,-372.57 33,-372.57 27,-372.57 21,-366.57 21,-360.57 21,-360.57 21,-348.57 21,-348.57 21,-342.57 27,-336.57 33,-336.57 33,-336.57 105.9,-336.57 105.9,-336.57 111.9,-336.57 117.9,-342.57 117.9,-348.57 117.9,-348.57 117.9,-360.57 117.9,-360.57 117.9,-366.57 111.9,-372.57 105.9,-372.57"/>
-<text xml:space="preserve" text-anchor="middle" x="69.45" y="-357.62" font-family="Helvetica,sans-Serif" font-size="11.00">Window 3 · the</text>
-<text xml:space="preserve" text-anchor="middle" x="69.45" y="-344.12" font-family="Helvetica,sans-Serif" font-size="11.00">memory of C</text>
-</g>
-<!-- W2&#45;&gt;W3 -->
-<g id="edge34" class="edge">
-<title>W2&#45;&gt;W3</title>
-<path fill="none" stroke="#555555" d="M69.45,-408.73C69.45,-400.1 69.45,-390.34 69.45,-381.55"/>
-<polygon fill="#555555" stroke="#555555" points="71.9,-381.68 69.45,-374.68 67,-381.68 71.9,-381.68"/>
 </g>
 <!-- B5 -->
 <g id="node12" class="node">

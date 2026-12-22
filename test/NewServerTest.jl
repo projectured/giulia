@@ -1267,9 +1267,9 @@ end
         @test chomp(with_server(server -> ask_server(server, "test", "main", "--safety", "1").text)) == "{\"error\": \"only the server in the language takes --safety\"}"
     end
 
-    # The list of all methods is an input about the whole program, so no thing holds it. A server with other settings is another compiler, which
+    # The groups of the methods are inputs about the whole program, so no thing holds them. A server with other settings is another compiler, which
     # checks the program again and writes a new set of answers from its things.
-    @testset "a check by another compiler keeps the list of all methods of the program" begin
+    @testset "a check by another compiler keeps the methods of the groups of the program" begin
         program = """
             function wrap(value::Int)
                 return value + 1
@@ -1278,14 +1278,18 @@ end
                 return wrap(1) == 2
             end
             """
-        "The newest list of all methods in the store of a folder. The number of a question is that of its name, times 64, and its kind."
+        "The methods in the newest groups of the store of a folder. The number of a question is that of its name, times 64, and its kind."
         function read_all_methods(folder)
             database = Giulia.open_database(joinpath(folder, "store.sqlite"))
-            try
+            function read_newest_lines(kind, name)
                 rows = run_query!(database, """SELECT answers.text FROM states JOIN texts AS names ON names.number = states.question / 64
                     JOIN texts AS answers ON answers.number = states.answer
-                    WHERE names.text = 'module' AND states.question % 64 = ? ORDER BY states.check_number DESC LIMIT 1""", Giulia.CompilerInJulia.ASK_ALL_METHODS)
+                    WHERE names.text = ? AND states.question % 64 = ? ORDER BY states.check_number DESC LIMIT 1""", String(name), kind)
                 return isempty(rows) ? String[] : split(only(only(rows)), '\n'; keepempty = false)
+            end
+            try
+                groups = read_newest_lines(Giulia.CompilerInJulia.ASK_METHOD_GROUPS, "module")
+                return reduce(vcat, (read_newest_lines(Giulia.CompilerInJulia.ASK_GROUP_METHODS, group) for group in groups); init = String[])
             finally
                 Giulia.close_database!(database)
             end

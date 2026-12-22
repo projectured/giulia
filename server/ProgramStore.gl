@@ -56,12 +56,14 @@ mutable struct ProgramStore
     written_states::Vector{Int}              # four numbers for each state that the last write stored: its place, its number, its record and its answer
     collect_count::Int                       # the number of collects of the store when the memory read the program
     last_text::Int                           # the largest number of a text of the store when the memory last took the numbers of new texts
+    unnumbered::Vector{Int}                  # the questions that a write took out of `program.answered`, and that can name an answer whose number is
+                                             # above `NEW_ANSWER`
     safety_level::Int                        # the level that a request gave the program, or -1 for the level of the process; only -1 writes states
 end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], make_number_map(),
-                        String[], make_number_map(), StoredQuestion[], StoredThing[], false, Int[], 0, 0, -1)
+                        String[], make_number_map(), StoredQuestion[], StoredThing[], false, Int[], 0, 0, Int[], -1)
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lines
@@ -207,21 +209,61 @@ function take_new_text_numbers!(program::Program)
     end
 end
 
-# Give each answer of the memory the number that `numbers` has for it.
+# Give each answer of the memory the number that `numbers` has for it. A question can name an answer with a number above `NEW_ANSWER` only when it
+# got an answer since the program was read. So the edit of a large program looks at the few questions that it answered.
 function renumber_answers!(program::Program, numbers::NumberMap)
-    for question in program.questions
-        question.answer = renumber_answer(numbers, question.answer)
-        renumber_reads!(numbers, question.reads)
-        for place in 1:length(question.records)
-            record = question.records[place]
-            renumber_reads!(numbers, record.reads)
-            question.records[place] = Record(record.reads, renumber_answer(numbers, record.answer), record.number)
+    link = program.store
+    mark = start_mark!(program)
+    unnumbered = Int[]
+    for list in [link.unnumbered, program.answered]
+        for number in list
+            question = program.questions[number]
+            if question.mark != mark
+                question.mark = mark
+                renumber_question!(question, link.questions[number], numbers)
+                if has_new_answer(question)
+                    push!(unnumbered, number)
+                end
+            end
         end
     end
-    for stored in program.store.questions
-        renumber_reads!(numbers, stored.reads)
-        stored.records_answer = renumber_answer(numbers, stored.records_answer)
+    link.unnumbered = unnumbered
+end
+
+function renumber_question!(question::Question, stored::StoredQuestion, numbers::NumberMap)
+    question.answer = renumber_answer(numbers, question.answer)
+    renumber_reads!(numbers, question.reads)
+    for place in 1:length(question.records)
+        record = question.records[place]
+        renumber_reads!(numbers, record.reads)
+        question.records[place] = Record(record.reads, renumber_answer(numbers, record.answer), record.number)
     end
+    renumber_reads!(numbers, stored.reads)
+    stored.records_answer = renumber_answer(numbers, stored.records_answer)
+end
+
+# Whether a question names an answer that the store does not have.
+function has_new_answer(question::Question)
+    if question.answer > NEW_ANSWER || has_new_read(question.reads)
+        return true
+    end
+    for record in question.records
+        if record.answer > NEW_ANSWER || has_new_read(record.reads)
+            return true
+        end
+    end
+    return false
+end
+
+function has_new_read(reads::Vector{Int})
+    index = 2
+    while index <= length(reads)
+        if reads[index] > NEW_ANSWER
+            return true
+        end
+        index = index + 2
+    end
+    return false
 end
 
 function renumber_answer(numbers::NumberMap, answer::Int)
