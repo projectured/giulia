@@ -274,7 +274,7 @@ compiler: 2.5 to 2.9 s and 1.6 GB of the memory of the compiler, against 0.43 to
 |---|---|---|
 | 1 | the facts of each method of the compiler, against one check of the program | 3 times the time and 2 times the memory |
 | 2 | an edit of one body of the compiler: the summaries that solve again | only those of the methods that reach it |
-| 3 | a call of a method with a declaration at level 2, against level 0 | 2 times, except the second call of fact 4 in a test |
+| 3 | a call of a method with a declaration at level 2, against level 0 | 2 times |
 | 4 | the machine code of a program without declarations | equal to the code before this plan, but at level 2 the code of a test and of a C function without the pure declaration, which has the check of step 2 |
 
 Measure 1 did not hold before step 1: the facts took 7 times the time of one check, because each summary solved each method that it reaches. With
@@ -1503,4 +1503,7 @@ one decision; and a test that the rule for a kept result did not change.
 
 - **The kept results have the same rule:** no code that decides about a kept result reads this fact.
 - **Checked:** `CheckerTest`, `QuestionTest`, `LanguageTest`, `NewServerTest`, `BuildTest` and `DocumentationTest` pass, with 6,223 checks.
+- **The merge with the full stack as an exception,** which came to `main` on 2026-12-22: a full stack jumps to its handler from the handler of a signal, and not
+  by `jump_to_handler`, so it left the records of the measures. The next call of the method then ended the run with a wrong fault. `take_full_stack_handler` now
+  takes the records away too, and a test in `LanguageTest` has this case. **A limit of the fact:** it says nothing about a full stack, as decision 140 says.
 - **Open:** a new seed, all test files and the exact measures. They come after the merge with `main`, because each merge needs a new seed.

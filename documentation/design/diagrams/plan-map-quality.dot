@@ -7,15 +7,15 @@ digraph plan_map_quality {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f"];
-  F4 [label="Facts of a method\nsteps 1 to 4", group=F];
+  F5 [label="Facts of a method\nsteps 1 to 5", group=F];
   G4 [label="Measures\nsteps 1 to 4", group=G];
   Y1 [label="Short tests\nstep 1", group=Y];
   Y3 [label="Short tests 3 · the probe\non GitHub", group=Y];
   Y4 [label="Short tests 4 · the run\nafter each push", group=Y];
+  Y5 [label="Short tests 5 · two counts\nof the comparisons", group=Y];
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
-  Y5 [label="Short tests 5 · two counts\nof the comparisons\n(done on a branch)", group=Y];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
@@ -25,13 +25,12 @@ digraph plan_map_quality {
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  F5 [label="Facts 5 · the same\nresult each time\n(can start now)", group=F];
+  F6 [label="Facts 6 · faults\n(can start now)", group=F];
   R1 [label="Restrictions 1 · a set\non a method\npart 1 of 4 is done\n(can start now)", group=R];
   S1 [label="Same answers 1 · the probe\n(can start now)", group=S];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
-  F6 [label="Facts 6 · faults", group=F];
   F7 [label="Facts 7 · allocation", group=F];
   F8 [label="Facts 8 · a fresh result", group=F];
   F9 [label="Facts 9 · the invariant\nof a struct", group=F];
@@ -53,8 +52,8 @@ digraph plan_map_quality {
   B2 [label="B2 · abstract types"];
 
   // a step -> a step that needs it
-  F4 -> F5 -> F6 -> F7 -> F8 -> F9 -> F10 -> F11 -> F12;
-  F4 -> R1 -> R2 -> R3;
+  F5 -> F6 -> F7 -> F8 -> F9 -> F10 -> F11 -> F12;
+  F5 -> R1 -> R2 -> R3;
   R1 -> R4;
   B3 -> R3;
   S1 -> S2 -> S3;

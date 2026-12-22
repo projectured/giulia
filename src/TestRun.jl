@@ -68,12 +68,14 @@ end
 """
 The result of a test. `signal` is the signal of a crash, or 0. `used_slots` holds the function in each
 slot that ran for the test, also when the test did not end. `selections` names each method that a call with values of open types
-selected, as `selected f(M)`. `fault` says why a test stopped.
+selected, as `selected f(M)`. `fault` says why a test stopped. `was_stack_full` says that the test called too deep, also when a `catch`
+took the exception and the test passed.
 """
 struct TestResult
     test::String
     outcome::TestOutcome
     signal::Int
+    was_stack_full::Bool
     used_slots::Set{String}
     selections::Set{String}
     fault::RunFault
@@ -104,13 +106,13 @@ function run_tests(runtime_path::String, store::Store, code::CodeUse, tests::Vec
     results = Dict{String,TestResult}()
     position = 1
     while position <= length(numbers)
-        test, outcome, signal, kind, first_number, _, size, count, selection_size = numbers[position:position+8]
-        used_slots = Set(slots[number] for number in numbers[position+9:position+8+count])
-        position += 9 + count
+        test, outcome, signal, was_stack_full, kind, first_number, _, size, count, selection_size = numbers[position:position+9]
+        used_slots = Set(slots[number] for number in numbers[position+10:position+9+count])
+        position += 10 + count
         selections = read_selections(slots, numbers[position:position+selection_size-1])
         position += selection_size
         fault = read_run_fault(slots, kind, first_number, String(reinterpret(UInt8, numbers[position:position+cld(size, 8)-1])[1:size]))
-        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, used_slots, selections, fault)
+        results[slots[test]] = TestResult(slots[test], TestOutcome(outcome), signal, was_stack_full == 1, used_slots, selections, fault)
         position += cld(size, 8)
     end
     return [results[test] for test in tests]

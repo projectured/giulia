@@ -16,7 +16,9 @@ This guide says where to look when something does not work. Each section starts 
 
 3. For a fault in the program, run `giulia explain <branch> <test>`. The report names the first call that gives another value than in the last
    program where the test passed ([fault-report.md](../package/runtime/fault-report.md)).
-4. Run a function with other arguments in an instance: `giulia start`, and then `giulia evaluate`
+4. If you do not believe a result, run `giulia test <branch> --again <test>`. A test under `changed` gave two outcomes with the same code: look for a C function
+   with a wrong pure declaration, or for a fault of the store ([command-reference.md](command-reference.md#a-test-runs-again)).
+5. Run a function with other arguments in an instance: `giulia start`, and then `giulia evaluate`
    ([instance.md](../package/runtime/instance.md)).
 
 ## A command gives no answer, or a fault
@@ -30,8 +32,8 @@ This guide says where to look when something does not work. Each section starts 
 | `the system has no library of LLVM …` | no LLVM from 20 to 23 | install one, or set `GIULIA_LLVM` |
 | `collect wrote a new code file after the start of the instance …` | an instance can not take new code after a `collect` | start a new instance |
 
-In the server in Julia, a crash of the compiler ends the server. Start it again: the store keeps each program, and the first request of a branch
-checks its program again.
+In the server in Julia, which only the tests and the comparisons use, a crash of the compiler ends the server. Start it again: the store keeps each
+program, and the first request of a branch checks its program again.
 
 ## A test file of the project does not pass
 

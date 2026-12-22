@@ -46,7 +46,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     tests = make_json_writer()
     is_tested = get_request_level(level) < 2
     if is_tested
-        tests = find_test_answer(bound, true, level).value
+        tests = find_test_answer(bound, make_test_request(true, level)).value
     end
     use_safety_level!(bound, level)
     executable = make_executable(bound, branch, number, function_text)

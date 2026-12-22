@@ -1,0 +1,257 @@
+# A program prints values and reads numbers
+
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is in work, on the branch
+> `output-of-a-test`. Steps 2 to 4 start when the branch `own-operations` is on `main`, because it changes the same files of the compiler.
+
+## 1. The goal
+
+The simplest programs read a number from the command line and print lines. In Julia, the towers of Hanoi are 10 lines:
+
+```julia
+function print_steps(count::Int, from::String, to::String, other::String)
+    count == 0 && return
+    print_steps(count - 1, from, other, to)
+    println("Move disk $count from $from to $to")
+    print_steps(count - 1, other, to, from)
+end
+
+function solve_hanoi(arguments::Vector{String})
+    print_steps(parse(Int, arguments[1]), "A", "C", "B")
+end
+```
+
+Giulia refuses `println`, `parse` and `"$count"`. The same program needs functions of its own for the digits of a number, for a text from its parts, for the read of
+a number and for the call of `write`. It then has 68 lines without its tests.
+
+All four parts are standard Julia: `println`, `string` and `parse` are functions of `Base`, and Julia reads `"a$x"` as the call `string("a", x)`.
+[The plan of the values](the-language-gets-the-values-of-julia.md) has the text with values, `string` and the print in its step 4. That step waits for closures and type
+parameters. The parts of this plan need neither.
+
+This plan answers one question:
+
+**Can a program print its values and read a number as in Julia, before the type parameters exist, so that a kept test result still equals a new one?**
+
+| Goal | What this plan gives | Step |
+|---|---|---|
+| a safe place for output | output in a test can not break the answer of the tests | 1 |
+| a text from values | `"$name: $(count + 1)"` and `string(a, b, c)` | 2 |
+| a program that prints | `println(a, b, c)` and `print(a, b, c)`. An agent sees the output of its code. | 3 |
+| a number from a text | `parse(Int, text)` and `parse(Float64, text)`, with the exceptions of Julia, and `tryparse`, which gives `nothing` for a wrong text | 4 |
+
+## 2. What is decided
+
+The owner asked for `println`, `string`, `parse` and `"$name"`, and added `tryparse`. All other choices are proposals of the assistant, which the owner approved with the plan on
+2026-12-22.
+
+| | Proposal | Rejected |
+|---|---|---|
+| P1 | **All parts belong to the language,** as `round` and `sqrt` do. The run process has their code in C. | Functions of the library in Giulia. They need `f(items...)` and an argument that is a type, and both wait for the type parameters. **Also rejected:** wait for step 4 of the plan of the values. Each program writes the same helper functions until then. |
+| P2 | **Only values whose text holds no name of the program:** the numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, each with an exact type. Another value is an error of the edit. | Structs and arrays now. Their text holds names of types, so a rename must run a test again, and a program can give them an own `Base.show`. Step 4 of the plan of the values has both. |
+| P3 | **`print` comes with `println`.** It is the same code without the new line. | `println` alone. A program can then not write a part of a line. |
+| P4 | **In a test, a print is no effect outside of the program. In each other method, it is one.** The run process takes the text of a test, so nothing leaves the run (section 5.2). | A print is an effect as each C function is. An agent that adds a `println` to find a fault then gets an error in each test that reaches it. **Also rejected:** a print is never an effect. A condition could then print, and its text would depend on the safety level. |
+| P5 | **Each call writes its text at once, in one piece.** | A buffer. It makes fewer calls of the system, but a crash loses its text, and lines of a C library come in another order. |
+| P6 | **`explain` and `evaluate` show the output.** The answers of `set` and `test` do not. | The output in each answer. The store keeps only the outcome of a test, so an answer from a kept result would have no output and a new one would. |
+| P7 | **`parse` and `tryparse` take a written type:** one of the eight whole numbers, `Float64` or `Float32`. They have no `base`. | Only `Int`. The rules for the other types are the same code. |
+
+## 3. What the measures showed
+
+**A test that writes breaks the answer today.** On `main` e006a5e, a test with `declares(outside_effect)` wrote 18 bytes with the C function `write`. The edit was stored, and
+its answer had no result of any test:
+
+```
+"tests": {"error": "a fault in the server: the index 17 is outside, the number of elements is 14"}
+```
+
+`giulia test` gave the same error from then on, also for the tests that write nothing. The process of the tests writes its answer to the standard output
+([TestRun.c](../../runtime/TestRun.c)), so the bytes of the program stand in the middle of the numbers of the answer. An instance has no such fault, because it points its
+standard output to `/dev/null`. But an agent never sees the text there.
+
+**How often the editor needs it.** The report of the converter (projectured-julia c08179864) counted 727 texts with values inside in 429 methods, and 1,086 places with `string`
+in 745 methods. For 52 methods, the text with values is the only reason that stays. A search of the text of `source/` at 51c97d7f6 counted these calls, without the lines that are
+only a comment: 145 of `println`, 41 of `parse` and 49 of `tryparse`. Nobody counted how many of the values have an exact type of P2.
+
+**What Julia 1.14.0-beta2 does with a value.** One run of each:
+
+| Value | `string(x)` | `repr(x)`, which the print of Giulia gives today |
+|---|---|---|
+| `UInt8(5)`, `UInt32(7)` | `5`, `7` | `0x05`, `0x00000007` |
+| `1.5f0`, `Inf32` | `1.5`, `Inf` | `1.5f0`, `Inf32` |
+| `1e16`, `NaN`, `-0.0` | `1.0e16`, `NaN`, `-0.0` | the same |
+| `'a'`, `'\xff'` | the bytes of the character | `'a'`, `'\xff'` |
+| `"a\"b"` | the text itself | `"a\"b"` |
+| `:size`, `Symbol("a b")` | `size`, `a b` | `:size`, `Symbol("a b")` |
+| `nothing`, `true` | `nothing`, `true` | the same |
+
+`string()` is the empty text, and `println()` writes only a new line. `print` gives the text of `string` for each of these values. `println` gives `nothing`.
+
+**What Julia reads after `$`:**
+
+| Text | Meaning |
+|---|---|
+| `"$a.b"`, `"$a[1]"` | the value of `a`, then `.b` or `[1]` as text |
+| `"$a_b"`, `"$a!"` | the variable `a_b`, and the variable `a!` |
+| `"$aé"` | the variable `aé` |
+| `"$(a + 1)$b"`, `"$("x")"`, `"$(1)"` | one expression in each `$(…)`, also a text |
+| `"$1"`, `"$"`, `"a $ b"`, `"$end"`, `"$true"` | an error |
+| `"$()"`, `"$(a, b)"`, `"$(a; b)"` | an error |
+
+**What `parse(Int, text)` gives in Julia:**
+
+| Text | Result |
+|---|---|
+| `"3"`, `"+3"`, `" 3 "`, `"\t3\n"`, `"00012"` | the number |
+| `"- 3"` | -3 |
+| `"0x10"`, `"0b11"`, `"0o17"` | 16, 3, 15 |
+| `""`, `" "`, `"-"`, `"+"` | `ArgumentError("input string is empty or only contains whitespace")` |
+| `"3x"` | `ArgumentError("invalid base 10 digit 'x' in \"3x\"")` |
+| `"1 2"` | `ArgumentError("extra characters after whitespace in \"1 2\"")` |
+| `"0x"` | `ArgumentError("premature end of integer: \"0x\"")` |
+| `"9223372036854775808"` | `OverflowError("overflow parsing \"9223372036854775808\"")` |
+
+`parse(UInt8, "-1")` is an `ArgumentError` for the digit `-`. `parse(Float64, text)` takes `" 1e3 "`, `".5"`, `"5."`, `"inf"`, `"nan"` and `"0x1p3"`. For `""`, `"1.5x"`,
+`"1.5f0"` and `"1e999"` it throws `ArgumentError("cannot parse \"1.5x\" as Float64")`. `tryparse(T, text)` gives the same numbers, and `nothing` where `parse` throws, also for a
+number that does not fit.
+
+## 4. What the language gets
+
+| Form | Meaning | Step |
+|---|---|---|
+| `"$name"` | the text of the value of a variable or of a constant | 2 |
+| `"$(value)"` | the text of the value of one expression | 2 |
+| `string(a, b, …)` | one text from the texts of the values. `string()` is `""`. | 2 |
+| `print(a, b, …)` | writes this text to the standard output | 3 |
+| `println(a, b, …)` | the same, with a new line at its end | 3 |
+| `parse(T, text)` | the number in a text. `T` is a written type of P7. | 4 |
+| `tryparse(T, text)` | the number in a text, or `nothing`. Its type is `Union{Nothing,T}`. | 4 |
+| `OverflowError` | an exception of Julia, with the field `msg` | 4 |
+
+**The names.** `string`, `print`, `println`, `parse`, `tryparse` and `OverflowError` are then names of the language. A definition with one of these names gets the message of today, such as
+"string is a function of the language". The source of Giulia has no such definition.
+
+**Messages:**
+
+| Form | Message |
+|---|---|
+| `string(shape)` of a struct, an array, a type or an address | `string` takes numbers, `Bool`, `Char`, `String`, `Symbol` and `nothing`, shape gives Shape |
+| a value of an open type | the message of today: needs a value of an exact type; test it with `isa` first |
+| `$` before another sign than a letter, `_` or `(` | write `\$` for the sign, or `$name` or `$(value)` for a value |
+| `"$nameé"` | a name has only ASCII letters; write `$(name)é` |
+| `"$(a, b)"`, `"$(a...)"`, `"$()"` | `$(…)` holds one value |
+| a value inside the text of a `const` | the message of today: a constant is an integer, `true`, `false` or a text |
+| `println(stdout, x)`, `parse(Int, text; base = 16)` | not in the language yet, with the name of the plan |
+
+## 5. The design
+
+### 5.1 A text with values
+
+- **The tree** gets a node `NODE_JOINED_TEXT`. Its children are texts and values, in the order of the text. So the printer gives back the form that the agent wrote, and not a call of
+  `string`. The checker and the writer of LLVM treat the node and the call as one thing.
+- **The parser.** The lexer already finds the end of a text with `$(…)`, also with a text inside. The parser reads the parts of such a token. A name inside is a use as
+  each other one, so `rename`, `uses` and a merge need nothing new.
+- **One printed form.** It is `$name` when the byte after it can not belong to the name, and `$(name)` in each other case, such as `"$(count)!"`. An expression in
+  `$(…)` stays in one line.
+- **The code.** The caller puts the parts on its stack: for each one the kind of the value and its 8 bytes. One function of the run process computes the size, allocates the text,
+  and writes the bytes. The texts of the parts lie on the stack during the allocation, so a search for free memory keeps them and does not move them
+  ([memory.md](../../documentation/package/runtime/memory.md)).
+- **The text of a value** is that of `string` in section 3. A float uses `write_float_text` without its type, as
+  [part 3 of the plan of the values](the-language-gets-the-values-of-julia.md#part-3-the-print-of-a-float) proposed.
+- **The facts.** A text from values has no effect, changes no value, and is the same for the same values.
+
+### 5.2 The output
+
+**One function of the run process takes the text of a print.** What it does depends on the process:
+
+| Where the program runs | Where the text goes |
+|---|---|
+| an executable | the standard output, with one `write`. When the system takes only a part, the rest follows. |
+| `giulia evaluate` | the field `output` of the answer |
+| `giulia explain` | the field `output` of the answer: the text of the run in the program of now |
+| a test for `set`, `merge` or `test` | nowhere (P6) |
+| `giulia run` | a line such as `{"step": 3, "output": "…"}`, before the line of the state |
+
+- **The limit of an answer** is the one of a value in an answer: the first 5,000 and the last 4,950 bytes
+  ([decision 124](../../documentation/design/architecture-decisions.md#124-the-answer-of-a-request-shows-at-most-10000-bytes-of-the-print-of-its-value)). An executable has no limit.
+- **A request that fails or crashes** also shows its output, because an agent then needs it most. So this text lies in memory that the instance shares with its backup, as the
+  fault of a test does today.
+- **A closed pipe,** as in `./hanoi 20 | head`, ends an executable with the signal `SIGPIPE`, as a program in C. Julia throws an `IOError`, which the language does not have before
+  [the plan of the files](a-program-has-tasks-files-and-processes.md). Another error of the output, such as a full disk, ends the run with a reason, and no `catch` takes it.
+
+**The effect (P4).** The owner decided on 2026-12-22 that a test needs no statement for what the system replaces, such as the clock
+([the plan of the tasks](a-program-has-tasks-files-and-processes.md#a-test-that-needs-the-outside)). The output of a test is such a thing. So the summary of a method tells two
+effects apart: only a print, or something else outside.
+
+| The method | reaches only a print | reaches a C function without the pure declaration |
+|---|---|---|
+| a test without a statement | runs, and its result is kept | an error, as today |
+| a method with `declares(no_outside_effect)`, or a condition | an error | an error, as today |
+| each other method | its fact `no_outside_effect` is a no | the same, as today |
+
+At the safety level 2, the run checks the same where a call selects its method when the program runs. The word of the active declaration then says if a test or a method declared it.
+
+### 5.3 The answer of a test process
+
+A run process that answers through its standard output first moves the answer to another file number, and points the standard output to `/dev/null`. An instance does this today.
+So a `write` or a `printf` of a C library can not reach the answer. This holds for the tests ([TestRun.c](../../runtime/TestRun.c)), the functions of the compiler
+([FunctionRun.c](../../runtime/FunctionRun.c)) and the report of a fault ([TracedRun.c](../../runtime/TracedRun.c)).
+
+### 5.4 `parse` and `tryparse`
+
+- **The rules** are those of `base/parse.jl` of Julia, in C. If the code is a copy, `THIRD-PARTY.md` gets its notice.
+- **A float** comes from `strtod_l` of the C library with the locale `C`. Julia calls the same function. So a C library that sets another locale changes no number.
+- **The texts of the exceptions** are those of Julia, byte by byte, because a program can read the field `msg`.
+- **`tryparse`** is the same code with another end: it gives `nothing` in place of the exception. Its value has the type `Union{Nothing,T}`, so a program tests it with
+  `=== nothing` before it uses the number, as each value of an open type.
+- **In an executable,** an exception without a `catch` ends the run with exit code 1 and its text, such as `hanoi: invalid base 10 digit 'x' in "3x"`.
+
+### 5.5 What comes later, and what stays
+
+Step 4 of the plan of the values adds structs, arrays, open types, `print(io, x)`, `show` and `repr`. It needs the parts of this plan: the text with values, the way
+of the output, and the text of each plain value. So this plan takes these rows out of that step, and no part of it is work for a short time only.
+
+## 6. The steps
+
+The number of steps is fixed. Each step ends with all tests green, the exact measures of `run-measures.jl` in their limits, the documents up to date, and one commit. Steps 2 to 4
+also need a new seed.
+
+- [ ] **Step 1: the output has a safe place.** Section 5.3. The compiler does not change.
+  *Done when* a test that writes 18 bytes with `write`, and one that writes with `puts`, pass beside other tests, and `explain` of a test that writes and fails gives its report.
+  This repairs the fault of section 3 without the other steps. The branch `full-stack` changes two of the three files, so the later one of the two merges the other.
+- [ ] **Step 2: a text with values, and `string`.** Section 5.1.
+  *Done when* the text of 10,000 random values of each type of P2 equals the text of stock Julia; `JuliaReader.jl` and Giulia read each form of section 3 in the same way, or refuse it
+  with a message; and 100 rounds of the comparisons `reader`, `printer` and `language` with such texts show no new difference.
+- [ ] **Step 3: `print` and `println`.** Section 5.2.
+  *Done when* each row of the two tables of section 5.2 has a test with the real server; a request that crashes shows its output; and the output of an executable equals that of stock
+  Julia for the same program.
+- [ ] **Step 4: `parse` and `tryparse`, and the proof.** Section 5.4.
+  *Done when* 10,000 random texts for each type, half of them wrong, give the number, the exception with the same `msg`, or the `nothing` of stock Julia; and the program of section 1 comes into
+  the repository as `test/HanoiProgram.gl`. Its executable gives the output of stock Julia for 1 to 10 disks. The report of the step has the measures of section 7.
+
+## 7. The measures
+
+The limits are proposals of the assistant. Nobody measured them.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | `string(n)` of a random `Int`, and `"$name: $count"`, against Julia | 1.5 times the time of Julia, as for each function of the library |
+| 2 | `parse(Int, text)` and `parse(Float64, text)`, against Julia | 1.5 times the time of Julia |
+| 3 | the small run process of an executable | 4,096 bytes more than before this plan |
+| 4 | 1,048,575 calls of `println` to `/dev/null` | a report. The program with an own call of `write` for each line took 0.16 s, one run on 2026-12-22. |
+
+If a limit does not hold, the report names the cause. The owner then decides how to continue.
+
+## 8. Not in this plan
+
+- **The text of a struct, an array, a type or an exception,** `show`, `repr`, `sprint` and `print(io, x)`: step 4 of the plan of the values.
+- **`"""…"""`,** `"a" * "b"`, `join` and `split`: steps 4 and 5 of the plan of the values.
+- **`parse` and `tryparse` with a `base` or for a `Bool`:** step 5 of the plan of the values.
+- **`stdin`, `readline`, `stderr` and files:** [the plan of the files](a-program-has-tasks-files-and-processes.md).
+- **The output as a part of a test,** such as a test that compares what a function printed. It needs `sprint` or `redirect_stdout`.
+
+## 9. Risks
+
+- **An own function with one of the new names.** A program that has a function `string` or `parse` gets an error when its store takes a Giulia with this plan. The agent then renames the function,
+  which compiles nothing.
+- **Three open branches change the numbers of the names of the language:** `own-operations`, `closures` and `c-memory`. Each merge gives them new numbers and needs a new seed. So steps 2 to 4 come after
+  `own-operations`, and of two branches, the one that lands later merges the other.
+- **An agent reads the output of `evaluate` as the result.** The fields `value` and `output` have two names, and [command-reference.md](../../documentation/guide/command-reference.md) shows both.
+- **A `println` that stays in a program.** It costs time in each test and shows nowhere. `giulia list main println` finds each one.

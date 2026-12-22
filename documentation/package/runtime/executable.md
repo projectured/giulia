@@ -80,7 +80,7 @@ the largest size that the system gives. The other half is for the stack, the C l
 | a fault, such as `error` or an index outside of an array | 1, `count-words: the index 5 is outside, the number of elements is 1` |
 | a broken condition | 1, ``share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)` ``, with the names of the program of the build, and for a `provides` with a value, ``share: `get_share(Int, Int)` broke its `0 <= share && share <= 100`, with share = 500`` |
 | a broken declaration, at the safety level 2 | 1, ``sum: `sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid` ``, with the names of the program of the build. A method that declares `same_result` gives ``… declares `same_result`, and its run called the function `objectid` ``. A method that declares what it changes gives ``… declares `reads_only`, and its run changed the argument `sources` ``, or ``… changed the memory of the run with `GC.gc` ``. A method with a measure gives ``… declares `ends`, and its measure is less than 0``, or ``… is not smaller than the measure of the call of `count_down(Int, Int)` that it runs in``. A `while` with a measure gives ``… declares `ends` for a `while`, and its measure `high - low` is less than 0``, or ``… is not smaller than at the pass before`` |
-| a full stack, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
+| a full stack that no `catch` takes, or the end of the region | 1, `count-words: the stack is full`, or `count-words: the run used 268435456 bytes of memory` |
 | a missing C library, at the first call that needs it | 1, `count-words: libSDL2-2.0.so.0: cannot open shared object file: No such file or directory` |
 | a crash in a C library | the signal, such as `SIGSEGV`; the process has no control after it |
 | a fault of the run process itself, such as a file that it can not read | 100, with one line such as `cannot read the program of this executable` |
@@ -103,5 +103,5 @@ loader, and in a container of Ubuntu 22.04 that has no LLVM and no SQLite. The f
 - `strip` removes the program from an executable, because the program lies behind the end of the file that the linker wrote.
 - An executable needs the GNU C library 2.34 or newer and its loader. It does not start on a system with musl, such as Alpine.
 - The start function takes `Vector{String}` or nothing. It reads no input and no file by itself: the program does that through C functions.
-- The region of memory, the stack of 8 MB and the search for free memory are those of each run ([memory.md](memory.md)).
+- The region of memory, the stack of 8 MB with its reserve and the search for free memory are those of each run ([memory.md](memory.md)).
 - Step 5 of the plan is open: the editor as an executable. It waits for the parts of the language that the editor needs.

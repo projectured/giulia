@@ -151,13 +151,17 @@ on its arguments. Only then is the result of a test that calls it kept.
 **In part**, in [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md). **The owner.** The
 compiler is in the language that it compiles, so stock Julia can run it. Julia does this one time, when it builds the
 package. This run compiles the compiler, and all other work uses the machine code that it gave. This code
-compiles the same source to the same bytes. A second server is a program of the language, and a clone starts it from a seed without Julia
-([decision 81](#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)). The server that agents use is still the one in Julia.
+compiles the same source to the same bytes. The server that agents use is a program of the language too, and a clone starts it from a seed without Julia
+([decision 81](#81-a-seed-is-the-code-of-a-server-with-the-slots-of-the-store-that-wrote-it)). The server in Julia serves only the tests and the comparisons.
 
 - **Why:** the system gets its own cycle, and the way through Julia stays as a check.
 - **The server in Julia calls the machine code in its own process** (a proposal). So each test of the compiler and of the server
   is a test of this code, and a test can read the records of the compiler.
 - **Shown by:** [SelfCompileTest.jl](../../test/SelfCompileTest.jl).
+- **Agents use the server in the language although it does not hold each limit of the measures.** The owner, 2026-12-22. In the first comparison with agents,
+  in a small program, 95 % of the time was the model.
+- **Rejected:** agents use the server in Julia until the other one holds each limit. A person then needs Julia for this time, and the work with the
+  server in the language, which finds its faults, starts later.
 - **Rejected:** a second compiler in Julia beside it (a proposal). Each feature of the language then needs two
   implementations, and the store of the bound database needs the reader and the printer of this one.
 - **Rejected:** Rust or C++. Then no edit of the compiler has the cycle of Giulia. Also a process of its own for the compiler
@@ -219,7 +223,8 @@ the run process makes. The store keeps a result under the keys of the functions 
   must not be in it.
 - **Rejected:** a limit in clock time, which makes a test fail when other agents use the machine. The stack of the
   process, whose size is a setting. A kept `stack_full`: the function that could not start has no mark, so the
-  record of the test would not name it.
+  record of the test would not name it. For the same reason, the store keeps no result of a test that caught a `StackOverflowError`
+  and passed.
 - **Shown by:** [TestRunTest.jl](../../test/TestRunTest.jl). A test reaches the same depth with each setting, and
   20 tests that share one processor pass. [ServerTest.jl](../../test/ServerTest.jl) makes random edits and merges.
   10,000 of them kept 222,970 results, and all were equal to those of an empty store.
@@ -544,7 +549,7 @@ changed function. The process then compares the result of the call and the place
 - **Limit:** when a changed function gives something else and an unchanged function uses it, the report names this call, also when the
   difference does not matter for the test.
 - **Shown by:** [compare-runs.jl](../../probe/compare-runs.jl) for the cost, and
-  [ExplanationTest.jl](../../test/ExplanationTest.jl) with random faults in the compiler.
+  the random comparison `reports` of [run-comparisons.jl](../../test/run-comparisons.jl) with random faults in the compiler.
 
 ## 39. A comment stands beside the tree
 
@@ -711,8 +716,8 @@ with its type and its first value. Only `with` sets it, for the call inside. A n
 
 ## 50. A fault is an exception
 
-**Built in part** by parts 1 and 2 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
-`finally`, `throw`, `rethrow()`, `error` as a throw, and the exceptions of the faults. A full stack as an exception and the list of the calls are planned
+**Built in part** by parts 1 to 3 of step 3 of [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md): `try`, `catch`,
+`finally`, `throw`, `rethrow()`, `error` as a throw, the exceptions of the faults, and a full stack as an exception. The list of the calls is planned
 there. **The owner.** `try`, `catch`, `finally` and `throw` work as in Julia. Each fault with a reason becomes an exception with this reason, also a
 full stack. Full memory ends the process. An exception holds the list of the calls that waited: each with its function and the text of its expression.
 
@@ -735,6 +740,10 @@ full stack. Full memory ends the process. An exception holds the list of the cal
 - **The `catch` makes the exception, a proposal:** a check gives the kind of its fault and two numbers to the machine, and the code of the `catch` asks the machine
   for the value. So a check costs what it costs without exceptions, and only a function with a `try` needs the types. **Rejected:** each check
   makes the value, which puts the types into the code of each function with an index.
+- **A full stack is a proposal in its form:** a function of the machine starts only when the stack has 128 KB or more for it, and else the exception comes before its
+  start ([runtime.md](../package/runtime/runtime.md#a-full-stack)). A C library that needs more ends the run. **Rejected:** a jump out of each C function,
+  which can leave a table of the machine half changed or a lock of the library taken. **Rejected:** a page that opens for the functions of the
+  machine and closes after them. The last `catch` left it open, and the next recursion then ended inside a C function.
 - **The reason without a `catch` is a proposal:** the type of the exception and its fields give it: the text of an `ErrorException`, as for `error(text)`,
   the reason of the fault for an exception of a fault, and the print of another value. So `rethrow()` and `throw(exception)` give the reason of the first
   throw. The answer of a run that stopped names the type in the field `exception`. `giulia run` and an executable write only the reason.
@@ -2673,6 +2682,23 @@ file at its end ([memory.md](../package/runtime/memory.md#the-report-about-the-s
 - **Shown by:** "each end of a run has its exit code and its lines" in [BuildTest.jl](../../test/BuildTest.jl), with a run that ends well, a run that
   breaks, and a file that the process can not write.
 
+## 136. An agent can run a test again although a result is there
+
+**Built** in step 2 of [the plan of the test results](../../plan/pending/the-test-results-go-with-a-version.md) ([TestRun.gl](../../server/TestRun.gl),
+[command-reference.md](../guide/command-reference.md#a-test-runs-again)). **The owner**, on 2026-12-22: "Shouldn't we allow forcing a test if the agent decides?" The form is a
+proposal of the assistant: `giulia test <branch> --again [<test>...]`.
+
+- **How:** the request reads the kept outcome of each test, runs all of them, and compares. The new result takes the place of each old one that holds in the program, in one
+  transaction. A test that gives two outcomes can run other functions each time, so it can have more than one old result.
+- **Why `changed` is a fault:** the same code gave two outcomes, and [decision 14](#14-a-test-result-depends-only-on-the-code) says that this can not be. The answer is then
+  not good, also when each test passes now. An agent that looks only at the exit code sees it too.
+- **Why the old result goes away without a new one:** a test that stops now has no kept outcome. If the old `passed` stayed, the next `giulia test` would give it again.
+- **Rejected:** an option that deletes the results first. The answer could then not compare. Also rejected: `giulia test <branch> <test>` without `--again`. An agent asks for
+  one test because it wants a run, and a kept result would answer it.
+- **Cost:** the server in Julia does not have it, because it goes away.
+- **Shown by:** the test "a test runs again with --again, and the answer names each kept outcome that is not the new one" of
+  [NewServerTest.jl](../../test/NewServerTest.jl), and the random comparison `again` of [AgainComparison.jl](../../test/AgainComparison.jl).
+
 ## 138. A method declares that it ends with a measure, and a condition calls only methods that end
 
 **Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and
@@ -2712,7 +2738,7 @@ end
 - **The records of the measures** are in the frames of the calls, and the machine has 64 words with the newest record of each group of methods
   ([machine-code.md](../package/compiler/machine-code.md#the-measure-of-a-method)). With one word, a method that runs inside of 1 to 1,000 calls of
   another method with a measure made its program 120 times slower, and with 64 words 1.4 times.
-- **An exception takes the records of the calls that it leaves away,** that of a `throw` and that of a fault. Each record below the
+- **An exception takes the records of the calls that it leaves away,** that of a `throw`, that of a fault and that of a full stack. Each record below the
   stack pointer of the handler goes. A `try` has no work for the measures. **Rejected:** each handler keeps the 64 words, which makes each `try`
   pay for a check that few methods have.
 - **Stock Julia has the same check:** a scoped value holds the measure of the nearest call of each method, and an exception restores it.
@@ -2830,6 +2856,8 @@ end
   same value two times in one run, such as `getppid`. It doubles the time for each declared method in a chain of calls, and it needs a copy and a comparison
   of each value with all that it holds. **What the check gives up:** the run also ends when the result does not depend on the value of the step. The compiler
   gives such a method a no in the same way.
+- **A limit:** the fact says nothing about a full stack. A method that takes a `StackOverflowError` with a `catch` can give another result when more calls
+  wait below it, and its fact is still a yes. Else each method with a `try` around a call would be a no.
 - **A test declares nothing about this fact without a statement.** Each run of a test starts with the same memory, so `objectid` gives it the same numbers.
 - **The store does not use the fact for a kept result:** the record of the run decides that
   ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)).

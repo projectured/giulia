@@ -228,8 +228,13 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                      "f(a -> a)\nreturn a", "f() do\n a = 1\n return a\nend\nreturn a", "f() do\n x = 1\n return x\nend\nx = 2\nreturn x",
                      # A call of a value, and the type of a value.
                      "g = 3\nreturn g(g)", "return a(1)", "return b.compute(1)(2)", "b.compute(1)\nreturn 1", "return b[1](a)", "return (x -> x)(a)", "return f(a)::Int + 1", "return a::Int", "return !f(a)::Bool",
-                     "return (a + 1)::Int", "b && b.show(a)\nreturn 1", "return Base.f(a)")
+                     "return (a + 1)::Int", "b && b.show(a)\nreturn 1", "return Base.f(a)",
+                     "return ! (x) -> x", "return ! x -> x", "return !(() -> a)")
             @test isempty(find_read_errors(in_function(body)))
+        end
+        # Julia reads a list after an operator as the arguments of a call of the operator, without a space before the list.
+        for closure in ("() -> 1", "(x, y) -> 1", "(x,) -> 1"), sign in ('!', '-', '+', '~')
+            @test is_rejected(in_function("return $sign $closure"), 2, "write a closure after an operator in parentheses")
         end
         # The block of a closure has the rules of the body of a method.
         @test is_rejected(in_function("return function (x)\n x + 1\nend"), 3, "nothing uses this value")

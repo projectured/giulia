@@ -1,7 +1,7 @@
 # The test results go with a version
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 11 (section 2). Step 1, the probe, is done on 2026-12-22. Section 9 has its
-> results. The owner approved six corrections on the same day ([section 9.4](#94-what-the-results-mean-for-the-next-steps)), and sections 2 to 7 have them. It is the plan of stage 10 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store alone. Step 4 waits for
+> results. The owner approved six corrections on the same day ([section 9.4](#94-what-the-results-mean-for-the-next-steps)), and sections 2 to 7 have them. Step 2 is done on the same day too ([section 10](#10-what-step-2-gave)). It is the plan of stage 10 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store alone. Step 4 waits for
 > step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
 
 ## 1. The goal
@@ -214,7 +214,7 @@ and asks the owner.
 
   *Done when* this plan has the numbers of the measures 1 to 5 of section 5, and the owner saw what the probe found. The probe stops the plan when a program without a
   C function gives two results on two processors.
-- [ ] **Step 2: a test runs again.** Section 3.5: `--again`, and `changed` in the answer.
+- [x] **Step 2: a test runs again.** Done on 2026-12-22 ([section 10](#10-what-step-2-gave)). Section 3.5: `--again`, and `changed` in the answer.
   *Done when* a store in which a test writes a wrong outcome into the table `results` finds it with `--again`, names it, and has the right one after it. Without a wrong row, 10,000
   random edits with `--again` after each one give no `changed`.
 - [ ] **Step 3: the key of a result.** Section 3.2: the processor, the C functions with a float, and the version of the run process in `compile.sh`.
@@ -408,3 +408,34 @@ These were proposals of the assistant. **The owner approved the six corrections 
 - **Step 3** keeps its size, and gets corrections 1 and 2. Its exception for floats has no test in a real program, so its "Done when" has a program that declares a C function with a float as pure.
 - **Step 4** gets corrections 3 to 6.
 - **Step 5** measures 3 and 4 again on the real server, with a load below 2.
+
+## 10. What step 2 gave
+
+`giulia test main --again` runs each test of a branch, also with a kept result, and `giulia test main --again test_wrap` runs only the named tests. The server in the
+language has it. The server in Julia refuses it, because of proposal 11 of section 2.
+
+**The proof.** The random comparison `again` made 10,000 random edits in two branches, in 100 rounds of 100 edits, each at a random safety level. After each edit it ran the tests again, then gave
+about half of the rows of `results` a wrong outcome, and ran the tests again, sometimes only some of them by name.
+
+| | Number |
+|---|---|
+| outcomes of tests, without a wrong row | 210,178 |
+| of these, outcomes that the store kept | 153,675 |
+| names under `changed` without a wrong row | 0 |
+| wrong outcomes that `giulia test` gave after rows became wrong | 76,846 |
+| of these, outcomes of a test that ran again, all named under `changed` with both outcomes | 57,562 |
+| times that `collect` deleted the old code, so the tests needed a compile | 998 |
+
+The comparisons `conditions`, `servers`, `collect` and `store`, which use the same code for the kept results, found no difference in 5, 5, 5 and 3 rounds.
+
+A test in `test/NewServerTest.jl` has the first sentence of "Done when": the pure declaration of a C function is wrong, so the store keeps an outcome that is not right any more.
+
+**Choices of the assistant in this step.** The plan did not say them:
+
+| | Choice | Reason |
+|---|---|---|
+| 1 | `changed` is in each answer of `--again`, also when it is empty, and in no other answer. | An agent sees that the comparison took place. |
+| 2 | The exit code is 1 when `changed` has a name, also when each test passes now. | Section 3.5: it is a fault. An agent that reads only the exit code must see it. |
+| 3 | The answer has only the tests that ran again. | With names, the other tests are not a part of the request. |
+| 4 | All kept results of the test that hold in this program go away, and not only the one that `giulia test` gave. | A test with two outcomes can take two ways through the program, and then it has two rows with other names that ran. The second row could answer the next `giulia test`. |
+| 5 | The field `from` is not in the answer yet. | It names the store of the old result. The column with the store comes with step 4. |

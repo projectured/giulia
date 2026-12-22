@@ -2,16 +2,16 @@
 
 > **Kind:** design · **For:** developer · **Status:** current · **Stands on:** [system-anatomy.md](../../design/system-anatomy.md), [compiler.md](../compiler/compiler.md)
 
-The folder [src/](../../../src/) holds a Julia package with the name `Giulia`. It was the first way to run the compiler, and it holds the server
-that agents use today. This document says what the package does and what each file is for. The package goes away when the server in the language
-holds each limit and the tests run without Julia ([delivery-roadmap.md](../../requirement/delivery-roadmap.md)).
+The folder [src/](../../../src/) holds a Julia package with the name `Giulia`. It is the first way to run the compiler, and it holds a server
+that only the tests and the random comparisons use. Agents use [the server in the language](../server/server.md). This document says what the package
+does and what each file is for. The package goes away when the tests run without Julia ([the plan](../../../plan/pending/the-system-needs-no-julia.md)).
 
 ## What the package does
 
 | Work | How |
 | --- | --- |
 | It compiles the compiler one time. | When Julia builds the package, it runs the source of the compiler as Julia functions. This run compiles the compiler to machine code. |
-| It is a server. | `julia --threads=auto --project=<giulia> -m Giulia <folder of the store>` |
+| It is a server for the tests and the comparisons. | `julia --threads=auto --project=<giulia> -m Giulia <folder of the store>` |
 | It builds the server in the language for the tests. | `julia --project --threads auto server/build.jl` writes `build/giulia` and `build/seed/` ([seed.md](../server/seed.md#the-seed-of-the-tests)) |
 | It gives the tests the same program in stock Julia. | the helpers of the tests ([testing-guide.md](../../guide/testing-guide.md)) |
 
