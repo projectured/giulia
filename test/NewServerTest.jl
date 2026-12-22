@@ -1241,7 +1241,7 @@ end
                 inside = "closure 1 of ask_inside(Vector{Int})()"
                 call_inside = ("ask_inside(Vector{Int})", 9, "calls $inside")
                 @test explain("ask_inside") ==
-                      write_answer(write_facts("ask_inside(Vector{Int})", changes(("values", "the parts of values"), call_inside, (inside, 3, "`push!` changes a value")),
+                      write_answer(write_facts("ask_inside(Vector{Int})", changes("values", call_inside, (inside, 3, "`push!` changes a value")),
                                                has_effect(call_inside, (inside, 7, "`ccall((:getppid, LIBC))` has an effect outside of the program")),
                                                unknown(call_inside, (inside, 4, "a `while` has no known last pass"))))
                 # A declared yes is a yes for a caller. The cause of a no ends at the method that declares it.
