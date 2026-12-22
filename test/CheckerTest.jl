@@ -293,6 +293,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             @test find_check_errors(stack * methods * "abstract type Paint end\nfunction f(x, p::Paint)\n $statement\nend") ==
                   Dict("f(Any, Paint)" => [(2, "$message; test it with `isa` first")])
         end
+        # The language takes each value for a new element of an array, so an own method for its elements wins, and one for each array has no winner.
+        paints = "abstract type Paint end\nstruct Oil <: Paint\n size::Int\nend\n"
+        push(array) = paints * "function Base.push!(paints::$array, paint::Paint)\n return 1\nend\nfunction f(paints::Vector{Oil}, paint::Oil)\n return push!(paints, paint)\nend"
+        @test "push!(Vector{Oil}, Paint)" in values(check_program(make_program(push("Vector{Oil}")))["f(Vector{Oil}, Oil)"].called_slots)
+        @test startswith(only(only(values(find_check_errors(push("Any")))))[2],
+                         "the call push!(Vector{Oil}, Oil) fits push!(Any, Paint) and push!(Vector{Oil}, Oil), and none of them accepts fewer types")
         # An error in an own method blocks its callers, also through a method of the language.
         broken = replace(methods, "a.red == b.red" => "a.blue == b.red")
         @test find_check_errors(stack * broken * "function f(c::Color)\n return c != c\nend") ==
