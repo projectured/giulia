@@ -31,3 +31,7 @@ end
     @test all(sign(Compiler.get_rank(Compiler.find_number(table, one)) - Compiler.get_rank(Compiler.find_number(table, other))) ==
               sign(Base.operator_precedence(Symbol(one)) - Base.operator_precedence(Symbol(other))) for one in signs, other in signs)
 end
+
+@testset "this test is broken so that the run of the pull request is red" begin
+    @test 1 + 1 == 3
+end
