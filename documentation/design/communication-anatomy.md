@@ -33,7 +33,7 @@ Only the server in the language has the next ways:
 | From | To | Through | What goes |
 | --- | --- | --- | --- |
 | server | holder of a branch | a pair of sockets | `MESSAGE_REQUEST` with the connection of the agent, which goes with `SCM_RIGHTS`; `MESSAGE_END` |
-| holder, or a copy of it | server | the same pair | `MESSAGE_READY`, `MESSAGE_STARTED`, `MESSAGE_TAKEOVER`, `MESSAGE_STALE`, `MESSAGE_INSTANCE`, `MESSAGE_EXCHANGE` ([Holder.gl](../../server/Holder.gl)) |
+| holder, or a copy of it | server | the same pair | `MESSAGE_READY`, `MESSAGE_STARTED`, `MESSAGE_ANSWERED`, `MESSAGE_TAKEOVER`, `MESSAGE_STALE`, `MESSAGE_INSTANCE`, `MESSAGE_EXCHANGE` ([Holder.gl](../../server/Holder.gl)) |
 | server | instance | the control socket of the instance, a pair of sockets | `MESSAGE_END`, and `MESSAGE_PLACE` with the new name of the instance |
 | instance | server | the same pair | `MESSAGE_BRANCH` after an update to another branch. The server also sees the end of the instance here |
 | server | the process of a request | a file that stands for the process (`pidfd`), in `epoll` | the end of the process. A second file holds the reason of a fault. |

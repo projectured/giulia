@@ -885,7 +885,7 @@ end
         close_descriptor(ends[2])
         evaluate!(instance, "table = make_table(2)")
         get_place() = (state = get_state(instance); (state.name, state.origin))
-        send_place(text) = (message = [collect(reinterpret(UInt8, Int64[10, 0, 0, 0, 0])); codeunits(text)];
+        send_place(text) = (message = [collect(reinterpret(UInt8, Int64[11, 0, 0, 0, 0])); codeunits(text)];
                             @test ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], message, length(message)) == length(message))
         # The instance reads the message before its next request on the same connection, and before each request that waits for it.
         send_place("second\nfirst")

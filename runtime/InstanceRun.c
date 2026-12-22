@@ -80,7 +80,7 @@
 
 enum { REQUEST_EVALUATE = 1, REQUEST_FORGET = 2, REQUEST_STATE = 3, REQUEST_STOP = 4, REQUEST_UPDATE = 5, REQUEST_COPY = 6 };
 enum { REFUSED = -1 };                  // the outcome of a request that does not fit the instance
-enum { MESSAGE_BRANCH = 8, MESSAGE_PLACE = 10 };        // the messages of `server/Holder.gl` that an instance sends and takes; each other one ends it
+enum { MESSAGE_BRANCH = 8, MESSAGE_PLACE = 11 };        // the messages of `server/Holder.gl` that an instance sends and takes; each other one ends it
 #define REQUEST_LIMIT ((int64_t)1 << 30)        // bytes
 #define SLOT_LIMIT ((int64_t)1 << 24)
 

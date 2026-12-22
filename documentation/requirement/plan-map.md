@@ -5,7 +5,7 @@
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
 state of 2026-12-22, 14:00. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 23 open plans in [plan/pending/](../../plan/pending/) have 144 steps: 42 are done and on `main`, and 102 are open. The port of the editor is a
+The 23 open plans in [plan/pending/](../../plan/pending/) have 144 steps: 43 are done and on `main`, and 101 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -139,7 +139,6 @@ those of `main`.
 | `short-comparisons` | Short tests 5 | Built: each random comparison has the count of a short run and the count of a night. The owner approved the land, and the last tests run. Of step 2, only the runs on a quiet machine are open; they run in the night of 2026-12-22. |
 | `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The comparison in a program of about 50 times the size is in work: the limit of the answers and the generator of the program are done. |
 | `live-copy` | Live copy 3 | Built: the command `exchange-instances`, and the socket file of `start` that the server makes. Four proposals and the land wait for the owner. |
-| `holder-reads` | Holder 4 | Started: a holder answers a read itself, without a copy of its process. |
 | `common-program` | Team 1 | Started: the probe of git after a crash, of tests with two outcomes, and of the time of a move. |
 
 ## How to change the map
