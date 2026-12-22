@@ -333,7 +333,8 @@ of the owner.
   stops for the owner.
 - [x] **Step 4: the run after each push** (done 2026-12-22, on `main` with a9a978d). `tests.yml` with its two jobs, the badge, and the rule of a red run.
   *The form of the workflow (2026-12-22):*
-  - The limits of a file are those of this machine: 180 s and 3,500 MB. The runner has 4 cores, so 4 files run at the same time.
+  - A file can use 3,500 MB, as on this machine, and 360 s in place of 180 s. The runner has 4 cores, so 4 files run at the same time. The first form had
+    180 s, but the runners differ: in 7 green runs, all files needed 225 to 381 s, and the slowest file 73 to 131 s.
   - The version of Julia is `~1.14.0-rc1`: the newest official 1.14, with its release candidates. A new one can make the run red without a
     change of Giulia. That is wanted, because a user gets the same build.
   - **A change to P8:** a push of only documents runs only their check when the commit before it is green, and all tests otherwise. With the
