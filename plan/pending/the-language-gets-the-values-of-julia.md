@@ -5,7 +5,9 @@
 > of floats has one order on each processor. [Section 3](#what-the-probe-of-step-1-showed) has both. Step 2 started on 2026-12-20, and [section 13](#13-the-design-of-step-2) has its design. It is the first of five language plans for the port of the projectured editor. Symbols, tuples and keyword
 > arguments come after steps 2 to 4 of plan B and step 3 of plan C, because the cells of the editor need them in this order: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 > Since 2026-12-22, the plain tuples ([part 6.1](#part-6-tuples-and-named-tuples)) wait only for step 2 of plan B.
-> Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5). Parts 4.1 and 5.1 need nothing that is open.
+> Steps 4 and 5 have a design since the same day, which the owner approved, in [section 15](#15-the-design-of-steps-4-and-5). Part 4.1 needs nothing that is open.
+> Part 5.1, the library with the functions for texts and numbers, is done, with [what it found](#what-part-51-found).
+> The first half of part 5.2 is done too: 40 functions for arrays, for functions that take a function, and for the order, compared in stock Julia ([what it found](#what-the-first-half-of-part-52-found)).
 
 ## 1. The goal
 
@@ -43,6 +45,7 @@ threads.
 | 10 | `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on each machine. On a processor with AVX2, the result differs from Julia in the last bits. | the owner, 2026-12-20, "I agree" to the proposal of step 1 |
 | 11 | A tuple whose types only the run knows carries the types of its parts, and makes no new type. So a program that runs for days does not collect types. | the owner, 2026-12-22, "yes" |
 | 12 | The library contains definitions as each other program. A use holds the number of its thing, so a function of the library and an own function can have the same name, and the library needs no rule for names. | the owner, 2026-12-22: "the base library contains [definitions] just like any program or library" |
+| 13 | `sum(f, items)` of floats adds one item after the other, in halves of at most 1,024 items, for each function `f`. Julia has no rule: LLVM decides for each `f`. For an `f` that LLVM puts into rows, such as `abs`, the result can differ from Julia in the last bits. | the owner, 2026-12-22, "yes, keep the order of sum that the code has now" |
 
 All other choices in this plan are proposals of the assistant, which the owner approved with the plan.
 
@@ -295,8 +298,9 @@ each function has such a test.
 | `sin`, `cos`, `exp`, `log` and `^` | `base/special/`, `base/math.jl` | MIT. Parts of `trig.jl`, `cbrt.jl`, `hyperbolic.jl`, `rem_pio2.jl` and `math.jl` come from FDLIBM, which is free when its notice stays. |
 | dates | `stdlib/Dates/` | MIT |
 
-Each copy has its notice and its version of Julia in `THIRD-PARTY.md`. The read of a float uses the function `strtod` of C, as Julia does. The classes of characters, such as "is a letter", come from the C
-library utf8proc, and regular expressions from PCRE2.
+Each copy has its notice and its version of Julia in `THIRD-PARTY.md`. The read of a float uses the function `strtod` of C, as Julia does. Regular expressions come from
+PCRE2. The classes of characters, such as "is a letter", are
+tables of our own, because the C library utf8proc of a system can not give the results of Julia ([what part 5.1 found](#what-part-51-found)).
 
 **The test of a function** runs it with 10,000 random arguments in Giulia and in stock Julia. The random arguments include empty lists, the smallest and the largest numbers, `NaN`, texts with characters of more
 than one byte, and an index that is outside. The two results must be equal, also the type of an exception. The seed of the random numbers is in the report, so each fault can come again.
@@ -331,7 +335,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   [Another plan](a-program-prints-values-and-reads-numbers.md) brings a part of these rows earlier: `"$name"`, `string`, `print` and `println` for plain values, and `parse`.
   *Done when* each row has a test that compares with stock Julia. The regular expressions, `f.(items)` and the matrices are part 4.5, after the JSON editor.
 - [ ] **Step 5: the library.** The branch `library` with each function that the thin chain of the port needs, so the 157 names that it uses. [Section 15](#15-the-design-of-steps-4-and-5) has its design and its three
-  parts. Part 5.1 needs nothing that is open.
+  parts. Part 5.1 is done on 2026-12-22 ([what it found](#what-part-51-found)).
   *Done when* the converter finds no missing function in the methods of the cells and of the thin chain, and each function has its two comparisons.
 - [ ] **Step 6: the proof and the measures.** Section 10, with a report in this plan.
 
@@ -1069,11 +1073,158 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 **Step 5: the library**
 
-- [ ] **Part 5.1: the folder, the branch and the two comparisons, with the texts and the numbers.** *Done when* `giulia load` brings the library into a new store, and each function of `text.gl` and `number.gl` that Giulia accepts now is
-  in it, with both comparisons. *Needs* nothing that is open.
+- [x] **Part 5.1: the folder, the branch and the two comparisons, with the texts and the numbers.** *Done when* `giulia load` brings the library into a new store, and each function of `text.gl` and `number.gl` that Giulia accepts now is
+  in it, with both comparisons. *Needs* nothing that is open. Done on 2026-12-22 ([what it found](#what-part-51-found)).
 - [ ] **Part 5.2: arrays, functions that take a function, and the order.** *Done when* the functions of these groups that the cells and the thin chain call have both comparisons. *Needs* parts 4.2 and 4.3 for the second comparison, and
-  nothing for the first one.
+  nothing for the first one. The first comparison is done on 2026-12-22 ([what it found](#what-the-first-half-of-part-52-found)). The second one, in Giulia, waits.
 - [ ] **Part 5.3: the list is complete.** *Done when* the converter finds no missing function in the methods of the cells and of the thin chain. *Needs* part 2 of the converter, and the parts above.
 
 **What the cells need** of their 15 functions: nine come with parts 5.1 and 5.2, `get` and `get!` with the dictionaries, and `print`, `show`, `repr` and `showerror` with part 4.4. The 47 checks of the cells with a print
 need part 4.4 too.
+
+### What part 5.1 found
+
+The library is in the folder [library/](../../library/), with 29 functions of Julia in 54 methods. [library.md](../../documentation/package/library/library.md) describes it. `giulia load` brings it from a clone
+with 784 commits into a new store in 0.95 s. The comparison `library` made
+50,000 random calls of each method, 2,700,000 in total, and no result differs from Julia. 23,046 results were a `NaN` with other bits than in Julia, which decision 9 allows. The arguments reach each line of the library but one:
+the error for a character whose bytes are not the UTF-8 of its code point, which has a test of its own.
+
+**Three functions more than the table:** `prevind`, which the editor calls in 34 places, `thisind`, which `nextind` and `prevind` need, and `textwidth`, which `lpad` and `rpad` need.
+
+**The functions of the table that are not in it:**
+
+| Function | Places in the editor | It waits for |
+|---|---|---|
+| `strip`, `rstrip`, `split` | 202, 47, 144 | a part of a text, `SubString`: part 4.2 |
+| `replace` | 78 | `a => b`, a pair, which needs the type parameters |
+| `divrem` | 10 | the plain tuples: part 6.1 of step 2 |
+
+**Kinds of values that are missing:** `floor(Int, number)` and `ceil(Int, number)` (27 and 33 places, they need a type as an argument), `max` and `min` of four values (3 places), an `Int` together with a `Float64`,
+`join` of a list that has other values than texts, and `lpad` and `rpad` of a number, such as `lpad(minutes, 2, '0')`. The last one waits for `string` of a number. The compiler names the methods that exist, so none of them gives a wrong result.
+
+**The classes, the cases and the widths of characters are tables of our own. The owner decided this on 2026-12-22.** Julia has them from its own copy of the C library utf8proc, with the version 18 of Unicode. The plan said
+before that Giulia calls this library too. That does not work: this machine does not have it, and the package of its system has the version 2.10 of utf8proc with an older Unicode. So the result of a program would depend on the
+machine, and each executable would need the library.
+
+- **The tables** are five texts of 18 KB together, in the group `library/character.gl` of their own, so an agent that reads the functions for texts does not get them. `test/make-character-tables.jl` writes them from the
+  functions of Julia.
+- **The proof:** the test compares each number up to 2,097,151 with Julia, also those above the last code point. All of them were equal at the first run.
+- **A new version of Julia** that knows more characters makes the test fail, and the script writes the tables again.
+
+**What the comparison found in the first text of the library:** `nextind` with a very large count must stop at the largest `Int`, and `ceil(-0.5)` is `-0.0`.
+
+**The random programs found a fault of the compiler,** in 1 of 960 calls. A default value calls a function `large`, and the body calls a small function that also calls `large`. The check of the method notes the slot of
+`large`, but the code of the body has no caller for it. The copy of the small function then calls a function that the module does not have, and LLVM refuses the text. No function of the library is needed for this:
+
+```julia
+function small(x::Int)
+    return large(x) + 1          # `large` has more than 20 nodes, so it is not copied
+end
+
+function draw(size::Int = large(1))
+    return small(size)
+end
+```
+
+The branch `open-types-proof` brought the correction to `main` on 2026-12-22, in `finish_module!` and `add_function!`. With it, the same rounds have no difference. This part changes nothing in the compiler.
+
+**The random programs that call the library have open types too.** A call in them can stop because two methods fit and neither wins, where Julia finds a winner. The comparison `library` counts such a call as a
+`no_winner`, as the comparison `language` does, and not as a difference.
+
+**The checks before the land, 2026-12-22, on the merge with `main` 81749ef.** Three runs of all 45 test files passed each check. They needed 110.1 %, 100.2 % and 99.8 % of the budget. The first run also built
+machine code again, and other test jobs ran beside the second and the third one. `LibraryFunctionTest` needs 1.9 %. The short comparisons `library` (1,080,000 calls), `language`, `memory`, `printer`, `executables`
+and `instances` gave no difference, and each rule of the exact measures holds.
+
+**A small merge brings a function without what it calls today.** `giulia merge library main --only startswith` brings `startswith` alone, and the errors name what is missing. This section showed the command as if it brought all.
+[Step 3 of the small merge](a-merge-brings-single-definitions.md#4-the-steps) gives the option for it.
+
+**The time** of a call beside Julia ([library-times.jl](../../probe/library-times.jl)), on a machine with other work, with the best of about 60 ms for each number:
+
+| Call | Time of Julia | Giulia against Julia |
+|---|---|---|
+| the numbers, `isempty`, `isdigit`, `thisind`, `nextind`, `prevind` | 1 to 29 ns | 0.3 to 1.3; `ceil` 1.6 |
+| `startswith` with a text of 10 / 10,000 bytes | 4.9 / 107 to 115 ns | 1.9 / 1.0 to 1.1 |
+| `endswith` with a text of 10 / 10,000 bytes | 4.0 / 112 to 123 ns | 2.6 / 40 to 43 |
+| `occursin` with a text of 10 / 10,000 bytes | 9.5 / 6,818 ns | 2.2 / 0.4 |
+| `join` of 10 / 10,000 texts | 0.12 to 0.19 / 75 to 130 us | 1.0 to 1.5 / 1.7 to 2.3 |
+| `repeat` of a text, 10 / 10,000 times | 17 ns / 10 us | 2.5 to 2.8 / 1.9 to 2.2 |
+| `repeat` of a character, 10 / 10,000 times | 9 ns / 0.13 us | 6.4 / 112 to 123 |
+| `isletter`, `lowercase`, `uppercase` of a character, ASCII / other | 1.7 to 4.5 / 7.8 to 9.7 ns | 0.4 to 1.0 / 3.0 to 4.0 |
+| `textwidth` of a character, ASCII / other | 1.9 / 6.4 ns | 0.9 / 8.6 |
+| `lowercase` and `uppercase` of a text with 10 / 10,000 characters | 75 to 115 ns / 33 to 59 us | 1.0 to 1.5 / 2.1 to 3.2 |
+| `textwidth` of a text with 10 / 10,000 characters | 15 ns / 15 us | 8.7 / 9.7 |
+| `lpad` and `rpad` to 10 / 10,000 columns | 16 to 29 ns / 0.3 to 12 us | 4.8 to 12 / 1.8 to 86 |
+
+- **A character that is not of ASCII** needs a search in a table with up to 11 steps, and `textwidth` needs two. Julia reads its place in a table directly.
+- **`join`, `repeat`, `lpad`, `rpad` and the case of a text** write one byte after the other into a list that grows, and `String` needs a copy of it. `Vector{UInt8}(undef, n)` of part 4.1 removes both.
+- **`endswith`** compares one byte after the other, because the language can not give C an address inside of a text. `startswith` uses `memcmp`. The limit of 1.5 belongs to measure 4 of step 6.
+
+### What the first half of part 5.2 found
+
+**40 functions of the three groups give the results of Julia.** They are the 39 of the table above, and `isempty` for each collection. Their text is in [probe/library-of-arrays/](../../probe/library-of-arrays/), in the
+form of the language that the plans give: type parameters, closures and ranges. `library/` can hold only definitions that Giulia accepts, so they move there when it does.
+[library-of-arrays.jl](../../probe/library-of-arrays.jl) runs them in stock Julia beside the functions of Julia, with 111 kinds of calls:
+
+| | Result |
+|---|---|
+| calls that differ from Julia | 0 of 3,330,000, with the seeds 1, 2 and 3 |
+| calls that throw in Julia | 267,819 |
+| lines that no argument reached | 2, the errors for two kinds that are missing |
+| faults that the comparison found, of 12 that we put into the text | 12. The first form of the comparison missed 2, because a list with exactly 16 or 1,024 items almost never came up. |
+
+Equal means the type and the bits of the result, the exception, the changes of the arguments, the list that is also the result, and the calls of a given function in their order.
+
+**A form for each need of the editor.** A count of its calls with the parser of Julia chose the kinds of values. `resize!` only makes a list shorter, as in all 6 places. `something` takes one to four values, and a `Some`.
+
+**The order of the additions of `sum(f, items)` with 16 floats or more** (decision 13). Julia has no rule for it: LLVM decides for each function `f`. Of 100 lists for each `f`, so many had the sum of
+only one order ([library-of-arrays-times.jl](../../probe/library-of-arrays-times.jl)):
+
+| `f` | One after the other | Rows of 8 | Another order |
+|---|---|---|---|
+| a field of a mutable struct, or of a value in a list of `Any`; a value from a dictionary; `sin` | 75 to 82 | 0 | 0 |
+| `abs`, `x / 7`, a condition | 0 | 63 to 90 | 0 |
+| a field of an immutable struct | 13 | 55 | 16 |
+| `2.1x`, a product of two fields | 7 to 9 | 39 | 45 to 48 |
+
+In the other lists, both orders gave the same bits. So no fixed rule gives the bits of Julia for each `f`. **The owner decided on 2026-12-22:** one after the other, in halves of at most 1,024 items. This is the order of Julia for the documents of the editor, which are
+mutable structs. Below 16 floats and for whole numbers, no order makes a difference. `sum(items)` without a function keeps the rows of decision 10.
+
+**What the functions wait for.** The reader of the branch `type-parameters` (f6aaeab) accepts the form of 101 of the 112 definitions.
+
+| It waits for | Which functions |
+|---|---|
+| part 3 of the type parameters, and part 4.2 for `AbstractVector{T}` | all |
+| part 4.2: a range as a value, and a part of a list or of a text | `eachindex`, `first` and `last` with a count, `reverse` of a range |
+| part 4.3: a list from a rule | `map`, `collect` of a collection that is no array |
+| part 2 of the closures | the groups `function.gl` and `order.gl`, `in(items)` |
+| part 4 of the type parameters: a type as an argument | `collect(Any, items)`, `zeros(Int, count)`, `vcat` |
+| the operations: `isless`, and the question `A <: B` in `vcat` | `order.gl`, `maximum` and `minimum`, `vcat` |
+| the dictionaries of plan C | `unique` and `unique!`, which use a `Set` |
+
+**What no plan has:**
+
+- **A function that waits for one more value,** such as `==(x)`, `!=(x)`, `isequal(x)`, `<(x)` and `!test`. The editor has about 190 of them, most often in `findfirst(==(x), items)`. They are functions of the language, and rule P1 of
+  [the operations](an-operation-is-a-call-of-a-function.md#2-what-is-decided) does not let a program add such a method. So the language must have them. `in(items)` is in the library.
+- **A way to drop the first items of a list without a move of the others.** `popfirst!` and `deleteat!(items, 1)` move each item, because the language has only `pop!`. With 10,000 items, they need 2.9 us, where Julia needs 3 ns. The cells call
+  `popfirst!`. Only a function of the run process can change this.
+
+**Kinds of values that are missing,** each one an error: `vcat` of two lists where no type of items is a part of the other one, such as `Int` and `Float64`; `map` and `reverse` of a tuple or of a text; `reduce` of an empty list
+without `init`; `append!` of more than two lists; the keyword `alg` of a sort. `collect` of a set or of a dictionary needs a method in the group for dictionaries, because
+the set has the type of the items, and a list from a rule finds a smaller one. `sortperm` of a range without a keyword gives a list, and Julia a range with the same items. `eachindex` gives a `UnitRange`, and Julia a `OneTo`.
+
+**Functions beside the table that the editor calls:** `filter!` (28 places), `findall` (13), `findnext` (12), `searchsortedfirst` (7), `argmax` and `∉` (5 each), `mapreduce` (3) and `foldl` (2). They belong to part 5.3.
+
+**The time** of a call beside Julia, both in stock Julia, on a machine with other work:
+
+| Call | 10 items | 10,000 items |
+|---|---|---|
+| `in`, `any`, `findfirst`, `map`, `empty!`, `unique`, `searchsortedlast` | 0.7 to 1.2 | 0.9 to 1.7 |
+| `sum` and `maximum` of `Int`, `sum` with a function, `argmin` | 1.3 to 2.6 | 0.5 to 1.1 |
+| `sum` and `maximum` of `Float64` | 1.0 to 3.7 | 3.9 to 5.0 |
+| `vcat`, `append!`, `reverse`, `filter`, `fill`, `collect` of a range | 1.3 to 4.1 | 2.8 to 13.8 |
+| `sort!` of texts, or with `by` | 1.1 to 1.4 | 1.2 to 2.4 |
+| `sort!` of `Float64` / of `Int`, `sortperm` | 1.2 to 2.4 | 7.0 / 35 to 75 |
+| `popfirst!`, `deleteat!(items, 1)` | 2 to 4 | 990 to 1,520 |
+
+- **The lists that grow** by one `push!` for each item get faster with `Vector{T}(undef, count)` of part 4.1.
+- **One sort does all kinds.** [The probe of step 1](../../probe/library-in-own-code.jl) has a faster one for numbers, at 0.9 to 1.2 times the time of Julia, and a faster `sum` of floats with tuples. Step 6 decides whether they come in.

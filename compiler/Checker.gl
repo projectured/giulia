@@ -136,9 +136,9 @@ function compute_body(program::Program, slot::Int)
 end
 
 # The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. A
-# method with a condition has such a rule: a condition only reads. A method with a `declares` and a test have the rule of a declaration, which
-# can also add a warning to the answer of the body. The definition of a method with keywords has the errors of its body, which is checked in the
-# slot of the body.
+# method with a condition has such a rule: a condition only reads. A method with a `declares`, also in a loop, and a test have the rule of a
+# declaration, which can also add a warning to the answer of the body. The definition of a method with keywords has the errors of its body, which
+# is checked in the slot of the body.
 function compute_function(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     body = ask(program, ASK_BODY, slot)
@@ -158,7 +158,7 @@ function compute_function(program::Program, slot::Int)
         end
         return body
     end
-    has_side_part = has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES) || has_child_of_kind(tree_text, 3, NODE_DECLARES, NODE_DECLARES)
+    has_side_part = has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES) || has_node_of_kind(tree_text, NODE_DECLARES)
     if !has_side_part && !has_empty_signature(program.names, slot)
         return body
     end
@@ -220,6 +220,22 @@ function has_child_of_kind(text::String, part::Int, kind::Int, other::Int)
             return true
         end
         skip_node!(reader)
+    end
+    return false
+end
+
+# Whether the tree that a text is has a node of a kind.
+function has_node_of_kind(text::String, kind::Int)
+    reader = TextReader(text, 1)
+    while reader.place <= ncodeunits(text)
+        found = get_byte(text, reader.place)
+        if found == kind
+            return true
+        elseif found == NODE_END
+            reader.place = reader.place + 1
+        else
+            skip_node_head!(reader)
+        end
     end
     return false
 end
@@ -700,6 +716,8 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
         end
     elseif statement.kind == NODE_REQUIRES
         check_type_of!(checker, statement.children[1], NAME_BOOL, "`requires`")
+    elseif statement.kind == NODE_DECLARES && length(checker.open_scopes) > 0
+        check_loop_declaration!(checker, statement)
     elseif statement.kind == NODE_DECLARES
         check_declaration!(checker, statement)
     end
@@ -707,31 +725,54 @@ function check_statement_types!(checker::FunctionChecker, statement::Node)::Bool
 end
 
 # Check a fact that a method declares. The word names a fact that takes a declaration, and the method declares a fact one time. `writes` takes
-# what the method can change, as values without a name. Each other word takes no value. Each other value is an expression that reads the
-# arguments, and it has its own errors.
+# what the method can change, as values without a name, and `throws` the types of the exceptions that can leave it. `ends` takes one value with
+# the name `measure`, which gives an `Int`. Each other word takes no value. Each other value is an expression that reads the arguments, and it
+# has its own errors.
 function check_declaration!(checker::FunctionChecker, statement::Node)
     word = get_text(checker.program.names, statement.name)
     fact = find_declared_fact(word)
     is_writes = word == WRITES_WORD
+    is_ends = word == ENDS_WORD
+    is_throws = word == THROWS_WORD
     if fact == 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` is no fact that a method can declare"]))
     elseif is_writes && length(statement.children) == 0
         add_check_error!(checker, statement, "`writes` names what the method can change, as in `declares(writes, counter)`")
-    elseif !is_writes && length(statement.children) > 0
+    elseif is_throws && length(statement.children) == 0
+        add_check_error!(checker, statement, "`throws` names the types of the exceptions that can leave the method, as in `declares(throws, BoundsError)`")
+    elseif is_ends && !has_only_measure(checker, statement)
+        add_check_error!(checker, statement, "`ends` takes a measure, as in `declares(ends, measure = count)`")
+    elseif !is_writes && !is_ends && !is_throws && length(statement.children) > 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` takes no value"]))
     elseif has_earlier_declaration(checker, statement, fact)
         add_check_error!(checker, statement, combine_texts(["the method declares the fact of `", word, "` in a `declares` before this one"]))
+    elseif word == OUTSIDE_EFFECT_WORD && has_earlier_word(checker, statement, SAME_RESULT_WORD) ||
+           word == SAME_RESULT_WORD && has_earlier_word(checker, statement, OUTSIDE_EFFECT_WORD)
+        add_check_error!(checker, statement, "a method that declares `same_result` has no effect outside of the program, so it can not declare `outside_effect`")
     end
     for value in statement.children
         if is_writes && value.kind != NODE_KEYWORD
             check_written_place!(checker, value)
+        elseif is_throws && value.kind == NODE_NAME
+            find_type!(checker, value.name, value)
+        elseif is_ends && is_measure(checker, value)
+            check_type_of!(checker, get_argument(value), NAME_INT, "the measure")
         else
-            if is_writes
-                add_check_error!(checker, value, "a value of `writes` has no name")
+            if is_writes || is_throws
+                add_check_error!(checker, value, combine_texts(["a value of `", word, "` has no name"]))
             end
             find_value_type!(checker, get_argument(value))
         end
     end
+end
+
+# Whether a value of a `declares` is the measure: a value with the name `measure`.
+function is_measure(checker::FunctionChecker, value::Node)
+    return value.kind == NODE_KEYWORD && get_text(checker.program.names, value.name) == MEASURE_WORD
+end
+
+function has_only_measure(checker::FunctionChecker, statement::Node)
+    return length(statement.children) == 1 && is_measure(checker, statement.children[1])
 end
 
 # Check a value of `writes`: an argument that holds a value that can change, or a field of a struct that can change, as `Counter.total`.
@@ -780,6 +821,19 @@ function has_earlier_declaration(checker::FunctionChecker, statement::Node, fact
         if other.number == statement.number
             return false
         elseif other.kind == NODE_DECLARES && find_declared_fact(get_text(names, other.name)) == fact
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a `declares` of the method before a statement has a word.
+function has_earlier_word(checker::FunctionChecker, statement::Node, word::String)
+    names = checker.program.names
+    for other in checker.tree.children[3].children
+        if other.number == statement.number
+            return false
+        elseif other.kind == NODE_DECLARES && get_text(names, other.name) == word
             return true
         end
     end
@@ -1075,6 +1129,20 @@ function check_while!(checker::FunctionChecker, node::Node)::Bool
     end
     restore_types!(checker, before)
     return !is_endless(node)
+end
+
+# Check the `declares` of a `while`: it names only `ends`, with the measure of the loop.
+function check_loop_declaration!(checker::FunctionChecker, statement::Node)
+    if get_text(checker.program.names, statement.name) != ENDS_WORD || !has_only_measure(checker, statement)
+        add_check_error!(checker, statement, "a `while` declares only `ends` with a measure, as in `declares(ends, measure = count)`")
+    end
+    for value in statement.children
+        if is_measure(checker, value)
+            check_type_of!(checker, get_argument(value), NAME_INT, "the measure")
+        else
+            find_value_type!(checker, get_argument(value))
+        end
+    end
 end
 
 # Give the types of now from before a branch back. A variable that the branch made has its whole type.
