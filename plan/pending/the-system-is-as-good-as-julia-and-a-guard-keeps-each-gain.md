@@ -773,6 +773,23 @@ its own under the option `--tools` of `run-measures.jl`. They are now the group 
 An exact run of the group takes 6 s. Its five exact rows get their first records after the correction of the facts, because their values contain
 the same losses.
 
+**The fourth merge,** with `main` at c075e9b, brought part 1 of the exceptions ([step 3 of the memory plan](the-program-gets-its-memory-back.md)).
+The count of a round of each program was the same in each version before it, so the exact run shows its cost. The last column is the same code
+without `"frame-pointer"="all"`, which each function got so that a throw can walk through the calls:
+
+| A round, in instructions | Before the exceptions | `main` at c075e9b | Move | Without the frame pointer |
+|---|---|---|---|---|
+| Fibonacci | 501,497 | 573,139 | +14.3 % | 501,497 |
+| BinaryTree | 8,066,283 | 9,041,761 | +12.1 % | 8,067,623 |
+| Mandelbrot | 1,830,035 | 2,018,618 | +10.3 % | 1,830,035 |
+| Shapes | 116,458 | 122,201 | +4.9 % | 118,285 |
+| GrownArray | 1,488,274 | 1,524,416 | +2.4 % | 1,501,972 |
+| Fannkuch | 2,190,683 | 2,236,375 | +2.1 % | 2,190,689 |
+| TextWork | 638,274 | 651,867 | +2.1 % | 646,361 |
+| the compiler as a file compiles its source | | 6,771 million | | 6,639 million |
+
+The records keep the numbers of the code before the exceptions. The session of the exceptions has these numbers.
+
 **A finding for a round:** after an edit of 100 functions of another branch, each request on `main` needs 26.5 million instructions more, until the
 next edit of `main`: `show main wrap` needs 29.0 million in place of 2.5. A request most likely reads the new rows of the store again each time,
 because only an edit moves the holder. The row "`show main wrap` after an edit of 100 functions of another branch" keeps this number.
