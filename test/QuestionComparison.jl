@@ -182,10 +182,9 @@ it has none, or that it gives the same result each time, and it can declare what
 finds. The function can have a loop: a `for` over its array, with a body that changes the array or not, or a `while` with a measure or without
 one. So a function in no cycle of calls ends, ends by the measure of its loop, or is not known to end. The function can declare that it ends, with
 a measure, so the measures cut a cycle of calls or not, and the declaration counts, is not needed, or does not show that the function ends. And it
-can have a `requires` that calls a plain function. One definition in four is a plain function.
+can have a `requires` that calls a plain function.
 """
-function make_ring_definition(random)
-    rand(random) < 0.25 && return make_plain_definition(random)
+function make_ring_definition(random, name)
     callees = ["r$(rand(random, 1:RING_SIZE))" for _ in 1:rand(random, 0:2)]
     write = rand(random) < 0.3 ? " push!(values, count)\n" : ""
     field = rand(random, ("total", "calls"))
@@ -206,7 +205,6 @@ function make_ring_definition(random)
     # A declaration of an effect or of the writes counts only when the compiler can not say it, which is after such a call.
     selection = rand(random) < (isempty(declaration * writes) ? 0.25 : 0.6) ? " sources = Source[]\n push!(sources, Fixed(count))\n count = count + read_source(sources[1])\n" : ""
     value = isempty(callees) ? "count" : join(("$callee(values, tally, count - 1)" for callee in callees), " + ")
-    name = "r$(rand(random, 1:RING_SIZE))"
     # A loop that changes its array comes only when the function has the write of `values` too, so each declaration stays right or wrong.
     chance = rand(random)
     loop = chance < 0.15 ? " for value in values\n  count = count + value\n end\n" :
@@ -247,12 +245,13 @@ function make_plain_definition(random)
            "  return 0\n end\n$loop return $value\nend"
 end
 
-"The programs whose definitions the edits take. The same name has another type in each one. Each program has some plain functions from its start."
+"The programs whose definitions the edits take. The same name has another type in each one. Each program has the functions of the ring and some plain functions."
 function make_programs(random)
     function make_definitions()
         definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM * OPEN_PROGRAM)
         # Two of the plain functions can have one name, and then the later one holds.
         append!(definitions, (only(read_definitions(make_plain_definition(random))) for _ in 1:4))
+        append!(definitions, (only(read_definitions(make_ring_definition(random, "r$number"))) for number in 1:RING_SIZE))
         return Dict(get_slot(definition) => definition for definition in definitions)
     end
     return [make_definitions() for _ in 1:8]
@@ -291,7 +290,8 @@ function compare_questions(random, edit_count)
                 Giulia.set_program!(questions, Giulia.Program(definitions))
             elseif choice < 0.8
                 definitions = copy(questions.known.definitions)
-                definition = only(read_definitions(make_ring_definition(random)))
+                text = rand(random) < 0.25 ? make_plain_definition(random) : make_ring_definition(random, "r$(rand(random, 1:RING_SIZE))")
+                definition = only(read_definitions(text))
                 definitions[get_slot(definition)] = definition
                 Giulia.set_program!(questions, Giulia.Program(definitions))
             else

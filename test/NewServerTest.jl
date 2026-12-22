@@ -1495,12 +1495,20 @@ end
         end
     end
 
-    @testset "a run at level 2 ends when the measure of a method is not smaller in a call inside of a call" begin
+    @testset "a run at level 2 ends when the measure of a method or of a loop is not smaller, or below 0" begin
         # `first` and `second` call each other, and both have a measure. One measure cuts the cycle of `is_even` and `is_odd`.
         count_up(measure) = "function count_up(depth::Int, limit::Int)::Int\n    declares(ends, measure = $measure)\n    if depth >= limit\n        return 0\n" *
                             "    end\n    return 1 + count_up(depth + 1, limit)\nend"
         is_even(measure) = "function is_even(number::Int)::Bool\n    declares(ends, measure = $measure)\n    if number == 0\n        return true\n    end\n" *
                            "    return is_odd(number - 1)\nend"
+        # A loop in a loop starts with a new limit at each pass of the outer one, and so does the loop of a call inside of a call. An exception
+        # that leaves a loop leaves nothing behind.
+        search(measure) = "function search(values::Vector{Int}, value::Int)\n    low = 1\n    high = length(values)\n    while low < high\n" *
+                          "        declares(ends, measure = $measure)\n        middle = div(low + high, 2)\n        if values[middle] < value\n" *
+                          "            low = middle + 1\n        else\n            high = middle\n        end\n    end\n    return low\nend"
+        count_pairs(measure) = "function count_pairs(size::Int)\n    count = 0\n    outer = size\n    while outer > 0\n        declares(ends, measure = outer)\n" *
+                               "        inner = outer\n        while true\n            declares(ends, measure = $measure)\n            if inner == 0\n                break\n" *
+                               "            end\n            inner = inner - 1\n            count = count + 1\n        end\n        outer = outer - 1\n    end\n    return count\nend"
         program = """
             $(count_up("limit - depth"))
             $(is_even("number"))
@@ -1524,56 +1532,6 @@ end
             function test_count()
                 return count_up(0, 3) == 3 && is_even(4) && first(3) == 6 && count_up(1, 2) == 1
             end
-            """
-        declares(method) = "`$method` declares `ends`, and its measure is "
-        not_smaller(method) = declares(method) * "not smaller than the measure of the call of `$method` that it runs in"
-        list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
-        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = count_up("depth")), ask("test", "main"),
-                               ask("explain", "main", "test_count()"), ask("set", "main"; input = count_up("limit - depth - 4")), ask("test", "main"),
-                               ask("set", "main"; input = count_up("limit - depth") * "\n" * is_even("2")), ask("test", "main")])
-        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 1, \"problems\": []")
-        # A measure that grows has no error, because the compiler does not show that a measure gets smaller. The run ends at the second call.
-        @test contains(julia_answers[3], "\"errors\": []")
-        @test list_reasons(julia_answers[4]) == Dict("test_count()" => not_smaller("count_up(Int, Int)"))
-        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$(not_smaller("count_up(Int, Int)"))\", \"call\": \"count_up(1, 3)\", " *
-                                         "\"expression\": \"declares(ends, measure = depth)\"")
-        # A measure below 0 ends the run at the first call.
-        @test list_reasons(julia_answers[7]) == Dict("test_count()" => declares("count_up(Int, Int)") * "less than 0")
-        # The nearest call of `is_even` is two calls away, behind a call of `is_odd`.
-        @test list_reasons(julia_answers[9]) == Dict("test_count()" => not_smaller("is_even(Int)"))
-        mktempdir() do folder
-            with_new_server(folder) do send
-                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
-                @test answers[2:9] == julia_answers[2:9]
-                # The levels 1 and 0 have no check.
-                @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 1, \"problems\": []")
-                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 1, \"problems\": []")
-                # A run that stopped leaves no measure active for the next request.
-                send("start", "main", "first")
-                @test contains(last(send("evaluate", "first", "is_even(4)")), "\"outcome\": \"stopped\", \"reason\": \"$(not_smaller("is_even(Int)"))\"")
-                @test contains(last(send("evaluate", "first", "is_even(0)")), "\"outcome\": \"passed\", \"value\": \"true\"")
-                @test contains(last(send("evaluate", "first", "first(2)")), "\"outcome\": \"passed\", \"value\": \"4\"")
-                send("stop", "first")
-                # A new name compiles nothing, and the next reason has it.
-                send("rename", "main", "is_even", "has_even_size")
-                answer = last(send("test", "main"))
-                @test list_reasons(answer) == Dict("test_count()" => not_smaller("has_even_size(Int)"))
-                @test contains(answer, "\"compiled\": []")
-            end
-        end
-    end
-
-    @testset "a run at level 2 ends when the measure of a loop is not smaller than at the pass before" begin
-        # A loop in a loop starts with a new limit at each pass of the outer one, and so does the loop of a call inside of a call. An exception
-        # that leaves a loop leaves nothing behind.
-        search(measure) = "function search(values::Vector{Int}, value::Int)\n    low = 1\n    high = length(values)\n    while low < high\n" *
-                          "        declares(ends, measure = $measure)\n        middle = div(low + high, 2)\n        if values[middle] < value\n" *
-                          "            low = middle + 1\n        else\n            high = middle\n        end\n    end\n    return low\nend"
-        count_pairs(measure) = "function count_pairs(size::Int)\n    count = 0\n    outer = size\n    while outer > 0\n        declares(ends, measure = outer)\n" *
-                               "        inner = outer\n        while true\n            declares(ends, measure = $measure)\n            if inner == 0\n                break\n" *
-                               "            end\n            inner = inner - 1\n            count = count + 1\n        end\n        outer = outer - 1\n    end\n    return count\nend"
-        program = """
             $(search("high - low"))
             $(count_pairs("inner"))
             function count_calls(depth::Int)::Int
@@ -1618,73 +1576,65 @@ end
                 return search([1, 3, 5, 7], 5) == 3 && count_pairs(3) == 6 && count_calls(4) == 16 && skip_faults([0, 0]) == 2 && count_named(3) == 3
             end
             """
-        text(method, measure, rest) = "`$method` declares `ends` for a `while`, and its measure `$measure` is $rest"
-        not_smaller, negative = "not smaller than at the pass before", "less than 0"
+        declares(method) = "`$method` declares `ends`, and its measure is "
+        not_smaller(method) = declares(method) * "not smaller than the measure of the call of `$method` that it runs in"
+        describe_loop(method, measure, rest) = "`$method` declares `ends` for a `while`, and its measure `$measure` is $rest"
         list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
-        named_test(step) = "function test_loops()\n    return count_named(3; step = $step) == 3\nend"
-        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = search("high + low")), ask("test", "main"),
-                               ask("explain", "main", "test_loops()"), ask("set", "main"; input = search("high - low") * "\n" * count_pairs("inner - 1")), ask("test", "main"),
-                               ask("set", "main"; input = named_test(0)), ask("test", "main"), ask("explain", "main", "test_loops()"),
-                               ask("show", "main", "search")])
+        make_loop_test(value) = "function test_loops()\n    return $value == 3\nend"
+        # Each edit breaks a measure of a method and one of a loop, so each run of the tests has both reasons.
+        ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = count_up("depth") * "\n" * search("high + low")),
+                               ask("test", "main"), ask("explain", "main", "test_count()"), ask("explain", "main", "test_loops()"),
+                               ask("set", "main"; input = join((count_up("limit - depth - 4"), search("high - low"), count_pairs("inner - 1")), "\n")), ask("test", "main"),
+                               ask("set", "main"; input = join((count_up("limit - depth"), is_even("2"), make_loop_test("count_named(3; step = 0)")), "\n")), ask("test", "main"),
+                               ask("explain", "main", "test_loops()"), ask("show", "main", "search")])
         julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
-        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 1, \"problems\": []")
-        # The measure `high + low` gets larger when the search goes to the right. The compiler does not show that a measure gets smaller.
+        @test contains(julia_answers[1], "\"errors\": []") && contains(julia_answers[2], "\"passed\": 2, \"problems\": []")
+        # A measure that grows has no error, because the compiler does not show that a measure gets smaller. The run ends at the second call, and at the
+        # pass in which the search goes to the right.
         @test contains(julia_answers[3], "\"errors\": []")
-        reason = text("search(Vector{Int}, Int)", "high + low", not_smaller)
-        @test list_reasons(julia_answers[4]) == Dict("test_loops()" => reason)
-        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$reason\"") && contains(julia_answers[5], "\"expression\": \"declares(ends, measure = high + low)\"")
-        # The second loop with a measure of the method is the inner one.
-        @test list_reasons(julia_answers[7]) == Dict("test_loops()" => text("count_pairs(Int)", "inner - 1", negative))
-        # The loop of a method with a keyword.
-        @test list_reasons(julia_answers[9]) == Dict("test_loops()" => text("count_named(Int)", "start", not_smaller))
-        @test contains(julia_answers[10], "\"expression\": \"declares(ends, measure = start)\"")
+        larger = describe_loop("search(Vector{Int}, Int)", "high + low", "not smaller than at the pass before")
+        @test list_reasons(julia_answers[4]) == Dict("test_count()" => not_smaller("count_up(Int, Int)"), "test_loops()" => larger)
+        @test contains(julia_answers[5], "\"ended\": {\"reason\": \"$(not_smaller("count_up(Int, Int)"))\", \"call\": \"count_up(1, 3)\", " *
+                                         "\"expression\": \"declares(ends, measure = depth)\"")
+        @test contains(julia_answers[6], "\"ended\": {\"reason\": \"$larger\"") && contains(julia_answers[6], "\"expression\": \"declares(ends, measure = high + low)\"")
+        # A measure below 0 ends the run at the first call. The second loop of `count_pairs` with a measure is the inner one.
+        @test list_reasons(julia_answers[8]) == Dict("test_count()" => declares("count_up(Int, Int)") * "less than 0",
+                                                     "test_loops()" => describe_loop("count_pairs(Int)", "inner - 1", "less than 0"))
+        # The nearest call of `is_even` is two calls away, behind a call of `is_odd`. The loop is that of a method with a keyword.
+        named = describe_loop("count_named(Int)", "start", "not smaller than at the pass before")
+        @test list_reasons(julia_answers[10]) == Dict("test_count()" => not_smaller("is_even(Int)"), "test_loops()" => named)
+        @test contains(julia_answers[11], "\"expression\": \"declares(ends, measure = start)\"")
         mktempdir() do folder
             with_new_server(folder) do send
                 answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
                 # The server in Julia shows a call of the body of a method with keywords without its arguments.
-                @test contains(answers[10], "\"call\": \"count_named(3, 0)\"")
-                @test answers[2:11] == replace.(julia_answers[2:11], "\"count_named()\"" => "\"count_named(3, 0)\"")
+                @test contains(answers[11], "\"call\": \"count_named(3, 0)\"")
+                @test answers[2:12] == replace.(julia_answers[2:12], "\"count_named()\"" => "\"count_named(3, 0)\"")
                 @test contains(last(send("explain", "main", "search", "--facts")),
                                "\"ends\": {\"value\": \"yes\", \"from\": \"the measure of a loop\", \"cause\": [{\"method\": \"search(Vector{Int}, Int)\", " *
                                "\"line\": 4, \"step\": \"a `while` ends by its measure\"}]}")
-                # The levels 1 and 0 have no check.
-                send("set", "main"; input = search("high + low") * "\nfunction test_loops()\n    return search([1, 3, 5, 7], 5) == 3\nend")
-                @test contains(last(send("test", "main")), "\"reason\": \"$reason\"")
-                @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 1, \"problems\": []")
-                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 1, \"problems\": []")
-                send("set", "main"; input = named_test(1))
-                @test contains(last(send("test", "main")), "\"passed\": 1, \"problems\": []")
-                # A request has no facts, so its run checks no measure of its own loops, and it checks that of a method.
+                # A run that stopped leaves no measure active for the next request. A request has no facts, so its run checks no measure of its own loops, and
+                # it checks those of the methods that it calls.
                 send("start", "main", "first")
+                @test contains(last(send("evaluate", "first", "is_even(4)")), "\"outcome\": \"stopped\", \"reason\": \"$(not_smaller("is_even(Int)"))\"")
+                @test contains(last(send("evaluate", "first", "is_even(0) && first(2) == 4")), "\"outcome\": \"passed\", \"value\": \"true\"")
                 @test contains(last(send("evaluate", "first", "count = 3\nwhile count > 0\n    declares(ends, measure = 5)\n    count = count - 1\nend\ncount")), "\"value\": \"0\"")
-                @test contains(last(send("evaluate", "first", "search([1, 3, 5, 7], 7)")), "\"outcome\": \"stopped\", \"reason\": \"$reason\"")
+                @test contains(last(send("evaluate", "first", "count_named(3; step = 0)")), "\"outcome\": \"stopped\", \"reason\": \"$named\"")
                 @test contains(last(send("evaluate", "first", "count_calls(3)")), "\"outcome\": \"passed\", \"value\": \"8\"")
                 send("stop", "first")
+                # A new name compiles nothing, and the next reason has it.
+                send("rename", "main", "is_even", "has_even_size")
+                answer = last(send("test", "main"))
+                @test list_reasons(answer) == Dict("test_count()" => not_smaller("has_even_size(Int)"), "test_loops()" => named)
+                @test contains(answer, "\"compiled\": []")
+                # The levels 1 and 0 have no check.
+                send("set", "main"; input = search("high + low") * "\n" * make_loop_test("search([1, 3, 5, 7], 5)"))
+                @test list_reasons(last(send("test", "main")))["test_loops()"] == larger
+                @test contains(last(send("test", "main", "--safety", "1")), "\"passed\": 2, \"problems\": []")
+                @test contains(last(send("test", "main", "--safety", "0")), "\"passed\": 2, \"problems\": []")
             end
         end
     end
-
-    @testset "the measures of more methods than the machine has groups stay apart" begin
-        # 70 methods in one cycle of calls, each with a measure. The machine has 64 words for the records of the measures, so some of the
-        # methods share a word, and the walk to the record of a method passes the records of the others.
-        make_method(index) = "function m$index(number::Int)::Int\n    declares(ends, measure = number)\n    if number <= 0\n        return 0\n    end\n" *
-                             "    return 1 + m$(index + 1)(number)\nend"
-        make_last(step) = "function m70(number::Int)::Int\n    declares(ends, measure = number)\n    return m1(number - $step)\nend"
-        program = join([make_method.(1:69); make_last(1); "function test_rounds()\n    return m1(3) == 207\nend"], "\n")
-        mktempdir() do folder
-            with_new_server(folder) do send
-                send("set", "main"; input = program)
-                @test contains(last(send("test", "main")), "\"passed\": 1, \"problems\": []")
-                send("set", "main"; input = make_last(0))
-                @test contains(last(send("test", "main")), "\"outcome\": \"stopped\", \"reason\": \"`m1(Int)` declares `ends`, and its measure is not " *
-                                                           "smaller than the measure of the call of `m1(Int)` that it runs in\"")
-                # The method in the middle of the cycle finds its record behind those of the 69 others.
-                send("set", "main"; input = make_last(1) * "\n" * replace(make_method(35), "measure = number" => "measure = 5"))
-                @test contains(last(send("test", "main")), "\"reason\": \"`m35(Int)` declares `ends`, and its measure is not smaller than")
-            end
-        end
-    end
-
     @testset "a report with values of open types and calls that select their method is the same as that of the server in Julia" begin
         # Each case has a server of its own, because the cases differ in their programs.
         function explain_case(ask, test, programs)

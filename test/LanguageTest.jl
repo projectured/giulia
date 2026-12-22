@@ -1897,6 +1897,40 @@ end
     @test find_differences(text, [calls; "run_repeat" => "a"]) == []
 end
 
+@testset "the measures of more methods than the machine has groups stay apart" begin
+    # 70 methods in one cycle of calls, each with a measure. The machine has 64 words for the records of the measures, so some of the methods share a word,
+    # and the walk to the record of a method passes the records of the others.
+    make_method(index) = """
+        function m$index(number::Int, step::Int, factor::Int)::Int
+            declares(ends, measure = $(index == 35 ? "number * factor" : "number"))
+            if number <= 0
+                return 0
+            end
+            return 1 + m$(index + 1)(number, step, factor)
+        end
+        """
+    text = TEXT_FUNCTIONS * join(make_method.(1:69)) * """
+        function m70(number::Int, step::Int, factor::Int)::Int
+            declares(ends, measure = number)
+            return m1(number - step, step, factor)
+        end
+        function run_right(text::String)
+            return make_number_text(m1(3, 1, 1))
+        end
+        function run_same_number(text::String)
+            return make_number_text(m1(3, 0, 1))
+        end
+        function run_same_measure(text::String)
+            return make_number_text(m1(3, 1, 0))
+        end
+        """
+    describe(name) = "`$name(Int, Int, Int)` declares `ends`, and its measure is not smaller than the measure of the call of `$name(Int, Int, Int)` that it runs in"
+    results = run_calls(compile_program(text; safety_level = 2), [name => "" for name in ("run_right", "run_same_number", "run_same_measure")])
+    # The method in the middle of the cycle finds its record behind those of the 69 others.
+    @test [(result.outcome, result.text) for result in results] ==
+          [(Giulia.passed, "207"), (Giulia.stopped, describe("m1")), (Giulia.stopped, describe("m35"))]
+end
+
 @testset "a run at level 2 ends when a method that declares what it changes writes more" begin
     text = TEXT_FUNCTIONS * """
         abstract type Action end

@@ -1506,4 +1506,8 @@ one decision; and a test that the rule for a kept result did not change.
 - **The merge with the full stack as an exception,** which came to `main` on 2026-12-22: a full stack jumps to its handler from the handler of a signal, and not
   by `jump_to_handler`, so it left the records of the measures. The next call of the method then ended the run with a wrong fault. `take_full_stack_handler` now
   takes the records away too, and a test in `LanguageTest` has this case. **A limit of the fact:** it says nothing about a full stack, as decision 140 says.
+- **The budget of the test files:** with the facts, the test files needed 3.5 points of the budget more, and with the open types too they were at 107 %. So the
+  tests of a measure of a method and of a loop share one server and one executable, and the test with 70 methods needs no server. The random round of
+  `QuestionTest` has 50 edits in place of 100. For this, each random program of `questions` has the functions of the ring from its start, so also a short round
+  has declarations of each kind.
 - **Open:** a new seed, all test files and the exact measures. They come after the merge with `main`, because each merge needs a new seed.

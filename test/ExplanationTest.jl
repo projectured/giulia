@@ -240,21 +240,19 @@ const LETTER_PROGRAM = """
     @testset "a run that ends in a method with a keyword" begin
         # The body of such a method has a slot of its own, and the report has the text of the method. The code for a call without the keyword is
         # one that the compiler makes, so it has no text.
-        program(call) = """
+        program = """
             function read_at(values::Vector{Int}; place::Int = 5)
                 next = place + 1
                 return values[next]
             end
             function test_read()
-                return $call == 1
+                return read_at([1, 2]) == 1
             end
             """
-        for call in ("read_at([1, 2]; place = 5)", "read_at([1, 2])")
-            answer = explain_edits("test_read()", program(call))
-            @test contains(answer, "\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"the index 6 is outside, the number of elements is 2\", \"call\": \"read_at(")
-            @test contains(answer, "\"expression\": \"values[next]\"")
-            @test contains(answer, "{\"call\": \"test_read()\", \"expression\": \"$call\"}")
-        end
+        answer = explain_edits("test_read()", program)
+        @test contains(answer, "\"ended\": {\"exception\": \"BoundsError\", \"reason\": \"the index 6 is outside, the number of elements is 2\", \"call\": \"read_at(")
+        @test contains(answer, "\"expression\": \"values[next]\"")
+        @test contains(answer, "{\"call\": \"test_read()\", \"expression\": \"read_at([1, 2])\"}")
     end
 
     @testset "only the edit that matters is in the report" begin

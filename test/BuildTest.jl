@@ -501,8 +501,10 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
-    @testset "an executable checks the measure of a method at the safety level 2, with the names of its build" begin
-        # The measure of `count_down` gets smaller for one argument of the command line, stays the same for two, and is below 0 for three.
+    @testset "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" begin
+        # The number of the arguments of the command line selects the call. The measure of `count_down` gets smaller, stays the same, or is below 0. In
+        # `count_loops` the first loop has a right measure, and that of the second one stays the same or is below 0. Its code is in the slot of the body,
+        # because the method has a keyword.
         program = """
             function count_down(number::Int, step::Int)::Int
                 declares(ends, measure = number * step)
@@ -511,39 +513,6 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 end
                 return 1 + count_down(number - 1, step)
             end
-            function show_count(arguments::Vector{String})::Int
-                if length(arguments) == 2
-                    return count_down(3, 0)
-                elseif length(arguments) == 3
-                    return count_down(3, 0 - 1)
-                end
-                return count_down(3, 1)
-            end
-            """
-        start = "`count_down(Int, Int)` declares `ends`, and its measure is "
-        not_smaller = start * "not smaller than the measure of the call of `count_down(Int, Int)` that it runs in"
-        mktempdir() do folder
-            with_new_server(folder) do send
-                send("set", "main"; input = program)
-                for level in ("2", "1")
-                    path = joinpath(folder, "count-$level")
-                    @test first(send("build", "main", "show_count(Vector{String})", path, "--safety", level)) == 0
-                    @test run_file(`$path x`) == (3, "", "")
-                    # Only the level 2 has the check. At the other levels the run ends when `number` comes to 0.
-                    @test run_file(`$path x y`) == (level == "2" ? (1, "", "count-2: $not_smaller\ncount-2: made from program 2 of main\n") : (3, "", ""))
-                    @test run_file(`$path x y z`) == (level == "2" ? (1, "", "count-2: $(start)less than 0\ncount-2: made from program 2 of main\n") : (3, "", ""))
-                end
-                # The file has the names of the program of its build.
-                send("rename", "main", "--from", "2", "count_down", "count_to_zero")
-                @test run_file(`$(joinpath(folder, "count-2")) x y`)[3] == "count-2: $not_smaller\ncount-2: made from program 2 of main\n"
-            end
-        end
-    end
-
-    @testset "an executable checks the measure of a loop at the safety level 2, with the text of the measure" begin
-        # The first loop has a right measure. The measure of the second one stays the same for one argument of the command line, and is below 0 for two.
-        # The code of the loops is in the slot of the body, because the method has a keyword.
-        program = """
             function count_loops(first::Int, second::Int; step::Int = 1)
                 count = 0
                 while first > 0
@@ -558,21 +527,33 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 end
                 return count
             end
-            function show_loops(arguments::Vector{String})::Int
-                return count_loops(3, 2; step = 1 - length(arguments))
+            function show_count(arguments::Vector{String})::Int
+                count = length(arguments)
+                if count < 3
+                    return count_down(3, 1 - count)
+                end
+                return count_loops(3, 2; step = 4 - count)
             end
             """
-        start = "`count_loops(Int, Int)` declares `ends` for a `while`, and its measure `second * step` is"
+        method = "`count_down(Int, Int)` declares `ends`, and its measure is "
+        not_smaller = method * "not smaller than the measure of the call of `count_down(Int, Int)` that it runs in"
+        loop = "`count_loops(Int, Int)` declares `ends` for a `while`, and its measure `second * step` is "
+        reasons = ["", not_smaller, method * "less than 0", "", loop * "not smaller than at the pass before", loop * "less than 0"]
+        run_with(path, count) = run_file(`$path $(fill("x", count))`)
         mktempdir() do folder
             with_new_server(folder) do send
                 send("set", "main"; input = program)
                 for level in ("2", "1")
-                    path = joinpath(folder, "loops-$level")
-                    @test first(send("build", "main", "show_loops(Vector{String})", path, "--safety", level)) == 0
-                    @test run_file(`$path`) == (6, "", "")
-                    @test run_file(`$path x`) == (level == "2" ? (1, "", "loops-2: $start not smaller than at the pass before\nloops-2: made from program 2 of main\n") : (6, "", ""))
-                    @test run_file(`$path x y`) == (level == "2" ? (1, "", "loops-2: $start less than 0\nloops-2: made from program 2 of main\n") : (6, "", ""))
+                    path = joinpath(folder, "count-$level")
+                    @test first(send("build", "main", "show_count(Vector{String})", path, "--safety", level)) == 0
+                    # Only the level 2 has the check. At the other levels each run ends too.
+                    @test [run_with(path, count) for count in 0:5] ==
+                          [level == "2" && reason != "" ? (1, "", "count-2: $reason\ncount-2: made from program 2 of main\n") : (count < 3 ? 3 : 6, "", "")
+                           for (count, reason) in zip(0:5, reasons)]
                 end
+                # The file has the names of the program of its build.
+                send("rename", "main", "--from", "2", "count_down", "count_to_zero")
+                @test run_with(joinpath(folder, "count-2"), 1)[3] == "count-2: $not_smaller\ncount-2: made from program 2 of main\n"
             end
         end
     end

@@ -2848,10 +2848,10 @@ end
 - **Shown by:** "a method ends when each of its loops has a last pass and each method that it calls ends" and "the measures of a cycle of calls make
   its methods end, and a call of a condition is a call of the method" in [QuestionTest.jl](../../test/QuestionTest.jl); "a method declares that it
   ends, with a measure for its cycle of calls" in [CheckerTest.jl](../../test/CheckerTest.jl), with each error and each warning; "a run at level 2 ends
-  when the measure of a method is not smaller in a call inside of a call" and "the measures of more methods than the machine has groups stay apart" in
-  [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a report and an instance; "a throw ends the calls that it leaves, also for the
-  measures of their methods" in [LanguageTest.jl](../../test/LanguageTest.jl), against stock Julia; and "an executable checks the measure of a method
-  at the safety level 2, with the names of its build" in [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of
+  when the measure of a method or of a loop is not smaller, or below 0" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, a report and
+  an instance; "the measures of more methods than the machine has groups stay apart", "a full stack ends the calls that it leaves, also for the measures and
+  the declarations of their methods", and "a throw ends the calls that it leaves, also for the measures of their methods", which stock Julia runs too, in
+  [LanguageTest.jl](../../test/LanguageTest.jl); and "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" in [BuildTest.jl](../../test/BuildTest.jl). The random comparison `conditions` of
   [ConditionComparison.jl](../../test/ConditionComparison.jl) edits the measure of a cycle of calls, with right and with wrong measures: 8 rounds end 1,416
   runs at a measure, with the outcome of stock Julia and of an empty store. The comparison `questions` compares the fact for random cycles, loops and measures:
   8 rounds give no difference in 6,468,806 answers.
@@ -2895,20 +2895,10 @@ end
 - **Stock Julia has the same check,** made from the text of the loop.
 - **A limit:** a request has no facts and no slot that a fault can name, so its run does not check the measure of a loop in its own text.
 - **Shown by:** "the measure of a `while` makes it end, and a call in it is a call of the method" in [QuestionTest.jl](../../test/QuestionTest.jl); "a `while` declares
-  that it ends, with a measure that reads the variables" in [CheckerTest.jl](../../test/CheckerTest.jl); "a run at level 2 ends when the measure of a loop is not
-  smaller than at the pass before" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, two loops in one method, a loop in a call inside of a call, and
-  an exception that leaves a loop; and "an executable checks the measure of a loop at the safety level 2, with the text of the measure" in
+  that it ends, with a measure that reads the variables" in [CheckerTest.jl](../../test/CheckerTest.jl); "a run at level 2 ends when the measure of a method or of a loop
+  is not smaller, or below 0" in [NewServerTest.jl](../../test/NewServerTest.jl), with both servers, two loops in one method, a loop in a call inside of a call, and
+  an exception that leaves a loop; and "an executable checks the measures of a method and of a loop at the safety level 2, with the names of its build" in
   [BuildTest.jl](../../test/BuildTest.jl). The comparisons `questions` and `conditions` have loops with right and with wrong measures.
-
-## Open decisions
-
-| Question | Used now |
-| --- | --- |
-| Who writes the result type of a function? | The compiler finds it. An agent can write it. |
-| Must an accepted program still give the result of stock Julia when the editor runs in Giulia? | Yes, with the exceptions of [decision 1](#1-a-subset-of-julia-with-the-same-result) |
-| Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
-| How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
-| How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |
 
 ## 140. A method declares that it gives the same result each time, and the run ends at the first step that can give another one
 
@@ -2956,3 +2946,13 @@ end
   each time unless it reaches a C function or the number of a value that can change" in [QuestionTest.jl](../../test/QuestionTest.jl), "a run at level 2 ends
   when a method that declares `same_result` reaches a C function or the number of a value that can change" in [LanguageTest.jl](../../test/LanguageTest.jl),
   with stock Julia, and the tests of decision 122 in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl).
+
+## Open decisions
+
+| Question | Used now |
+| --- | --- |
+| Who writes the result type of a function? | The compiler finds it. An agent can write it. |
+| Must an accepted program still give the result of stock Julia when the editor runs in Giulia? | Yes, with the exceptions of [decision 1](#1-a-subset-of-julia-with-the-same-result) |
+| Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
+| How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
+| How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |
