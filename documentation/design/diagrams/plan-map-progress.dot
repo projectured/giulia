@@ -22,7 +22,7 @@ digraph plan_map_progress {
   T [label="Tools of an agent\n6 of 7 done", group=T];
   L [label="Update of a live program\n0 of 7 done", group=L];
   V [label="Copy of a live program\n0 of 6 done", group=V];
-  O [label="Copy between two stores\n0 of 6 done", group=O];
+  O [label="Copy between two stores\n1 of 6 done", group=O];
   Q [label="Small merge\n0 of 6 done", group=Q];
   F [label="Facts of a method\n3 of 12 done", group=F];
   FF [label="Facts of a method,\nsteps 9 to 12", group=FF];
@@ -41,6 +41,7 @@ digraph plan_map_progress {
   E1 [label="1 · probe", group=E];
   W1 [label="1 · window\nas a test", group=W];
   M1 [label="1 · probe", group=M];
+  O1 [label="1 · probe", group=O];
   X1 [label="1 · probe", group=X];
   X2 [label="2 · build\nand start", group=X];
   X3 [label="3 · ends\nof a run", group=X];
@@ -82,7 +83,6 @@ digraph plan_map_progress {
   W2 [label="2 · addresses,\nnames of C\n(in work)", group=W];
   L1 [label="1 · probe\n(in work)", group=L];
   V1 [label="1 · probe\n(in work)", group=V];
-  O1 [label="1 · probe\n(in work)", group=O];
   F4 [label="4 · it ends\n3 of 4 parts done\n(in work)", group=F];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];

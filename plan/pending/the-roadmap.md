@@ -452,7 +452,7 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
 
 - [ ] **Stage 7: the copy of versions.** Sections 5.6, 5.7 and 5.11, and the record of section 5.8. It serves one person with two computers.
   *Plans:* [a store copies the versions of another store](a-store-copies-the-versions-of-another-store.md), approved by the owner on
-  2026-12-20. It starts with a probe of the name of a version, and of two stores that both merge the same two versions.
+  2026-12-20. Its probe is done: the function of the name is fixed, and the plan has nine corrections, which the owner approved on 2026-12-22.
   *Done when* two stores in two containers start from one program, make 100 random edits each, copy in both directions, and each one merges in
   its own way. Then each version has the same name and the same data in both stores, no copy changed what a store had, no merge gave a thing a
   new small number, each store runs a version of the other one with the same outcomes of the tests, the time of a copy follows what is new, and
@@ -530,8 +530,8 @@ computers.
 - **The small numbers of two stores meet.** Today both stores count on from the common ground, so a new thing of Alice often has the number of
   a new thing of Bob, and a merge gives one of them a new number
   ([program.md](../../documentation/package/compiler/program.md#a-merge-and-an-edit-of-an-older-program)). Proposal 26 removes this cause: a
-  number has the identifier of its store. Two stores with one identifier are the risk that stays, and the rule of today holds for them. The
-  probe of stage 7 still runs two stores that both merge the same two versions, and it counts each conflict that no person made.
+  number has the identifier of its store. Two stores with one identifier are the risk that stays, and the rule of today holds for them. In the
+  probe of stage 7, numbers that never meet gave no conflict that no person made, in 419 pairs of merges in both directions.
 - **The function of the name can not change.** Another function gives each old version another name. So the name has the number of its form, and
   stage 7 fixes the function with a probe before a store shares its first version.
 - **Two compilers.** A content that a newer compiler accepts can be an error in an older one. The store that gets the version says so at the
