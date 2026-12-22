@@ -604,6 +604,26 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 @test code == 1 && contains(answer, "count_letters(String) gives Int, but an executable starts with a function that takes Vector{String} or nothing")
                 code, answer = send("build", "main", "count_lines(Vector{String})", path)
                 @test code == 1 && contains(answer, "count_lines(Vector{String}) reaches errors") && contains(answer, "count_breaks")
+                # A call that selects its method when the program runs can reach a method with an error too.
+                @test first(send("set", "main"; input = """
+                    function find_size(value::Int)::Int
+                        return value + true
+                    end
+
+                    function find_size(value::String)::Int
+                        return ncodeunits(value)
+                    end
+
+                    function find_any_size(value)
+                        return find_size(value)
+                    end
+
+                    function show_size(arguments::Vector{String})::Int
+                        return find_any_size(arguments[1])
+                    end
+                    """)) == 0
+                code, answer = send("build", "main", "show_size(Vector{String})", path)
+                @test code == 1 && contains(answer, "show_size(Vector{String}) reaches errors") && contains(answer, "find_size(Int), line 2: `+` needs two numbers of one type")
                 @test !ispath(path)
             end
         end

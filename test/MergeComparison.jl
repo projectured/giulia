@@ -235,7 +235,8 @@ function compare_merges(random, step_count)
                     exception isa MergeException && error("the decision $(resolutions.removed)\n$(resolutions.text)\nleaves conflicts of $(conflicts):\n$(exception.conflicts)")
                     # One slot can have two conflicts, when the source has another method under the number of the one of the target.
                     has_two_texts = exception isa ReadException && contains(only(exception.errors).message, "two times")
-                    exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method") ||
+                    # A name keeps its kind in an edit, so a decision puts no constant in the place of a struct.
+                    exception isa EditException && contains(exception.message, r"more than one thing|and the command removes it|has another method|, and the text has a") ||
                         is_name_unclear(exception, texts) || has_two_texts || rethrow()
                     counts[:unclear] += 1
                     continue

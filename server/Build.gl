@@ -48,7 +48,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     tests = make_json_writer()
     is_tested = get_request_level(level) < 2
     if is_tested
-        tests = find_test_answer(bound, true, level).value
+        tests = find_test_answer(bound, make_test_request(true, level)).value
     end
     use_safety_level!(bound, level)
     executable = make_executable(bound, branch, number, function_text)
@@ -247,7 +247,8 @@ function list_reached_faults(bound::BoundProgram, start::Int)
     return reached
 end
 
-# Whether a function calls another one, directly or through other functions, or is this function. The search goes from the called function to its callers.
+# Whether a run of a function can reach another one, directly or through other functions, or is this function. The search goes from the called function to its
+# callers, and to the functions that can select it when they run.
 function can_reach(bound::BoundProgram, slot::Int, called::Int)
     seen = make_number_map()
     set_value!(seen, called, 1)
@@ -257,7 +258,7 @@ function can_reach(bound::BoundProgram, slot::Int, called::Int)
         if next == slot
             return true
         end
-        for caller in list_callers(bound, next)
+        for caller in list_reaching_callers(bound, next)
             if find_value(seen, caller) == 0
                 set_value!(seen, caller, 1)
                 push!(waiting, caller)

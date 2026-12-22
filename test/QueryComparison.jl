@@ -106,9 +106,13 @@ function compare_uses(checked)
         shown_callers = describe_thing(checked, method).callers
         Set(shown_callers) == callers && allunique(shown_callers) || error("$(exact(method)) has the callers $callers, and `show` gives $shown_callers")
         issubset(callers, found) || error("$(exact(method)) has the callers $callers, and the uses are $found")
-        # Without an error, the checker knows each method.
+        # Without an error, the checker knows each method. A call in code that never runs calls none, and only a function with one method finds it.
         others = [user for user in definitions if shown(user) in found && !calls(user)]
-        all(user -> !is_valid(checked.checks[get_thing_slot(program, user)]), others) || error("$(exact(method)) has too many uses: $found")
+        is_only_method = !any(other -> other != method && program.contents[other].definition.name == program.contents[method].definition.name &&
+                                       program.contents[other].definition isa FunctionDefinition, definitions)
+        can_have_dead_code(user) = contains(get_definition_text(program, user), r" isa |[!=]== nothing")
+        all(user -> !is_valid(checked.checks[get_thing_slot(program, user)]) || is_only_method && can_have_dead_code(user), others) ||
+            error("$(exact(method)) has too many uses: $found")
     end
     for (kind, names) in RANDOM_NAMES, name in names
         is_field = kind == "field"

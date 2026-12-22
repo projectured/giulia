@@ -120,5 +120,7 @@ conflict: the thing of the source gets a new small number ([Merge.gl](../../../c
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
   branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A decision about a conflict puts no constant in the place of a struct with the same name, because a name keeps its kind in an edit. An agent
+  deletes the struct in the target first, and merges again.
 - `set` can change the comment of a group, but only `set --whole` can remove it.
 - The comment of a definition can not start with a line such as `# group motion.gl`, because this line starts a group in the text of a program.

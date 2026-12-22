@@ -33,23 +33,7 @@ function answer_explanation(store::Store, holder::Holder, branch::String, refere
     use_safety_level!(bound, level)
     program = bound.program
     names = program.names
-    meant = reference
-    if find_byte(reference, 40) == 0
-        meant = combine_texts([reference, "()"])
-    end
-    tests = Int[]
-    for index in find_things(bound, meant)
-        slot = get_number!(names, get_thing_slot(bound, index))
-        if is_test_slot(program, slot)
-            push!(tests, slot)
-        end
-    end
-    if length(tests) == 0
-        refuse_request(store, combine_texts(["the branch ", branch, " has no test ", reference]))
-    elseif length(tests) > 1
-        refuse_request(store, combine_texts(["the branch ", branch, " has more than one test ", reference]))
-    end
-    test = tests[1]
+    test = find_meant_test(store, bound, branch, reference)
     error_slot = find_value(find_obstacles(bound, list_faults(bound)).error_slots, test)
     if error_slot != 0
         refuse_request(store, show_names(bound, combine_texts([get_text(names, test), " can not run, because ", get_text(names, error_slot), " has an error"])))
@@ -110,7 +94,7 @@ function find_test_result(program::Program, test::Int)
     if result.outcome >= 0
         return result
     end
-    return run_and_keep_tests!(program, [test], Int[])[1]
+    return run_and_keep_tests!(program, [test], Int[], false)[1]
 end
 
 function find_passed_program(store::Store, number::Int, bound::BoundProgram, test::Int, level::Int)
