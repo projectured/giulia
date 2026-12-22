@@ -91,7 +91,7 @@ function collect_answers(questions)
     end
     get_number(kind, slot) = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     waiting = [get_number(Giulia.get_answer_kind(slot), slot) for slot in keys(questions.known.definitions)]
-    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS, Compiler.ASK_SAME_RESULT, Compiler.ASK_THROWS_NOTHING)))
+    append!(waiting, (get_number(kind, slot) for slot in keys(questions.known.definitions) if endswith(slot, ')') for kind in (Compiler.ASK_CODE, Compiler.ASK_SUMMARY, Compiler.ASK_READS_ONLY, Compiler.ASK_NO_OUTSIDE_EFFECT, Compiler.ASK_ENDS, Compiler.ASK_SAME_RESULT, Compiler.ASK_THROWS_NOTHING, Compiler.ASK_EXACT_TYPES)))
     foreach(number -> Compiler.find_answer!(program, number), waiting)
     while !isempty(waiting)
         number = pop!(waiting)
@@ -147,6 +147,63 @@ function ends_by_loop(program, slot)
     return facts.kinds[summary.causes[Compiler.FACT_ENDS]] == Compiler.STEP_WHILE
 end
 
+"""
+Whether a function keeps its set, `:kept`, `:broken`, or `nothing` for a function without a `keeps` and for one with another error, and whether the
+rule agrees with the facts: a word of the set holds when its fact is a yes that rests on no promise.
+"""
+function check_set(program, slot)
+    summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    messages = [message for (_, message) in get_function_errors(program, slot)]
+    broken = filter(contains("` keeps `"), messages)
+    (summary.kept == 0 || length(broken) < length(messages)) && return nothing, true
+    has_answer(kind) = Compiler.read_function_answer(program, get_answer(program, kind, slot)).obstacle == 0
+    has_answer(Compiler.ASK_FUNCTION) || return nothing, true
+    expected = count(fact -> Compiler.has_fact(summary.kept, fact) && (summary.values[fact] != Compiler.FACT_YES || summary.promises[fact] != 0),
+                     1:Compiler.FACT_COUNT)
+    return isempty(broken) ? :kept : :broken, length(broken) == expected
+end
+
+"The errors of a function: the node and the message of each one."
+function get_function_errors(program, slot)
+    answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot))
+    return collect(zip(answer.error_nodes, answer.error_messages))
+end
+
+"""
+The steps in the machine code of a function whose cost depends on a type that only the run knows: a call that selects its method, a value that gets a
+box, and a question to the run about a type. A value that the code throws is in a box each time, so this box is no such step. The slots of a method with default values
+also name the calls of these values, and the code of the method does not make them.
+"""
+function list_open_steps(program, slot)
+    code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
+    slots = program.names.texts[code.slots]
+    used = unique(parse(Int, found[1]) for found in eachmatch(r"\$(\d+)", code.text))
+    steps = filter(startswith("select "), slots[used.+1])                # the first slot has the number 0
+    append!(steps, (found.match for found in eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id)\b", code.text)))
+    for found in eachmatch(r"(%\w+) = call ptr @make_object\(ptr %table, i64 \$(\d+)", code.text)
+        # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.
+        rest = first(eachsplit(SubString(code.text, found.offset), "\n}"))
+        occursin(Regex("@throw\\(ptr %table, ptr $(found[1])\\b"), rest) && continue
+        type_slot = slots[parse(Int, found[2])+1]
+        type = Compiler.get_number!(program.names, chopprefix(type_slot, Compiler.TYPE_SLOT_START))
+        Compiler.needs_box(program, type) && push!(steps, "a box of $type_slot")
+    end
+    return steps
+end
+
+"""
+What the code of a function with a code says about its fact "exact types": `:exact` for a function with this fact, `:open` for one whose own body has the
+step that is the cause, `nothing` for each other one, and whether the code agrees.
+"""
+function check_exact_types(program, slot)
+    get_answer(program, Compiler.ASK_CODE, slot) == "" && return nothing, true
+    summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+    summary.values[Compiler.FACT_EXACT_TYPES] == Compiler.FACT_YES && return :exact, isempty(list_open_steps(program, slot))
+    cause = Compiler.find_cause_step(program, Compiler.get_number!(program.names, slot), summary.causes[Compiler.FACT_EXACT_TYPES])
+    cause.kind in (Compiler.STEP_SELECT, Compiler.STEP_BOX, Compiler.STEP_OPEN_USE) || return nothing, true
+    return :open, !isempty(list_open_steps(program, slot))
+end
+
 const COPY_LIMITS = ("", "0", "8", "60")
 const RING_SIZE = 5
 const PLAIN_SIZE = 3
@@ -186,7 +243,8 @@ finds. The function can have a loop: a `for` over its array, with a body that ch
 one. So a function in no cycle of calls ends, ends by the measure of its loop, or is not known to end. The function can declare that it ends, with
 a measure, so the measures cut a cycle of calls or not, and the declaration counts, is not needed, or does not show that the function ends. And it
 can have a `requires` that calls a plain function. The function can throw exceptions of the language or one of the program, it can take, throw again or let through
-those of its calls with a `try`, and it can declare that it throws nothing or which types it throws.
+those of its calls with a `try`, and it can declare that it throws nothing or which types it throws. It can keep words and sets of restrictions, so
+it breaks some of them by its own steps, by a call or by a promise.
 """
 function make_ring_definition(random, name)
     callees = ["r$(rand(random, 1:RING_SIZE))" for _ in 1:rand(random, 0:2)]
@@ -223,9 +281,19 @@ function make_ring_definition(random, name)
     chance = rand(random)
     ending = chance < 0.2 ? " try\n  return $value\n catch\n  return 0\n end" : chance < 0.3 ? " try\n  return $value\n catch\n  rethrow()\n end" :
              chance < 0.4 ? " try\n  return $value\n finally\n  count = div(count, 2)\n end" : " return $value"
-    return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure$throws if count <= 0\n" *
+    keeps = rand(random) < 0.3 ? " keeps($(join(choose_restrictions(random, 1:SET_COUNT), ", ")))\n" : ""
+    return "function $name(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$declaration$writes$measure$throws$keeps if count <= 0\n" *
            "  return 0\n end\n$loop$write$field_write$effect$selection$fault$ending\nend"
 end
+
+const RESTRICTIONS = ["no_outside_effect", "reads_only", "ends", "same_result", "throws_nothing", "exact_types"]
+const SET_COUNT = 3
+
+"One or two restrictions: words, and names of some of the sets."
+choose_restrictions(random, sets) = unique(rand(random) < 0.4 && !isempty(sets) ? "Set$(rand(random, sets))" : rand(random, RESTRICTIONS) for _ in 1:rand(random, 1:2))
+
+"A set of restrictions with a random number. It can hold a set with a smaller number, so no set holds itself."
+make_set_definition(random, number = rand(random, 1:SET_COUNT)) = "const Set$number = restrictions($(join(choose_restrictions(random, 1:number - 1), ", ")))"
 
 "A `while` that counts down. It can have a measure, which can call a plain function: this call can make a cycle of calls."
 function make_count_loop(random)
@@ -240,6 +308,7 @@ make_plain_call(random, count) = "p$(rand(random, 1:PLAIN_SIZE))(values, tally, 
 """
 A plain function `p1` to `p3`: it only reads, has no effect outside of the program, and calls up to two plain functions. So a condition can
 call it when it ends. It ends when each `while` in it has a measure, and when the measures cut each cycle of calls that it is in.
+It can keep words and sets of restrictions, and it breaks a word when it does not end, throws, or rests on a measure.
 Its own `requires` can call a plain function, so a cycle of calls can go through a condition. Its measure can call a plain function too, which
 is an error when the two are in one cycle of calls.
 """
@@ -252,7 +321,8 @@ function make_plain_definition(random)
     chance = rand(random)
     loop = chance < 0.2 ? " for value in values\n  count = count + value\n end\n" : chance < 0.4 ? make_count_loop(random) : ""
     value = isempty(callees) ? "count" : join(callees, " + ")
-    return "function p$(rand(random, 1:PLAIN_SIZE))(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$measure if count <= 0\n" *
+    keeps = rand(random) < 0.4 ? " keeps($(join(choose_restrictions(random, 1:SET_COUNT), ", ")))\n" : ""
+    return "function p$(rand(random, 1:PLAIN_SIZE))(values::Vector{Int}, tally::Tally, count::Int)::Int\n$condition$measure$keeps if count <= 0\n" *
            "  return 0\n end\n$loop return $value\nend"
 end
 
@@ -263,6 +333,7 @@ function make_programs(random)
         # Two of the plain functions can have one name, and then the later one holds.
         append!(definitions, (only(read_definitions(make_plain_definition(random))) for _ in 1:4))
         append!(definitions, (only(read_definitions(make_ring_definition(random, "r$number"))) for number in 1:RING_SIZE))
+        append!(definitions, (only(read_definitions(make_set_definition(random, number))) for number in 1:SET_COUNT))
         return Dict(get_slot(definition) => definition for definition in definitions)
     end
     return [make_definitions() for _ in 1:8]
@@ -278,12 +349,15 @@ declaration gives the fact its value: `reads_only` a yes, and `writes` a no. For
 are not known to end, those that end by a measure, and those of them that end by the measure of a loop. For the fact "the same result each time",
 return the functions that can give another result, those whose declaration gives a yes, and those whose value does not follow from the fact "no effect
 outside of the program", which is 0. For the fact "throws nothing", return the functions that throw nothing, and those whose declaration gives a yes and a no.
+For the sets, return the functions that keep their set and those that break it. For the fact "exact types", return the functions with it, and those with a
+step of their own against it. A rule that does not agree with the facts, and a code that does not agree with the exact types, count as a difference.
 """
 function compare_questions(random, edit_count)
     questions, answers, different, limit = Giulia.Questions(), 0, 0, ""
     cycles, cycle_edits, functions, in_cycles, changes, effects, unknown = "", 0, 0, 0, 0, 0, 0
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
+    set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0)
     programs = make_programs(random)
     try
         for _ in 1:edit_count
@@ -301,7 +375,9 @@ function compare_questions(random, edit_count)
                 Giulia.set_program!(questions, Giulia.Program(definitions))
             elseif choice < 0.8
                 definitions = copy(questions.known.definitions)
-                text = rand(random) < 0.25 ? make_plain_definition(random) : make_ring_definition(random, "r$(rand(random, 1:RING_SIZE))")
+                chance = rand(random)
+                text = chance < 0.15 ? make_set_definition(random) : chance < 0.35 ? make_plain_definition(random) :
+                       make_ring_definition(random, "r$(rand(random, 1:RING_SIZE))")
                 definition = only(read_definitions(text))
                 definitions[get_slot(definition)] = definition
                 Giulia.set_program!(questions, Giulia.Program(definitions))
@@ -344,6 +420,17 @@ function compare_questions(random, edit_count)
             throw_nothing += count(==(Compiler.FACT_YES), facts.throws_nothing)
             declared_nothing += count(==(Compiler.FACT_DECLARED_YES), facts.throws_nothing)
             declared_throws += count(==(Compiler.FACT_DECLARED_NO), facts.throws_nothing)
+            for slot in keys(questions.known.definitions)
+                endswith(slot, ')') || continue
+                kind, is_right = check_set(questions.program, slot)
+                kind === nothing || (set_counts[kind] += 1)
+                is_right || println("The rule of the set of $slot does not agree with the facts: $(get_function_errors(questions.program, slot))")
+                different += !is_right
+                kind, is_right = check_exact_types(questions.program, slot)
+                kind === nothing || (set_counts[kind] += 1)
+                is_right || println("The code of $slot does not agree with its exact types: $kind, $(list_open_steps(questions.program, slot))\n$(questions.known.definitions[slot].text)")
+                different += !is_right
+            end
         end
     finally
         # The next random edits start from the same compiler. After a fault, the memory of the questions is not complete, so new questions get the change.
@@ -351,7 +438,7 @@ function compare_questions(random, edit_count)
     end
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
-            throw_nothing, declared_nothing, declared_throws)
+            throw_nothing, declared_nothing, declared_throws, kept = set_counts[:kept], broken = set_counts[:broken], exact = set_counts[:exact], open_steps = set_counts[:open])
 end
 
 set_copy_limit!((; program), limit) =

@@ -208,6 +208,9 @@ a condition is data of the store, a field of a thing, and that a method has it.
 - A method declares that it gives the same result each time. The compiler refuses this against a step that can give another one, and at the safety
   level 2 the run ends at such a step
   ([decision 140](../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
+- A method keeps a set of restrictions, such as no effect outside of the program and exact types. The compiler shows each word of the set for the method
+  and for all that it calls, or the method has an error. A promise does not count, and a caller relies on the set of its callee
+  ([decision 153](../design/architecture-decisions.md#153-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
 - The compiler checks 79 conditions of its own source
   ([decision 116](../design/architecture-decisions.md#116-the-compiler-checks-the-conditions-of-its-own-source)). The proof of stage 1 holds in
   10,000 random edits, and its measures are in

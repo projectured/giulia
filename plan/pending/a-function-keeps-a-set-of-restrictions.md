@@ -93,7 +93,7 @@ A restriction is a fact of a method that must be a yes. Its word is the word tha
   ([decision 106](../../documentation/design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs));
 - a value that gets a box, such as a number in a place of an open type
   ([decision 100](../../documentation/design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box));
-- a `hasmethod` that asks the run process.
+- a `hasmethod` that asks the run process, and, found while the assistant built it, a `===` of two values of open types and an `objectid` of a value whose type is open.
 
 A method that keeps it can still have a value of an open type, test it with `isa` and use it after the test. The compiler sees each of these steps, so
 the fact is `unknown` only for a method with an error, and no `declares` exists for it. Three plans add a step to the list: a call of a function value
@@ -221,7 +221,7 @@ The number of steps is fixed. Each step ends with its tests green, the documents
      comments, without their bodies. The probe then compares each set with the facts, for each word: right, broken by the method, or true but not shown by the
      compiler. This measures the assumption that an agent knows which set is enough.
   2. *The text and the store:* the three forms, the part `keeps`, its merge, and the computed table `contents`. **Done on 2026-12-22, [section 15](#15-the-text-and-the-store-as-built).**
-  3. *The rule:* the mark of a promise in the summary, the fact `exact_types`, the rule with its errors, and `explain --facts`.
+  3. *The rule:* the mark of a promise in the summary, the fact `exact_types`, the rule with its errors, and `explain --facts`. **Done on 2026-12-22, [section 16](#16-the-rule-as-built).**
   4. *The proof,* the measures and the seed.
 
   *Done when* each word has a test with an edit that breaks it, in the method itself and in a callee, a promise in the reach gives an error, and two methods that
@@ -237,7 +237,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
 **The proof.** The random comparison `questions` gets sets, with edits that add and take away words, and compares each answer with an empty store. The comparison
 `conditions` runs programs that the compiler accepted: for each word with a check at level 2, the method also gets this check. A run that ends there shows a wrong
-proof. For `exact_types`, the run counts its selections and its boxes, and both must be 0.
+proof. For `exact_types`, the comparison `questions` reads the machine code of each method: a method with the fact has no selection, no box but that of a throw, and no question
+to the run about a type, and a method with such a step of its own has one in its code. This reads each path of the code, and the count of a run, which the plan had first, only the paths
+that a test takes.
 
 **The measures.** The limits are proposals of the assistant.
 
@@ -340,3 +342,21 @@ adds `ends` to a method where the end matters.
 - **The store** has one more column in `contents`, in its key too, and the version 107. The merge has the part `PART_KEEPS`: two branches that change the `keeps` of one method in
   two ways are a conflict in this part, and an edit of the body on one side comes together with an edit of the `keeps` on the other side.
 - **Stock Julia** runs a program without its `keeps` and its sets, as it does without its `declares`.
+
+## 16. The rule, as built
+
+The rule is [decision 153](../../documentation/design/architecture-decisions.md#153-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it). The facts that the assistant found while it built the rule:
+
+- **The summary has two more things for each method:** for each fact the first step whose part of the value rests on a promise, and the facts that its `keeps` names. A caller does
+  not read the summary of a callee as it is. It reads a view of it, in which each word that the callee keeps is a yes without a promise. In a cycle of calls the view does not have
+  `ends`.
+- **`same_result` brings `no_outside_effect` in this view,** because the first fact includes the second one. The comparison `questions` found this gap: a caller of a method that
+  keeps `same_result` had a yes for the first fact and an unknown for the second one.
+- **The rule asks one question for each word,** and not for the whole summary. With the whole summary, an edit of a callee that changed another fact ran the rule of its caller
+  again, against measure 4. The answer of each question about one fact now also says whether the value rests on a promise.
+- **A yes with a promise** shows `"from": "a promise in what the method calls"` in `explain --facts`, with the way to the promise.
+- **Three steps of `exact_types` were not in section 4 or are not as it says.** A `===` of two values of open types and an `objectid` of a value whose type is open ask the run about a
+  type, so they count. A thrown value is in a box each time, so a throw does not count. A call with a value of an open type selects its method also when only one method fits, so it counts.
+- **An error of a set hides no type.** The error stands one time, at the step, and a caller of the method has no error. The tests that reach the method do not run.
+- **An error names the way** from the step to the last cause: the first two methods, "which calls more methods down to", and the last one.
+- **A set has no question of its own.** The rule and the local facts read the trees of the sets, so an edit of a set reaches each method that names it.

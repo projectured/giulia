@@ -996,11 +996,12 @@ end
         write_answer(methods...) = (0, string("{\"methods\": [", join(methods, ", "), "]}\n"))
         mktempdir() do folder
             with_new_server(folder) do send
-                # The exceptions that can leave a method have checks of their own below, so the text of the other facts comes without them.
+                # The exceptions that can leave a method and the exact types have checks of their own below, so the text of the other facts comes without them.
                 throws_fact = r", \"throws_nothing\": (\{(?:[^{}]|(?1))*\})"
+                exact_types_fact = r", \"exact_types\": (\{(?:[^{}]|(?1))*\})"
                 function explain(method)
                     code, answer = send("explain", "main", method, "--facts")
-                    return code, replace(answer, throws_fact => "")
+                    return code, replace(answer, throws_fact => "", exact_types_fact => "")
                 end
                 explain_throws(method) = [found[1] for found in eachmatch(throws_fact, last(send("explain", "main", method, "--facts")))]
                 set_answer = last(send("set", "main"; input = program))
@@ -1082,8 +1083,12 @@ end
                 asks_number, gives_number = number_step(" changes the memory of the run"), number_step(" of a value that can change can give another result each time")
                 @test explain("get_number") == write_answer(write_facts("get_number(Vector{Int})", changes("the memory of the run", asks_number), yes, yes,
                                                                         string("\"value\": \"no\", ", write_cause([gives_number]))))
+                # A yes that comes from the declaration of a called method rests on a promise, and its way ends at this method.
+                promise(steps...) = string(yes, ", \"from\": \"a promise in what the method calls\", ", write_cause(steps))
+                call_of_label = ("use_label(Box)", 2, "calls label_shape(Shape)")
                 @test explain("use_label") ==
-                      write_answer(write_facts("use_label(Box)", unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...), yes,
+                      write_answer(write_facts("use_label(Box)", unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...),
+                                               promise(call_of_label, ("label_shape(Shape)", 0, "declares `same_result`")),
                                                unknown(("use_label(Box)", 2, "calls label_shape(Shape)"), selects_label...),
                                                has_effect(("use_label(Box)", 2, "calls get_number(Vector{Int})"), gives_number)))
                 # A method declares what it changes: an argument, which is its object with each part, and a field, which can be in each
@@ -1121,7 +1126,14 @@ end
                                                                      by_measure(("is_even(Int)", 6, "calls is_odd(Int), which is in the same cycle of calls"))))
                 @test explain("is_odd") == write_answer(write_facts("is_odd(Int)", yes, yes,
                                                                     by_measure(("is_odd(Int)", 5, "calls is_even(Int), which is in the same cycle of calls"))))
-                @test explain("use_even") == write_answer(write_facts("use_even(Int)", yes, yes, yes))
+                @test explain("use_even") == write_answer(write_facts("use_even(Int)", yes, yes,
+                                                                      promise(("use_even(Int)", 2, "calls is_even(Int)"), ("is_even(Int)", 0, "declares `ends`"))))
+                # A call that selects its method is a step whose cost depends on a type that only the run knows, and a value of an exact type gets a box.
+                explain_types(method) = [found[1] for found in eachmatch(exact_types_fact, last(send("explain", "main", method, "--facts")))]
+                @test explain_types("add") == ["{$yes}"]
+                selects_type = ("label_shape(Shape)", 3, "the call describe(Shape) selects its method when the program runs")
+                @test explain_types("label_shape") == ["{$(has_effect(selects_type))}"]
+                @test explain_types("use_label") == ["{$(has_effect(("use_label(Box)", 2, "a value of the type Box gets a box in a place of an open type")))}"]
                 # The fact about the exceptions has the types that can leave the method, and its cause is the first step that throws.
                 throws(value, types, steps...) = ["{\"value\": \"$value\", \"types\": $(write_list(types)), $(write_cause(steps))}"]
                 declares_throws(value, types, steps...) =

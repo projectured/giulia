@@ -343,12 +343,16 @@ function compute_cycle_facts(program::Program, slot::Int)
         return ""
     end
     all_facts = LocalFacts[]
-    summaries = Summary[]
+    own_summaries = Summary[]                # the summary of each method of the cycle
+    summaries = Summary[]                    # what a caller reads: of each method of the cycle, and then of the methods that they call
     places = Int[]                           # for each name, the place of the summary of its slot, or 0
     for index in 1:length(members)
         facts = read_local_facts(program, texts[index])
         push!(all_facts, facts)
-        push!(summaries, make_first_summary(facts.is_known))
+        summary = make_first_summary(facts.is_known)
+        summary.kept = facts.kept
+        push!(own_summaries, summary)
+        push!(summaries, summary)
         set_slot_place!(places, members[index], index)
     end
     called = Int[]                           # the methods outside of the cycle that its methods call
@@ -368,7 +372,7 @@ function compute_cycle_facts(program::Program, slot::Int)
         return ""
     end
     for text in texts
-        push!(summaries, read_summary(text))
+        push!(summaries, make_called_summary(read_summary(text), false))
     end
     solutions = FactSolution[]
     for facts in all_facts
@@ -380,9 +384,12 @@ function compute_cycle_facts(program::Program, slot::Int)
     if has_measures
         for index in 1:length(members)
             if all_facts[index].is_known
-                summaries[index].values[FACT_ENDS] = FACT_YES
+                own_summaries[index].values[FACT_ENDS] = FACT_YES
             end
         end
+    end
+    for index in 1:length(members)
+        summaries[index] = make_called_summary(own_summaries[index], true)
     end
     is_changed = true
     while is_changed
@@ -394,20 +401,22 @@ function compute_cycle_facts(program::Program, slot::Int)
             if program.needed != 0
                 return ""
             end
-            if !is_same_summary(summary, summaries[place])
-                summaries[place] = summary
+            if !is_same_summary(summary, own_summaries[place])
+                own_summaries[place] = summary
+                summaries[place] = make_called_summary(summary, true)
                 is_changed = true
             end
         end
     end
     bytes = UInt8[]
     for index in 1:length(members)
-        if has_measures && summaries[index].values[FACT_ENDS] == FACT_YES
+        summary = own_summaries[index]
+        if has_measures && summary.values[FACT_ENDS] == FACT_YES
             # The yes holds because of the measures. The cause is the first call of a method of the cycle.
-            summaries[index].values[FACT_ENDS] = FACT_DECLARED_YES
-            summaries[index].causes[FACT_ENDS] = find_member_call(all_facts[index], length(members))
+            summary.values[FACT_ENDS] = FACT_DECLARED_YES
+            summary.causes[FACT_ENDS] = find_member_call(all_facts[index], length(members))
         end
-        append_field!(bytes, write_summary(summaries[index]))
+        append_field!(bytes, write_summary(summary))
     end
     return make_text(bytes)
 end

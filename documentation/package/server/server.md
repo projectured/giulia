@@ -152,6 +152,7 @@ make it. A fact has the value `yes`, `no` or `unknown`:
 | `ends` | A run of the method ends. A fault ends the run too. The compiler gives `yes` or `unknown`, and never `no`. The fact is `unknown` when the method has a `while` without a measure, a `for` over an array whose body can change the array, or a C function without the pure declaration, which can wait for the outside. It is also `unknown` when the method calls a method that is not known to end, also in a condition, and when it is in a cycle of calls that the measures do not cut. A method of a cycle of calls that the measures cut has `yes` with `"from": "the measures of the cycle of calls"`, and its `cause` is its call of a method of the cycle. A method that ends by the measure of a `while` has `yes` with `"from": "the measure of a loop"`, and its `cause` is this `while`. A `for` over a range ends. The body of a `for` can change its array when it writes an array that can be the same one: both are arrays that the method made, or both come from outside of the method. So `add_all!(target, items)`, which pushes each element of `items` into `target`, is `unknown`: a caller can give one array two times. |
 | `same_result` | The method gives the same result each time: its result and what it changes in its arguments depend only on the values of the arguments. The fact is `no` when the method reaches a C function without the pure declaration, or `objectid` of a value that can change, which gives a number of the run. So a method with this `yes` has the `yes` of `no_outside_effect` too. Where the compiler can not say, `same_result` in a `declares` gives both facts a `yes`, and `outside_effect` gives both a `no`, each with `"from": "the declaration"`. |
 | `throws_nothing` | No exception leaves the method. The compiler gives `yes` or `unknown`, and never `no`. With an `unknown`, `types` has the types of the exceptions that can leave the method, and `Any` when nothing is known. The exceptions of the `requires` and of the measure of the method are the fault of its caller, so `types` of the caller has them. A full stack is no part of the fact. Where the compiler finds a type that the declaration does not have, `throws_nothing` in a `declares` gives a `yes`, and `throws` gives a `no` with its types, each with `"from": "the declaration"`. |
+| `exact_types` | No step of the method, and none of what it calls, has a cost that depends on a type that only the run knows. The fact is `no` when the method has a call that selects its method when the program runs, a value that gets a box, a `===` of two values of open types, an `objectid` of a value whose type is open, or a `hasmethod` that asks the run. A throw is no such step. |
 
 A `no` and an `unknown` have a `cause`: the steps from the method down to the method whose own code is the cause. Each step has its method, its
 line in the text of the method that `show` prints, and what it does. A step in code that the compiler makes, such as the code for a call without
@@ -166,14 +167,20 @@ $ giulia explain main add_two --facts
   "no_outside_effect": {"value": "yes"},
   "ends": {"value": "yes"},
   "same_result": {"value": "yes"},
-  "throws_nothing": {"value": "yes"}}}]}
+  "throws_nothing": {"value": "yes"},
+  "exact_types": {"value": "yes"}}}]}
 ```
 
 Nothing is known about a method with an error, about a method that the compiler can not check because another definition has an error, and about
 a method that calls one of them. The last step of the cause says which one. The summary of a method names only the first step of the method
 itself that made a fact so. The server follows the calls from one summary to the next one (`write_cause!`), and a method that it saw already ends
-the way. For `ends`, a call of a method of the same cycle of calls is the cause itself, so the way ends there: "calls step(Vector{Int}, Int),
+the way. The parts of this way come from the compiler (`list_cause_parts` in [Cause.gl](../../../compiler/Cause.gl)), because an error of a `keeps` has them too.
+For `ends`, a call of a method of the same cycle of calls is the cause itself, so the way ends there: "calls step(Vector{Int}, Int),
 which is in the same cycle of calls".
+
+A `yes` can rest on a promise in what the method calls: on a `declares`, or on a measure. The fact then has `"from": "a promise in what the method calls"`, and its `cause` is
+the way to this promise. No `keeps` accepts such a `yes`. The facts of a method that keeps a set are those of its own steps, also when it breaks the set. Its callers read each word of the
+set as a `yes` ([decision 153](../../design/architecture-decisions.md#153-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)).
 
 ## The keeper
 

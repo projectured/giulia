@@ -3071,6 +3071,46 @@ end
   [LanguageTest.jl](../../test/LanguageTest.jl), with stock Julia, and the tests of the same rule in [NewServerTest.jl](../../test/NewServerTest.jl) and [BuildTest.jl](../../test/BuildTest.jl). In [LanguageTest.jl](../../test/LanguageTest.jl) and in the comparisons `language` and
   `conditions`, each exception that ends a run must be in the list of the method.
 
+## 153. A method keeps a set of restrictions, and each caller can rely on it
+
+**Built in [Restriction.gl](../../compiler/Restriction.gl), [Cause.gl](../../compiler/Cause.gl) and [Summary.gl](../../compiler/Summary.gl)** by step 1 of
+[a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). **Named sets that a function uses, and an error for code against them: the
+owner, 2026-12-22.** The rest is a proposal in the plan, which the owner approved. A restriction is a fact of a method that must be a yes. A constant gives some
+restrictions a name, and a method names the restrictions and the sets that it keeps:
+
+```julia
+const Algorithm = restrictions(no_outside_effect, exact_types)
+
+function count_long(names::Vector{String}, limit::Int)
+    keeps(Algorithm, reads_only)
+    count = 0
+    for name in names
+        if ncodeunits(name) > limit
+            count = count + 1
+        end
+    end
+    return count
+end
+```
+
+- **The compiler shows each word, or the method has an error.** The words are `no_outside_effect`, `reads_only`, `ends`, `same_result`, `throws_nothing` and `exact_types`. The error
+  stands at the step that is the cause, and it names the word, its set and the way through the calls. It is an error too when the compiler can not say the fact.
+- **A promise does not count.** A `declares` and a measure are promises, which only a run checks. The summary of a method says for each fact whether the value rests on a
+  promise in what the method calls, and `explain --facts` shows it.
+- **A caller reads the word of its callee as a yes,** also when the callee breaks it. The callee has the error then, one time. So an edit of the body of a method that keeps a set
+  runs the rule of no caller again. In a cycle of calls this does not hold for `ends`: two methods could rely on each other and never end.
+- **`exact_types` is a fact for restrictions only.** No step of the method, and none of what it calls, has a cost that depends on a type that only the run knows: a call that
+  selects its method ([decision 106](#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)), a value that gets a box
+  ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)), a `===` of two values of open types, an `objectid` of a value whose type is open, and a
+  `hasmethod` that asks the run. The compiler sees each such step, so no `declares` has this word. An exception is in a box each time, so a throw is no such step.
+- **Rejected: parameters of the compiler,** which each part of it reads. One forgotten place makes a proof wrong, and each combination needs its tests. The rule reads the
+  facts of the steps that the compiler found, with the steps that the compiler itself added, such as a box.
+- **Rejected: a set that each callee must name.** One set then spreads over each function that it reaches.
+- **What it costs:** a method without a `keeps` has no new question and no new code. The machine code of a method is the same with its `keeps` and without it.
+- **Shown by:** "a method that breaks a word of its set has an error at the step, in the method itself and in a callee" and "a word of a set rests on no promise, and no cycle of calls
+  keeps `ends`" in [CheckerTest.jl](../../test/CheckerTest.jl), "a fact that rests on a promise says so, and a caller reads what a method keeps" in
+  [QuestionTest.jl](../../test/QuestionTest.jl), and the comparisons `questions` and `conditions`, with random sets.
+
 ## Open decisions
 
 | Question | Used now |
