@@ -367,6 +367,9 @@ The rule is [decision 154](../../documentation/design/architecture-decisions.md#
   argument a set.
 - **A value without data gets no box.** Since the closures, a value of a struct without fields is the address of a constant in a place of an open type. The fact counted a box
   for it, and the machine code had none. The comparison `questions` found this in the merge with the closures, with the seeds 16 and 17, and `CheckerTest` has a test for it.
+- **A tuple counts where the run must find a part of it.** Four new steps came with the tuples: a tuple or a part of it that gets a box, a part that the run finds in a value of an open
+  type, a part at a place that only the run knows when the parts have different types, and a test such as `x isa Tuple{Any,Tuple{Int}}`. Each follows the function that writes the code
+  (`write_converted!`, `write_part_memory!`, `write_known_type_test!`), and `QuestionTest` compares each case with the machine code.
 - **The condition of a method with an unknown type is in the local facts.** A call in it that finds no method has no type. The first form of the rule asked for the fields of this type, and the compiler
   stopped. A seed of the random edits in `BinderTest` found the fault, and `CheckerTest` has a test for it.
 

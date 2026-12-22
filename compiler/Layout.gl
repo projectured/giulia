@@ -100,19 +100,7 @@ function add_field_type!(program::Program, layout::Layout, field::Node, type::In
             return ""
         end
     end
-    if is_plain_or_address(names, type) || is_open_type(program, type) || is_vector_type(names, type)
-        layout.has_data = layout.has_data || type != NAME_NOTHING_TYPE
-        return ask_llvm_type(program, type)
-    elseif ask_tree(program, type).kind == NODE_MUTABLE_STRUCT
-        layout.has_data = true
-        return "ptr"
-    end
-    field_layout = ask_layout(program, type)
-    layout.has_data = layout.has_data || field_layout.has_data
-    if layout.obstacle == 0 && !is_layout_valid(field_layout)
-        layout.obstacle = type
-    end
-    return field_layout.fields_type
+    return add_part_type!(program, layout, type)
 end
 
 # The slot of a type. Its number is the number of the type.
@@ -122,20 +110,25 @@ function get_type_slot(names::TextTable, type::Int)
     return get_number!(names, combine_texts([TYPE_SLOT_START, get_text(names, type)]))
 end
 
-# The struct that a type names, alone, as the element of an array or behind an address, or 0.
-function find_named_struct(names::TextTable, type::Int)
-    name = type
-    while is_vector_type(names, name) || is_address_type(names, name)
-        if is_vector_type(names, name)
-            name = get_element_type(names, name)
-        else
-            name = get_address_target(names, name)
+# Add the structs that a type names, alone, as the element of an array, behind an address, or as a part of a tuple.
+function add_named_structs!(found::Vector{Int}, names::TextTable, type::Int)
+    if is_vector_type(names, type)
+        add_named_structs!(found, names, get_element_type(names, type))
+    elseif is_address_type(names, type)
+        add_named_structs!(found, names, get_address_target(names, type))
+    elseif is_tuple_type(names, type)
+        for part in get_part_types(names, type)
+            add_named_structs!(found, names, part)
         end
+    elseif !is_plain_type(type) && !is_function_type(names, type) && !is_union_type(names, type)
+        push!(found, type)
     end
-    if is_plain_type(name) || is_function_type(names, name)
-        return 0
-    end
-    return name
+end
+
+function list_named_structs(names::TextTable, type::Int)
+    found = Int[]
+    add_named_structs!(found, names, type)
+    return found
 end
 
 function add_layout_error!(layout::Layout, node::Node, message::String)
@@ -178,10 +171,25 @@ end
 function holds_itself(program::Program, tree::Node, name::Int)
     visited = Int[]
     for field in get_fields(tree)
-        struct_name = find_named_struct(program.names, field.children[1].name)
-        if field.children[1].name == name
+        if is_in_type(program.names, field.children[1].name, name)
             return true
-        elseif struct_name != 0 && struct_name != name && reaches_struct(program, struct_name, name, visited)
+        end
+        for struct_name in list_named_structs(program.names, field.children[1].name)
+            if struct_name != name && reaches_struct(program, struct_name, name, visited)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+# Whether each value of a type holds a value of the type `name`: the type itself, or a tuple with it.
+function is_in_type(names::TextTable, type::Int, name::Int)::Bool
+    if !is_tuple_type(names, type)
+        return type == name
+    end
+    for part in get_part_types(names, type)
+        if is_in_type(names, part, name)
             return true
         end
     end
@@ -196,9 +204,10 @@ function reaches_struct(program::Program, from::Int, name::Int, visited::Vector{
     tree = ask_tree(program, from)
     if is_struct(tree)
         for field in get_fields(tree)
-            struct_name = find_named_struct(program.names, field.children[1].name)
-            if struct_name == name || struct_name != 0 && reaches_struct(program, struct_name, name, visited)
-                return true
+            for struct_name in list_named_structs(program.names, field.children[1].name)
+                if struct_name == name || reaches_struct(program, struct_name, name, visited)
+                    return true
+                end
             end
         end
     end
@@ -260,18 +269,20 @@ end
 
 # Whether a program has a struct with a name.
 function has_layout(program::Program, name::Int)
-    if is_function_type(program.names, name)
+    if is_function_type(program.names, name) || is_tuple_type(program.names, name)
         return false
     end
     text = ask(program, ASK_LAYOUT, name)
     return text != "" && !read_layout(program, text).is_abstract
 end
 
-# The layout of a struct that exists, or of the type of a function.
-function ask_layout(program::Program, name::Int)
+# The layout of a struct that exists, of the type of a function, or of a tuple type.
+function ask_layout(program::Program, name::Int)::Layout
     requires(name >= 1 && name <= length(program.names.texts))
     if is_function_type(program.names, name)
         return ask_function_layout(program, name)
+    elseif is_tuple_type(program.names, name)
+        return ask_tuple_layout(program, name)
     end
     return read_layout(program, ask(program, ASK_LAYOUT, name))
 end

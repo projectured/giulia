@@ -171,20 +171,28 @@ end
 
 """
 The steps in the machine code of a function whose cost depends on a type that only the run knows: a call that selects its method, a value that gets a
-box, and a question to the run about a type. A value that the code throws is in a box each time, so this box is no such step. The slots of a method with default values
-also name the calls of these values, and the code of the method does not make them.
+box, and a question to the run about a type or about the parts of a tuple. A value that the code throws is in a box each time, so this box is no such
+step, and a path that ends in a fault has none. The slots of a method with default values also name the calls of these values, and the code of the
+method does not make them.
 """
 function list_open_steps(program, slot)
     code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
     slots = program.names.texts[code.slots]
     used = unique(parse(Int, found[1]) for found in eachmatch(r"\$(\d+)", code.text))
     steps = filter(startswith("select "), slots[used.+1])                # the first slot has the number 0
-    append!(steps, (found.match for found in eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry)\b", code.text)))
+    # The last label before a place names its block. In these blocks the code makes the value that a fault shows.
+    labels = collect(eachmatch(r"^\w+:$"m, code.text))
+    ends_in_fault(offset) = (place = searchsortedlast(labels, offset; by = label -> label isa Int ? label : label.offset);
+                             place > 0 && occursin(r"^(no_part|wrong|fits_not)\d+:", labels[place].match))
+    questions = eachmatch(r"call \S+ @(has_method|is_same_value|compute_open_object_id|find_entry|make_tuple|find_part|take_part)\b", code.text)
+    append!(steps, (found.match for found in questions if !ends_in_fault(found.offset)))
     for found in eachmatch(r"(%\w+) = call ptr @make_object\(ptr %table, i64 \$(\d+)", code.text)
         # The rest of the function that makes the box: the text also has the copies of small functions, and each one has its own values.
         rest = first(eachsplit(SubString(code.text, found.offset), "\n}"))
         occursin(Regex("@throw\\(ptr %table, ptr $(found[1])\\b"), rest) && continue
         type_slot = slots[parse(Int, found[2])+1]
+        ends_in_fault(found.offset) && continue
+        type_slot == Compiler.TYPE_SLOT_START * "Tuple" && (push!(steps, "a box of a tuple"); continue)
         type = Compiler.get_number!(program.names, chopprefix(type_slot, Compiler.TYPE_SLOT_START))
         Compiler.needs_box(program, type) && push!(steps, "a box of $type_slot")
     end
