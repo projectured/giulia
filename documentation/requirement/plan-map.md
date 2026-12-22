@@ -137,7 +137,7 @@ those of `main`.
 | --- | --- | --- |
 | `open-types-proof` | B2, part 6 | The random programs of the language and the programs with tests have open types. The merge with `main` is in work, and its comparisons run. The owner decided on 2026-12-22 that the branch lands without the rows of the real server and the limits, which are parts 6.3 and 6.4. They come later, on a branch of their own. |
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, starts from the branch `open-types-proof`. |
-| `full-stack` | C3 | Parts 1 and 2 are on `main`: `try`, `catch`, `finally` and `throw`, and an exception for each fault of Julia and for a broken condition. Part 3, in which a full stack throws a `StackOverflowError`, is built, and its last tests wait for free processors. |
+| `full-stack` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is next. |
 | `loop-measure`, `facts` | Facts 4 | Done: a condition calls only methods that end, and a method in a cycle of calls, or a `while`, declares a measure. The owner approved the land, and the last tests run. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is open. |
 | `agent-tasks` | Tools 7, part 4 | 60 runs of agents in a small program are done. All runs solved their task, and the tools cost a little more than text files there. The comparison in a program of about 45 times the size is ready, and a trial with 4 runs worked. Its 100 runs wait for the owner. |
