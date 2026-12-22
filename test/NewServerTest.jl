@@ -636,6 +636,7 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 explain(test) = last(send("explain", "main", test))
+                send("branch", "output", "main")
                 send("set", "main"; input = EXAMPLE)
                 @test explain("test_advance") == "{\"test\": \"test_advance()\", \"outcome\": \"passed\"}\n"
                 send("set", "main"; input = replace(EXAMPLE, "position < 100" => "position < 7"))
