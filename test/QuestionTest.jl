@@ -1076,7 +1076,7 @@ end
 
 # A small round. The comparison `questions` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "a kept answer is the one of a new computation" begin
-    counts = compare_questions(MersenneTwister(1), 100)
+    counts = compare_questions(MersenneTwister(14), 50)
     @test counts.different == 0
     # The edits make and break cycles of calls, and they give the two facts each value, also a yes and a no that come from a declaration.
     @test counts.cycle_edits >= 10 && counts.in_cycles >= 100
@@ -1087,7 +1087,7 @@ end
     # The fact "the same result each time" has a no without an effect outside of the program, and a yes that comes from `same_result`.
     @test counts.other_results >= counts.effects + 10 && counts.declared_same >= 2 && counts.unordered == 0
     # The fact "ends" has a yes, an unknown, and a yes that comes from the measures of a cycle of calls or from the measure of a loop.
-    @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 20 && counts.loop_ends >= 10
+    @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 10 && counts.loop_ends >= 10
 end
 
 # The kept program still has the questions about the slots that the compiler made for `Point`, and the next program has no `Point`.

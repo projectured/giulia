@@ -96,6 +96,9 @@ const OUTSIDE_NAMES = ("LIBC", "Source", "Fixed", "Parent", "read_source", "read
 # What `use_tally` can declare about its changes. The compiler can not say what the method changes, so each declaration counts.
 const TALLY_DECLARATIONS = ("", "    declares(reads_only)\n", "    declares(reads_only)\n", "    declares(writes, tally)\n",
                             "    declares(writes, Tally.total)\n", "    declares(writes, Tally.calls)\n")
+# What `read_first` can declare about its effect and its result. The compiler can not say which method it calls, so each declaration counts.
+const READ_DECLARATIONS = ("", "    declares(no_outside_effect)\n", "    declares(no_outside_effect)\n", "    declares(same_result)\n",
+                           "    declares(outside_effect)\n")
 # What `step_down` can declare about its end. Without a measure, the compiler can not say that the method ends, so a condition can not call it.
 # The measure `number` gets smaller when the step is above 0, and it is below 0 when the step goes over the 0. The measure `number * step` is
 # the same for each call when the step is 0. The measure `100 - number` gets larger when the step is above 0.
@@ -388,7 +391,8 @@ end
 
 """
 The input and the arguments of a random edit of a declaration in a branch, or `nothing` for the arguments. One edit in six gives `use_tally`
-another declaration of what it changes, and two in ten give `step_down` or the loop of `step_loop` another measure. Of the others, two in three
+another declaration of what it changes, one in ten gives `read_first` another one of its effect, and two in ten give `step_down` or the loop of
+`step_loop` another measure. Of the others, two in three
 are of a method.
 """
 function make_declaration_edit(random, branch, program)
@@ -396,9 +400,12 @@ function make_declaration_edit(random, branch, program)
     if choice < 0.17
         return "function use_tally(kind::Int, tally::Tally)\n$(rand(random, TALLY_DECLARATIONS))    return change_first(kind, tally)\nend", ["set", branch]
     elseif choice < 0.27
+        return "function read_first(kind::Int)\n$(rand(random, READ_DECLARATIONS))    sources = Source[]\n    if kind == 1\n        push!(sources, Parent(0))\n" *
+               "    else\n        push!(sources, Fixed(0))\n    end\n    return read_source(sources[1])\nend", ["set", branch]
+    elseif choice < 0.37
         return "function step_down(number::Int, step::Int)::Int\n$(rand(random, MEASURE_DECLARATIONS))    if number <= 0\n        return 0\n" *
                "    end\n    return step_other(number - step, step) + 1\nend", ["set", branch]
-    elseif choice < 0.37
+    elseif choice < 0.47
         return "function step_loop(number::Int, step::Int)\n    count = 0\n    while number > 0 && count < 20\n$(rand(random, LOOP_DECLARATIONS))" *
                "        number = number - step\n        count = count + 1\n    end\n    return count\nend", ["set", branch]
     end
