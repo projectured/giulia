@@ -301,9 +301,27 @@ The code starts on the branch `two-kinds-of-tables` when the small merge is on `
 - [ ] **Part 3: the comparison `forms`,** the documents, a new seed, and the measure of the time of part 2 with a program of 10,000 functions.
   - **`forms` is the comparison `store` with spoiled tables.** The server starts about 15 times in 300 commands. Each time, the test first drops a table, renames a column, writes wrong rows and
     another number. After the start, the four tables must be equal to those before and to a slow reading of all programs. The comparison goes on with this store, so the server in Julia
-    checks each later answer. This is stronger than a copy of the store at the end, which section 4 names.
+    checks each later answer. This is stronger than a copy of the store at the end, which section 4 names. 8 rounds with 118 starts on spoiled tables had no difference. They take 47.9 s
+    with a load of 23, and the 8 rounds of `store` take 50.0 s.
+  - **Open: the new seed.** The server of the old seed makes a store without `kept`, which the new server refuses. A trial on 2026-12-22 made a seed of 2,066,933 bytes, 0.9 % more
+    than before: a clone was ready in the round 2, and a second clone wrote the same bytes. Each land of another branch makes a seed old. So the seed comes in the last commit before the land, and
+    `CloneTest`, `CloneErrorTest` and `SeedTest` of this branch pass only with it.
 
 **The number of the computed tables** is 31 bits of the hash of `COMPUTED_TABLES` and of the constants whose values are in the rows: the kinds of questions, the room for them, the kinds of
 definitions, the parts and the lists (proposal 11). A store of today has a number up to 106 and no table `kept`. The server refuses it, as it refuses each other form today.
+
+**The time of the start,** on 2026-12-22, on a machine with much other work, with a program of 10,000 functions, 8 branches with one edit each and 20 edits of `main`. The store has 112,612 texts
+and 45.6 MB. The starts are medians of 20 runs, and three series gave the range.
+
+| | Time |
+|---|---|
+| the start with equal tables | 24 to 25 ms |
+| the start that makes the tables again | 595 to 645 ms |
+| then the first `show`, which checks the whole program again | 3.4 to 3.6 s, one run in each series |
+| the second `show` | 2 ms |
+| the first `test`, which compiles 7 functions and runs 4 tests | 70 to 114 ms |
+
+**A name can have a number up to about 33.5 million.** The list of what an answer read has 4 bytes for each number, and the number of a question is 64 times the number of its name. A number of a text
+never comes back, so an old store with much work could reach this. The lists are in computed tables, so a later version can give them more room.
 
 **The code file gets a new number,** the largest one of a file `code-N` in the folder plus 1. With the number 1, the server would write over blocks that a process of the old server can still use.

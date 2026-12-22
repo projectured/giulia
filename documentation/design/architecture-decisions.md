@@ -2753,7 +2753,7 @@ gives to others goes through the system, so an end before each system call shows
 - **Shown by:** the kind `kills` of [run-comparisons.jl](../../test/run-comparisons.jl), and two cases of it in [HolderTest.jl](../../test/HolderTest.jl): a process of a
   holder gets `SIGKILL` before each of its system calls in nine cases. The same test file has a server that closes a connection early.
 
-## 138. The form of the data that somebody made only grows
+## 148. The form of the data that somebody made only grows
 
 **Built in [server/Store.gl](../../server/Store.gl) and [server/ComputedTables.gl](../../server/ComputedTables.gl). The two rules and the eight tables: the owner,
 2026-12-22.** A store holds what somebody made, and what the system computed from it. A new version of Giulia changes its tables often, and before this each change

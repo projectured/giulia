@@ -115,7 +115,7 @@ machine code away.
 **The form of the data that somebody made only grows.** A new version of Giulia can add a table or a part of a thing. It never changes or removes one, and it
 never adds a column. Each version must read what an older one wrote, with the same meaning.
 
-- **Stands on:** [decision 138](../design/architecture-decisions.md#138-the-form-of-the-data-that-somebody-made-only-grows).
+- **Stands on:** [decision 148](../design/architecture-decisions.md#148-the-form-of-the-data-that-somebody-made-only-grows).
 - **In the code:** `MADE_TABLES` in [Store.gl](../../server/Store.gl) has these tables, and `COMPUTED_TABLES` has the others. So each new table says its kind.
   A table that names a program also gives it a row in `kept`. It holds a text, and never the number of one.
 - **It also holds for three functions:** the hash of a text, the line of a program and the long number of a group. Their values are in these tables.
