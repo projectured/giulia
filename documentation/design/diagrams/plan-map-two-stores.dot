@@ -12,6 +12,10 @@ digraph plan_map_two_stores {
   M2 [label="Small merge 2 · the origin\nof each definition", group=M];
   R1 [label="Results 1 · the probe", group=R];
 
+  // done only on a branch
+  node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
+  R2 [label="Results 2 · a test\nruns again\n(done on a branch)", group=R];
+
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
   T1 [label="Team 1 · the probe\n(in work)", group=T];
@@ -20,7 +24,6 @@ digraph plan_map_two_stores {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   I1 [label="New version 1 · the two\nkinds of tables\n(can start now)", group=I];
   M3 [label="Small merge 3 · what is\nmissing, and a library\n(can start now)", group=M];
-  R2 [label="Results 2 · a test\nruns again\n(can start now)", group=R];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];

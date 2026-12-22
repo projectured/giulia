@@ -1,0 +1,39 @@
+# Arrays that grow, and a linked list, after GCBenchmarks. A round grows an array of 20,000 whole numbers by `push!` from empty, builds a
+# list of 5,000 nodes, and adds the numbers of both.
+
+mutable struct ListNode
+    value::Int
+    next::Union{Nothing,ListNode}
+end
+
+function sum_list(head::Union{Nothing,ListNode})::Int
+    total = 0
+    node = head
+    while node isa ListNode
+        total = total + node.value
+        node = node.next
+    end
+    return total
+end
+
+function run_grown_array(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    total = 0
+    for turn in 1:rounds
+        values = Int[]
+        for index in 1:20000
+            push!(values, index * turn)
+        end
+        head = nothing
+        for index in 1:5000
+            head = ListNode(index + turn, head)
+        end
+        sum = 0
+        for index in 1:length(values)
+            sum = sum + values[index]
+        end
+        total = rem(total * 31 + rem(sum, 1_000_003) + sum_list(head), 1_000_000_007)
+    end
+    write_number(total)
+    return 0
+end

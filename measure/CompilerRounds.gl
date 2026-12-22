@@ -1,0 +1,38 @@
+# The compiler of Giulia as a program of the measure: a real program of about 940 functions. Both systems read the files of the compiler and
+# `compile_text` of `SelfCompileTest.jl` before this file. A round compiles the source of the compiler, which the second argument names, and
+# adds the count of the bytes of the output.
+
+function read_compiler_source(path::String)::String
+    file = ccall((:open, MEASURE_LIBC), Int32, (Ptr{UInt8}, Int32), path, Int32(0))
+    if file < Int32(0)
+        error("can not open the source of the compiler")
+    end
+    part = UInt8[]
+    for index in 1:65536
+        push!(part, UInt8(0))
+    end
+    bytes = UInt8[]
+    count = 1
+    while count > 0
+        count = ccall((:read, MEASURE_LIBC), Int, (Int32, Ptr{UInt8}, Int), file, part, length(part))
+        for index in 1:count
+            push!(bytes, part[index])
+        end
+    end
+    ccall((:close, MEASURE_LIBC), Int32, (Int32,), file)
+    if count < 0
+        error("can not read the source of the compiler")
+    end
+    return String(copy(bytes))
+end
+
+function run_compiler_rounds(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    source = read_compiler_source(arguments[2])
+    total = 0
+    for round in 1:rounds
+        total = total + ncodeunits(compile_text(source))
+    end
+    write_number(total)
+    return 0
+end

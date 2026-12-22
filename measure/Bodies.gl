@@ -1,0 +1,102 @@
+# Floats in the fields of structs that change, after the n-body simulation of BaseBenchmarks. A round sets 5 bodies to their start, moves them
+# for 500 steps, and adds the energy.
+
+mutable struct Body
+    x::Float64
+    y::Float64
+    z::Float64
+    vx::Float64
+    vy::Float64
+    vz::Float64
+    mass::Float64
+end
+
+const BODY_COUNT = 5
+
+function make_bodies()::Vector{Body}
+    solar_mass = 39.47841760435743
+    year = 365.24
+    bodies = Body[]
+    push!(bodies, Body(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, solar_mass))
+    push!(bodies, Body(4.84, -1.16, -0.10, 0.00166 * year, 0.00770 * year, -0.00007 * year, 0.00095 * solar_mass))
+    push!(bodies, Body(8.34, 4.12, -0.40, -0.00276 * year, 0.00499 * year, 0.00002 * year, 0.00028 * solar_mass))
+    push!(bodies, Body(12.89, -15.11, -0.22, 0.00296 * year, 0.00237 * year, -0.00003 * year, 0.00004 * solar_mass))
+    push!(bodies, Body(15.37, -25.91, 0.17, 0.00268 * year, 0.00162 * year, -0.00009 * year, 0.00005 * solar_mass))
+    return bodies
+end
+
+# Move the sun so the momentum of the system is zero.
+function offset_momentum!(bodies::Vector{Body})
+    px = 0.0
+    py = 0.0
+    pz = 0.0
+    for body in bodies
+        px = px + body.vx * body.mass
+        py = py + body.vy * body.mass
+        pz = pz + body.vz * body.mass
+    end
+    sun = bodies[1]
+    sun.vx = -px / 39.47841760435743
+    sun.vy = -py / 39.47841760435743
+    sun.vz = -pz / 39.47841760435743
+    return
+end
+
+function advance!(bodies::Vector{Body}, step::Float64)
+    for i in 1:BODY_COUNT
+        first = bodies[i]
+        for j in (i + 1):BODY_COUNT
+            second = bodies[j]
+            dx = first.x - second.x
+            dy = first.y - second.y
+            dz = first.z - second.z
+            distance_square = dx * dx + dy * dy + dz * dz
+            distance = sqrt(distance_square)
+            magnitude = step / (distance_square * distance)
+            first.vx = first.vx - dx * second.mass * magnitude
+            first.vy = first.vy - dy * second.mass * magnitude
+            first.vz = first.vz - dz * second.mass * magnitude
+            second.vx = second.vx + dx * first.mass * magnitude
+            second.vy = second.vy + dy * first.mass * magnitude
+            second.vz = second.vz + dz * first.mass * magnitude
+        end
+    end
+    for body in bodies
+        body.x = body.x + step * body.vx
+        body.y = body.y + step * body.vy
+        body.z = body.z + step * body.vz
+    end
+    return
+end
+
+function compute_energy(bodies::Vector{Body})::Float64
+    energy = 0.0
+    for i in 1:BODY_COUNT
+        first = bodies[i]
+        energy = energy + 0.5 * first.mass * (first.vx * first.vx + first.vy * first.vy + first.vz * first.vz)
+        for j in (i + 1):BODY_COUNT
+            second = bodies[j]
+            dx = first.x - second.x
+            dy = first.y - second.y
+            dz = first.z - second.z
+            energy = energy - first.mass * second.mass / sqrt(dx * dx + dy * dy + dz * dz)
+        end
+    end
+    return energy
+end
+
+function run_bodies(arguments::Vector{String})::Int
+    rounds = read_round_count(arguments)
+    total = 0
+    for turn in 1:rounds
+        bodies = make_bodies()
+        offset_momentum!(bodies)
+        for step in 1:500
+            advance!(bodies, 0.01)
+        end
+        energy = compute_energy(bodies)
+        total = rem(total * 31 + round(Int, (energy + 1.0) * 1e9), 1_000_000_007)
+    end
+    write_number(total)
+    return 0
+end

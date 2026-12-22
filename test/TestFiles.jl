@@ -4,10 +4,10 @@
 # run. A new file takes the place of its time.
 const TEST_FILES = ["CloneTest", "LanguageTest", "ExplanationTest", "NewServerTest", "WorkersTest", "CloneErrorTest", "InstanceCommandTest", "BinderTest",
                     "SelfCompileTest", "InstanceTest", "QuestionTest", "ProofTest", "LanguageServerTest", "FaultsTest", "ProgramRunTest", "CodeTest",
-                    "MergeTest", "SmallMergeTest", "BuildTest", "ManyAgentsTest", "CollectTest",
-                    "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest",
-                    "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest", "SaveTest",
-                    "LibraryTest", "WindowTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
+                    "MergeTest", "BuildTest", "ManyAgentsTest", "CollectTest",
+                    "MeasureProgramTest", "InstanceComparisonTest", "ReaderComparisonTest", "PrinterTest", "CheckedProgramTest", "LoadTest",
+                    "HolderTest", "TestRunTest", "ServerTest", "WholeTextTest", "QueryTest", "SmallMergeTest", "StoreTest", "CheckerTest", "MutationTest", "SeedTest",
+                    "SaveTest", "LibraryTest", "WindowTest", "MeasureTableTest", "RequestTest", "DocumentationTest", "ReaderTest", "NamesTest"]
 
 # These tests say which functions an edit compiles. They hold when no function is copied into another.
 const FILES_WITHOUT_COPIES = ["BinderTest", "CheckedProgramTest", "CheckerTest", "CodeTest", "CollectTest", "ManyAgentsTest", "MergeTest", "MutationTest",
