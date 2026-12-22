@@ -650,6 +650,13 @@ end
                                                       "{\"call\": \"make_state()\", \"result\": \"State(0, 2)\"}, {\"call\": \"advance(State(0, 2))\", \"result\": \"State(2, 2)\"}]}\n")
                 send("set", "main"; input = replace(EXAMPLE, "return 0" => "return false"))
                 @test explain("test_advance()") == "{\"error\": \"test_advance() can not run, because wrap(Int) has an error\"}\n"
+                # What a test writes to the standard output is not in the answers of the processes that run it.
+                @test contains(last(send("set", "output"; input = OUTPUT_PROGRAM)), "\"passed\": 4, \"problems\": [], \"blocked\": []")
+                answer = last(send("set", "output"; input = replace(OUTPUT_PROGRAM, "return write_text(text)" => "return write_text(text) + 1", ">= Int32(0)" => "< Int32(0)")))
+                @test contains(answer, "\"passed\": 2, \"problems\": [{\"test\": ")
+                @test contains(last(send("explain", "output", "test_write()")), "\"first_difference\": {\"call\": " *
+                               "\"compute_size(\\\"hello from a test\\\\n\\\")\", \"place\": \"result\", \"before\": \"18\", \"now\": \"19\"")
+                @test contains(last(send("explain", "output", "test_puts()")), "{\"call\": \"test_puts()\", \"place\": \"result\", \"before\": \"true\", \"now\": \"false\"")
             end
         end
     end
@@ -1050,18 +1057,6 @@ end
                 @test answers[[1, 3]] == julia_answers[[1, 3]]
                 @test contains(answers[2], "\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_parent()\", \"error_in\": \"test_parent()\"}]")
                 @test contains(answers[4], "\"passed\": 2, \"problems\": [], \"blocked\": []")
-            end
-        end
-    end
-
-    @testset "a test that writes to the standard output does not break the results of the other tests" begin
-        mktempdir() do folder
-            with_new_server(folder) do send
-                @test contains(ask_text(send, "set", "main"; input = OUTPUT_PROGRAM), "\"passed\": 4, \"problems\": [], \"blocked\": []")
-                answer = ask_text(send, "set", "main"; input = "function compute_size(text::String)\n return write_text(text) + 1\nend\n")
-                @test contains(answer, "\"passed\": 3, \"problems\": [{\"test\": \"test_write()\", \"outcome\": \"failed\"")
-                @test contains(ask_text(send, "explain", "main", "test_write()"),
-                               "\"first_difference\": {\"call\": \"compute_size(\\\"hello from a test\\\\n\\\")\", \"place\": \"result\", \"before\": \"18\", \"now\": \"19\"")
             end
         end
     end

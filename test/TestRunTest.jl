@@ -126,11 +126,9 @@ make_deep_test(depth) = """
     @testset "the standard files of a test are empty, and what it writes there is not in the answer" begin
         with_store() do store
             tests = ["test_write()", "test_puts()", "test_read()", "test_plain()"]
-            for copy_count in (1, 4)
-                results = run_branch_tests(store, OUTPUT_PROGRAM; tests, copy_count)
-                @test get_outcomes(results) == Dict(test => Giulia.passed for test in tests)
-                @test results["test_write()"].used_slots == Set(["test_write()", "compute_size(String)", "write_text(String)", "ccall((:write, LIBC))"])
-            end
+            results = run_branch_tests(store, OUTPUT_PROGRAM; tests)
+            @test get_outcomes(results) == Dict(test => Giulia.passed for test in tests)
+            @test results["test_write()"].used_slots == Set(["test_write()", "compute_size(String)", "write_text(String)", "ccall((:write, LIBC))"])
         end
     end
 

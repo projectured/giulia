@@ -218,8 +218,8 @@ also need a new seed.
   This repairs the fault of section 3 without the other steps. The branch `full-stack` changes two of the three files, so the later one of the two merges the other.
   *Done on 2026-12-22.* `take_answer_file` in [Process.c](../../runtime/Process.c) gives the answers a new file number and points the standard output to `/dev/null`. The three run
   processes use it, and the copy that runs a test closes the new number. The same change empties the standard input of a test, so a test that reads there finds the end of the file,
-  as in an instance. The new tests write with `write` and with `puts`, read with `read`, and ask for the report of a test that writes and fails. Before the change, the four files
-  with these tests failed with the fault of section 3.
+  as in an instance. The new tests write with `write` and with `puts`, read with `read`, and ask for the report of a test that writes and fails. Before the change, the same
+  checks failed with the fault of section 3.
 - [ ] **Step 2: a text with values, and `string`.** Section 5.1.
   *Done when* the text of 10,000 random values of each type of P2 equals the text of stock Julia; `JuliaReader.jl` and Giulia read each form of section 3 in the same way, or refuse it
   with a message; and 100 rounds of the comparisons `reader`, `printer` and `language` with such texts show no new difference.

@@ -14,9 +14,9 @@ def append(path, text):
 
 if number == 1:      # slower code of a program: LLVM optimizes the code of the programs less
     replace("server/Llvm.gl", '"verify,default<O2>"', '"verify,default<O1>"')
-elif number == 2:    # slower code of a program: each new value in pages costs 40 more steps of a loop
+elif number == 2:    # slower code of a program: each new page of values costs 1,000 more steps of a loop, about 3 % of a round of `GrownArray`
     replace("runtime/Machine.c", "static char *allocate_in_pages(char **table, int64_t size) {\n    Machine *run = get_machine(table);\n",
-            "static char *allocate_in_pages(char **table, int64_t size) {\n    Machine *run = get_machine(table);\n    for (volatile int spin = 0; spin < 40; spin++) {}\n")
+            "static char *allocate_in_pages(char **table, int64_t size) {\n    Machine *run = get_machine(table);\n    for (volatile int spin = 0; spin < 1000; spin++) {}\n")
 elif number == 3:    # more work in the compiler: the reader reads each text two times
     replace("compiler/Reader.gl", "function read_definitions(text::String, names::TextTable)\n", "function read_definitions_once(text::String, names::TextTable)\n")
     append("compiler/Reader.gl", "\nfunction read_definitions(text::String, names::TextTable)\n    read_definitions_once(text, names)\n    return read_definitions_once(text, names)\nend\n")
