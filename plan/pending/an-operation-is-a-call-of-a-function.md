@@ -1,8 +1,7 @@
 # An operation is a call of a function
 
-> **Status (2026-12-22):** written on the word of the owner, and not approved yet. The owner decided its main points on 2026-12-22, one after the other
-> (section 2). No step started. [One question](#13-the-open-question) is open. This is one more language plan for the port of the projectured editor, beside the
-> five plans A to E.
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P8. The owner decided its main points on the same day, one after the other
+> (section 2). No step started. Step 1, the probe, waits for nothing. This is one more language plan for the port of the projectured editor, beside the five plans A to E.
 
 ## 1. The goal
 
@@ -35,7 +34,7 @@ it reaches?**
 | a struct with brackets and operations of its own | methods of `getindex`, `setindex!`, `length`, `==`, `+` and the others | 2 |
 | a call with keywords as each other call | it selects its method when the program runs | 3 |
 | the default method from a special one | `invoke` | 3 |
-| the numbers of Julia | `1.5 + 1` gives `2.5` | 4 |
+| the numbers of Julia | `1.5 + 1` gives `2.5`, and `sizes[1] = 3` stores `3.0` in a `Vector{Float64}` | 4 |
 | code that takes more than one type | an operation with values of open types | 5 |
 | questions about types | `nameof`, `supertype`, `<:`, `subtypes`, and the types for which a function has a method | 6 |
 
@@ -51,8 +50,9 @@ it reaches?**
 | 6 | One function gives the types for which a function has a method. It takes the place of `methods(f)`. | the owner, 2026-12-22 |
 | 7 | Giulia gets `invoke`, as in Julia. | the owner, 2026-12-22 |
 | 8 | `invokelatest(f, x)` is not in Giulia. The converter writes `f(x)`, because each call goes through the program table and so runs the newest code. | the owner, 2026-12-22 |
+| 9 | A number also converts when it goes into a place with a type, such as a field or an element of an array, as in Julia. | the owner, 2026-12-22 |
 
-All other choices are proposals of the assistant:
+All other choices are proposals of the assistant, which the owner approved with the plan:
 
 | | Proposal | Rejected |
 |---|---|---|
@@ -175,7 +175,21 @@ The result of `+`, `-`, `*`, `&`, `|` and `xor` has the type that Julia gives it
 **The cost for an agent:** a mistake such as an `Int` that meets a `UInt64` gives a wrong number, and no error. Today the edit is refused. The owner decided for the result of Julia
 with this cost in view.
 
-A variable that gets an `Int` and later a `Float64` stays an error, as today. The rule here is for operations only.
+**A place with a type converts too** (decision 9):
+
+| Place | Example, with `Float64` as the type of the place |
+|---|---|
+| a field, also of a value that the default constructor makes | `point.x = 4`, `Point(1, 2)` |
+| an element of an array | `sizes[1] = 3`, `push!(sizes, 2)`, `Float64[1, 2]` |
+| an array of more than one kind of number | `[1, 2.5]` is a `Vector{Float64}` |
+| the result of a method with a written type | `return 1` in `function f()::Float64` |
+
+- **A number that does not fit** throws the `InexactError` of Julia, such as `1.5` for a field `Int`. A whole number that a float can not hold exactly gets the nearest float, as in Julia.
+- **A place with `Union{Nothing,Float64}`** converts a number to a `Float64`.
+- **A value of an open type** is tested and then converted. So `sizes[1] = value` with `value::Any` is accepted. A value that is no number throws the `MethodError` of Julia. With exact types, the edit is refused.
+- **An argument and a keyword convert nothing,** as in Julia. The type of an argument selects the method, and a keyword of another type throws a `TypeError`.
+
+A variable that gets an `Int` and later a `Float64` stays an error, as today, because it has no written type.
 
 ## 6. An operation with a value of an open type
 
@@ -315,9 +329,9 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* each form of section 4 has a test with a struct that compares with stock Julia, a program without such a method has the machine code of today, and the first two rows of section 10 come from the real server.
 - [ ] **Step 3: keywords and `invoke`.** Sections 7 and 8.
   *Done when* each rule of the two sections has a test that compares with stock Julia, also the ones that throw. *Needs* no more than `main` has.
-- [ ] **Step 4: two kinds of numbers, with exact types.** Section 5.
+- [ ] **Step 4: two kinds of numbers, with exact types.** Section 5, the operations and the places with a type.
   *Done when* each pair of types and each operation gives the bits and the type of stock Julia for 10,000 random pairs of values, with the limits of each type among them. *Needs* no other step.
-- [ ] **Step 5: operations with open types.** Section 6.
+- [ ] **Step 5: operations with open types.** Section 6, and a value of an open type that goes into a place with a type.
   *Done when* the random programs of the language use operations with open types, and 3,000 of them give the result of stock Julia or stop with the message of P2. *Needs* steps 2 and 4. An index of an array of unknown elements
   needs the general code of step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md), and a function of the language as a value needs its step 3.
 - [ ] **Step 6: questions about types.** Section 9.
@@ -325,7 +339,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   `list_argument_types` and `nameof(f)`. `Type{T}` and `Val{key}` need its step 4.
 - [ ] **Step 7: the proof and the measures.** Section 12, with a report in this plan. It comes after the JSON editor, as the last step of each language plan.
 
-**The order.** Steps 2 and 3 come first, because the tests of the cells need them. Steps 2, 3 and 4 do not need each other.
+**The order.** Steps 2 and 3 come first, because the tests of the cells need them. Steps 2, 3 and 4 do not need each other. The JSON editor needs steps 5 and 6 too: the kernel finds the wrappers and
+the backends of an editor in the methods of a function.
 
 ## 12. The proof and the measures
 
@@ -352,46 +367,27 @@ One difference stops the plan until its cause is known.
 
 If a limit does not hold, the report names the cause. The owner then decides how to continue.
 
-## 13. The open question
-
-**Does a place with a type convert the value that goes into it?**
-
-```julia
-sizes = Float64[]
-push!(sizes, 2)               # Julia: 2.0
-sizes[1] = 3                  # Julia: 3.0
-point.x = 4                   # Julia: 4.0, when `x` is a `Float64`
-```
-
-Decision 4 is about operations. Today Giulia refuses these three lines. It also refuses `sizes[1] = value` with `value::Any`, although each value of an open type can go to a method as an argument.
-
-- **Way A: as Julia.** Such a place converts a number, and throws the `InexactError` of Julia when it does not fit. A value of an open type is tested and converted. A program can not add conversions of its own yet.
-- **Way B: as today.** The program writes `Float64(3)`, and it tests a value of an open type with `isa` first.
-
-The assistant recommends way A. With an operation, `sizes[1] + 3` converts, so a reader expects the same from `sizes[1] = 3`. And after step 5, `push!` with an open type selects its method when the program runs. It would then stop
-where Julia goes on. Step 5 needs the answer.
-
-## 14. What changes in the system
+## 13. What changes in the system
 
 - **The compiler:** the names of the operations become functions with methods in [Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl) and
   [Selection.gl](../../compiler/Selection.gl). [Keyword.gl](../../compiler/Keyword.gl) gives the entries of a block, and [LlvmOperation.gl](../../compiler/LlvmOperation.gl) the methods of the language for open types.
 - **The run process:** the operations of two numbers and of an array whose types only the run knows, the names of now, and the stop of P2.
 - **The record of a test:** the rows `name T` and the rows with a list.
 - **The store:** a method can belong to a function of the language. The seed is made again.
-- **The documents:** [language.md](../../documentation/package/compiler/language.md) gets the forms, and two of its limits go away. Decision 1 gets P2 as an exception: a program can stop where Julia goes on.
+- **The documents:** [language.md](../../documentation/package/compiler/language.md) gets the forms, and three of its limits go away: a call with keywords, a function of the library that only takes a float, and a value of an open type for the default constructor. Decision 1 gets P2 as an exception: a program can stop where Julia goes on.
 - **Two other plans change with this one.** A row of the design of [plan A](the-language-gets-the-values-of-julia.md) says that `1.5 + 1` stays an error, and [the plan of the
   calls](a-call-selects-its-method-when-the-program-runs.md) refuses operations with open types and leaves `invoke` and `methods` out. Both say now that this plan changes it.
 
-## 15. Not in this plan
+## 14. Not in this plan
 
 - **`iterate`, `isempty`, `hash`, `isequal`, `string` and each other function of the library.** They are ordinary functions, so a program can add a method already when the library has them (step 5 of plan A).
-- **Methods of `convert`.** The editor has 10. They depend on the open question.
+- **Methods of `convert`.** The editor has 10, such as one from a number to a `Spacing`. A place with a type converts only numbers. Step 3 of the port needs none of them, and the owner decides about them before the JSON editor.
 - **`x[end]`.** Step 4 of plan A brings it. On a struct it calls `lastindex(x)`, with the rule of section 4.
 - **Arithmetic of arrays,** such as `[1, 2] + [3, 4]`. It comes into the library when a program needs it.
 - **`which`, modules, and the documentation of the Julia program.** These places of the editor get another form in the port.
 - **Conditions of a method with keywords.** The limit stays.
 
-## 16. Risks
+## 15. Risks
 
 - **The machine code of today changes by accident.** Each operation of each program goes through the changed parts of the compiler. The fourth point of the proof guards this, from step 2 on.
 - **Other branches change the same files.** The branch `open-types-proof` changes `Checker.gl`, `Keyword.gl`, `Selection.gl` and `SelectionCode.gl`, and the closures will change them too. Each step starts
