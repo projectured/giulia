@@ -22,7 +22,7 @@ function compare_edits(random, edit_count)
             if rand(random) < 0.15 && !isempty(definitions)
                 delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
             else
-                definition = only(read_definitions(make_random_definition(random, checked.program)))
+                definition = only(read_definitions(make_random_definition(random, checked.program; operation_chance = 0.2)))
                 definitions[get_slot(definition)] = definition
             end
         end
@@ -42,7 +42,7 @@ end
 
 @testset "a check after an edit" begin
     @testset "random edits give the checks and the keys of a new check" begin
-        # `QuestionTest.jl` has random edits that also change the compiler, so there are fewer edits here.
+        # `ProofTest.jl` has random edits that also change the compiler, so there are fewer edits here.
         edit_count = 1000
         kept_count, difference_count, _ = compare_edits(MersenneTwister(8), edit_count)
         @test difference_count == 0
@@ -117,5 +117,18 @@ end
             blocked_by = checks["g()"].blocked_by
             @test blocked_by === nothing || !Giulia.is_made_slot(blocked_by)
         end
+    end
+
+    @testset "a call that can select the default constructor of a struct with an error is blocked by the struct" begin
+        beside = "function Row()\n return\nend\nfunction use(value)\n return Row(value)\nend\n"
+        for row in ("struct Row\n size::Missing\nend\n", "struct Row <: Missing\n size::Int\nend\n",
+                    "struct Part\n size::Missing\nend\nstruct Row\n part::Part\nend\n")
+            checks = check_program(make_program(row * beside))
+            @test checks["use(Any)"].blocked_by == "Row" && isempty(checks["use(Any)"].errors)
+            @test Giulia.find_obstacles(checks) == Dict("use(Any)" => contains(row, "Part") ? "Part" : "Row")
+        end
+        # `Row` has no error when its field can hold a value of another type. So the type with the error blocks the function.
+        checks = check_program(make_program("struct Part\n part::Part\nend\nstruct Row\n part::Union{Int,Part}\nend\n" * beside))
+        @test checks["use(Any)"].blocked_by == "Part" && Giulia.find_obstacles(checks) == Dict("use(Any)" => "Part")
     end
 end

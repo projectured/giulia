@@ -59,7 +59,7 @@ const COMPILER_CHANGES = [
     "write_less!(LlvmWriter, Node)" => ("lt " => "lt  "),
     "write_plus!(LlvmWriter, Node)" => ("add " => "add  "),
     "write_if!(LlvmWriter, Node)" => ("then" => "yes"),
-    "find_equality_type!(FunctionChecker, Node)" => ("it gets" => "but it gets"),
+    "find_equality_type!(FunctionChecker, Node, Int, Int)" => ("it gets" => "but it gets"),
     "add_missing_function!(FunctionChecker, Node, Int)" => ("there is no" => "the program has no"),
     "compute_layout(Program, Int)" => ("\"{ \"" => "\"{  \""),
     "compute_copy(Program, Int)" => ("limit + 1" => "limit + 9"),
@@ -312,6 +312,7 @@ function compare_questions(random, edit_count)
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws = 0, 0, 0, 0, 0, 0
     make_nothing, make_values, declared_makes, keep_nothing, keep_objects = 0, 0, 0, 0, 0
     programs = make_programs(random)
+    set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
     try
         for _ in 1:edit_count
             choice = rand(random)
@@ -339,7 +340,7 @@ function compare_questions(random, edit_count)
                         delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
                     else
                         known = filter(((_, definition),) -> !(definition isa Union{Giulia.ConstantDefinition,Giulia.AbstractTypeDefinition}), definitions)
-                        definition = only(read_definitions(make_random_definition(random, Giulia.Program(known))))
+                        definition = only(read_definitions(make_random_definition(random, Giulia.Program(known); operation_chance = 0.2)))
                         definitions[get_slot(definition)] = definition
                     end
                 end
@@ -400,5 +401,7 @@ function compare_answers(questions, limit)
     for key in union(keys(kept), keys(new))
         get(kept, key, nothing) == get(new, key, nothing) || println("The answer to $key differs.\nkept: $(get(kept, key, nothing))\nnew:  $(get(new, key, nothing))")
     end
+    # The garbage collector does not see how large the memory of the new questions is.
+    Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(expected.program))
     return (; answers = length(new), different = Int(kept != new))
 end

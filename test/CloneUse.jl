@@ -9,8 +9,8 @@ const SEED_FILES = ["code", "table", "source"]
 const CLONE_START_LIMIT = 600
 
 """
-Make a clone in a folder as a person does: the folders of the source, and a seed. Compile its run process without a version, with the command that the
-documents give. Return the path of the program `giulia`.
+Make a clone in a folder as a person does: the folders of the source, and a seed. Compile its run process with the command that the documents give. Return
+the path of the program `giulia`.
 """
 function make_clone(folder, seed)
     mkpath(folder)

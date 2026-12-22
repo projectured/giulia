@@ -211,15 +211,17 @@ function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::
             is_cycle_call = fact == FACT_ENDS && is_call_step(cause.kind) && is_in_cycle_of(program, current, cause.name)
             # A call can put one argument into another one with a method that only moves the parts of one argument.
             is_own_keeper = fact == FACT_KEEPS_NOTHING && is_call_step(cause.kind) && find_summary!(program, cause.name).values[fact] != followed
-            is_start_call = fact == FACT_THROWS_NOTHING && is_call_step(cause.kind) && length(find_summary!(program, cause.name).thrown) == 0
+            is_start_call = fact == FACT_THROWS_NOTHING && is_call_step(cause.kind) && !is_open_call(names, cause) && length(find_summary!(program, cause.name).thrown) == 0
             if cause.kind == STEP_WHILE && is_declared_value(found)
                 write_text_field!(writer, "step", "a `while` ends by its measure")
+            elseif is_open_call(names, cause)
+                write_text_field!(writer, "step", "calls a value, whose code the run finds")
             elseif is_start_call
                 write_text_field!(writer, "step", combine_texts(["calls ", get_text(names, cause.name), ", which can throw before its body, as for a broken `requires`"]))
             else
                 write_text_field!(writer, "step", describe_cause_step(program, cause, fact, is_cycle_call))
             end
-            if is_call_step(cause.kind) && !is_cycle_call && !is_start_call && !is_own_keeper
+            if is_call_step(cause.kind) && !is_cycle_call && !is_start_call && !is_own_keeper && !is_open_call(names, cause)
                 next = cause.name
             end
         else
@@ -280,6 +282,11 @@ function find_cause_line(bound::BoundProgram, cause::CauseStep)
         return 0
     end
     return find_shown_lines(bound, thing, [cause.node])[1]
+end
+
+# Whether a step is the call of a value whose code the run finds. No method is behind it, so it is the last step of a cause.
+function is_open_call(names::TextTable, cause::CauseStep)
+    return cause.kind == STEP_CALL && get_text(names, cause.name) == OPEN_CALL_SLOT
 end
 
 # Whether a method is in the cycle of calls of the method in a slot.

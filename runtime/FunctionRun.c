@@ -25,6 +25,7 @@ typedef struct {
 
 static RequestHeader header;
 static Program program;
+static int answer_file;                 // the number of the file of the answers
 
 static void write_answer(enum Outcome outcome, int64_t signal, const Fault *fault, const char *text, int64_t size) {
     int64_t *answer = allocate(program.slot_count + 7, sizeof *answer), count = 3;
@@ -37,8 +38,8 @@ static void write_answer(enum Outcome outcome, int64_t signal, const Fault *faul
     answer[count++] = fault ? fault->first : 0;
     answer[count++] = fault ? fault->second : 0;
     answer[count++] = size;
-    write_bytes(STDOUT_FILENO, answer, count * sizeof *answer);
-    write_bytes(STDOUT_FILENO, text, size);
+    write_bytes(answer_file, answer, count * sizeof *answer);
+    write_bytes(answer_file, text, size);
     free(answer);
 }
 
@@ -55,6 +56,7 @@ _Noreturn static void run_copy(int64_t slot, const Text *argument) {
 
 void run_functions(const char *code_path) {
     signal(SIGCHLD, SIG_DFL);
+    answer_file = take_answer_file();
     read_request(&header, sizeof header);
     program = open_program(code_path, header.slot_count);
     read_entries(&program, STDIN_FILENO, header.entry_count);
