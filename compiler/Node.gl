@@ -2,7 +2,7 @@
 
 const NODE_NONE = 1                          # a part that is not written
 const NODE_STRUCT = 2                        # its supertype, when it is written, and its fields
-const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block, and a `NODE_NOINLINE` when it has one
+const NODE_FUNCTION = 3                      # its arguments as a list, its written result type or none, its block, and a `NODE_TYPE_PARAMETERS` and a `NODE_NOINLINE` when it has them
 const NODE_LIST = 4
 const NODE_TYPED_NAME = 5                    # the name of a field or of an argument, or 0 for an argument without one; the child is its type. An argument of a
                                              # closure such as `(a, b)` has the name 0, its type, a `NODE_NONE`, and its names as a `NODE_TUPLE`
@@ -211,7 +211,8 @@ function get_type_parameters(node::Node)
 end
 
 function has_type_parameters(node::Node)
-    return length(get_type_parameters(node)) > 0
+    place = find_type_parameters(node)
+    return place != 0 && length(node.children[place].children) > 0
 end
 
 # The place of the type parameters in the children of a definition, or 0.
