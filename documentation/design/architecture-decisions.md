@@ -1533,7 +1533,7 @@ this type:
 | --- | --- |
 | text | the hash of its bytes, as the text table of the compiler computes it, so two texts with the same bytes have the same number |
 | array, struct that can change | the next number of the run at the first ask, in the 31 low bits of the 4 bytes after the number of the type |
-| number, `Bool`, `Ptr{UInt8}` | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
+| number, `Bool`, address of C | a mix of its bits and its type with the last step of SplitMix64, so `1` and `UInt64(1)` differ |
 | struct that can not change | its type number ([decision 114](#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)), mixed with the number of each field, so two such structs with the same fields have the same number |
 
 - **Why:** Julia promises the same. A value that can change has a number of its own, and each other value gets its number from its contents. Julia
@@ -1576,7 +1576,7 @@ into `giulia`, and `giulia build` copies them to the start of each executable.
 *open* types: their values can have more than one type. A value in a place of an open type is an address with the number of its type in the 8 bytes before it.
 
 - **A text, an array and a struct that can change** are such an address already.
-- **A number, a `Bool`, `Ptr{UInt8}`, a type and a struct that can not change** get a box: a new value in a page with the number of its type and the value. Its description is
+- **A number, a `Bool`, an address of C, a type and a struct that can not change** get a box: a new value in a page with the number of its type and the value. Its description is
   that of its type.
 - **`nothing`** is a constant in the code of each function that uses it, outside the pages. `x === nothing` tests the type, so two copies give the same answer.
 - **A value of `DataType`** is the address of the description of its type. So `typeof(x)` reads the number of the type before the value, and takes the entry of its slot.
@@ -2613,6 +2613,35 @@ approved with the plan.**
 - **Cost:** a run of the times runs each program 15 times in each system. The 11 programs need about 35 s in an exact run.
 - **Shown by:** [MeasureProgramTest.jl](../../test/MeasureProgramTest.jl), which checks that each program writes the same number in both
   systems, and the check of each run of the times that a round from 2R to 4R costs what a round from R to 2R costs.
+
+## 128. An address comes only from C, and `Ptr{T}` is a type as `Vector{T}` is
+
+**Built** in step 2 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([Type.gl](../../compiler/Type.gl),
+[Reader.gl](../../compiler/Reader.gl), [Checker.gl](../../compiler/Checker.gl), [CFunction.gl](../../compiler/CFunction.gl)). **Proposals** 1 to 4 and 7 of
+the plan, which the owner approved on 2026-12-22. The other points are proposals of the assistant in the work on the step.
+
+- **The value.** An address is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. A program can make none
+  from a number or from its own array.
+- **The type.** `Ptr{T}` has the name of `T` in its text, so a rename of a struct changes no use of `Ptr{Row}`. `T` is a type of numbers, `Cvoid`, another
+  address, or a plain struct: a struct that can not change and has only fields of these types and other plain structs. The checker finds this from the trees of
+  the structs and not from their layouts, so a struct can hold an address of its own type.
+- **The names of C**, such as `Cint`, are other names of the types of numbers. The reader puts the type into the program, so `show` prints `Int32`.
+  `Ptr{Cvoid}` is `Ptr{Nothing}`, as in Julia.
+- **The operations** are those of Julia: `address + n` counts bytes for each type, `==` compares two addresses of two types, and `Ptr{T}(address)` changes only
+  the type. `Int(address)` gives its bits without a check. `===` of addresses of two types is always `false`, and the checker refuses it with the way around it.
+- **Why only from C:** the store keeps the result of a test that reached no C function without the pure declaration. An own array has another address in each
+  run. So `pointer(values)` could give such a test another result each time, and the store would keep the first one. With this rule, the record of a test
+  needs no new part.
+- **Why the names of C are only names:** Julia has one type with two names too. Each part of the compiler that compares two types then knows one of them.
+- **Rejected:** `pointer(values)` and `Ptr{T}(n)`, for the reason above. Also rejected: a type `Ptr` without a target, because `unsafe_load` needs the type of the
+  value. Also rejected: a mark at a struct that C knows, because the layout of a plain struct is that of C already. Also rejected: a struct by value in a call
+  of C. The rules of the processor for it are long, and the editor has one such call, with a struct of 4 bytes, which is a `UInt32` for C.
+- **Cost:** a C function that wants a place for a struct gets an array with one element until the program has `Ref`. The names of C hold only for Linux on an
+  x86-64 processor, where `Cchar` is `Int8` and `Clong` is `Int`.
+- **Shown by:** the functions `run_addresses`, `run_address_places`, `run_c_types` and `run_c_arrays` of [LanguageProgram.gl](../../test/LanguageProgram.gl), which
+  give the results of stock Julia, the test "an address comes only from C, and `===` of two types of addresses is always false" of
+  [CheckerTest.jl](../../test/CheckerTest.jl), the test "a struct behind an address of C" of [BinderTest.jl](../../test/BinderTest.jl), and
+  [WindowTest.jl](../../test/WindowTest.jl).
 
 ## 129. An executable reports its searches for free memory when a variable of the environment names a file
 
