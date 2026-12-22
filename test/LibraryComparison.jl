@@ -1,0 +1,340 @@
+# The random comparison of the library of Giulia, the program in the folder `library/`. Each kind of call gets random arguments and runs in three
+# ways: in Giulia with the code of the library, in stock Julia with the same code, and in stock Julia with its own functions. The three results
+# must be equal, also the type of an exception. Random programs of the whole language also call the functions of the library.
+
+load_helpers("LanguageRun", "LanguageText", "RandomLanguageProgram")
+
+const LIBRARY_FOLDER = joinpath(dirname(@__DIR__), "library")
+
+"The text of each group of the library, by its name, without the small numbers that `giulia save` writes behind the names."
+read_library_groups() = Dict(name => replace(text, r"[₀-₉]+" => "") for (name, text) in Giulia.read_folder(LIBRARY_FOLDER) if endswith(name, ".gl"))
+const LIBRARY_TEXT = join((text for (_, text) in sort!(collect(read_library_groups()))), "\n")
+
+# The random arguments
+
+const TEXT_PIECES = ["a", "b", "ab", ",", ", ", " ", "\n", "0", "9", "é", "€", "😀", "\xc3", "\xa9", "\xe2\x82", "\xff", "\xf0\x9f", "\xe9", "\xc0\x80", "\0"]
+const SPECIAL_NUMBERS = [0, 1, -1, 2, -2, typemax(Int), typemin(Int), typemax(Int) - 1, typemin(Int) + 1]
+const SPECIAL_FLOATS = [0.0, -0.0, Inf, -Inf, NaN, -NaN, 0.5, -0.5, 1.0, -1.0, 1.5, 2.5, -2.5, floatmin(Float64), floatmax(Float64), -floatmax(Float64), nextfloat(0.0),
+                        prevfloat(-0.0), 0.49999999999999994, 4503599627370495.5, 4503599627370497.0, 9007199254740993.0, 1.0e308, -1.0e-308]
+
+draw_pieces(random, limit) = join(rand(random, TEXT_PIECES, rand(random, 0:limit)))
+draw_text(random) = draw_pieces(random, rand(random) < 0.9 ? 12 : 200)
+draw_pattern(random) = draw_pieces(random, 3)
+draw_character(random) = first(rand(random, TEXT_PIECES))
+draw_texts(random) = [draw_pieces(random, 4) for _ in 1:rand(random, rand(random) < 0.9 ? (0:5) : (0:60))]
+
+function draw_number(random)
+    choice = rand(random)
+    return choice < 0.6 ? rand(random, -20:20) : choice < 0.8 ? rand(random, SPECIAL_NUMBERS) : rand(random, Int) >> rand(random, 0:62)
+end
+
+function draw_float(random)
+    choice = rand(random)
+    choice < 0.3 && return rand(random, SPECIAL_FLOATS)
+    choice < 0.35 && return reinterpret(Float64, 0x7ff0000000000001 | rand(random, UInt64) & 0x800fffffffffffff)
+    choice < 0.45 && return reinterpret(Float64, rand(random, UInt64))
+    choice < 0.6 && return rand(random, -20:20) / 2
+    return randn(random) * 10.0^rand(random, -5:17)
+end
+
+# A part of a text, so that a search and a comparison of the ends find something. It can start or end in the middle of a character.
+function draw_part(random, text)
+    (ncodeunits(text) == 0 || rand(random) < 0.3) && return draw_pattern(random)
+    first = rand(random, 1:ncodeunits(text))
+    return String(codeunits(text)[first:min(ncodeunits(text), first + rand(random, 0:6))])
+end
+
+"The start or the end of a text with some bytes, or another text."
+function draw_end(random, text, is_start)
+    rand(random) < 0.3 && return draw_pattern(random)
+    count = min(ncodeunits(text), rand(random) < 0.9 ? rand(random, 0:6) : ncodeunits(text))
+    return String(is_start ? codeunits(text)[1:count] : codeunits(text)[end-count+1:end])
+end
+
+draw_character_of(random, text) = isempty(text) || rand(random) < 0.4 ? draw_character(random) : rand(random, collect(text))
+draw_place(random, text) = rand(random) < 0.05 ? draw_number(random) : rand(random, -1:ncodeunits(text)+2)
+"A character with a code point that has these bytes. The language can not read the bytes of another character yet."
+draw_valid_character(random) = rand(random, ['a', ',', ' ', '\n', '\0', '\x7f', '\u80', 'é', '\u7ff', '\u800', '€', '\uffff', '\U10000', '😀', '\U10ffff'])
+
+"""
+A kind of call: the function, the types of its arguments, the type of its result, and a function that draws random arguments. `is_short` says that
+a call with any values ends soon, so that a random program can make it.
+"""
+struct LibraryCall
+    name::String
+    argument_types::Vector{String}
+    result_type::String
+    draw::Function
+    is_short::Bool
+end
+
+LibraryCall(name, argument_types, result_type, draw; is_short = true) = LibraryCall(name, argument_types, result_type, draw, is_short)
+
+with_text(draw) = random -> (text = draw_text(random); draw(random, text))
+draw_numbers(count) = random -> ntuple(_ -> draw_number(random), count)
+"Floats of which some are equal, as the ends of a range often are."
+draw_floats(count) = random -> (first = draw_float(random); (first, ntuple(_ -> rand(random) < 0.1 ? first : draw_float(random), count - 1)...))
+make_number_call(name, count) = LibraryCall(name, fill("Int", count), "Int", draw_numbers(count))
+make_float_call(name, count) = LibraryCall(name, fill("Float64", count), "Float64", draw_floats(count))
+
+const LIBRARY_CALLS = [
+    LibraryCall("isempty", ["String"], "Bool", random -> (draw_pattern(random),)),
+    LibraryCall("thisind", ["String", "Int"], "Int", with_text((random, text) -> (text, draw_place(random, text)))),
+    LibraryCall("nextind", ["String", "Int"], "Int", with_text((random, text) -> (text, draw_place(random, text)))),
+    LibraryCall("nextind", ["String", "Int", "Int"], "Int", with_text((random, text) -> (text, draw_place(random, text), rand(random) < 0.9 ? rand(random, -1:9) : draw_number(random)))),
+    LibraryCall("prevind", ["String", "Int"], "Int", with_text((random, text) -> (text, draw_place(random, text)))),
+    LibraryCall("startswith", ["String", "String"], "Bool", with_text((random, text) -> (text, draw_end(random, text, true)))),
+    LibraryCall("startswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : first(text)))),
+    LibraryCall("endswith", ["String", "String"], "Bool", with_text((random, text) -> (text, draw_end(random, text, false)))),
+    LibraryCall("endswith", ["String", "Char"], "Bool", with_text((random, text) -> (text, isempty(text) || rand(random, Bool) ? draw_character(random) : last(text)))),
+    LibraryCall("occursin", ["String", "String"], "Bool", with_text((random, text) -> (draw_part(random, text), text))),
+    LibraryCall("occursin", ["Char", "String"], "Bool", with_text((random, text) -> (draw_character_of(random, text), text))),
+    LibraryCall("isdigit", ["Char"], "Bool", random -> (rand(random, Bool) ? rand(random, '*':'?') : draw_character(random),)),
+    LibraryCall("join", ["Vector{String}"], "String", random -> (draw_texts(random),)),
+    LibraryCall("join", ["Vector{String}", "String"], "String", random -> (draw_texts(random), draw_pattern(random))),
+    LibraryCall("join", ["Vector{String}", "Char"], "String", random -> (draw_texts(random), draw_valid_character(random))),
+    LibraryCall("join", ["Vector{String}", "String", "String"], "String", random -> (draw_texts(random), draw_pattern(random), draw_pattern(random))),
+    LibraryCall("repeat", ["String", "Int"], "String", random -> (text = draw_pattern(random); (text, rand(random, isempty(text) ? SPECIAL_NUMBERS : -2:9))); is_short = false),
+    LibraryCall("repeat", ["Char", "Int"], "String", random -> (draw_valid_character(random), rand(random, -2:9)); is_short = false),
+    (make_number_call(name, 2) for name in ("max", "min", "fld", "cld", "mod", "mod1"))...,
+    (make_number_call(name, 3) for name in ("max", "min", "clamp"))...,
+    (make_number_call(name, 1) for name in ("abs", "sign"))...,
+    (make_float_call(name, 2) for name in ("max", "min", "mod"))...,
+    (make_float_call(name, 3) for name in ("max", "min", "clamp"))...,
+    (make_float_call(name, 1) for name in ("abs", "sign", "floor", "ceil"))...,
+    (LibraryCall(name, ["Int"], "Bool", draw_numbers(1)) for name in ("isodd", "iseven"))...]
+
+describe_call(call::LibraryCall) = "$(call.name)($(join(call.argument_types, ", ")))"
+
+"The kinds of calls that the library has a method for, by the heads of its methods. A helper has no function in Julia."
+function list_library_methods()
+    heads = eachmatch(r"^function (\w+)\((.*)\)"m, LIBRARY_TEXT)
+    methods = [(String(name), [String(last(split(argument, "::"))) for argument in split(arguments, ", ")]) for (name, arguments) in heads]
+    return ["$name($(join(types, ", ")))" for (name, types) in methods if isdefined(Base, Symbol(name))]
+end
+
+# A program in the language that reads the arguments of many calls from one text, makes the calls, and writes the results into one text.
+# `run_<n>` makes the calls of the kind n.
+
+const DRIVER_FUNCTIONS = """
+mutable struct ArgumentReader
+    text::String
+    place::Int
+end
+
+function read_bits!(reader::ArgumentReader)
+    bits = UInt64(0)
+    for index in 0:7
+        bits = bits << 8 | UInt64(codeunit(reader.text, reader.place + index))
+    end
+    reader.place = reader.place + 8
+    return bits
+end
+
+function read_int!(reader::ArgumentReader)
+    return reinterpret(Int, read_bits!(reader))
+end
+
+function read_float!(reader::ArgumentReader)
+    return reinterpret(Float64, read_bits!(reader))
+end
+
+function read_string!(reader::ArgumentReader)
+    count = read_int!(reader)
+    bytes = UInt8[]
+    for index in 1:count
+        push!(bytes, codeunit(reader.text, reader.place + index - 1))
+    end
+    reader.place = reader.place + count
+    return String(copy(bytes))
+end
+
+function read_char!(reader::ArgumentReader)
+    text = read_string!(reader)
+    return text[1]
+end
+
+function read_strings!(reader::ArgumentReader)
+    texts = String[]
+    for index in 1:read_int!(reader)
+        push!(texts, read_string!(reader))
+    end
+    return texts
+end
+
+function write_bits!(bytes::Vector{UInt8}, bits::UInt64)
+    for index in 0:7
+        push!(bytes, UInt8(bits >>> (56 - 8 * index) & UInt64(255)))
+    end
+end
+
+function write_result!(bytes::Vector{UInt8}, value::Bool)
+    push!(bytes, UInt8(1))
+    if value
+        push!(bytes, UInt8(1))
+    else
+        push!(bytes, UInt8(0))
+    end
+end
+
+function write_result!(bytes::Vector{UInt8}, value::Int)
+    push!(bytes, UInt8(2))
+    write_bits!(bytes, reinterpret(UInt64, value))
+end
+
+function write_result!(bytes::Vector{UInt8}, value::Float64)
+    push!(bytes, UInt8(3))
+    write_bits!(bytes, reinterpret(UInt64, value))
+end
+
+function write_text!(bytes::Vector{UInt8}, text::String)
+    write_bits!(bytes, UInt64(ncodeunits(text)))
+    for index in 1:ncodeunits(text)
+        push!(bytes, codeunit(text, index))
+    end
+end
+
+function write_result!(bytes::Vector{UInt8}, value::String)
+    push!(bytes, UInt8(4))
+    write_text!(bytes, value)
+end
+
+function write_exception!(bytes::Vector{UInt8}, exception)
+    push!(bytes, UInt8(5))
+    if exception isa BoundsError
+        write_text!(bytes, "BoundsError")
+    elseif exception isa StringIndexError
+        write_text!(bytes, "StringIndexError")
+        write_bits!(bytes, reinterpret(UInt64, exception.index))
+    elseif exception isa DivideError
+        write_text!(bytes, "DivideError")
+    elseif exception isa ArgumentError
+        write_text!(bytes, "ArgumentError")
+    elseif exception isa MethodError
+        write_text!(bytes, "MethodError")
+    elseif exception isa InexactError
+        write_text!(bytes, "InexactError")
+    elseif exception isa DomainError
+        write_text!(bytes, "DomainError")
+    else
+        write_text!(bytes, "another exception")
+    end
+end
+"""
+
+const READERS = Dict("Int" => "read_int!", "Float64" => "read_float!", "String" => "read_string!", "Char" => "read_char!", "Vector{String}" => "read_strings!")
+
+function make_driver(number, call::LibraryCall)
+    names = ["a$place" for place in eachindex(call.argument_types)]
+    reads = join(("            $name = $(READERS[type])(reader)\n" for (name, type) in zip(names, call.argument_types)))
+    return """
+        function run_$number(text::String)::String
+            reader = ArgumentReader(text, 1)
+            bytes = UInt8[]
+            while reader.place <= ncodeunits(text)
+        $(reads)            try
+                    write_result!(bytes, $(call.name)($(join(names, ", "))))
+                catch exception
+                    write_exception!(bytes, exception)
+                end
+            end
+            return String(copy(bytes))
+        end
+        """
+end
+
+const DRIVER_TEXT = DRIVER_FUNCTIONS * join((make_driver(number, call) for (number, call) in enumerate(LIBRARY_CALLS)), "\n")
+
+"The library and the drivers in Giulia. Each process of the comparison compiles them one time."
+const get_library_program = OncePerProcess{CompiledProgram}(() -> compile_program(LIBRARY_TEXT * "\n" * DRIVER_TEXT))
+"The drivers in stock Julia, with the code of the library or with the functions of Julia."
+const get_own_module = OncePerProcess{Module}(() -> define_in_julia(LIBRARY_TEXT * "\n" * DRIVER_TEXT))
+const get_base_module = OncePerProcess{Module}(() -> define_in_julia(DRIVER_TEXT))
+
+write_argument(io, value::Int) = write(io, hton(value))
+write_argument(io, value::Float64) = write(io, hton(reinterpret(UInt64, value)))
+write_argument(io, value::String) = (write(io, hton(ncodeunits(value))); write(io, value))
+write_argument(io, value::Char) = write_argument(io, string(value))
+write_argument(io, values::Vector{String}) = (write(io, hton(length(values))); foreach(value -> write_argument(io, value), values))
+write_arguments(calls) = (io = IOBuffer(); foreach(arguments -> foreach(value -> write_argument(io, value), arguments), calls); String(take!(io)))
+
+"The result of a call that threw: the type of the exception, and the index of a `StringIndexError`."
+struct ThrownException
+    name::String
+    index::Int
+end
+
+read_text(io) = String(read(io, ntoh(read(io, Int))))
+
+function read_result(io)
+    kind = read(io, UInt8)
+    kind == 1 && return read(io, UInt8) == 1
+    kind == 2 && return ntoh(read(io, Int))
+    kind == 3 && return reinterpret(Float64, ntoh(read(io, UInt64)))
+    kind == 4 && return read_text(io)
+    name = read_text(io)
+    return ThrownException(name, name == "StringIndexError" ? ntoh(read(io, Int)) : 0)
+end
+
+function read_results(text)
+    io = IOBuffer(text)
+    results = Any[]
+    while !eof(io)
+        push!(results, read_result(io))
+    end
+    return results
+end
+
+# Two `NaN`s are equal, because no compiler promises the bits of a `NaN` that an operation makes (decision 9 of the plan of the values).
+is_same_result(a, b) = a === b || a isa Float64 && b isa Float64 && isnan(a) && isnan(b)
+
+"""
+Make `count` random calls of each kind in the three ways. Return the number of the calls, of those that throw, of those whose results differ,
+and of those whose results are a `NaN` with other bits than in Julia.
+"""
+function compare_library_calls(random, count)
+    arguments = [[call.draw(random) for _ in 1:count] for call in LIBRARY_CALLS]
+    texts = map(write_arguments, arguments)
+    answers = run_calls(get_library_program(), ["run_$number" => text for (number, text) in enumerate(texts)])
+    calls = different = thrown = other_nan_bits = 0
+    for (number, call) in enumerate(LIBRARY_CALLS)
+        run_module(julia_module) = read_results(Base.invokelatest(() -> getglobal(julia_module, Symbol("run_$number"))(texts[number])))
+        answers[number].outcome == Giulia.passed || error("the calls of $(describe_call(call)) end with $(answers[number].text)")
+        expected, own, given = run_module(get_base_module()), run_module(get_own_module()), read_results(answers[number].text)
+        length(expected) == length(own) == length(given) == count || error("a call of $(describe_call(call)) has no result")
+        differences = [index for index in 1:count if !is_same_result(expected[index], own[index]) || !is_same_result(expected[index], given[index])]
+        calls += count
+        thrown += Base.count(result -> result isa ThrownException, expected)
+        other_nan_bits += Base.count(index -> expected[index] isa Float64 && isnan(expected[index]) && expected[index] !== given[index], 1:count)
+        different += length(differences)
+        for index in first(differences, 3)
+            println("$(describe_call(call)) of $(arguments[number][index]) gives $(repr(given[index])) in Giulia, $(repr(own[index])) in Julia with this code, ",
+                    "and $(repr(expected[index])) in Julia")
+        end
+    end
+    return (; calls, thrown, different, other_nan_bits)
+end
+
+const LIBRARY_FUNCTIONS = [LanguageFunction(call.name, call.argument_types, 0, [], call.result_type) for call in LIBRARY_CALLS if call.is_short]
+const KNOWN_LIBRARY_TEXT = TEXT_FUNCTIONS * "\n" * LIBRARY_TEXT
+const KNOWN_LIBRARY_MODULE = define_in_julia(KNOWN_LIBRARY_TEXT)
+
+"Run `count` random programs of the whole language that call the functions of the library, and compare each call with stock Julia."
+function compare_library_programs(random, count)
+    calls = different = 0
+    for _ in 1:count
+        text, runs = make_language_program(random; functions = LIBRARY_FUNCTIONS)
+        program_calls = [run => argument for run in runs for argument in ("", "héllo")]
+        differences = find_differences(text, program_calls; known_text = KNOWN_LIBRARY_TEXT, known = KNOWN_LIBRARY_MODULE, is_interpreted = true, time_limit = 0.02)
+        calls += length(program_calls)
+        different += length(differences)
+        isempty(differences) || println("These calls differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
+    end
+    return (; calls, different)
+end
+
+"A round of the comparison `library`."
+function compare_library(random, call_count, program_count)
+    direct, programs = compare_library_calls(random, call_count), compare_library_programs(random, program_count)
+    return (; direct.calls, direct.thrown, direct.other_nan_bits, program_calls = programs.calls, different = direct.different + programs.different)
+end

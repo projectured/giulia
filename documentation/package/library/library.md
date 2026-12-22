@@ -1,0 +1,82 @@
+# The library
+
+> **Kind:** design · **For:** user, developer · **Status:** current · **Stands on:** [language.md](../compiler/language.md), [git.md](../server/git.md), [architecture-decisions.md](../../design/architecture-decisions.md)
+
+The language itself has only a few functions, such as `length`, `push!` and `codeunit`. The library has the functions of Julia that a program needs beside them,
+such as `startswith` and `clamp`. It is a program of Giulia in the folder [library/](../../../library/). This document says what the library has, how a program takes
+it, how a person or an agent adds a function, and what shows that a function gives the result of Julia.
+
+## What it has
+
+| Group | Function | For |
+| --- | --- | --- |
+| [library/text.gl](../../../library/library/text.gl) | `isempty`, `nextind`, `prevind`, `thisind` | a `String` |
+| | `startswith`, `endswith`, `occursin` | a `String` with a `String` or a `Char` |
+| | `join` | a `Vector{String}` with no separator, with a `String` or a `Char`, or with two `String`s, of which the second one stands before the last text |
+| | `repeat` | a `String` or a `Char` with an `Int` |
+| | `isdigit` | a `Char` |
+| [library/number.gl](../../../library/library/number.gl) | `max`, `min` | two or three values of the type `Int`, or of the type `Float64` |
+| | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
+| | `floor`, `ceil` | `Float64` |
+| | `fld`, `cld`, `mod1`, `isodd`, `iseven` | `Int` |
+
+The other functions of the two files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
+
+A function throws the exception of Julia in each case where the one of Julia throws. The text of a message can be another one.
+
+## A program takes the library
+
+The library is a branch with the name `library` in a store. Git brings it there, from the folder of a clone of Giulia:
+
+```
+giulia load library library                  # the folder `library`, into the branch `library`
+giulia branch hanoi library                  # a new program that starts with the whole library
+giulia merge library main                    # the library, or its newer version, for a program that exists
+giulia merge library main --only min         # one function
+```
+
+- **Its definitions are things as all others.** A use holds the number of its thing and not its name. So a program can have a `max` of its own beside the one of the library, and each
+  use keeps its own one. The answer of the merge names both under `same_names`, and the text shows them with their numbers, as `max₁` and `max₂₃`.
+- **An unused function costs nothing in a run.** The server compiles a function when a test or a program calls it.
+- **A program changes a function of the library** as each other function, and it can add a method to one. The next merge keeps this change.
+- **One function comes without what it calls.** `--only min` is enough, because `min` calls only itself. `startswith` calls `nextind`, and `nextind` calls others. The answer names what is missing
+  under `errors`, one step at a time, and the next merge can name it. [Step 3 of the plan of the small merge](../../../plan/pending/a-merge-brings-single-definitions.md#4-the-steps) gives one option for all of them.
+
+## Add or change a function
+
+1. Load the library into a store, and change the branch `library` with `giulia set`, as each other program. A new function goes into the group of its kind of value.
+2. Write our own simple code for the kinds of values that a program needs now ([decision 56](../../design/architecture-decisions.md#56-the-library-is-our-own-code-and-only-its-hard-parts-are-copies)). A kind that is missing is an error. It must never give a wrong
+   result. Code that follows a file of Julia line by line needs a row in [THIRD-PARTY.md](../../../THIRD-PARTY.md).
+3. Write the program back with `giulia save library <clone>/library`. Do not change the files with an editor: the numbers of the definitions and the file `hash` must fit to the text ([git.md](../server/git.md)).
+4. Add the kind of call to `LIBRARY_CALLS` in [LibraryComparison.jl](../../../test/LibraryComparison.jl), with a function that draws random arguments. Draw the arguments that are hard: the ends of the range, an empty text, a byte
+   that belongs to no character, `-0.0`, `NaN`. The test fails when a function has no kind of call.
+5. Run `julia --project test/runtests.jl LibraryFunctionTest` and `julia --project test/run-comparisons.jl library`.
+
+## What shows that a function is right
+
+Each kind of call gets the same random arguments in three ways, and the three results must be equal:
+
+| Way | A difference means |
+| --- | --- |
+| stock Julia with its own function | this is the expected result |
+| stock Julia with the code of the library | the code of the library is wrong |
+| Giulia with the code of the library | the compiler or the run process of Giulia is wrong |
+
+- **A result is** the value with its bits, or the type of the exception, and the index of a `StringIndexError`. Two `NaN`s are equal, and the comparison counts those with other bits
+  ([decision 58](../../design/architecture-decisions.md#58-a-float-has-the-bits-that-it-has-in-julia)).
+- **Random programs of the whole language** also call the functions of the library, so each function is copied into other code and runs beside it.
+- **The short comparison** before a land gives each kind of call 20,000 random arguments ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
+
+[LibraryFunctionTest.jl](../../../test/LibraryFunctionTest.jl) does the same with less work. It also loads the folder into a new store, writes it again and compares the files, and merges the library
+into a program that has a `max` of its own.
+
+## Limits of today
+
+- **Functions that wait for the language:** `strip`, `rstrip` and `split` give a part of a text, `replace` takes `a => b`, and `divrem` gives a tuple. The language has none of these three.
+- **Functions that wait for a decision:** `lowercase`, `uppercase`, `isletter`, `lpad` and `rpad` need the classes and the widths of all characters. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-part-51-found) has
+  the ways to get them.
+- **Kinds of values that are missing:** other numbers than `Int` and `Float64`, an `Int` together with a `Float64`, more than three values for `max` and `min`, `floor(Int, number)` and `ceil(Int, number)`, and
+  `join` of a list that has other values than texts. The compiler names the methods that exist.
+- **A `Char` whose bytes are not the UTF-8 of its code point** throws an error in `join` and in `repeat`, because the language has no way to read its bytes.
+- **Time:** `join` and `repeat` write one byte after the other and copy the result once, and `endswith` compares one byte after the other. [The plan](../../../plan/pending/the-language-gets-the-values-of-julia.md#what-part-51-found) has the
+  time of each function beside that of Julia.

@@ -43,12 +43,12 @@ choose(generator, values) = rand(generator.random, values)
 
 """
 A random program as a text, without the functions of `Text.gl`, the names of its functions that get a text and give a text, and the generator, which
-knows the structs, the constants and the functions of the program.
+knows the structs, the constants and the functions of the program. The program can also call each one of `functions`, which are in another text.
 """
-function make_language_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:8))
+function make_language_program(random; struct_count = rand(random, 0:4), function_count = rand(random, 2:8), functions = LanguageFunction[])
     types = [NUMBER_TYPES; FLOAT_TYPES; ADDRESS_TYPES; "Vector{Ptr{Int32}}"; "Int"; "Int"; "Bool"; "Bool"; "String"; "Char"; "Symbol"; "Vector{Int}"; "Vector{UInt8}"; "Vector{String}";
              "Vector{Vector{Int32}}"; "Vector{Float64}"; "Vector{Char}"; "Vector{Symbol}"]
-    generator = LanguageGenerator(random, [], Dict(), [], types, 0, 0)
+    generator = LanguageGenerator(random, [], Dict(), copy(functions), types, 0, 0)
     parts = String[]
     for index in 1:struct_count
         name, is_mutable = "S$index", rand(random) < 0.5

@@ -113,7 +113,7 @@ digraph plan_map_progress {
 
   P1 [label="1 · converter\n1 of 3 parts done\n(part 2 in work)", group=P];
   J3 [label="3 · keywords,\ninvoke\n(in work)", group=J];
-  A5 [label="5 · library\n(part 1 of 3\nin work)", group=A];
+  A5 [label="5 · library\n(part 1 of 3\non a branch)", group=A];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];

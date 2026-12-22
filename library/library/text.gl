@@ -1,0 +1,239 @@
+# Functions for texts, with the names and the results of Julia.
+
+# These C functions only read their arguments. When one gives an address, the library uses only whether it found something.
+const LIBC₃ = "libc.so.6"
+const LIBC_memchr_is_pure₄ = true
+const LIBC_memcmp_is_pure₃₇ = true
+const LIBC_memmem_is_pure₅ = true
+
+function isempty₆(text::String)
+    return ncodeunits(text) == 0
+end
+
+# Throw the `BoundsError` of a place that a text does not have.
+function throw_bounds_error₇(text::String, index::Int)
+    return Int(codeunit(text, index))
+end
+
+# The place of the first byte of the character that has the byte at a place. A byte that belongs to no character is a character of its own.
+function thisind₈(text::String, index::Int)
+    if index == 0 || index == ncodeunits(text) + 1
+        return index
+    end
+    if !is_continuation(text, index)
+        return index
+    end
+    # The first byte of a character with 2, 3 or 4 bytes is at least 192, 224 or 240. It is 1, 2 or 3 bytes before its last byte at most.
+    lowest = 192
+    place = index - 1
+    while place >= 1 && lowest <= 240
+        byte = Int(codeunit(text, place))
+        if byte >= lowest && byte <= 247
+            return place
+        elseif !is_continuation(text, place)
+            return index
+        end
+        lowest = div(lowest + 256, 2)
+        place = place - 1
+    end
+    return index
+end
+
+# Whether the byte at a place continues a character.
+function is_continuation₉(text::String, index::Int)
+    byte = Int(codeunit(text, index))
+    return byte >= 128 && byte <= 191
+end
+
+const LARGEST_INT₃₆ = 9223372036854775807
+
+# The place of the first byte of the next character.
+function nextind₁₀(text::String, index::Int)
+    if index == 0
+        return 1
+    end
+    next = index + 1
+    if Int(codeunit(text, index)) < 128
+        return next
+    end
+    while next <= ncodeunits(text) && thisind(text, next) != next
+        next = next + 1
+    end
+    return next
+end
+
+# The same `count` characters further. Behind the end of the text, each one counts as a byte.
+function nextind₁₀(text::String, index::Int, count::Int)
+    if count < 0
+        throw(ArgumentError("the number of characters is negative"))
+    elseif index < 0 || index > ncodeunits(text)
+        return throw_bounds_error(text, index)
+    elseif count == 0
+        return check_character_start(text, index)
+    end
+    place = index
+    left = count
+    while left > 0 && place < ncodeunits(text)
+        place = nextind(text, place)
+        left = left - 1
+    end
+    if left > LARGEST_INT - place
+        return LARGEST_INT
+    end
+    return place + left
+end
+
+# The place itself, when a character starts there.
+function check_character_start₃₈(text::String, index::Int)
+    if thisind(text, index) != index
+        throw(StringIndexError(text, index))
+    end
+    return index
+end
+
+# The place of the first byte of the character before a place.
+function prevind₁₂(text::String, index::Int)
+    if index < 1 || index > ncodeunits(text) + 1
+        return throw_bounds_error(text, index)
+    elseif index == 1
+        return 0
+    end
+    return thisind(text, index - 1)
+end
+
+function startswith₁₃(text::String, start::String)
+    count = ncodeunits(start)
+    if count > ncodeunits(text) ||
+       ccall((:memcmp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, UInt64), text, start,
+             UInt64(count)) != Int32(0)
+        return false
+    end
+    # The start can end in the middle of a character of the text.
+    return nextind(text, count) == count + 1
+end
+
+function startswith₁₃(text::String, character::Char)
+    return ncodeunits(text) > 0 && text[1] == character
+end
+
+function endswith₁₄(text::String, stop::String)
+    count = ncodeunits(stop)
+    offset = ncodeunits(text) - count
+    if offset < 0
+        return false
+    end
+    for index in 1:count
+        if codeunit(text, offset + index) != codeunit(stop, index)
+            return false
+        end
+    end
+    return thisind(text, offset + 1) == offset + 1
+end
+
+function endswith₁₄(text::String, character::Char)
+    return ncodeunits(text) > 0 && text[thisind(text, ncodeunits(text))] == character
+end
+
+function occursin₁₅(pattern::String, text::String)
+    if ncodeunits(pattern) == 0
+        return true
+    elseif nextind(pattern, 1) > ncodeunits(pattern)
+        return occursin(pattern[1], text)
+    end
+    # Julia finds a pattern with more than one character by its bytes, also in the middle of a character.
+    return ccall((:memmem, LIBC), Ptr{UInt8}, (Ptr{UInt8}, UInt64, Ptr{UInt8}, UInt64), text,
+                 UInt64(ncodeunits(text)), pattern, UInt64(ncodeunits(pattern))) != C_NULL
+end
+
+function occursin₁₅(character::Char, text::String)
+    if character <= Char(127)
+        # Such a byte is always a character of its own.
+        return ccall((:memchr, LIBC), Ptr{UInt8}, (Ptr{UInt8}, Int32, UInt64), text,
+                     Int32(character), UInt64(ncodeunits(text))) != C_NULL
+    end
+    for other in text
+        if other == character
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a character is one of the digits from 0 to 9.
+function isdigit₁₆(character::Char)
+    return character >= '0' && character <= '9'
+end
+
+function join₁₇(texts::Vector{String})
+    return join(texts, "", "")
+end
+
+function join₁₇(texts::Vector{String}, separator::String)
+    return join(texts, separator, separator)
+end
+
+function join₁₇(texts::Vector{String}, separator::Char)
+    return join(texts, get_character_text(separator))
+end
+
+# The last separator stands between the last two texts, as in "a, b and c".
+function join₁₇(texts::Vector{String}, separator::String, last_separator::String)
+    bytes = UInt8[]
+    for index in 1:length(texts)
+        if index > 1 && index == length(texts)
+            append_bytes!(bytes, last_separator)
+        elseif index > 1
+            append_bytes!(bytes, separator)
+        end
+        append_bytes!(bytes, texts[index])
+    end
+    return String(copy(bytes))
+end
+
+function append_bytes!₁₈(bytes::Vector{UInt8}, text::String)
+    for index in 1:ncodeunits(text)
+        push!(bytes, codeunit(text, index))
+    end
+end
+
+# The bytes of a character as a text. The language gives only the code point of a character, so a character whose bytes are not the UTF-8 of one ends the run.
+function get_character_text₁₉(character::Char)
+    code = Int(character)
+    if Char(code) != character
+        error("the library has no text yet for a character whose bytes are not the UTF-8 of its code point")
+    end
+    bytes = UInt8[]
+    if code < 128
+        push!(bytes, UInt8(code))
+    elseif code < 2048
+        push!(bytes, UInt8(192 + div(code, 64)))
+    elseif code < 65536
+        push!(bytes, UInt8(224 + div(code, 4096)))
+        push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
+    else
+        push!(bytes, UInt8(240 + div(code, 262144)))
+        push!(bytes, UInt8(128 + rem(div(code, 4096), 64)))
+        push!(bytes, UInt8(128 + rem(div(code, 64), 64)))
+    end
+    if code >= 128
+        push!(bytes, UInt8(128 + rem(code, 64)))
+    end
+    return String(copy(bytes))
+end
+
+function repeat₂₀(text::String, count::Int)
+    if count < 0
+        throw(ArgumentError("the number of copies of a text is negative"))
+    end
+    bytes = UInt8[]
+    if ncodeunits(text) > 0
+        for number in 1:count
+            append_bytes!(bytes, text)
+        end
+    end
+    return String(copy(bytes))
+end
+
+function repeat₂₀(character::Char, count::Int)
+    return repeat(get_character_text(character), count)
+end

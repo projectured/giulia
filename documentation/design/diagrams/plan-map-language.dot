@@ -18,6 +18,7 @@ digraph plan_map_language {
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
   W3 [label="Window 3 · the\nmemory of C\n(done on a branch)", group=W];
   PR1 [label="Print 1 · output\nin a test\n(done on a branch)", group=PR];
+  A5T [label="A5 · library: texts\nand numbers\n(done on a branch)"];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
@@ -29,7 +30,6 @@ digraph plan_map_language {
 
   P1 [label="Port 1 · the converter\npart 1 of 3 is done,\npart 2 is in work", group=P];
   J3 [label="Operations 3 ·\nkeywords, invoke\n(in work)"];
-  A5T [label="A5 · library: texts\nand numbers\n(in work)"];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];

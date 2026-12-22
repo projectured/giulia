@@ -7,6 +7,7 @@ its version and its licence. The notice of each licence is at the end.
 | --- | --- | --- | --- | --- |
 | [probe/library-in-own-code.jl](probe/library-in-own-code.jl) | the rules of `thisind` and `nextind` of a `String` | `base/strings/string.jl` of Julia | v1.14.0-beta2 | MIT |
 | [probe/library-in-own-code.jl](probe/library-in-own-code.jl) | the order of the additions of `sum` | `base/reduce.jl` of Julia | v1.14.0-beta2 | MIT |
+| [library/library/text.gl](library/library/text.gl) | the rules of `thisind` and `nextind` of a `String` | `base/strings/string.jl` of Julia | v1.14.0-beta2 | MIT |
 | [runtime/FloatText.c](runtime/FloatText.c) | the algorithm Ryū and the rules of `writeshortest` for the text of a float | `base/ryu/shortest.jl` and `base/ryu/utils.jl` of Julia | v1.14.0-beta2 | Boost |
 | [runtime/FloatArithmetic.c](runtime/FloatArithmetic.c) | the power of a float with a whole exponent, and `power_by_squaring` | `base/special/pow.jl` and `base/intfuncs.jl` of Julia | v1.14.0-beta2 | MIT |
 | [runtime/Print.c](runtime/Print.c) | the rules of `show` of a `Symbol`: `show_quoted_sym`, `isidentifier`, `isvalid` of a character, and the operator test of the parser | `base/show.jl`, `base/meta.jl` and `base/strings/unicode.jl` of Julia, and `operator?` of `src/julia-parser.scm` | v1.14.0-beta2 | MIT |
