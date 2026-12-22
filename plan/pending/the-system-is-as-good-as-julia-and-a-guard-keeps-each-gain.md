@@ -731,12 +731,46 @@ One run of each program at a load of about 13, on 2026-12-22:
 - **Measure 2:** the first two of the 20 exact runs of b4b62e7 ended with each rule held. The owner asked to stop at a safe point, so the run
   stopped there. [guard-proof-runs.sh](../../probe/guard-proof-runs.sh) runs 10 exact runs alone and 10 beside a loop of all test
   files.
-- **Measure 3:** ten changes with a known cost, two of each kind of section 11, are written and apply to b4b62e7, one at a time in a detached
-  worktree: LLVM with `default<O1>`; 40 more steps in each new value in pages; the reader and the text for LLVM each two times; a count of
-  `texts` in each request and of `records` in each edit; a table of 4,096 bytes in the small run process and one more page before the code of
-  an executable; the first search after 320 MB; 8 MB that an executable writes at its start. No run of them started yet.
-  [guard-proof-change.py](../../probe/guard-proof-change.py) applies one change, and
-  [guard-proof-changes.sh](../../probe/guard-proof-changes.sh) runs the exact run for each one.
+- **The steps of more rows** come from the spread of their values over the exact runs of one day on the same code: 1 % for the edit that no test
+  reaches, for two of the edits of a large program, for one report and for `show` of the whole program, and a least step for the rename, the `set` of one
+  function, the smallest executable and the first read after an edit of another branch. Three records were at the edge of the spread, so they moved to
+  its middle: `wrap` with all others, `load` into an empty store, and `set --whole`. The memory of the compiler rounds moved from 328,120 to
+  334,052 kB for the same reason.
+- **Each small request waits for a quiet server before its count.** The samples of the rename had two levels, 2.0 and 2.6 million instructions, because
+  the process of the request before it ended just before or just after the count. With the wait, its samples are 1.9 to 2.1 million, and `show main wrap`
+  has a middle of 0.5 % over its least in place of 30 %. A pause after the answer changes nothing. The rename and the edit that no test reaches also
+  count ten runs in place of five.
+- **Measure 3 holds: the exact run stopped each of the ten changes** on 2026-12-22, one at a time in a detached worktree. Each change was stopped by
+  rows that it makes worse. [guard-proof-change.py](../../probe/guard-proof-change.py) applies one change, and
+  [guard-proof-changes.sh](../../probe/guard-proof-changes.sh) runs the groups that show its cost.
+
+| | Change | What stopped it |
+|---|---|---|
+| 1 | LLVM optimizes with `default<O1>` | a round of `MatrixProduct` +19.5 %, `Bodies` +5.7 %, `Quicksort` +2.1 % |
+| 2 | 1,000 more steps for each new page of values | a round of `GrownArray` +2.9 %, `TextWork` +2.4 %, the compiler rounds, `Shapes` and `BinaryTree` +1.0 to +1.1 % |
+| 3 | the reader reads each text two times | `set --whole` +44 %, `load` of one more commit +23 %, the compiler rounds +15 %, and more rows |
+| 4 | the text for LLVM of each function is written two times | the compiler rounds +22 %, the compiler as a file +20 % |
+| 5 | a count of `texts` in each request | `show main wrap` +61 %, `uses main wrap` +25 %, and 8 more rows |
+| 6 | a count of `records` in each edit | the rename +30 %, an edit that no test reaches +2.8 % |
+| 7 | a table of 4,096 bytes in the small run process | the size of each of the ten small executables +3 % |
+| 8 | the code of an executable starts one page later | the size of each of the ten small executables +3 % |
+| 9 | the first search for free memory after 320 MB | the memory of the work of four programs +25 %, the compiler rounds +19 % |
+| 10 | 8 MB that an executable writes at its start | the largest memory of the smallest executable: 5.8 times its record; its instructions +152 %; the memory of the compiler as a file +2.5 % |
+
+**What the proof found:**
+
+- **The rows of the small requests are not stable enough yet.** The code without a change held each rule at 15:18, and broke four of them at 15:42, at a
+  load of 20: the rename by −7.0 %, the smallest executable by 1.16 %, the first read after an edit of another branch by −1.1 %, and `show` of the whole
+  program by 0.61 %. The small requests are measured in another way since then. A step from a few runs of one day is a guess, so measure 2 gets
+  two sets of 20 exact runs: the first one gives each row its step, and the second one is the proof.
+- **Two changes were weak at first.** Change 2 had 40 more steps for each new page, not for each value, so it cost 0.05 to 0.14 %, and only a row
+  that became better stopped it. It has 1,000 steps now. Change 6 was stopped in the edits of a large program by 0.76 % only, so it runs on the small edits.
+- **The memory at the start of an executable had no row.** The rows of the programs have only the memory that the work adds, because they take away the
+  memory of a run with zero rounds. So 8 MB more at the start broke no rule of the programs. The row "the largest memory of this file" shows it now.
+
+**A finding for a round:** an edit that no test reaches costs 33 million instructions when the new text calls another function than the old one, and 5
+million when it calls the same function. The difference of 28 million is the work that follows from the changed call. It is a
+candidate for step 7. Nobody measured how often an edit of an agent changes a call.
 
 ### 19.3 The first merge with `main` after the guard
 

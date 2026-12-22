@@ -37,6 +37,7 @@ const SIGNAL_USER, SIGNAL_KILL, SIGNAL_STOP, SIGNAL_CONTINUE = 10, 9, 19, 18
 # The runs of a request before those that a measure counts, and those that it counts. A count of instructions is exact, so few runs give it.
 const CYCLE_RUNS = IS_EXACT ? (3, 5) : (20, 100)
 const OTHER_RUNS = IS_EXACT ? (2, 5) : (5, 20)
+const SMALL_EDIT_RUNS = IS_EXACT ? (2, 10) : (5, 20)
 const PROCESS_RUNS = IS_EXACT ? 100 : 1000
 # The server splits a compile among the processors that it can use, and each more compile process counts more instructions: 8.3 million for an edit
 # of 100 functions. So an exact run gives each server the same count.
@@ -122,8 +123,9 @@ end
 measure_run!(action, samples, server, index, warm_count) = index > warm_count ? measure_request!(action, samples, server) : action()
 
 """
-Wait until the processes of the server need less than 100,000 instructions in 200 ms. After the answer to an edit of 100 functions, they need 180 million
-more, most of them for the search for free memory that a holder starts after 100 ms without a request. A request that comes earlier would count a part.
+Wait until the processes of the server need less than 100,000 instructions in 200 ms. After the answer to a request, its process still ends, and a holder
+starts a search for free memory after 100 ms without a request: 180 million instructions after an edit of 100 functions. The next request would count a
+part of this work, which is as much as a small request needs itself.
 """
 function wait_until_quiet!(server::CountedServer)
     count = read_instructions!(server)
@@ -321,8 +323,9 @@ function measure_renames()
     with_counted_server() do server
         send_edit(server.folder, "set"; input = program)
         names, samples = ["wrap", "wrap_position"], RequestSamples()
-        warm_count, counted_count = OTHER_RUNS
+        warm_count, counted_count = SMALL_EDIT_RUNS
         for index in 1:warm_count+counted_count
+            wait_until_quiet!(server)
             measure_run!(() -> send_edit(server.folder, "rename", names...), samples, server, index, warm_count)
             reverse!(names)
             answer = run_command(server.folder, "test", "main")
@@ -417,6 +420,7 @@ function measure_queries()
         send_edit(server.folder, "set"; input = make_edit(1000))
         for index in 1:warm_count+counted_count
             move_holder(server, index - warm_count, CALLERS_PROGRAM)
+            wait_until_quiet!(server)
             for (query, query_samples) in zip(queries, samples)
                 answer = measure_run!(() -> run_command(server.folder, query...), query_samples, server, index, warm_count)
                 occursin("\"error\"", answer) && push!(CHECK_FAILURES, "a query has an error: $(first(answer, 500))")
@@ -457,10 +461,12 @@ end
 function measure_quiet_edits()
     with_counted_server() do server
         send_edit(server.folder, "set"; input = CALLERS_PROGRAM)
-        body(index) = "function work_$(FUNCTION_COUNT ÷ 2 + index)(x::Int)\n    return work_$(FUNCTION_COUNT ÷ 20 + index % 10)(x) + $index\nend\n"
+        # Each edit calls another function than the text before it, because an edit that keeps its calls costs only a seventh.
+        body(index) = "function work_$(FUNCTION_COUNT ÷ 2 + index)(x::Int)\n    return work_$(FUNCTION_COUNT ÷ 20 + 5 + index % 10)(x) + $index\nend\n"
         samples = RequestSamples()
-        warm_count, counted_count = OTHER_RUNS
+        warm_count, counted_count = SMALL_EDIT_RUNS
         for index in 1:warm_count+counted_count
+            wait_until_quiet!(server)
             measure_run!(() -> send_edit(server.folder, "set"; input = body(index)), samples, server, index, warm_count)
         end
         return make_request_results("an edit that no test reaches, $FUNCTION_COUNT functions", samples)
