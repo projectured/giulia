@@ -61,6 +61,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -627,6 +628,9 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
     question_connection = connection;
     has_edit = false;
     int64_t time_end = read_processor_time() + evaluation->time_limit;
+    // A crash of the code is an answer, so the system writes no report of it: the copy sees the crash only after the report, which can take
+    // seconds. Between two requests, other processes of the user can read the instance in `/proc`.
+    prctl(PR_SET_DUMPABLE, 0);
     enum Outcome outcome = call_function(&program, evaluation->code_offset, 0, result, arguments, evaluation->time_limit);
     question_connection = -1;
     // The print reads what the code made, so it comes before the first byte of the answer. It counts in the time of the request, so a value whose
@@ -639,6 +643,7 @@ static bool run_evaluation(int connection, Evaluation *evaluation) {
             outcome = TIME_OVER;
         stop_at_test_point(4);
     }
+    prctl(PR_SET_DUMPABLE, 1);
     int64_t microseconds = measure_microseconds(&start);
     if (outcome != COMPLETE) {
         const Fault *fault = get_fault();
