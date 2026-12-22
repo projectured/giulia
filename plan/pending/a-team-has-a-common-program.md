@@ -1,0 +1,353 @@
+# A team has a common program
+
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). Proposal 15 came after the approval and waits for the owner. No step started. It is the plan of stage 8 of [the roadmap](the-roadmap.md). Steps 1 to 3 need no other plan, and they help one store
+> with many agents. Step 4 waits for step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md), and step 5 for its step 5.
+
+## 1. The goal
+
+A team works on one program, and each member has a store on a computer of their own. This plan answers one question:
+
+**Can the members move one common program without work for each other, so that it never gets worse, and a person can read it and its history at each
+time?**
+
+| What the owner asked for | What this plan gives | Step |
+|---|---|---|
+| "the person needs to be able to see the source code as a whole and a store is not visible for a person" | A branch declares a git branch, and the store commits each move there. `giulia branches` lists the branches. | 2 |
+| the common program stays good, also when an agent on the same computer edits it | A branch declares what its tests must show before each move. | 3 |
+| a member sees no branch that is not shared | A branch declares who can use it. | 4 |
+| two members move the program at the same time, and nobody gets work | `giulia merge main team:main` asks the store of the team, which makes the merge | 5 |
+
+**What occurs today.** `giulia set` and `giulia merge` first move the branch and then run the tests. When a test fails, the answer says so, and the branch
+already has the fault. A program gets into git only when an agent runs `giulia save` and then `git commit`. So git can have an older program than the
+store, and nothing says so. No command lists the branches of a store.
+
+## 2. What is decided
+
+The owner and the assistant made the design on 2026-12-22, one question at a time.
+
+| | Decision | Source |
+|---|---|---|
+| A | **The store of the common program makes the merge.** A member asks for it, and gets work only for a conflict or for a test that fails. | the owner: "yes, the store of the common program makes the merge" |
+| B | **The rule belongs to the branch.** Each command that moves the branch keeps it: an edit, a merge, a load, an instance, and a request of another store. | the owner: "yes, the rule belongs to the branch" |
+| C | **The branch declares what must hold.** | the owner, to the question if all tests must pass or if nothing must get worse: "why not declare this on the branch?" |
+| D | **The team agrees between persons on who reads a change. The store does not enforce it.** | the owner: "yes, the team agrees between persons, the store does not enforce it" |
+| E | **The store commits each move to the git branch that the branch declares,** with the text of the request. The store keeps no history of its own. | the owner: "yes, the store commits each move to the declared git branch" |
+
+These decisions of [the roadmap](the-roadmap.md) also bind this plan: a branch has one store that moves it (15), a copy moves no branch (19), and one store
+reaches another one through its command `giulia`, with `ssh` for another computer (25). Decision A changes proposal 20 of the roadmap, in which the member
+makes the merge and asks again.
+
+All other choices are proposals of the assistant. The owner approved proposals 1 to 14 with the plan on 2026-12-22.
+
+| | Proposal | Rejected |
+|---|---|---|
+| 1 | **A branch has settings,** which `giulia branch-settings` shows and changes. No setting has a value that somebody did not choose, and a branch without settings works as today. Only a command in the store of the branch changes them. | One command for each setting. Also rejected: a setting that comes with a name such as `main`. |
+| 2 | **The setting `tests` has two values.** `no-worse`: each test that passed before passes, each new test passes, and no definition has a new error. `all-pass`: each test passes, and there is no error. | Only `all-pass`. A new version of a C library on the computer of the team can then stop each member. Also rejected: a function of the program that decides. A fault in it closes the branch, and nothing needs it now. |
+| 3 | **"Before" means the old version, tested now.** The server runs only the tests that do not pass in the new version, and only these, in the old version too. It compares by the thing, and not by the name, so a renamed test is the same test. | The result that the old version had at its own move. A new library changes the result, and the member did not. |
+| 4 | **A test that goes away stops no move, but the answer and the commit name it.** | A refusal. A definition and its tests often go together. Also rejected: no word about it, because an agent can delete a test to make its edit pass. |
+| 5 | **One move at a time for each branch with the setting `tests` or `git`.** The requests wait at a lock file, which Linux gives free when a process ends. | Each request tests alone, and starts again when another one was faster, as a merge does today. A request with slow tests then never ends. Also rejected: a test of many requests together. One bad edit then stops the good ones. |
+| 6 | **The commit comes after the move, from a list in the store.** The move and the entry of the list are one transaction. | The commit first. A crash then leaves a commit of a version that the branch does not have. Also rejected: no list. A crash between the two loses the text of the member. |
+| 7 | **The store writes with `git fast-import` into the repository,** without a folder of files. It refuses a git branch that a folder has open. | `giulia save` into a folder, and `git commit`. The folder is a place where a person changes files, and the save is then refused. |
+| 8 | **The author of a commit is the member who asked,** with the name and the address from the settings of git on their computer. The committer is the store. | Only the store. `git blame` then names nobody. |
+| 9 | **When a branch has a git branch, only the store commits to its files.** A commit of another writer stops the commits, and not the moves. The answer and `giulia branches` say so. | A refusal of the move. A commit of one person then stops the team. |
+| 10 | **The setting `shared` has two values.** `read`: other stores can copy the branch. `write`: they can also ask for a move. Without it, no other store sees the branch, because a version that another store has can not come back. | Each branch is shared, and a setting hides it. An agent then gives its half-done work away without a decision. |
+| 11 | **One person with two computers copies all branches with `giulia copy <store> --all`.** The option is a word of the command line that `ssh` starts, so an account with a fixed command does not have it. | A setting for each branch on both computers. Also rejected: the option as a part of the request. A member can then ask for hidden branches. |
+| 12 | **A member can make a branch in the store of the team,** when this store allows it. The computers of two members often can not reach each other, so they show their work to each other there. | Only the store of the team makes branches. Each member then needs a person at that computer. |
+| 13 | **The options of `merge` go with the request:** the text that decides a conflict, the things to remove, and the options of [a small merge](a-merge-brings-single-definitions.md). | A command of its own, such as `propose`. It does what `merge` does, with a second set of rules. |
+| 14 | **Only the server in the language gets this plan.** | Both servers. The server in Julia goes away. |
+| 15 | **A copy gives the data of a version only when a shared branch was made from it.** Of each other version that stage 7 sends, it gives only the name and the origins (section 3.5). *Not approved yet.* | All versions that two other stores have, as stage 7 sends them. A member then gets half-done work of another member. Also rejected: no word about such a version. A merge then starts from a wrong version and does not know it. |
+
+## 3. The design
+
+### 3.1 The things and their new fields
+
+The design starts from the store. The text of a command comes last (section 3.7).
+
+| Thing | New field | Where it is in the store |
+|---|---|---|
+| a branch | what its tests must show: nothing, `no-worse` or `all-pass` | a column of `branches` |
+| a branch | the git branch that follows it: a repository, a branch, and a folder in it | columns of `branches` |
+| a branch | who can use it: only this store, `read` or `write` | a column of `branches` |
+| a branch | the other store that asked to make it, if one did | a column of `branches` |
+| the store | if another store can make a branch here | a column of the table that has the identifier of the store (stage 7) |
+| a version that waits for its tests | the branch and the version | a new table `candidates` |
+| a commit that waits | the branch, the version, the author, the time, the text, and the parent in git | a new table `waiting_commits` |
+
+**New mechanisms** that this plan adds:
+
+1. A version is in the store, and its tests run, before a branch has it.
+2. A lock for each branch with the setting `tests` or `git`.
+3. A list of commits that wait.
+4. A request that brings versions into the store of the other side, and moves a branch there.
+
+### 3.2 A move
+
+```
+giulia merge agent-a main --message "round prices up, as the tax law says"
+
+1  take the lock of the branch main
+2  merge into the newest version of main           a candidate, which no branch has
+3  compile it, and run the tests that it reaches
+4  the setting `tests` holds:   move main, and add the commit to the list, in one transaction
+   it does not hold:            refuse; main stays
+5  make the commits of the list
+6  give the lock free, and answer
+```
+
+- **Each way to move a branch does this:** `set`, `delete`, `bind`, `rename`, `move`, `merge`, `load`, and an instance whose code edits the program. Today
+  `move_branch!` is the one function that moves a branch ([OpenProgram.gl](../../server/OpenProgram.gl)).
+- **A branch without the setting `tests`** moves first and runs its tests after it, as today.
+- **`collect` keeps a candidate** as it keeps the version of a branch. A request that gets the lock deletes the candidates that a crash left, because no
+  other request of this branch runs.
+- **A program that runs from the branch** gets an edit only after the tests, because it follows the branch.
+- **A refusal has the answer of an edit:** the tests with their problems, the errors, and the setting that did not hold. The agent then merges `main` into its
+  own branch. It has the same fault there, and `giulia explain` works.
+
+**The setting `no-worse`, for each test that does not pass in the candidate:**
+
+| The test in the version before | What occurs |
+|---|---|
+| passes | refused |
+| does not pass | no refusal; the answer has it under `failed_before` |
+| is not there, or was no test | refused: a new test must pass |
+
+The same table holds for an error of a definition. When each test passes and there is no error, the version before is not looked at.
+
+### 3.3 The git branch that follows
+
+```
+giulia branch-settings main git=/srv/shop.git:main:program
+
+store:   P1 ───→ P2 ───→ P3               each move of main
+git:     c1 ───→ c2 ───→ c3               one commit for each move
+
+commit c3
+Author:  Bob <bob@example.com>
+         round prices up, as the tax law says
+
+         from: bob:main
+         changed: compute_price(Int), test_compute_price()
+         failed before: test_open_file()
+```
+
+- **The files are those of `giulia save`,** in the folder that the setting names. Other files of the repository, such as a text of a person, stay as they are.
+- **The first commit** has the whole program. When the git branch has a program already, the branch of the store must have all its edits. Otherwise the setting
+  is refused, and the agent uses `load` and `merge` first.
+- **Without `--message`,** the first line names the source of a merge, or the command, and the definitions that changed.
+- **The parent of a commit** is the newest commit of the git branch. When a person changed only other files there, the store goes on from this commit.
+- **When another writer changed the files of the program,** the commits wait. The reason is in the answer of each move and in `giulia branches`. An agent brings
+  the change in with `load` and `merge`, and the commits then go on.
+- **A crash loses no commit.** The list keeps each commit until git has it. The next move of the branch and the next start of the server go on with the list. A
+  second try gives the same commit, because its parent, its time and its text are in the list.
+- **The table `commits`** gets a row for each commit, so `load` of this commit finds the version that the store has.
+- **The store pushes nothing.** The team lets git send the commits to another place, for example with the hook `reference-transaction`.
+
+**A first test** of this way ran on 2026-12-22, before the plan was approved. It used git 2.53 with a program of 9,900 functions in 300 files, at a load of about 24:
+
+| | Result |
+|---|---|
+| the first commit, with 660 kB | 22 ms |
+| a commit after an edit of one function, median of 100 | 2.5 ms |
+| the same, when the file `numbers` changes too, median of 30 | 15 ms |
+| the same commit two times | one commit |
+| a commit on an old parent | git refuses it, and the branch stays |
+| a git branch that a folder has open | The folder then shows its files as changed. So the store refuses such a branch (proposal 7). |
+| a hook that sends each commit to a second repository | works |
+| 300 commits, each with a kill of git at a random time, and then a second try | 300 good commits. **13 kills left a lock file of git, and it must go away before the second try.** |
+
+So the store can not repair one case alone: a crash of the computer in the middle of a commit. Another git can hold this lock, so the store does not delete it.
+The commits wait, and `giulia branches` names the file.
+
+### 3.4 What a person sees
+
+- **The common program** is in git after each move, with its history. A person reads it on a web page of git.
+- **The work of an agent** is there too, when its branch has the setting `git`.
+- **`giulia branches`** lists each branch of the store: its version, its settings, the number of its tests that do not pass, its newest commit, and the commits
+  that wait, with the reason.
+
+### 3.5 The branches that a store shares
+
+| | Alice copies from the store of the team | Alice asks for a move there |
+|---|---|---|
+| a branch without `shared` | she does not see its name | refused, with the words for a branch that does not exist |
+| `shared=read` | yes | refused |
+| `shared=write` | yes | yes |
+
+- **The data of a version goes with a copy only when a shared branch was made from it** (proposal 15). With three stores, the stream of stage 7 also has versions that
+  two other stores have, because a merge can start from them. Of such a version, a member gets the name, which is a hash, and the names of its origins. So each store
+  knows the right start of each merge.
+- **When the data of the start is missing,** the merge is refused. The answer names the version and the stores that have it.
+- **A version of a refused request** stays in the store of the team, and no other member gets its data.
+
+**A model tested this rule** on 2026-12-22, after the approval of the plan. It is [the model of stage 7](../../probe/two-stores-model.jl) with hidden branches and with requests
+for a move. The table has 10,000 histories with three stores for each rule:
+
+| What a copy gives | Merges | Wrong starts | Versions that a member got and nobody shared | Merges without the data of their start |
+|---|---|---|---|---|
+| all versions, as in stage 7 | 187,742 | 0 | 4,542 | 0 |
+| nothing about the versions that are not shared | 187,746 | 10 | 0 | the store does not know it |
+| **the name of each version, and the data by the rule** | 187,750 | 0 | 0 | 26 |
+
+With four stores, the last row has 0 wrong starts, 0 such versions, and 48 of 177,933 merges without the data. A new copy from each store then brings it in 13 of the 26 cases,
+and in 33 of the 48. These numbers are for versions that only one store makes. When two stores make the same version, the wrong starts that stage 7 already has stay.
+
+- **`ssh` is the border, and not the setting.** A person with a full account on the computer can read the folder of the store. An account of a member gets a fixed
+  command in the file `authorized_keys` of `ssh`, which is `giulia give`. The setup guide shows the line.
+- **A branch that another store made** has `shared=write` and no other setting. Each member can delete such a branch, and no other one.
+
+### 3.6 The request for a move
+
+```
+bob     giulia merge main team:main --message "round prices up, as the tax law says"
+
+        ssh team …/giulia give
+        1  a copy from team, as in stage 7               now the store of Bob knows each version that team has
+        2  the versions that team does not have, and the request
+        3  team makes each name again, and writes the versions
+        4  team does what `merge` does (section 3.2)
+        5  the answer of the merge, and the new version of main
+
+        the store of Bob moves its record team:main
+bob     giulia merge team:main main                      his own branch gets the result, when he wants it
+```
+
+- **The source is each branch that the store of Bob knows.** So Alice can ask for the move of `bob:main` after she read it. This is the check of decision D:
+  `giulia compare team:main bob:main`, and then `giulia merge bob:main team:main`.
+- **Two members at the same time:** the second request waits at the lock, and the store merges it into the result of the first one.
+- **A conflict** gives the answer of a merge, with both texts. Bob sends the text that holds with the next request, as with each merge.
+- **When the connection ends before the answer,** Bob asks again. If the move took effect, the branch has all his edits, and the answer says so.
+- **The versions of a refused request stay in the table `known`** of stage 7, so the next request does not send them again.
+- **A new branch:** `giulia branch team:bob-prices main` sends the version of `main` in the same way.
+
+### 3.7 The commands
+
+| Command | What it does |
+|---|---|
+| `giulia branches` | lists the branches of the store (section 3.4) |
+| `giulia branch-settings <branch> [<setting>=<value>...]` | shows the settings of a branch, or changes them: `tests=no-worse`, `tests=all-pass`, `git=<repository>:<branch>:<folder>`, `shared=read`, `shared=write`; an empty value takes a setting away |
+| `giulia store-settings [new-branches=yes]` | shows or changes if other stores can make a branch here |
+| … `--message <text>` | the text of the commit, for each command that moves a branch. Without a git branch, the text goes nowhere, and the answer has no field `commit`. |
+| `giulia merge <from> <store>:<branch>` | asks the other store for a move |
+| `giulia branch <store>:<new branch> <branch>` | asks the other store to make a branch |
+| `giulia delete-branch <store>:<branch>` | asks the other store to delete a branch that another store made |
+| `giulia copy <store> --all` | copies the branches that are not shared too |
+
+`giulia give` of stage 7 reads one request. A copy is its first kind, and this plan adds three: a merge, a new branch, and a branch that goes away.
+
+### 3.8 What it covers, and its limits
+
+| Case | How |
+|---|---|
+| ten agents on one computer with a common `main` | `tests=no-worse`, without a second store |
+| a person who wants to read the program of now | `git=…`, and a web page of git |
+| two members who edit two functions at the same time | both moves pass, and nobody has work |
+| a member who shows half-done work | `giulia branch team:bob-prices main` |
+| a second person who reads a change first | that person asks for the move (decision D) |
+| a new C library breaks a test | `no-worse`: the others work on, and each commit names the test |
+
+These limits stay:
+
+- **Only the tests guard the program.** Two edits without a conflict can give a wrong program together. When no test reaches it, nobody knows.
+- **With `no-worse`, a failed test protects nothing,** until somebody repairs it. `giulia branches` shows the number of these tests.
+- **A git commit has one parent.** A person sees the move of Bob in git, and not the edits that he made on the way.
+- **The branch `server`** needs more than its tests (section 6 of [the plan of the compiler](the-compiler-compiles-itself.md)). Its two other conditions stay
+  in that plan.
+
+## 4. The steps
+
+The number of steps is fixed. Each step ends with its tests green, the documents up to date, and one commit. A step that finds a fault of the design stops the plan
+and asks the owner.
+
+- [ ] **Step 1: the probe.** It changes no server. It has three parts, in the folder `probe/`.
+  1. *Git.* A program of 10,000 functions of a real store goes into a repository with `git fast-import`, for 1,000 edits. Kill git, and kill the process that
+     started it, at random times. Then go on from the list. Compare the program of each commit with the version of the store.
+  2. *Tests with two outcomes.* Run each test of the programs of this repository 200 times, half of them beside other work. Count the tests that do not always
+     have the same outcome. Such a test refuses good edits.
+  3. *The time of a move.* With the commands of today, measure the merge and the tests of 10 requests, one after the other, in a program of 10,000 functions. This
+     is the time that the last one of 10 members waits.
+
+  *Done when* the plan has the numbers, and the owner saw what the probe found. The probe stops the plan when a history of git is wrong after a second try, or when
+  a test of part 2 has two outcomes for a reason that is not in the test.
+- [ ] **Step 2: the git branch that follows.** Section 3.3, the setting `git`, the lock, the list of commits, `--message`, `giulia branch-settings` and
+  `giulia branches`. It comes first, because it answers the main concern of the owner.
+  *Done when* 16 agents edit one branch at the same time, and git has one commit for each move, in the order of the moves, with its text. `giulia load` of each commit
+  gives the version that the store had. Kills at random times lose no commit. A commit of another writer to the files of the program stops the commits, and they go
+  on after `load` and `merge`.
+- [ ] **Step 3: what the tests must show.** Section 3.2: the candidates, `no-worse`, `all-pass`, and `collect`.
+  *Done when* each command that moves a branch has a test with an edit that passes and with one that is refused, for both values. Each row of the table of section 3.2
+  has a test, for a test and for an error. A refused edit changes nothing that a command shows. A crash between any two lines of section 3.2 leaves the branch at the
+  version before or at the version after.
+- [ ] **Step 4: the branches that a store shares.** Section 3.5: `shared`, `giulia copy --all`, and the fixed command of `ssh` in the setup guide.
+  The model of proposal 15 goes into the probe of stage 7.
+  *Done when* a store with shared and hidden branches gives another store no name of a hidden branch, and no data of a version from which no shared branch was made. With
+  three stores, each merge starts from the right version, or it is refused with the name of the version. `--all` gives all branches, and an account with the fixed command
+  does not get them.
+  *Needs* step 4 of [the plan of stage 7](a-store-copies-the-versions-of-another-store.md).
+- [ ] **Step 5: the request for a move.** Section 3.6: a merge, a new branch and a deleted branch in another store.
+  *Done when* two members ask for a move at the same time, and both moves pass without work of a member. With a conflict, the second one gets both texts, and passes after
+  the decision. A version with a new failed test does not become the common program. Alice reads the version of Bob and asks for its move. A connection that ends at a
+  random time leaves both stores in a state from which the same command works.
+  *Needs* step 5 of the plan of stage 7.
+- [ ] **Step 6: the proof and the measures.** Section 5, and the documents.
+  *Done when* the comparison `moves` has no difference in 10,000 random moves, the sentence of step 5 holds with three stores in three containers, and the measures hold.
+
+## 5. The proof and the measures
+
+**The proof.** A new random comparison `moves` ([testing-guide.md](../../documentation/guide/testing-guide.md#the-random-comparisons)). Some agents, and from step 5 on some
+stores, make random edits and move one common branch at the same time. Some edits break a test, some have a conflict, and a C library changes at random times. After each
+move, four things must hold:
+
+1. the branch has all edits of each move that passed;
+2. each test that passed before the move passes after it, unless the library changed;
+3. git has one commit for each move, and its program is the version of the store;
+4. a refused request gives the reason that a second description of the rules in the test gives.
+
+**The measures.** The limits are proposals of the assistant. Each time is the median of 20 runs on a machine with a load below 2, with a program of 10,000 functions.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | the time that a commit adds to a move | 60 ms |
+| 2 | the time that `no-worse` adds to a merge, when each test passes | 10 ms |
+| 3 | ten merges at the same time into one branch, each with one function and one test: the last answer | 12 times one merge alone |
+| 4 | a request for a move from another store, between two folders | 300 ms more than the same merge in one store |
+| 5 | edits that a move lost | 0 |
+| 6 | moves without a commit after the last request, with kills | 0 |
+| 7 | moves that made a test fail that passed before | 0 |
+| 8 | tests of the programs of this repository with two outcomes in 200 runs | 0, or a decision of the owner after step 1 |
+| 9 | names of hidden branches, and data of versions that nobody shared, that another store got | 0 |
+
+If a limit does not hold, the report names the cause. The owner then decides how to continue.
+
+## 6. What changes in other plans and documents
+
+- **[The roadmap](the-roadmap.md):** since 2026-12-22, proposal 20 has decision A, and proposal 21 decisions B, C and E. Section 5.8 and the "Done when" of stage 8 have the
+  merge in the store of the team. Section 7 says that only steps 4 to 6 of stage 8 need stage 7.
+- **[The plan of stage 7](a-store-copies-the-versions-of-another-store.md):** its command `giulia give` gets three more kinds of a request. A copy gives only the shared
+  branches when step 4 of this plan is done. Proposal 15 answers its question which versions an answer can have.
+- **Decision [70](../../documentation/design/architecture-decisions.md#70-git-has-the-program-as-text-with-the-numbers)** stays: git has the text. New is who writes it.
+  Decision [33](../../documentation/design/architecture-decisions.md#33-the-store-keeps-no-history) stays: the store keeps no history.
+- **The documents:** [git.md](../../documentation/package/server/git.md), [store.md](../../documentation/package/server/store.md),
+  [server.md](../../documentation/package/server/server.md), [command-reference.md](../../documentation/guide/command-reference.md),
+  [setup-guide.md](../../documentation/guide/setup-guide.md), and new decisions.
+
+## 7. Risks
+
+- **A slow edit stops the others.** One edit that reaches each test holds the lock until the tests end. Measure 3 has only small edits. Part 3 of the probe shows the time of
+  a large one.
+- **A test with two outcomes** refuses a good edit, and a second try passes. Members then learn to try again, and they do not look at the cause.
+- **A text that goes to git can not come back.** With the setting `git`, each edit of a branch goes there, also one with a secret in it.
+- **Many commits.** An agent makes hundreds of edits in a day, so its branch gives hundreds of commits. Each commit makes about five small files in the repository, until
+  `git gc` joins them.
+- **The code of a member runs on the computer of the team,** because its tests run there. A test can call each C function. This is trust in persons (decision 17 of the roadmap).
+- **Two clocks.** The time of a commit is that of the store of the team.
+- **Other plans change the same files.** Stages 7 and 9 change the store, the merge and `collect`. The form of the store has one number, so each plan that changes it takes the
+  next one.
+
+## 8. Not in this plan
+
+- **Persons, accounts and rights,** and a request that waits for the yes of a person (decision D). They belong to the public.
+- **A push to another place.** Git does it (section 3.3).
+- **A change that a person makes in git, as a move without a command.** `giulia load` and `giulia merge` stay the way back.
+- **A message to the members** when the common program moves. A member copies when they want the newest version.
+- **A condition that is a function of the program.**
+- **The results of the store of the team in the store of a member.** This is stage 10.

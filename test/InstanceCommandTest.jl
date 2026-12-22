@@ -343,6 +343,9 @@ end
 "The processes under the server with a command line that starts an instance."
 list_instance_processes(server) = [process.id for process in list_process_tree(getpid(server)) if contains(process.command, "run-instance")]
 
+"Whether another process of the user can read a process in `/proc`. It can not when the system writes no report of a crash of the process."
+can_read_process(process) = try read("/proc/$process/environ"); true catch exception; exception isa SystemError || rethrow(); false end
+
 "The code of a request that waits for the test. `has_started` says when it waits, and `end_wait` lets it go on. `name` is one of a wait in a folder."
 make_wait_code(folder, name = "wait") = "wait_for_test($(repr(joinpath(folder, "$name.started"))), $(repr(joinpath(folder, "$name.go"))))"
 has_started(folder, name = "wait") = wait_until(() -> isdir(joinpath(folder, "$name.started")))
@@ -643,8 +646,11 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             first_process = only(list_instance_processes(server))
             ask_json(send, "evaluate", "a", "table = make_table(2)")
+            @test can_read_process(first_process)
             client = run(pipeline(`$(joinpath(folder, "giulia")) evaluate a $("push!(table.rows, 3)\n$(make_wait_code(folder))")`; stdout = devnull); wait = false)
             @test has_started(folder)
+            # The system writes no report of a crash of the code, and then other processes can not read the instance.
+            @test !can_read_process(first_process)
             kill(client, Base.SIGKILL)
             @test wait_until(() -> !isdir("/proc/$first_process"))
             @test ask_json(send, "evaluate", "a", "table.rows")["value"] == "[1, 2]"
