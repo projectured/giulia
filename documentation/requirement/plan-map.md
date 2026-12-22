@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows which step of a plan needs which other step, which steps are in work, and which steps can start now. It has the state of
-2026-12-22, 10:14. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+2026-12-22, 10:15. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 17 open plans in [plan/pending/](../../plan/pending/) have 110 steps: 31 are done and on `main`, and 79 are open. The port of the editor is a
+The 18 open plans in [plan/pending/](../../plan/pending/) have 114 steps: 31 are done and on `main`, and 83 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## What can start now
@@ -52,6 +52,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 | A | [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | D | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md) |
 | Port | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md). Its step 2 is the language plans themselves, so it has no box. |
+| Window | [a program opens a window](../../plan/pending/a-program-opens-a-window.md). It has no approval of the owner yet. |
 
 ## After the JSON editor
 

@@ -23,6 +23,7 @@ digraph plan_map {
   node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
   S2 [label="Stage 2 · the compiler\nin its own cycle\ntools 6 of 7 steps\n(waits for the owner)"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 5 of 8, holder 3 of 5,\nno Julia 3 of 6 steps\n(waits for the owner)"];
+  W [label="Window, C libraries\n0 of 4 steps\n(waits for the owner)"];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
@@ -51,6 +52,8 @@ digraph plan_map {
   A -> P;
   D -> P;
   E -> P;
+  B -> W [label="step 4"];
+  W -> P [style=dashed];
   P -> M [style=dashed];
   M -> S6 [style=invis];
   E -> X;

@@ -1,0 +1,256 @@
+# A program opens a window
+
+> **Status (2026-12-22):** written on the word of the owner, and not approved yet. No step started. Step 1 needs no other plan. Step 4 needs the type
+> parameters, which are step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
+
+## 1. The goal
+
+The projectured editor draws its window with the C library SDL2. The owner asked on 2026-12-22 to go ahead of
+[the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), and to make sure that Giulia has all
+parts for a program that opens an SDL2 window and draws.
+
+A probe showed that such a program works today (section 3). But it must write each address of C as an `Int`, each struct as an array of numbers, and
+each read of the memory of C as a call of `memcpy`. The code of the editor uses the forms of Julia for this, and Giulia does not accept them. No other
+plan has them.
+
+This plan answers one question:
+
+**Can a program use a C library such as SDL2 with the forms of Julia, so that a kept test result still equals a new one?**
+
+| Goal | What this plan gives | Step |
+|---|---|---|
+| a window that continues to work | a test that opens a window without a screen, draws, and compares each pixel with stock Julia | 1 |
+| addresses | `Ptr{T}`, `C_NULL`, `==`, `address + n`, and the names of the types of C, such as `Cint` | 2 |
+| the memory of C | `unsafe_load`, `unsafe_store!`, `unsafe_string`, and structs with the layout of C | 3 |
+| a place for a result of C | `Ref{Cint}(0)` and `Ref(Rect(0, 0, 40, 30))` as arguments of C | 4 |
+
+Stage 3 of [the roadmap](the-roadmap.md#54-the-run-process) moves parts of the run process from C to Giulia, and it needs reads and writes of raw memory
+too. Steps 2 and 3 give them.
+
+## 2. What is decided
+
+The owner decided the goal, and agreed on 2026-12-22 to a plan with two parts: the forms of Julia for addresses and for the types of C, and the program of
+the probe as a test. All other choices are proposals of the assistant.
+
+| | Proposal | Rejected |
+|---|---|---|
+| 1 | **An address comes only from C.** It is `C_NULL`, a result of a C function, a value in the memory of C, or another address with a number added. A program can not make one from a number or from its own array (section 5.2). | `pointer(values)` and `Ptr{T}(n)`, as in Julia. The address of an own array changes from run to run. So a test without a C function could have another result each time, and the store would keep it. |
+| 2 | **`Ptr{T}` is a type of the language, as `Vector{T}` is.** `T` is a number, `Cvoid`, another address, or a plain struct (proposal 4). | Wait for the type parameters. The test of a null address and the read of an event then wait for a step that they do not need. |
+| 3 | **The names of C mean the type itself.** The reader gives `Int32` for `Cint`, so `show` prints `Int32`. | Keep the short name in the program. Each part that compares two types must then know both names. |
+| 4 | **A plain struct has the layout of C.** It can not change, and it holds only numbers, addresses and other plain structs. | A mark at the struct, such as a macro. The layout is that of C already, so a mark adds nothing. |
+| 5 | **`unsafe_store!` counts as a C function without the pure declaration,** and a read has no effect outside (section 5.4). | No effect for both. A method could then change the pixels of a window and still say that it only reads. |
+| 6 | **`Ref` is an ordinary struct of the library** with a type parameter. A C function takes it as it takes an array. | A type of the compiler, before the type parameters. The editor also uses `Ref` for values that never go to C, such as `Ref{Any}(nothing)`. The compiler would lose this type again soon. |
+| 7 | **A struct does not go to C by value.** The message names the way around it. | The rules of the processor for such structs. The editor has one such call, and its struct has 4 bytes: a `UInt32` is the same for C. |
+
+## 3. What the measures showed
+
+**The probe.** A program of about 350 lines on `main` 5503420, with a store of its own, on 2026-12-22. It used SDL 2.32.10 and SDL2_ttf 2.24.0:
+
+| What | Result |
+|---|---|
+| a window, rectangles, a triangle, a text, and the read of a pixel | right with the drivers `offscreen` and `x11` of SDL. The X11 window was hidden, and it drew with the software renderer and with OpenGL. |
+| the same program in Julia 1.14 | the picture of 640 × 480 pixels is equal, pixel by pixel |
+| an executable | 180 KB. It opens the window also with the driver `dummy`, which loads no graphics driver. |
+| `giulia run` | it took two edits while the window was open, and the next frames had the new color |
+| a test with `declares(outside_effect)` | passed |
+| one frame with 200 rectangles, a triangle and a text, one run each | 0.18 ms in 60,000 frames with the software renderer; 0.05 ms in 200,000 frames with OpenGL |
+| the memory after these frames | 359 MB and 365 MB. The first search starts after 256 MB of new values. |
+| an instance with `--no-backup` | draws, also after a request that failed |
+| an instance with a backup | After a request that failed, the next draw in the X11 window did not end in 8 s. After `stop`, the process stayed, also with the driver `offscreen`. The probable cause: a thread of the graphics driver does not exist in the copy. |
+| `SIGTERM` to a program that reads no event | The program ran on, because SDL makes an event from the signal. The hint `SDL_NO_SIGNAL_HANDLERS` stops this. |
+
+**What the editor uses.** The lines of `source/` of projectured-julia 44e17ce04 with each form, without the lines that are only a comment. A search of the
+text counted them:
+
+| Form | Lines | Of these in the SDL backend | In this plan |
+|---|---|---|---|
+| `Ref(...)`, `Ref{T}(...)` | 135 | 81 | step 4 |
+| `Ptr{T}` | 115 | 101 | step 2 |
+| `C_NULL` | 93 | 90 | step 2 |
+| `unsafe_load` | 27 | 27 | step 3 |
+| `pointer(values)` | 18 | 18 | no: 11 give an array to C, which takes the array itself. 7 use an own array as raw memory (section 5.2). |
+| `unsafe_string` | 17 | 16 | step 3 |
+| `Cstring`, `Cwstring` | 6 | 6 | no: only the code for macOS and Windows |
+| `unsafe_store!` | 3 | 3 | step 3 |
+| `@cfunction` | 2 | 2 | no: step 4 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md#8-c-code-that-calls-giulia) |
+| a struct by value in a call of C | 1 | 1 | no (proposal 7) |
+
+**What Julia 1.14 does,** from a run of each form:
+
+| Form | Result |
+|---|---|
+| `address + 1` of a `Ptr{Int32}` | adds 1 byte, and not 4 |
+| `unsafe_load(address, 2)` of a `Ptr{Int32}` | the second number: here the place counts the elements |
+| `address == C_NULL` with two types of addresses | compares the addresses |
+| `address === C_NULL` with a `Ptr{UInt8}` | always `false`, because the types differ |
+| `unsafe_string(C_NULL)` | throws an `ArgumentError` |
+| an address or an array for a `Ptr` of another type | C takes it |
+| a text for a `Ptr{Cvoid}`, or an `Int` for a `Ptr` | a `MethodError` |
+
+## 4. What the language gets
+
+```julia
+struct Rect                                   # the layout of SDL_Rect
+    x::Cint
+    y::Cint
+    w::Cint
+    h::Cint
+end
+
+function open_renderer(window::Ptr{Cvoid})
+    renderer = ccall((:SDL_CreateRenderer, SDL), Ptr{Cvoid}, (Ptr{Cvoid}, Cint, UInt32), window, Cint(-1), UInt32(1))
+    if renderer == C_NULL
+        error(unsafe_string(ccall((:SDL_GetError, SDL), Ptr{UInt8}, ())))
+    end
+    return renderer
+end
+
+function fill_rectangle(renderer::Ptr{Cvoid}, rectangle::Rect)
+    ccall((:SDL_RenderFillRect, SDL), Cint, (Ptr{Cvoid}, Ptr{Rect}), renderer, Ref(rectangle))
+    return nothing
+end
+```
+
+Today the first function gets the address as an `Int` and copies the text of the error with `strlen` and `memcpy`. The second one makes the array
+`[Int32(x), Int32(y), Int32(width), Int32(height)]`.
+
+| Form | Meaning | Step |
+|---|---|---|
+| `Ptr{T}` | the type of an address: of an argument, a field, an element of an array, a variable, or a value of an open type | 2 |
+| `C_NULL` | the null address, a `Ptr{Cvoid}` | 2 |
+| `a == b`, `a != b` | compares two addresses, also of two types | 2 |
+| `address + n`, `address - n` | another address, `n` bytes away | 2 |
+| `Ptr{T}(address)` | the same address with another type | 2 |
+| `Cint`, `Cuint`, `Cshort`, `Cushort`, `Clong`, `Culong`, `Clonglong`, `Culonglong`, `Cchar`, `Cuchar`, `Csize_t`, `Cssize_t`, `Cfloat`, `Cdouble` | the type that Julia gives the name on Linux | 2 |
+| `unsafe_load(address)`, `unsafe_load(address, place)` | the number, the address or the plain struct at an address | 3 |
+| `unsafe_store!(address, value)`, `unsafe_store!(address, value, place)` | writes such a value | 3 |
+| `unsafe_string(address)`, `unsafe_string(address, count)` | a copy of the bytes, up to the byte 0 or with a count | 3 |
+| `Ref(value)`, `Ref{T}(value)`, `reference[]`, `reference[] = value` | a place for one value. C gets its address. | 4 |
+
+**Messages for forms that Julia accepts, or where the result surprises:**
+
+| Form | Message |
+|---|---|
+| `address === C_NULL` with two types of addresses | this is always `false`; write `==` |
+| `unsafe_load` of a `Ptr{Cvoid}` | the address has no type of a value; write `Ptr{Int32}(address)` first |
+| `Ptr{T}(n)` of a number, `pointer(values)` | an address comes only from C; a call of C takes the array itself |
+| a struct as an argument of C | C gets a struct by its address; a struct of at most 8 bytes can also go as a `UInt32` or a `UInt64` |
+| `Ptr{T}` of a text, an array, a `Bool` or a struct that is not plain | the types that `T` can be |
+
+A `Bool` stays out of the memory of C, because a byte of C can hold another value than 0 and 1. As an argument and as a result of a C function it works, as today.
+
+## 5. The design
+
+### 5.1 The types
+
+`Ptr{T}` gets the treatment of `Vector{T}`: its name is a text with the name of `T`, and a rename of `T` changes no use. Today `Ptr{UInt8}` is one fixed name at
+12 places of the compiler. It becomes one case of the new rule.
+
+- **An argument of C** with the type `Ptr{T}` takes an address of each type, an array of numbers, addresses or plain structs, and later a `Ref`. A text goes only
+  to a `Ptr{UInt8}` or a `Ptr{Int8}`. This is the rule of Julia.
+- **An `Int` stays possible** as the type of an address in a call of C, so the server needs no change.
+- **The print** gives `Ptr{Int32}(0x00007f12a4c81010)`, as in Julia. The state of `giulia run` can hold an address, with this text in its JSON.
+- **An address of a struct that changed** does not stop the update of an instance, because it holds no value of the struct.
+
+### 5.2 A kept result
+
+The store keeps the result of a test only when the result can not change without an edit. A test that reached a C function without the pure
+declaration runs each time.
+
+With proposal 1, a program gets each address from a C function. So a test that reads the memory of C reached such a function before, and it runs each time.
+No new rule is necessary, and no new part of the record of a test. The pure declaration of a function that gives an address stays a promise of the program, as
+today.
+
+**A read of numbers from own bytes** needs no address. SDL writes an event into an array of 56 bytes, and `read_int32(event, 20)` makes a number from
+four of them. The 7 lines of the editor that use `pointer` for this get such a function in Julia first. This is the first way of section 3 of the port.
+
+### 5.3 The memory
+
+- **A read or a write is one instruction,** without a check. The address can be at each byte, as in Julia.
+- **A wrong address** ends the run with the outcome `crashed`, as a fault in a C function does today. In an instance, the backup takes over.
+- **`unsafe_string(C_NULL)`** ends the run with the text of Julia. With part 2 of step 3 of
+  [the plan of the memory](the-program-gets-its-memory-back.md) it throws the `ArgumentError`.
+- **An address keeps no value alive.** An array that C keeps after the call needs `fix_address!`, as today
+  ([memory.md](../../documentation/package/runtime/memory.md)).
+- **The layout of a plain struct** is the one that LLVM gives its fields, with the alignment of each field. On x86-64 this is the layout of C. A test compares
+  it with `fieldoffset` and `sizeof` of Julia.
+
+### 5.4 The facts
+
+| | `unsafe_load`, `unsafe_string` | `unsafe_store!` |
+|---|---|---|
+| no effect outside | yes | no, as with a C function without the pure declaration |
+| `reads_only` | yes | no: it can change a value whose address C has |
+| the same result each time, step 5 of [the facts](the-summary-of-a-method-holds-its-facts.md) | no | no |
+
+At the safety level 2, the code of `unsafe_store!` reads the word of the active declaration, as the code of a C function does
+([decision 122](../../documentation/design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)).
+
+### 5.5 `Ref`
+
+After the type parameters, `Ref` is a struct of the library that can change, with one field. Its value goes to C as the address of the field, and the
+rule for an array holds: the value does not move while C can have its address. `T` must be a number, an address or a plain struct for a call of C only. A `Ref{Any}`
+is an ordinary value of the program.
+
+## 6. The test of the window
+
+The program of the probe comes into the repository as `test/WindowProgram.gl`, without its text, because SDL2_ttf is one library more. `test/WindowTest.jl` runs it.
+
+- **No screen.** The program sets the driver `dummy` of SDL and uses the software renderer. So the test needs no display and no graphics driver.
+- **What it does:** it opens a window, draws rectangles and a triangle, reads all pixels, puts an event into the queue and takes it out, and closes the window.
+- **Three runs:** as a test of the program in the server, as an executable, and in stock Julia. The pixels of the three runs must be equal.
+- **A machine without `libSDL2-2.0.so.0`** skips the test, and the output names the library. The run on GitHub
+  ([the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md), step 4) installs its package, `libsdl2-2.0-0` on Ubuntu.
+
+Steps 2 to 4 change this program to the new forms. So each step shows its forms in a program that a person can also start with a real window.
+
+## 7. The steps
+
+The number of steps is fixed. Each step ends with all tests green, a new seed when the compiler changed, and the documents up to date.
+
+- [ ] **Step 1: the window as a test.** Section 6, with the forms of today. The compiler does not change.
+  *Done when* the pixels of the three runs are equal, and a run without the library skips the test with its name.
+- [ ] **Step 2: addresses and the names of C.** Section 5.1, the forms of step 2 in section 4, and their messages.
+  *Done when* each form gives the result of stock Julia in `LanguageProgram.gl`, each message has a test, both servers give the same answers, and an instance, the
+  state of `giulia run` and an executable hold an address.
+- [ ] **Step 3: the memory of C.** Sections 5.3 and 5.4, plain structs, and the forms of step 3.
+  *Done when* a small C library and a program exchange 1,000 random plain structs with the values and the layout of stock Julia, `explain --facts` gives the
+  table of section 5.4, a test shows that a read of a wrong address gives `crashed`, and measures 1 to 4 hold.
+- [ ] **Step 4: `Ref`.** Section 5.5. *Needs* step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
+  *Done when* the program of the window uses `Ref` for each rectangle and for each result of C, its pixels did not change, and measure 2 holds again.
+
+**The order with the branches.** The branches `closures` and `fault-exceptions` change the reader, the checker and the facts now. Step 1 touches none of these files.
+Step 2 starts after part 1 of the closures is on `main`.
+
+## 8. The measures
+
+The limits are proposals. "Julia" means the same program in Julia on the same machine, after its first run.
+
+| | Measure | Limit |
+|---|---|---|
+| 1 | the sum of 1,000,000 numbers of 32 bits in the memory of C with `unsafe_load`, median of 100 | 1.2 times the time of Julia |
+| 2 | one frame of the program of section 6 with 200 rectangles, median of 1,000 | 1.2 times the time of Julia |
+| 3 | the machine code of `LanguageProgram.gl` without its new lines, before and after steps 2 and 3 | equal bytes |
+| 4 | the time of `WindowTest` | 2 s |
+
+If a limit does not hold, the report names the cause, and the owner decides how to continue.
+
+## 9. Not in this plan
+
+- **C code that calls Giulia,** `@cfunction`. It is in step 4 of [the plan of the tasks](a-program-has-tasks-files-and-processes.md). The two uses of the editor are a
+  filter for the recording of its calls and code for macOS.
+- **A window that answers while an instance waits for a request.** This needs a task, step 2 of the same plan.
+- **A window in an instance with a backup.** Section 3 has the fault. [The plan of the update](a-live-program-takes-a-changed-struct.md) looks at it in part 3 of its
+  step 1, and its option `--restore` makes the window again. Until then, `--no-backup` is the way.
+- **Numbers such as `0x20` and constants such as `32 | 4`.** They are no part of C. The converter of the port can write the number with its type.
+- **The change of a number to the type of an argument of C,** as in `ccall(..., (Cint,), 4)`. Julia does it, and Giulia asks for `Cint(4)`. The converter
+  can write it.
+- **Fonts, pictures and the backend of the editor.** They belong to the port.
+
+## 10. Risks
+
+- **A struct that does not fit its C header.** Nothing compares the two, as in Julia. A wrong field gives wrong numbers or `crashed`. The program of the window shows
+  this only for the structs that it uses.
+- **More forms than this plan counts.** The count reads the text of the editor. The converter of the port gives the true list, and each new form needs its own decision.
+- **The step for `Ref` comes late,** because the type parameters stand behind the closures. Until then, a program uses an array with one element, which works
+  today.

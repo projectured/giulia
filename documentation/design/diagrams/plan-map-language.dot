@@ -1,4 +1,4 @@
-// The steps of the language plans B, C, A and D up to the JSON editor of the port.
+// The steps of the language plans B, C, A and D, and of the plan of the window, up to the JSON editor of the port.
 digraph plan_map_language {
   rankdir=TB;
   graph [fontname="Helvetica", fontsize=12, bgcolor="white", nodesep=0.22, ranksep=0.42, pad=0.2];
@@ -22,6 +22,10 @@ digraph plan_map_language {
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
   P1 [label="Port 1 · the converter\n(can start now)", group=P];
 
+  // waits for a decision of the owner
+  node [style="rounded,filled", fillcolor="#f7d3e3", color="#a83f6f", penwidth=1.6];
+  W1 [label="Window 1 · a window\nas a test\n(waits for the owner)", group=W];
+
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777"];
   B4 [label="B4 · type parameters", group=B];
@@ -36,6 +40,9 @@ digraph plan_map_language {
   D3 [label="D3 · names as values", group=D];
   D4 [label="D4 · own getproperty", group=D];
   D5 [label="D5 · lists for rename\nand merge", group=D];
+  W2 [label="Window 2 · addresses,\nnames of C", group=W];
+  W3 [label="Window 3 · the\nmemory of C", group=W];
+  W4 [label="Window 4 · Ref", group=W];
   P3 [label="Port 3 · the cells", group=P];
   P4 [label="Port 4 · the JSON editor", group=P];
 
@@ -60,4 +67,7 @@ digraph plan_map_language {
   A3 -> P3;
   D4 -> P4;
   A5 -> P4;
+  W1 -> W2 -> W3 -> W4;
+  B4 -> W4;
+  W4 -> P4 [style=dashed];
 }
