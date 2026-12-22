@@ -1517,8 +1517,35 @@ function run_made_error(text::String)
     throw(ErrorException(text))
 end
 
+# An argument can get values of other types than the one of the signature. At the start, it has the type of the signature.
+function clear_large(number::Int, limit::Int)
+    sum = number + limit
+    if number > limit
+        number = nothing
+    end
+    if number isa Int
+        return sum + number
+    end
+    return 0 - sum
+end
+
+function fill_missing(number::Nothing)
+    for index in 1:2
+        if number isa Int
+            return number + index
+        end
+        number = index * 10
+    end
+    return 0
+end
+
+function run_wider_argument(text::String)
+    numbers = [clear_large(1, 2), clear_large(3, 2), fill_missing(nothing)]
+    return join_texts([make_number_text(numbers[1]), make_number_text(numbers[2]), make_number_text(numbers[3])], " ")
+end
+
 # The `catch` gives the argument the exception.
-function run_catch_argument(text::String)
+function catch_into_argument(text::String)
     try
         throw_for_text(text)
     catch text
@@ -1532,6 +1559,10 @@ function run_catch_argument(text::String)
         return text.key
     end
     return "other"
+end
+
+function run_catch_argument(text::String)
+    return catch_into_argument(join_texts([text, ""], ""))
 end
 
 # The function assigns `result` and `exception` after the loop, so the blocks of the `try` use the variables of the function.

@@ -100,9 +100,8 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     mark_volatile_variables!(writer, checker.tree.children[3], false)
     types = String[]
     for index in 1:length(arguments)
-        type = get_llvm_type!(checker, checker.variable_types[index])
-        push!(types, type)
-        write_store_variable!(writer, index, combine_texts(["%a", make_number_text(index)]))
+        push!(types, get_llvm_type!(checker, checker.argument_types[index]))
+        write_store_argument!(writer, index, combine_texts(["%a", make_number_text(index)]))
     end
     write_start_check!(writer, checker.tree.children[3])
     write_declaration_start!(writer)
@@ -147,11 +146,13 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
     write_try_memory!(writer, checker.tree.children[3])
     mark_volatile_variables!(writer, checker.tree.children[3], false)
     for index in 1:length(layout.argument_offsets)
-        type = checker.variable_types[index]
+        type = checker.argument_types[index]
+        value = "zeroinitializer"
         if has_data(checker, type)
             address = add_value!(writer, ["getelementptr i8, ptr %arguments, i64 ", make_number_text(layout.argument_offsets[index])])
-            write_store_variable!(writer, index, add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", address]))
+            value = add_value!(writer, ["load ", get_llvm_type!(checker, type), ", ptr ", address])
         end
+        write_store_argument!(writer, index, value)
     end
     write_start_check!(writer, checker.tree.children[3])
     if write_statements!(writer, checker.tree.children[3])
@@ -207,7 +208,7 @@ function write_request_end!(writer::LlvmWriter, type::Int, value::String)
         add_line!(writer, ["store ", get_llvm_type!(checker, type), " ", value, ", ptr %result"])
     end
     for index in 1:length(layout.results)
-        flag = add_value!(writer, ["load i1, ptr ", get_flag(index)])
+        flag = add_value!(writer, ["load ", get_volatile(writer, layout.results[index]), "i1, ptr ", get_flag(index)])
         byte = add_value!(writer, ["zext i1 ", flag, " to i8"])
         address = add_value!(writer, ["getelementptr i8, ptr %result, i64 ", make_number_text(layout.flag_offsets[index])])
         add_line!(writer, ["store i8 ", byte, ", ptr ", address])
@@ -240,7 +241,7 @@ function set_request_flag!(writer::LlvmWriter, variable::Int)
     results = writer.request.results
     for index in 1:length(results)
         if results[index] == variable
-            add_line!(writer, ["store i1 true, ptr ", get_flag(index)])
+            add_line!(writer, ["store ", get_volatile(writer, variable), "i1 true, ptr ", get_flag(index)])
         end
     end
 end
@@ -269,7 +270,7 @@ function write_call_start!(writer::LlvmWriter)
     checker = writer.checker
     types = String[]
     for index in 1:length(checker.tree.children[1].children)
-        push!(types, get_llvm_type!(checker, checker.variable_types[index]))
+        push!(types, get_llvm_type!(checker, checker.argument_types[index]))
     end
     result = "void"
     if has_data(checker, checker.result_type)
@@ -408,7 +409,7 @@ function write_writes_start!(writer::LlvmWriter)
     end
     kept = Int[]
     for index in 1:length(tree.children[1].children)
-        if !has_number(declared, index) && can_hold_object(program, checker.variable_types[index])
+        if !has_number(declared, index) && can_hold_object(program, checker.argument_types[index])
             push!(kept, index)
         end
     end
@@ -422,14 +423,14 @@ function write_writes_start!(writer::LlvmWriter)
         for place in 1:length(declared)
             memory = write_argument_memory!(writer, declared[place])
             entry = add_value!(writer, ["getelementptr i64, ptr ", roots, ", i64 ", make_number_text(2 * place - 2)])
-            add_line!(writer, ["store i64 ", get_type_number!(writer, checker.variable_types[declared[place]]), ", ptr ", entry])
+            add_line!(writer, ["store i64 ", get_type_number!(writer, checker.argument_types[declared[place]]), ", ptr ", entry])
             entry = add_value!(writer, ["getelementptr i64, ptr ", roots, ", i64 ", make_number_text(2 * place - 1)])
             add_line!(writer, ["store ptr ", memory, ", ptr ", entry])
         end
     end
     for index in kept
         push!(check.values, write_argument_memory!(writer, index))
-        push!(check.types, checker.variable_types[index])
+        push!(check.types, checker.argument_types[index])
         push!(check.places, index)
         push!(check.contents, write_content_number!(writer, length(check.values), roots, check.declared_count))
     end
@@ -437,7 +438,7 @@ end
 
 # Keep the value that an argument has at the start of the method in a memory of its own, because the method can give its variable another value.
 function write_argument_memory!(writer::LlvmWriter, index::Int)
-    llvm_type = get_llvm_type!(writer.checker, writer.checker.variable_types[index])
+    llvm_type = get_llvm_type!(writer.checker, writer.checker.argument_types[index])
     memory = add_value!(writer, ["alloca ", llvm_type])
     add_line!(writer, ["store ", llvm_type, " %a", make_number_text(index), ", ptr ", memory])
     return memory
@@ -641,6 +642,12 @@ end
 function write_store_variable!(writer::LlvmWriter, variable::Int, value::String)
     type = get_llvm_type!(writer.checker, writer.checker.variable_types[variable])
     add_line!(writer, ["store ", get_volatile(writer, variable), type, " ", value, ", ptr ", get_variable(variable)])
+end
+
+# Give the variable of an argument its first value. The variable can also get values of other types, and then it has a wider type.
+function write_store_argument!(writer::LlvmWriter, index::Int, value::String)
+    checker = writer.checker
+    write_store_variable!(writer, index, write_converted!(writer, value, checker.argument_types[index], checker.variable_types[index]))
 end
 
 function get_volatile(writer::LlvmWriter, variable::Int)
