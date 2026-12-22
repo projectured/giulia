@@ -98,13 +98,12 @@ function find_named_definitions!(edits::Vector{TextEdit}, has_number::Bool, writ
     struct_names = find_struct_names(edits, has_number)
     for is_late in [false, true]
         for edit in edits
-            struct_methods = find_struct_methods(edit.reading, struct_names)
             for index in 1:length(edit.reading.definitions)
                 definition = edit.reading.definitions[index]
-                is_struct_method = struct_methods[index]
-                if edit.bound.fault == "" && is_name_with_number(edit.bound, definition.tree.name) == has_number && is_struct_method == is_late
+                if edit.bound.fault == "" && is_name_with_number(edit.bound, definition.tree.name) == has_number &&
+                   is_method_of_struct(edit.reading.names, struct_names, definition.tree) == is_late
                     edit.place = 2 * index - 1
-                    edit.things[index] = find_defined_thing!(edit, definition, is_struct_method, covered)
+                    edit.things[index] = find_defined_thing!(edit, definition, is_late, covered)
                     if edit.bound.fault == ""
                         check_one_name!(edit.bound, edit.things[index], written_names)
                     end
@@ -142,15 +141,10 @@ function remove_short_number!(names::TextTable, name::Int)
     return get_number!(names, get_text_part(text, 1, place - 1))
 end
 
-# Whether each definition of a part of a text is a method of a struct that the text defines. The text can have the struct without its number.
-function find_struct_methods(reading::Reading, struct_names::Vector{Int})
-    flags = Bool[]
-    for definition in reading.definitions
-        name = definition.tree.name
-        push!(flags, definition.tree.kind == NODE_FUNCTION &&
-                     (has_number(struct_names, name) || has_number(struct_names, remove_short_number!(reading.names, name))))
-    end
-    return flags
+# Whether a definition is a method of a struct that the text defines. The text can have the struct of a method with a number without its number.
+function is_method_of_struct(names::TextTable, struct_names::Vector{Int}, tree::Node)
+    return tree.kind == NODE_FUNCTION && length(struct_names) > 0 &&
+           (has_number(struct_names, tree.name) || has_number(struct_names, remove_short_number!(names, tree.name)))
 end
 
 # Two methods of a text can not give their function two names.
