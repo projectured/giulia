@@ -510,6 +510,9 @@ function check_function_once!(checker::FunctionChecker)
         add_argument!(checker, typed.name, type)
     end
     check_default_methods!(checker, tree)
+    if takes_methods(tree.name)
+        check_open_places!(checker, tree)
+    end
     body = tree.children[3]
     if has_keywords(tree) && length(body.children) > 0 && is_condition(body.children[1])
         add_check_error!(checker, body.children[1], "a condition of a method with keywords is not in the language yet")
@@ -531,6 +534,35 @@ function check_function_once!(checker::FunctionChecker)
         if checker.result_type != 0 && checker.result_type != NAME_BOOL
             result_name = get_text(program.names, checker.result_type)
             add_check_error!(checker, tree, combine_texts(["a test gives a Bool, ", get_text(program.names, slot), " gives ", result_name]))
+        end
+    end
+end
+
+# Julia has methods of the functions of the language for the types below its abstract types, such as `+(::Number, ::Number)`. A method of a program for a type
+# below them wins when each argument has an exact type or an abstract type of the program. With another open type, as in `Base.:+(a::Money, b)`, none of the two wins.
+function check_open_places!(checker::FunctionChecker, tree::Node)
+    program = checker.program
+    names = program.names
+    below = 0
+    for type in checker.argument_types
+        if type != 0
+            for member in get_member_types(names, type)
+                if is_own_type(names, member) && find_supertype_of_language(program, member) != 0
+                    below = member
+                end
+            end
+        end
+    end
+    if below == 0
+        return
+    end
+    for index in 1:length(tree.children[1].children)
+        argument = tree.children[1].children[index]
+        type = checker.argument_types[index]
+        if argument.kind != NODE_KEYWORD && type != 0 && is_open_type(program, type) && (is_union_type(names, type) || !is_own_type(names, type))
+            add_check_error!(checker, argument, combine_texts(["Julia has methods of `", get_method_name(names, tree.name), "` for the types below ",
+                get_text(names, find_supertype_of_language(program, below)), ", and ", get_text(names, below), " is one, so the argument ",
+                get_text(names, get_argument(argument).name), " needs an exact type or an abstract type of the program, it has ", get_text(names, type)]))
         end
     end
 end
@@ -2094,6 +2126,12 @@ function find_method_type!(checker::FunctionChecker, node::Node, name::Int, type
     if selected == ""
         language = find_language_method(names, name, types)
         if language == LANGUAGE_TREE
+            supertype = find_stopping_supertype(program, name, types)
+            if supertype != 0
+                add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, slot), ", and Julia needs one for two values below ",
+                    get_text(names, supertype), "; write `", get_method_name(names, name), "`"]))
+                return 0
+            end
             return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, slot))
         elseif language == LANGUAGE_NONE && add_missing_method!(checker, node, slot, types)
             return 0

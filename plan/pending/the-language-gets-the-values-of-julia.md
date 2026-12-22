@@ -1112,6 +1112,16 @@ the node already has the called method as its target. `end` in an index of a str
 small forms work in closures: `Function[f, g]`, `Vector{Function}(undef, 2)`, `end` in a closure, and a closure that keeps the number of a loop with a step.
 `SmallFormTest` compares them with Julia.
 
+**What the random programs found after this merge, 2026-12-23.** The programs of the operations compare structs, and those of this part put structs below `Number` and the other types. The two together
+showed a fault: `S3(1) == 1` with `S3 <: AbstractFloat` was `false` in Giulia, and it stops in Julia. Julia has methods of its own for the types below `Number`, `Real`, `AbstractString` and `AbstractChar`. Two rules of
+the checker follow, both decisions of the assistant:
+
+- **A comparison without an own method is an error where the method of Julia stops,** or where it changes a value: `S1(1) == true` is `true` in Julia, because Julia makes an `S1` from the `Bool`.
+- **An own method for such a struct has an exact type or an abstract type of the program for each argument.** `Base.:(-)(a::Money, b)` has no winner in Julia for `Money(1) - 1`, because Julia has
+  `-(::Number, ::Number)`. A run of Julia with 10 own methods showed which ones win. A union can win there, but its rule has exceptions, so the checker refuses each union.
+
+[language.md](../../documentation/package/compiler/language.md#the-own-methods-of-an-operation) has both rules. The random programs follow them, and 48 rounds of the comparison `language` show no difference.
+
 **The exact measures.** Of the 91 rows, 22 break a rule, and 12 are more than 3 % worse than their records: `Bodies` 6.6 %, the first build of the compiler 6.4 %, the machine code and the size of the compiler 5.0 % to
 5.4 %, the compiler on its own source 4.7 % and 5.1 %, the functions of the first build 3.7 % (42 more functions), a build without an edit and after an edit 3.4 % and 3.0 %, and `evaluate` 3.0 % and 3.3 %.
 **The bounds that the owner approved on 2026-12-22:** up to 7 % for `Bodies` and for the size, the builds and the speed of the compiler, up to 4 % for `evaluate`, and up to 3 % for each other row. A row

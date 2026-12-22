@@ -3136,6 +3136,9 @@ plan with it. The other points are proposals of the assistant in the work on the
   structs and abstract types of the program. The compiler asks no question for such a call, so no answer, no code and no record of a test gets a new part.
 - **A call with a value of a struct** selects from the own methods. When none fits, it takes the method of the language: `a === b` for `==`, and the fallbacks of Julia for the other
   comparisons. Such a method has a tree and a made slot, such as `language !=(Color, Color)`. So the first own `==` compiles the callers of `!=` again, as each new method that wins does.
+- **A struct below an abstract type of the language,** such as `Money <: Number`, gets the method of the language only where the one of Julia does the same. Julia has methods for two values below `Number`, `Real`,
+  `AbstractString` and `AbstractChar`, and most of them stop for a struct. The checker refuses such a comparison, and an own method where Julia finds no winner. **Rejected:** the fault of Julia when the program runs. The
+  types are known before, so an agent gets the error at the edit.
 - **The function belongs to the language, and its methods to the program.** The thing of `length` has its name as its number, and it is in no store. A method names it as its owner. So
   `rename` and `move` of `length` have nothing to change, and two branches that add methods of it have no conflict.
 - **A name such as `length` in a command** means the own methods of the program, because the function has no definition that a command could show.

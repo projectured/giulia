@@ -37,11 +37,12 @@ mutable struct LanguageGenerator
     call_count::Int                          # the calls that the function can still hold
     count::Int                               # gives each variable of a loop a name of its own
     const abstracts::Dict{String,Vector{String}}  # each abstract type with the abstract types above it, itself first
+    const language_types::Dict{String,String}     # the abstract type of the language above an abstract type of the program, for each one that has it
     const planned::Vector{Tuple{String,Vector{String}}}      # the own methods of comparisons that come after the function: the name and the types
 end
 
 LanguageGenerator(random, structs, constants, functions, types, call_count, count) =
-    LanguageGenerator(random, structs, constants, functions, types, call_count, count, Dict{String,Vector{String}}(), [])
+    LanguageGenerator(random, structs, constants, functions, types, call_count, count, Dict{String,Vector{String}}(), Dict{String,String}(), [])
 
 # The functions of the language that get own methods, with the numbers of their arguments. The object of the program is the first one.
 const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2,
@@ -129,8 +130,11 @@ function make_abstract_types!(generator)
         name, above = "A$index", index > 1 && has_chance(generator, 0.5) ? "A$(index - 1)" : ""
         generator.abstracts[name] = above == "" ? [name] : [name; generator.abstracts[above]]
         # A type of the program can stand below an abstract type of the language too.
-        head = above != "" ? " <: $above" : has_chance(generator, 0.3) ? " <: $(choose(generator, ("Number", "Real", "Signed", "AbstractFloat", "AbstractString", "AbstractChar")))" : ""
-        push!(texts, "abstract type $name$head end\n")
+        haskey(generator.language_types, above) && (generator.language_types[name] = generator.language_types[above])
+        if above == "" && has_chance(generator, 0.3)
+            above = generator.language_types[name] = choose(generator, ("Number", "Real", "Signed", "AbstractFloat", "AbstractString", "AbstractChar"))
+        end
+        push!(texts, "abstract type $name$(above == "" ? "" : " <: $above") end\n")
     end
     return texts
 end
@@ -426,7 +430,8 @@ function make_new_text(generator, index)
     callee = generator.functions[index]
     functions = filter(other -> other.name != callee.name, generator.functions[1:index-1])
     planned = [(other.name, types) for other in generator.functions[index:end] if is_comparison_name(other.name) for types in list_method_types(other)]
-    before = LanguageGenerator(generator.random, generator.structs, generator.constants, functions, generator.types, 3, generator.count, generator.abstracts, planned)
+    before = LanguageGenerator(generator.random, generator.structs, generator.constants, functions, generator.types, 3, generator.count, generator.abstracts, generator.language_types,
+                               planned)
     variables = Dict{String,String}()
     text = make_arguments_text(before, callee, variables)
     body, _ = make_statements(before, variables, callee.result_type, 1, true, false)
@@ -809,6 +814,24 @@ function can_be_same(generator, type, other)
         return type == other || !(is_number(type) && is_number(other))
     end
     return type != other || !has_float(generator, type) && !has_open_field(generator, type)
+end
+
+"""
+Whether Julia compares two values only with an own method, because both are below one of its abstract types: `==` of two texts, of two characters and of two
+types of numbers, and `<` and `<=` of two real numbers. Two types of the language have the rules of `can_be_same`.
+"""
+function needs_own_method(generator::LanguageGenerator, name, type, other)
+    find_struct_of(generator, type) === nothing && find_struct_of(generator, other) === nothing && return false
+    are_below(upper) = find_upper_type(generator, type) <: upper && find_upper_type(generator, other) <: upper
+    name == "==" && return are_below(AbstractString) || are_below(AbstractChar) || type != other && are_below(Number)
+    return name in ("<", "<=") && are_below(Real)
+end
+
+"The type of Julia that stands above an exact type: the type itself for one of the language, and `Any` for a struct below no abstract type of the language."
+function find_upper_type(generator::LanguageGenerator, type)
+    owner = find_struct_of(generator, type)
+    name = Symbol(owner === nothing ? type : isempty(owner.supertypes) ? "Any" : get(generator.language_types, first(owner.supertypes), "Any"))
+    return isdefined(Base, name) ? getfield(Base, name) : Any
 end
 
 "Whether a struct that can not change has a field of an open type, also in a struct in it. The language compares no two values of such a struct with `===`."

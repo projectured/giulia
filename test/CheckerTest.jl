@@ -598,6 +598,34 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "return length(s; depth = 1)" => "length(Stack) has no keyword depth", "return length(s, 1)" => "there is no length(Stack, Int); the methods for these values are length(Stack)", "return s < s" => "there is no method isless(Stack, Stack) for the order of two values; write `Base.isless`")
             @test find_check_errors(stack * methods * "function f(s::Stack, c::Color)\n $statement\nend") == Dict("f(Stack, Color)" => [(2, message)])
         end
+        # Julia has methods of its own for the types below `Number`, `Real`, `AbstractString` and `AbstractChar`, and they stop for a struct.
+        kinds = "struct Money <: Number\n cents::Int\nend\nstruct Coin <: Number\n cents::Int\nend\nabstract type Part <: Real end\nstruct Half <: Part\n top::Int\nend\n" *
+                "struct Letter <: AbstractChar\n code::Int\nend\nstruct Piece <: AbstractString\n size::Int\nend\n"
+        arguments = "m::Money, c::Coin, h::Half, l::Letter, p::Piece"
+        find_kind_errors(statement, methods = "") = only(values(find_check_errors(kinds * methods * "function f($arguments)\n return $statement\nend")))
+        for statement in ("m == m", "m != m", "h == h", "[m] == [m]", "m == \"a\"", "m == l", "l != p", "l === l", "p !== p", "m != :a")
+            @test isempty(find_check_errors(kinds * "function f($arguments)\n return $statement\nend"))
+        end
+        for (statement, slot, supertype, operator) in (("m == c", "==(Money, Coin)", "Number", "=="), ("m != c", "==(Money, Coin)", "Number", "=="), ("m == 1", "==(Money, Int)", "Number", "=="),
+                                                       ("true == h", "==(Bool, Half)", "Number", "=="), ("l == l", "==(Letter, Letter)", "AbstractChar", "=="), ("l == 'a'", "==(Letter, Char)", "AbstractChar", "=="),
+                                                       ("\"a\" != p", "==(String, Piece)", "AbstractString", "=="), ("[l] == [l]", "==(Letter, Letter)", "AbstractChar", "=="),
+                                                       ("h < h", "<(Half, Half)", "Real", "<"), ("h > h", "<(Half, Half)", "Real", "<"), ("h <= h", "<=(Half, Half)", "Real", "<="), ("h >= 1", "<=(Int, Half)", "Real", "<="))
+            @test find_kind_errors(statement) == [(2, "there is no method $slot, and Julia needs one for two values below $supertype; write `Base.:($operator)`")]
+        end
+        @test find_kind_errors("m < m") == [(2, "there is no method isless(Money, Money) for the order of two values; write `Base.isless`")]
+        order = "function Base.:<(a::Part, b::Part)\n return true\nend\n"
+        @test isempty(find_check_errors(kinds * order * "function f($arguments)\n return h > h\nend"))
+        # With an own method of `<`, `<=` still needs its own one, because Julia does not take the two others for two types.
+        @test last(only(find_kind_errors("h <= h", order))) == "there is no method <=(Half, Half), and Julia needs one for two values below Real; write `Base.:(<=)`"
+        # A method for such a type and any other value has no winner in Julia, because Julia has a method for two numbers.
+        for (head, name, below, type) in (("Base.:+(a::Money, b)", "Base.:(+)", "Money", "Any"), ("Base.:+(b::Real, a::Money)", "Base.:(+)", "Money", "Real"),
+                                          ("Base.length(b::Union{Money,Coin})", "Base.length", "Money", "Union{Coin,Money}"))
+            message = "Julia has methods of `$name` for the types below Number, and $below is one, so the argument b needs an exact type or an abstract type of the program, it has $type"
+            @test last.(only(values(find_check_errors(kinds * "function $head\n return 1\nend")))) == [message]
+        end
+        for head in ("Base.:+(a::Money, b::Int)", "Base.:+(a::Part, b::Part)", "Base.:+(a::Money, b::Vector{Any})", "Base.length(a::Part)", "add(a::Money, b)")
+            @test isempty(find_check_errors(kinds * "function $head\n return 1\nend"))
+        end
         # The methods of the language need values of exact types for now.
         for (statement, message) in ("return x == 1" => "`==` needs a value of an exact type, x gives Any", "return length(x)" => "length needs a value of an exact type, x gives Any",
                                      "return x[1]" => "an index needs a value of an exact type, x gives Any", "return p == p" => "`==` needs a value of an exact type, p gives Paint",

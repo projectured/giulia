@@ -27,6 +27,30 @@ struct Meter <: Measure
     size::Float64
 end
 
+function Base.:(==)(letter::Letter, other::Letter)
+    return letter.code == other.code
+end
+
+function Base.isless(money::Money, other::Money)
+    return money.cents < other.cents
+end
+
+function Base.:<(ratio::Ratio, other::Ratio)
+    return ratio.top * other.bottom < other.top * ratio.bottom
+end
+
+function Base.:<=(ratio::Ratio, other::Ratio)
+    return ratio < other || ratio == other
+end
+
+function Base.:+(measure::Measure, other::Measure)
+    return "a sum of two measures"
+end
+
+function Base.:+(money::Money, count::Int)
+    return Money(money.cents + count)
+end
+
 function name_kind(value::Any)
     if value isa Signed
         return "signed"
@@ -656,6 +680,47 @@ function run_index_of_struct(text::String)
     add_number(texts, grid[2, values[1]])
     add_number(texts, grid.items[end])
     return String(copy(texts))
+end
+
+function add_test(texts::Vector{UInt8}, value::Bool)
+    if value
+        push!(texts, UInt8(43))
+    else
+        push!(texts, UInt8(45))
+    end
+end
+
+function run_comparisons(text::String)
+    texts = UInt8[]
+    money = Money(ncodeunits(text))
+    add_test(texts, money == Money(5))
+    add_test(texts, money != Money(5))
+    add_test(texts, [money] == [Money(5)])
+    add_test(texts, money == "five")
+    add_test(texts, money < Money(5))
+    add_test(texts, money >= Money(5))
+    add_number(texts, (money + 1).cents)
+    ratio = Ratio(ncodeunits(text), 4)
+    add_test(texts, ratio < Ratio(1, 2))
+    add_test(texts, ratio > Ratio(1, 2))
+    add_test(texts, ratio <= Ratio(1, 4))
+    add_test(texts, ratio >= Ratio(1, 4))
+    letter = Letter(UInt32(ncodeunits(text)))
+    add_test(texts, letter == Letter(UInt32(5)))
+    add_test(texts, [letter] != [Letter(UInt32(5))])
+    add_test(texts, Piece(text, 1) === Piece(text, 1))
+    for byte in codeunits_of(Meter(1.0) + Meter(2.0))
+        push!(texts, byte)
+    end
+    return String(copy(texts))
+end
+
+function codeunits_of(text::String)
+    bytes = UInt8[]
+    for index in 1:ncodeunits(text)
+        push!(bytes, codeunit(text, index))
+    end
+    return bytes
 end
 
 function run_closures(text::String)
