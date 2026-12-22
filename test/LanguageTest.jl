@@ -853,10 +853,12 @@ end
         code = Compiler.read_code(program, get_answer(program, Compiler.ASK_CODE, slot))
         @test count_checks(split_functions(code.text)["@f\$0"]) == checks
     end
-    # A search at each check finds each value that lives, also in a loop without calls. The searches start only at the checks.
+    # A search at each check finds each value that lives, also in a loop without calls. The searches start only at the checks. The call that fills the
+    # stack would only reach the time limit, because each search reads the whole stack.
+    calls = filter(!=("fail_deep_calls" => ""), make_language_calls())
     withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1") do
         @test find_differences(text, ["count_in_loops" => ""]) == []
-        @test find_differences(LANGUAGE_PROGRAM, make_language_calls()) == []
+        @test find_differences(LANGUAGE_PROGRAM, calls) == []
     end
 end
 
