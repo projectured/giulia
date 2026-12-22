@@ -16,7 +16,7 @@ the first edit with its tests, the example	ms	time		10 %
 functions that the edit compiles, the example	count	exact		0 %	3	
 tests that the edit runs, the example	count	exact		0 %	3	
 from the edit to its results, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	461_584_613	
+from the edit to its results, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	446_538_166	
 the first edit with its tests, 10000 functions, `advance` reaches all	ms	time		10 %		
 functions that the edit compiles, 10000 functions, `advance` reaches all	count	exact		0 %	3	
 tests that the edit runs, 10000 functions, `advance` reaches all	count	exact		0 %	3	
@@ -39,7 +39,7 @@ from a failed test to its report, the example	ms	time	100	10 %
 from a failed test to its report, the example, instructions	instructions	exact		0.5 %	43_521_632	
 the first report, the example	ms	time		10 %		
 from a failed test to its report, 10000 functions, `advance` reaches all	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from a failed test to its report, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	2_585_482_880	
+from a failed test to its report, 10000 functions, `advance` reaches all, instructions	instructions	exact		0.5 %	2_526_570_685	
 the first report, 10000 functions, `advance` reaches all	ms	time		10 %		
 from a failed test to its report, 10000 functions, all others reach `wrap`	ms	time	100	10 %		
 from a failed test to its report, 10000 functions, all others reach `wrap`, instructions	instructions	exact		0.5 %	44_502_652	
@@ -48,13 +48,13 @@ from a failed test to its report, 10000 functions, no other reaches `wrap`	ms	ti
 from a failed test to its report, 10000 functions, no other reaches `wrap`, instructions	instructions	exact		0.5 %	47_875_683	
 the first report, 10000 functions, no other reaches `wrap`	ms	time		10 %		
 a rename of a function with 1000 callers, 10000 functions	ms	time	10	10 %		
-a rename of a function with 1000 callers, 10000 functions, instructions	instructions	exact		0.5 %	2_465_634	
+a rename of a function with 1000 callers, 10000 functions, instructions	instructions	exact		0.5 %	2_029_099	
 from an edit of an older program to its results, 1 edits by others	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from an edit of an older program to its results, 1 edits by others, instructions	instructions	exact		1 %	430_855_747	
+from an edit of an older program to its results, 1 edits by others, instructions	instructions	exact		1 %	425_169_339	
 from an edit of an older program to its results, 20 edits by others	ms	time	100	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-from an edit of an older program to its results, 20 edits by others, instructions	instructions	exact		1 %	430_522_735	
+from an edit of an older program to its results, 20 edits by others, instructions	instructions	exact		1 %	425_251_016	
 `save` after an edit, 10000 functions in one file	ms	time	50	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`save` after an edit, 10000 functions in one file, instructions	instructions	exact		0.5 %	4_040_819_159	worse since 2026-12-22, landed with the word of the owner: it came with part 1 of the closures
+`save` after an edit, 10000 functions in one file, instructions	instructions	exact		0.5 %	1_146_288_945	
 `load` into an empty store, 10000 functions in one file	ms	time	5_000	10 %		
 `load` into an empty store, 10000 functions in one file, instructions	instructions	exact		0.5 %	34_496_911_860	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
 `load` of one more commit, 10000 functions	ms	time		10 %		
@@ -62,27 +62,27 @@ from an edit of an older program to its results, 20 edits by others, instruction
 `load` of 10 commits in one command, for each commit	ms	time		10 %		
 `load` of 10 commits in one command, for each commit, instructions	instructions	exact		0.5 %	4_783_255_983	worse since 2026-12-22, landed with the word of the owner: it came with part 1 of the closures
 `show main wrap` after an edit of 100 functions of another branch, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`show main wrap` after an edit of 100 functions of another branch, 10000 functions, instructions	instructions	exact		0.5 %	31_061_788	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
+`show main wrap` after an edit of 100 functions of another branch, 10000 functions, instructions	instructions	exact		0.5 %	8_575_434	
 `show main wrap`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`show main wrap`, 10000 functions, instructions	instructions	exact		1 % 200_000	2_332_304	
+`show main wrap`, 10000 functions, instructions	instructions	exact		1 % 200_000	1_775_734	
 `show main wrap State work_1`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`show main wrap State work_1`, 10000 functions, instructions	instructions	exact		1 % 200_000	3_211_265	
+`show main wrap State work_1`, 10000 functions, instructions	instructions	exact		1 % 200_000	2_434_617	
 `uses main wrap`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`uses main wrap`, 10000 functions, instructions	instructions	exact		1 % 200_000	4_006_723	
+`uses main wrap`, 10000 functions, instructions	instructions	exact		1 % 200_000	2_601_486	
 `list main`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`list main`, 10000 functions, instructions	instructions	exact		0.5 %	1_082_679_785	
+`list main`, 10000 functions, instructions	instructions	exact		0.5 %	15_841_185	
 `list main --in main.gl`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`list main --in main.gl`, 10000 functions, instructions	instructions	exact		0.5 %	1_087_816_928	
+`list main --in main.gl`, 10000 functions, instructions	instructions	exact		0.5 %	20_813_110	
 `list main position`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`list main position`, 10000 functions, instructions	instructions	exact		0.5 %	1_956_081_060	worse since 2026-12-22, landed with the word of the owner: it came with part 1 of the closures
+`list main position`, 10000 functions, instructions	instructions	exact		0.5 %	54_887_441	
 `compare main other`, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-`compare main other`, 10000 functions, instructions	instructions	exact		1 %	49_483_867	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
+`compare main other`, 10000 functions, instructions	instructions	exact		1 %	43_507_535	
 `set --whole` after a change of one function, 10000 functions	ms	time	250	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 `set --whole` after a change of one function, 10000 functions, instructions	instructions	exact		0.5 %	1_203_004_590	
 `show` of the whole program, 10000 functions	ms	time		10 %		
-`show` of the whole program, 10000 functions, instructions	instructions	exact		0.5 %	927_621_655	worse since 2026-12-22, landed with the word of the owner: it came with part 1 of the closures
+`show` of the whole program, 10000 functions, instructions	instructions	exact		0.5 %	87_928_302	
 an edit that no test reaches, 10000 functions	ms	time	10	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-an edit that no test reaches, 10000 functions, instructions	instructions	exact		0.5 %	34_531_958	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
+an edit that no test reaches, 10000 functions, instructions	instructions	exact		0.5 %	33_390_156	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
 memory that the server, its keeper and its holder have alone between two requests, the example	kB	time	40_960	10 %		
 clean pages of files that only these processes map, the example	kB	time		10 %		
 memory that the server, its keeper and its holder have alone between two requests, 10000 functions	kB	time		10 %		
@@ -95,33 +95,33 @@ memory that one more process of the tests has alone at the first look	kB	time	51
 `evaluate` of a new expression in an instance with 1000 MB, instructions	instructions	exact		0.5 %	16_060_431	
 memory that a new instance has alone	kB	exact	512	2 % 512	164	
 an edit of 100 definitions by code	ms	time		10 %		
-an edit of 100 definitions by code, instructions	instructions	exact		0.5 %	1_313_322_152	
+an edit of 100 definitions by code, instructions	instructions	exact		0.5 %	1_294_326_918	
 `set` with the same 100 texts	ms	time		10 %		
-`set` with the same 100 texts, instructions	instructions	exact		0.5 %	943_687_823	
+`set` with the same 100 texts, instructions	instructions	exact		0.5 %	935_901_311	
 an edit of 100 definitions by code, more than `set` with the same texts	ms	time	20	10 %		open since 2026-12-19: 118.9 to 122.4 ms in three runs of the plan of the tools, at a load of 5 to 10; the holder grows with each edit, and the search for free memory in it is step 4 of the plan of the holder
-the size of a file that only gives a number	bytes	exact	60_000	1 %	122_971	open since 2026-12-20: it had 49,243 bytes on 2026-12-19; the small run process in it grew from 45,280 to 150,720 bytes with the print of floats and of symbols (merge 638df2b); the table of operators without pointers took 36,520 bytes away on 2026-12-22; a round of step 7 makes it smaller, or the owner gives a new limit; 8,192 bytes more on 2026-12-22 with the exceptions
+the size of a file that only gives a number	bytes	exact	60_000	1 %	131_163	open since 2026-12-20: it had 49,243 bytes on 2026-12-19; the small run process in it grew from 45,280 to 150,720 bytes with the print of floats and of symbols (merge 638df2b); the table of operators without pointers took 36,520 bytes away on 2026-12-22; a round of step 7 makes it smaller, or the owner gives a new limit; 8,192 bytes more on 2026-12-22 with the exceptions; 6.7 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 from the start to the end of this file	ms	time	1	10 %		
 from the start to the end of this file, instructions	instructions	exact		0.5 %	154_695	
 the first build of the compiler, `set` and `build`	ms	time	2_000	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
-the first build of the compiler, `set` and `build`, instructions	instructions	exact		0.5 %	66_224_858_889	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
+the first build of the compiler, `set` and `build`, instructions	instructions	exact		0.5 %	67_417_789_216	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone; 1.8 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 cores that the first build of the compiler leaves unused	cores	time		10 %		
-functions that the first build of the compiler compiles	count	exact		0 %	1_027	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
-the size of the compiler as a file	bytes	exact		1 %	1_019_105	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
-the machine code of the compiler as a file	bytes	exact		1 %	871_633	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
+functions that the first build of the compiler compiles	count	exact		0 %	1_044	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone; 1.7 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+the size of the compiler as a file	bytes	exact		1 %	1_040_609	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone; 2.1 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+the machine code of the compiler as a file	bytes	exact		1 %	884_945	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone; 1.5 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 a build after an edit of one function	ms	time	50	10 %		open since 2026-12-20: over its limit in the first run of the times, at a load of 6 to 8 on 6 cores; a round of step 7 finds the cause
 a build after an edit of one function, instructions	instructions	exact		0.5 %	633_650_971	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
 functions that a build after an edit of one function compiles	count	exact		0 %	1	
 the `set` of this edit	ms	time		10 %		
-the `set` of this edit, instructions	instructions	exact		0.5 %	10_758_514	
+the `set` of this edit, instructions	instructions	exact		0.5 %	10_817_679	
 a build without an edit	ms	time		10 %		
 a build without an edit, instructions	instructions	exact		0.5 %	553_329_940	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
-the compiler as a file compiles its source, instructions	instructions	exact		0.5 %	7_092_851_087	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
-the compiler as a file compiles its source of 2bb1785, instructions	instructions	exact		0.5 %	5_342_574_132	worse since 2026-12-22, landed with the word of the owner: the facts, the exceptions and the closures cost 2.3 % for the same source
-the compiler as a file compiles its source, largest memory	kB	exact		2 % 512	318_132	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
+the compiler as a file compiles its source, instructions	instructions	exact		0.5 %	7_134_540_587	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone; 0.6 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+the compiler as a file compiles its source of 2bb1785, instructions	instructions	exact		0.5 %	5_248_773_671	worse since 2026-12-22, landed with the word of the owner: the facts, the exceptions and the closures cost 2.3 % for the same source
+the compiler as a file compiles its source, largest memory	kB	exact		2 % 512	330_376	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone; 3.8 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 the compiler as a file compiles its source	ms	time		10 %		
 the compiler as a file, against the code of the tests	ratio	time	1.05	10 %		
 the highest minor version of the C library 2 that `giulia` needs	count	exact	35	0 %	34	
-Fibonacci: the size of its file	bytes	exact		1 %	125_601	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
+Fibonacci: the size of its file	bytes	exact		1 %	133_857	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.6 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 Fibonacci: instructions of a round in Giulia	instructions	exact		0.5 %	501_497	
 Fibonacci: memory of the work in Giulia	kB	exact		2 % 2_048	0	
 Fibonacci: longest search for free memory	ms	time		10 %		
@@ -131,7 +131,7 @@ Fibonacci: processor time of a round in Julia	µs	time		10 %
 Fibonacci: memory of the work in Julia	kB	time		10 %		
 Fibonacci: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
 Fibonacci: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-BinaryTree: the size of its file	bytes	exact		1 %	126_497	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
+BinaryTree: the size of its file	bytes	exact		1 %	134_753	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.5 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 BinaryTree: instructions of a round in Giulia	instructions	exact		0.5 %	8_066_283	
 BinaryTree: memory of the work in Giulia	kB	exact		2 % 2_048	268_400	
 BinaryTree: longest search for free memory	ms	time		10 %		
@@ -141,8 +141,8 @@ BinaryTree: processor time of a round in Julia	µs	time		10 %
 BinaryTree: memory of the work in Julia	kB	time		10 %		
 BinaryTree: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
 BinaryTree: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 35.88 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
-Quicksort: the size of its file	bytes	exact		1 %	128_545	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
-Quicksort: instructions of a round in Giulia	instructions	exact		0.5 %	1_584_317	
+Quicksort: the size of its file	bytes	exact		1 %	136_801	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.4 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+Quicksort: instructions of a round in Giulia	instructions	exact		0.5 %	1_554_256	
 Quicksort: memory of the work in Giulia	kB	exact		2 % 2_048	0	
 Quicksort: longest search for free memory	ms	time		10 %		
 Quicksort: processor time of a round in Giulia	µs	time		10 %		
@@ -151,7 +151,7 @@ Quicksort: processor time of a round in Julia	µs	time		10 %
 Quicksort: memory of the work in Julia	kB	time		10 %		
 Quicksort: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.159 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 Quicksort: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-Mandelbrot: the size of its file	bytes	exact		1 %	126_113	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
+Mandelbrot: the size of its file	bytes	exact		1 %	134_369	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.5 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 Mandelbrot: instructions of a round in Giulia	instructions	exact		0.5 %	1_830_035	
 Mandelbrot: memory of the work in Giulia	kB	exact		2 % 2_048	0	
 Mandelbrot: longest search for free memory	ms	time		10 %		
@@ -161,8 +161,8 @@ Mandelbrot: processor time of a round in Julia	µs	time		10 %
 Mandelbrot: memory of the work in Julia	kB	time		10 %		
 Mandelbrot: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.221 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 Mandelbrot: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-Bodies: the size of its file	bytes	exact		1 %	128_673	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
-Bodies: instructions of a round in Giulia	instructions	exact		0.5 %	388_769	
+Bodies: the size of its file	bytes	exact		1 %	136_929	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.4 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+Bodies: instructions of a round in Giulia	instructions	exact		0.5 %	379_270	
 Bodies: memory of the work in Giulia	kB	exact		2 % 2_048	21_452	
 Bodies: longest search for free memory	ms	time		10 %		
 Bodies: processor time of a round in Giulia	µs	time		10 %		
@@ -171,8 +171,8 @@ Bodies: processor time of a round in Julia	µs	time		10 %
 Bodies: memory of the work in Julia	kB	time		10 %		
 Bodies: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.007 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 Bodies: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 20.95 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
-Fannkuch: the size of its file	bytes	exact		1 %	128_097	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
-Fannkuch: instructions of a round in Giulia	instructions	exact		0.5 %	2_190_683	
+Fannkuch: the size of its file	bytes	exact		1 %	136_417	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.5 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+Fannkuch: instructions of a round in Giulia	instructions	exact		0.5 %	2_091_860	
 Fannkuch: memory of the work in Giulia	kB	exact		2 % 2_048	3_072	
 Fannkuch: longest search for free memory	ms	time		10 %		
 Fannkuch: processor time of a round in Giulia	µs	time		10 %		
@@ -181,8 +181,8 @@ Fannkuch: processor time of a round in Julia	µs	time		10 %
 Fannkuch: memory of the work in Julia	kB	time		10 %		
 Fannkuch: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.445 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 Fannkuch: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-MatrixProduct: the size of its file	bytes	exact		1 %	127_713	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
-MatrixProduct: instructions of a round in Giulia	instructions	exact		0.5 %	939_532	
+MatrixProduct: the size of its file	bytes	exact		1 %	135_905	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.4 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+MatrixProduct: instructions of a round in Giulia	instructions	exact		0.5 %	934_727	
 MatrixProduct: memory of the work in Giulia	kB	exact		2 % 2_048	0	
 MatrixProduct: longest search for free memory	ms	time		10 %		
 MatrixProduct: processor time of a round in Giulia	µs	time		10 %		
@@ -191,8 +191,8 @@ MatrixProduct: processor time of a round in Julia	µs	time		10 %
 MatrixProduct: memory of the work in Julia	kB	time		10 %		
 MatrixProduct: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 1.205 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 MatrixProduct: memory of the work, Giulia against Julia	ratio	time	1	10 %		
-GrownArray: the size of its file	bytes	exact		1 %	128_161	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
-GrownArray: instructions of a round in Giulia	instructions	exact		0.5 %	1_488_274	
+GrownArray: the size of its file	bytes	exact		1 %	136_417	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.4 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+GrownArray: instructions of a round in Giulia	instructions	exact		0.5 %	1_507_923	worse since 2026-12-22: 1.3 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 GrownArray: memory of the work in Giulia	kB	exact		2 % 2_048	267_008	
 GrownArray: longest search for free memory	ms	time		10 %		
 GrownArray: processor time of a round in Giulia	µs	time		10 %		
@@ -201,7 +201,7 @@ GrownArray: processor time of a round in Julia	µs	time		10 %
 GrownArray: memory of the work in Julia	kB	time		10 %		
 GrownArray: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 2.789 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 GrownArray: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 13.21 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
-TextWork: the size of its file	bytes	exact		1 %	126_945	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
+TextWork: the size of its file	bytes	exact		1 %	135_201	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.5 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 TextWork: instructions of a round in Giulia	instructions	exact		0.5 %	638_274	
 TextWork: memory of the work in Giulia	kB	exact		2 % 2_048	266_496	
 TextWork: longest search for free memory	ms	time		10 %		
@@ -211,8 +211,8 @@ TextWork: processor time of a round in Julia	µs	time		10 %
 TextWork: memory of the work in Julia	kB	time		10 %		
 TextWork: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
 TextWork: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 18.6 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
-Shapes: the size of its file	bytes	exact		1 %	128_993	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
-Shapes: instructions of a round in Giulia	instructions	exact		0.5 %	116_458	
+Shapes: the size of its file	bytes	exact		1 %	137_249	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.4 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+Shapes: instructions of a round in Giulia	instructions	exact		0.5 %	118_560	worse since 2026-12-22: 1.8 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 Shapes: memory of the work in Giulia	kB	exact		2 % 2_048	266_496	
 Shapes: longest search for free memory	ms	time		10 %		
 Shapes: processor time of a round in Giulia	µs	time		10 %		
@@ -221,8 +221,8 @@ Shapes: processor time of a round in Julia	µs	time		10 %
 Shapes: memory of the work in Julia	kB	time		10 %		
 Shapes: processor time of a round, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the processor time of Giulia is 3.147 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 Shapes: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 31.3 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
-CompilerRounds: the size of its file	bytes	exact		1 %	1_022_241	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
-CompilerRounds: instructions of a round in Giulia	instructions	exact		0.5 %	7_265_466_913	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
+CompilerRounds: the size of its file	bytes	exact		1 %	1_043_425	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone; 2.1 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+CompilerRounds: instructions of a round in Giulia	instructions	exact		0.5 %	7_222_877_899	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
 CompilerRounds: memory of the work in Giulia	kB	exact		2 % 2_048	328_120	worse since 2026-12-22, landed with the word of the owner: the source of the compiler grew by 21 % with the facts, the exceptions and the closures; the row with the source of 2bb1785 shows the compiler alone
 CompilerRounds: longest search for free memory	ms	time		10 %		
 CompilerRounds: processor time of a round in Giulia	µs	time		10 %		
@@ -232,8 +232,8 @@ CompilerRounds: memory of the work in Julia	kB	time		10 %
 CompilerRounds: processor time of a round, Giulia against Julia	ratio	time	1	10 %		
 CompilerRounds: memory of the work, Giulia against Julia	ratio	time	1	10 %		open since 2026-12-20: the memory of Giulia is 8.304 times that of Julia in the quiet run of 2026-12-21; a round of step 7 finds the cause
 the seed in git	bytes	exact	1_048_576	1 %	1_964_017	open since 2026-12-20: the limit is from the plan of the system without Julia, when the seed had only the compiler; it has the whole server now; a round of step 7 finds the cause; 13 % more on 2026-12-22 with the facts, the exceptions and the closures
-the size of `giulia`	bytes	exact		1 %	302_792	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
-the small run process that `giulia` carries	bytes	exact		1 %	118_776	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes
+the size of `giulia`	bytes	exact		1 %	319_976	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 5.7 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
+the small run process that `giulia` carries	bytes	exact		1 %	127_416	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 7.3 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 a store after an edit of 10000 functions and 20 edits of `wrap`	bytes	exact		1 %	55_960_853	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
 processor time of a server without a request in 60 s, 10000 functions	ms	time		10 % 10		
 the first start of a clone from the seed	ms	time	20_000	10 %		

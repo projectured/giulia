@@ -831,4 +831,27 @@ records are the values of this run, and each worse row has its reason in the tab
 | an edit that no test reaches | 32.2 million | 34.5 million | +7 % |
 | the size of the file of a small program, in bytes | 121,121 | 125,601 | +4 % |
 
-The loss of `save` came with the closures: a trial without them gave 3,517 million. It is a line for a round.
+The loss of `save` came with the closures: a trial without them gave 3,517 million.
+
+Before the land, `main` also got the exceptions of the faults, the copy of an instance, the addresses of C, and the reads in the holder. The exact
+run of the merge (e74befb) gave 23 rows that are worse than the records of cbc2cd7, 24 that are better, and 47 within their step. The branch adds no
+loss of its own: its part of the runtime was in both runs. The owner accepted the losses on 2026-12-22. Their causes are not measured apart.
+
+| Measure, in instructions unless the row says another unit | cbc2cd7 | e74befb | Move |
+|---|---|---|---|
+| `list main` | 1,082 million | 16 million | −98 % |
+| `show` of the whole program | 928 million | 88 million | −91 % |
+| `save` after an edit | 4,041 million | 1,146 million | −72 % |
+| `uses main wrap` | 4.01 million | 2.60 million | −35 % |
+| from the edit to its results, `advance` reaches all | 462 million | 447 million | −3.3 % |
+| the size of the file of a small program, in bytes | 125,601 | 133,857 | +6.6 % |
+| the size of `giulia`, in bytes | 302,792 | 319,976 | +5.7 % |
+| the memory of the compiler when it compiles its own source, in kB | 318,132 | 330,376 | +3.8 % |
+| the first build of the compiler | 66,225 million | 67,418 million | +1.8 % |
+
+**The tests before the land:** all 43 files passed on e74befb, in four jobs of 3.9 GB. `FaultsTest` ran again alone, because the kernel stopped some
+of its processes when its first job was out of memory. The shares of the budget add up to 101.4 %. The owner allowed the land over the budget on 2026-12-22.
+
+**A finding for step 5:** an exact run needs 8 cores, and on 2026-12-22 a job waited for one hour and did not get them, because up to 12 sessions worked
+on the machine. Eight jobs that hold one core each got them in 4 to 8 minutes. A guard that each session runs before a land needs fewer cores, or a way
+to collect them.
