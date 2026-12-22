@@ -3,7 +3,8 @@
 #
 #   julia --project probe/holder-costs.jl [<folder of the build>]
 #
-#   3   from the connection of an agent to the first byte of the answer, for a small read and for an edit that the server refuses
+#   3   from the connection of an agent to the first byte of the answer, for a small read and for a request that a copy of the holder refuses at once. The agent
+#       waits 20 ms between two requests. The holder comes from the edit that made the whole program, or from the store
 #   4   the memory that the copy of a holder for an edit has alone at the first look
 #   5   the first read of a new holder, and `show main` without a holder
 #   and the reads of a branch while another branch gets edits
@@ -27,7 +28,6 @@ function start_server(program, holder_count)
     readline(process)
     server = Server(process, folder)
     startswith(last(ask(server, "set", "main", "--from", "1"; input = program)), '0') || error("the store does not take the program")
-    ask(server, "show", "main", "wrap")
     return server
 end
 
@@ -87,12 +87,24 @@ function look_at_copy(server, index)
     return nothing
 end
 
+"The MB that a holder has and that no file has."
+function read_holder_memory(server)
+    holder = only(filter(process -> read_name(process) == "holder", list_children(server)))
+    return parse(Int, match(r"Anonymous:\s+(\d+)", read("/proc/$holder/smaps_rollup", String))[1]) ÷ 1024
+end
+
 for (name, program) in (("the example", EXAMPLE), ("10,000 functions", LARGE))
     holding, plain = start_server(program, "8"), start_server(program, "0")
     println("== $name, load $(read_load())")
-    for (kind, request) in (("read `show main wrap`", ("show", "main", "wrap")), ("refused edit `delete main nobody`", ("delete", "main", "nobody")))
-        times = [(first(ask(holding, request...)), first(ask(plain, request...))) for _ in 1:200]
-        println("3  $kind: with a holder $(show_times(first.(times))), without $(show_times(last.(times)))")
+    for origin in ("the edit", "the store")
+        origin == "the store" && end_holders(holding)
+        ask(holding, "show", "main", "wrap")
+        sleep(0.3)
+        for (kind, request) in (("`show main wrap`", ("show", "main", "wrap")), ("a refused `delete`", ("delete", "main", "nobody")))
+            times = [(sleep(0.02); (first(ask(holding, request...)), (sleep(0.02); first(ask(plain, request...))))) for _ in 1:100]
+            println("3  $kind: with a holder from $origin of $(read_holder_memory(holding)) MB $(show_times(first.(times))), without $(show_times(last.(times))), more: ",
+                    round(median(first.(times)) - median(last.(times)); digits = 2), " ms")
+        end
     end
     looks = filter(!isnothing, [(sleep(0.02); look_at_copy(holding, index)) for index in 1:30])
     isempty(looks) || println("4  alone at the first look: median $(median(looks)) kB, $(minimum(looks)) to $(maximum(looks)) kB, $(length(looks)) looks")
