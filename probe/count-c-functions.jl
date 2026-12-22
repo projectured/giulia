@@ -44,6 +44,7 @@ is_c_slot(slot) = startswith(slot, "ccall((:")
 
 "Print what the functions of a program reach. `groups` has the name of each part of the program, and its text."
 function count_program(name, groups)
+    GC.gc()                                  # the program before this one can have 3 GB
     text = join(last.(groups), "\n")
     program = ask_about(text)
     errors = find_errors(program)
@@ -52,7 +53,8 @@ function count_program(name, groups)
     has_float(slot) = any(types -> occursin(FLOAT, types), get(signatures, slot, Set{String}()))
     is_pure(slot) = Compiler.is_c_function_pure(program, Compiler.get_number!(program.names, slot))
     reached = find_reach(program)
-    println(name, ": ", length(signatures), " C functions, ", count(has_float, keys(signatures)), " of them with a float, ", count(is_pure, keys(signatures)), " with the pure declaration")
+    c_functions = filter(is_c_slot, reduce(union, values(reached); init = String[]))
+    println(name, ": ", length(c_functions), " C functions, ", count(has_float, c_functions), " of them with a float, ", count(is_pure, c_functions), " with the pure declaration")
     for (group, group_text) in groups
         names = Compiler.make_names()
         definitions = Compiler.read_definitions(group_text, names).definitions
@@ -63,7 +65,6 @@ function count_program(name, groups)
         tests = filter(startswith("test_"), slots)
         isempty(tests) || println("  ", rpad("", 24), lpad(length(tests), 6), " of them are tests, ", count(slot -> any(is_c_slot, reached[slot]), tests), " reach a C function")
     end
-    GC.gc()                                  # the checks of a whole server need 2 GB
 end
 
 read_group(folder, lines) = join((read(joinpath(folder, line), String) for line in lines), "\n")
@@ -80,7 +81,7 @@ count_program("the language program", ["LanguageProgram.gl" => LANGUAGE_PROGRAM]
 "The C functions with a prefix that the sources of the editor name, and those whose signature in a file has a float or a struct of floats."
 function count_editor_functions(name, sources, prefix, signature_text, float_types)
     names = sort!(unique(found.match for text in sources for found in eachmatch(Regex("\\b$prefix\\w+(?=\\()"), text)))
-    signature(function_name) = match(Regex("@?ccall[^\\n]*\\b$function_name\\([^\\n]*"), signature_text)
+    signature(function_name) = match(Regex("ccall\\(\\(:$function_name,[^\\n]*"), signature_text)
     known = filter(function_name -> signature(function_name) !== nothing, names)
     with_float = filter(function_name -> occursin(float_types, signature(function_name).match), known)
     println("  ", name, ": ", length(names), " names, ", length(known), " with a signature, ", length(with_float), " with a float: ", join(with_float, ", "))
