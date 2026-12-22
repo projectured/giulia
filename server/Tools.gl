@@ -160,6 +160,8 @@ function answer_edit_question(store::Store, holder::Holder, words::Vector{String
     end
     if !is_edit_command(command, length(parameters))
         return make_error_answer(combine_texts(["the command ", words[1], " does not have these words"]))
+    elseif edit.base == 0 && edit.fault != ""
+        return make_error_answer(edit.fault)
     elseif edit.base == 0 || get_parameter(words, 2, "") != holder.branch
         return make_error_answer("a request changes only the branch of its instance")
     elseif edit.fault != ""

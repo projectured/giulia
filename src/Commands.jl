@@ -59,6 +59,10 @@ const USAGE = """
                                                 stops after 10 s of processor time, or after the seconds of --time
       giulia copy-instance <name> <new name>    make a copy of an instance with all its variables; the copy is an
                                                 instance with a name of its own, and lives until giulia stop
+      giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]
+                                                let an instance and a copy of it change places, so the copy has the
+                                                name from then on; first the code of --before runs in the instance, and
+                                                then the code of --then in the copy; a fault changes no name
       giulia update <name> [--branch <branch>]  give an instance the newest program of its branch, or of another
                                                 branch, to which it belongs then; it is refused when a variable holds
                                                 a struct that changed
@@ -162,7 +166,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         throw(RequestException("only the server in the language writes a seed"))
     elseif command == "build" && length(parameters) == 3
         throw(RequestException("only the server in the language builds an executable"))
-    elseif command in ("start", "evaluate", "copy-instance", "update", "forget", "stop", "instances")
+    elseif command in ("start", "evaluate", "copy-instance", "exchange-instances", "update", "forget", "stop", "instances")
         throw(RequestException("only the server in the language has instances"))
     end
     return Answer(false, USAGE)
@@ -203,8 +207,8 @@ function answer_save!(server::Server, branch::String, folder::String)
 end
 
 function answer_load!(server::Server, folder::String, branch::String, commit::String)
-    (; state, commit_count, skipped) = load_branch!(server, folder, branch, commit)
-    answer = (; branch, program = state.number, commits = commit_count, describe_faults(state.checked)...)
+    (; state, faults, commit_count, skipped) = load_branch!(server, folder, branch, commit)
+    answer = (; branch, program = state.number, commits = commit_count, faults...)
     return make_answer(true, isempty(skipped) ? answer : (; answer..., skipped))
 end
 
@@ -238,7 +242,7 @@ end
 
 """
 Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is made in
-the old one, and then merged. Return the program before the edit, the state of the branch, and the edit.
+the old one, and then merged. Return the state of the branch and the answer that describes the edit.
 """
 function edit_branch!(edit::Function, server::Server, branch::String, from::String)
     known, seed = get_branch_state!(server, branch), server.draw_seed()
@@ -247,21 +251,21 @@ function edit_branch!(edit::Function, server::Server, branch::String, from::Stri
     edited = edit_program(edit, known.checked.questions, program, seed, server.store.last_number)
     while true
         merged = number == known.number ? edited : merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number)
-        state = put_branch_state!(server, branch, known, [known.number], merged)
-        state === nothing || return known.checked, state, merged
+        stored = put_branch_state!(server, branch, known, [known.number], merged)
+        stored === nothing || return stored
         # Another agent was faster.
         known = get_branch_state!(server, branch)
     end
 end
 
 function answer_edit!(edit::Function, server::Server, branch::String, from::String; has_tests::Bool)
-    before, state, edited = edit_branch!(edit, server, branch, from)
-    return has_tests ? answer_tested_edit!(server, before, state, edited) : make_answer(true, describe_edit(before, state, edited))
+    (; state, answer) = edit_branch!(edit, server, branch, from)
+    return has_tests ? answer_tested_edit!(server, state, answer) : make_answer(true, answer)
 end
 
-"The answer of an edit that can change the results of tests. It runs each test that has no result yet."
-answer_tested_edit!(server::Server, before::CheckedProgram, state::BranchState, edited::EditedProgram) =
-    make_answer(true, (; describe_edit(before, state, edited)..., tests = describe_edit_tests!(server, state)))
+"The answer of an edit that can change the results of tests, from the answer that describes it. It runs each test that has no result yet."
+answer_tested_edit!(server::Server, state::BranchState, answer::NamedTuple) =
+    make_answer(true, (; answer..., tests = describe_edit_tests!(server, state)))
 
 # The program is in the store already, so a fault in the run of the tests is no fault of the edit.
 function describe_edit_tests!(server::Server, state::BranchState)
@@ -292,33 +296,37 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
             bases = find_merge_bases(server.store, source_state.number, known.number, isempty(resolutions))
             bases, [get_program(server.store, number, known.number, known.checked.program) for number in something(bases, Int[])]
         end
-        bases === nothing && return answer_tested_edit!(server, known.checked, known, EditedProgram(known.checked.program, [], Set()))
+        if bases === nothing
+            edited = EditedProgram(known.checked.program, [], Set())
+            return answer_tested_edit!(server, known, (; program = known.number, describe_edit(known.checked, known.checked, edited)...))
+        end
         if bases == [known.number]
-            state = move_branch_state!(server, target, known, source_state)
             changes = find_changes(known.checked.program, source_state.checked.program)
             edited = EditedProgram(source_state.checked.program, changes, Set(change.thing for change in changes))
+            answer = (; program = source_state.number, describe_edit(known.checked, source_state.checked, edited)...)
+            state = move_branch_state!(server, target, known, source_state)
+            stored = state === nothing ? nothing : (; state, answer)
         else
             edited = merge_programs(base_programs, source_state.checked.program, known.checked, known.number; resolutions, seed = server.draw_seed(),
                                     server.store.last_number)
-            state = put_branch_state!(server, target, known, [known.number, source_state.number], edited)
+            stored = put_branch_state!(server, target, known, [known.number, source_state.number], edited)
         end
         # Another agent can change the branch before this merge ends. Then the merge starts again.
-        state === nothing || return answer_tested_edit!(server, known.checked, state, edited)
+        stored === nothing || return answer_tested_edit!(server, stored.state, stored.answer)
     end
 end
 
-"Say what an edit changed, and what is wrong now."
-function describe_edit(before::CheckedProgram, state::BranchState, edited::EditedProgram)
-    after = state.checked
+"Say what an edit changed, and what is wrong now. The number of the program is not in this answer, because the store gives it later."
+function describe_edit(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
     changes = show_names(after, describe_changes(before, after, edited), before.program)
-    answer = (; program = state.number, changes = sort!(changes; by = change -> change.slot), describe_faults(after)...)
+    answer = (; changes = sort!(changes; by = change -> change.slot), describe_faults(after)...)
     same_names = find_same_names(before, after, edited.changes)
     return isempty(same_names) ? answer : (; answer..., same_names)
 end
 
 """
 The errors in a program, and the number of the other functions that can not run because of them. The warnings of the functions follow when there
-are some.
+are some. A slot that the compiler makes, such as `boxed f(T)` behind a call with values of open types, is no function of the program, so it does not count.
 """
 function describe_faults(checked::CheckedProgram)
     errors = [(; error.slot, error.line, error.message) for (slot, check) in checked.checks if !isempty(check.errors) for error in describe_errors(checked, slot)]
@@ -394,7 +402,10 @@ function describe_changes(before::CheckedProgram, after::CheckedProgram, edited:
         get(after.checks, slot, get(before.checks, slot, nothing)) isa FunctionCheck || return (; slot, change)
         result = results[slot]
         result.old == result.new && return (; slot, change, result)
-        callers = filter(caller -> haskey(after.checks, caller), union(old_callers[slot], new_callers[slot]))
+        # A function that selects the method when it runs calls it only through slots that the compiler makes, so it is no direct caller.
+        # The code of a closure is a part of its method, which is the caller.
+        is_shown(caller) = haskey(after.checks, caller) && !is_selection_slot(caller) && !is_closure_slot(caller)
+        callers = filter(is_shown, union(old_callers[slot], new_callers[slot]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
     end
 end
@@ -455,10 +466,9 @@ end
 function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Bool = false)
     (; program, checks) = checked
     is_group(program, thing) && return (; group = only(show_names(checked, [thing])), text = show_text(checked, thing, has_numbers))
-    methods, users = use_things(checked) do bound
-        (; kind, members, owner, users) = bound.things[get_index(bound, thing)]
-        show(indices) = [get_text(bound, bound.things[index].number) for index in indices]
-        show(kind == Compiler.NODE_FUNCTION_NAME ? members : Int[]), show(kind == Compiler.NODE_FUNCTION ? bound.things[owner].users : users)
+    methods = use_things(checked) do bound
+        (; kind, members) = bound.things[get_index(bound, thing)]
+        [get_text(bound, bound.things[index].number) for index in members if kind == Compiler.NODE_FUNCTION_NAME]
     end
     # A function with one method is this method.
     length(methods) == 1 && !startswith(show_text(checked, thing), '#') && (thing = only(methods); methods = String[])
@@ -467,10 +477,7 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     check = checks[slot]
     errors = [(; error.line, error.message) for error in describe_errors(checked, slot)]
     check isa StructCheck && return show_names(checked, (; slot, group, text, errors, check.blocked_by))
-    # A struct with an error can name a function in the place of a type.
-    is_caller(user) = (user_check = get(checks, user, nothing); user_check isa FunctionCheck && slot in user_check.called_slots)
-    callers = filter(is_caller, [get_thing_slot(program, user) for user in users])
-    sort_by_names!(checked, callers)
+    callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
     return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, check.blocked_by))
 end
 

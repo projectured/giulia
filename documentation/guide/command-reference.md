@@ -26,11 +26,12 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia test <branch> [--safety <level>]` | gives the result of each test, and says what compiled and what ran |
 | `giulia test <branch> --again [<test>...] [--safety <level>]` | runs each test, or only the named ones, also when there is a kept result, and names each outcome that is not the kept one ([below](#a-test-runs-again)); only the server in the language |
 | `giulia explain <branch> <test> [--safety <level>]` | says why a test does not pass |
-| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, and whether it has no effect outside of the program, each with its cause |
+| `giulia explain <branch> <method> --facts` | gives the facts of a method: whether it only reads, whether it has no effect outside of the program, whether a run of it ends, whether it gives the same result each time, and which exceptions can leave it, each with its cause; only the server in the language |
 | `giulia run <branch> [<milliseconds>] [--safety <level>]` | runs the program until the command ends, and prints each state and each edit that it takes |
 | `giulia start <branch> <name> [--no-backup] [--safety <level>]` | starts an instance: a process with the program of the branch that keeps variables between requests |
 | `giulia evaluate <name> <code> [--time <seconds>]` | runs code in an instance, with `-` for the input as the code; the code stops after 10 s of processor time, or after the seconds of `--time` |
 | `giulia copy-instance <name> <new name>` | makes a copy of an instance with all its variables; the copy is an instance, and lives until `giulia stop` |
+| `giulia exchange-instances <name> <copy> [--before <code>] [--then <code>]` | lets an instance and a copy of it change places, so the copy has the name from then on; first the code of `--before` runs in the instance, and then the code of `--then` in the copy; a fault changes no name. A copy can also take the place of an instance that ended |
 | `giulia update <name> [--branch <branch>]` | gives an instance the newest program of its branch, or of another branch, to which it belongs then |
 | `giulia forget <name> <variable>...` | removes variables from an instance |
 | `giulia stop <name>` | ends an instance |
@@ -50,9 +51,9 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 The option can stand at each place after the command. Without it, the level is 2. Only the server in the language takes it; the server in Julia
 runs at the level of the setting `safety level` in `GIULIA_SETTINGS`.
 
-| Level | The conditions that run | The declaration `no_outside_effect` | Use |
+| Level | The conditions that run | The declarations | Use |
 |---|---|---|---|
-| 2 | each condition | the run ends when a method that declares it, or a test, reaches a C function without the pure declaration | the default of each run |
+| 2 | each condition | the run ends when a method that declares `no_outside_effect`, or a test, reaches a C function without the pure declaration, when a method that declares `same_result` reaches such a function or `objectid` of a value that can change, when a method changes an argument that its `reads_only` or `writes` keeps, when the measure of an `ends` is not smaller in a call inside of a call, or in the next pass of a `while`, and when an exception leaves a method whose `throws_nothing` or `throws` does not have its type | the default of each run |
 | 1 | each condition with the level 1 | no check | a program for a user |
 | 0 | none | no check | a measure of speed |
 
@@ -112,6 +113,10 @@ A thing in a command is a name, such as `wrap`, `'wrap(Int)'` or `State.speed`. 
 their small numbers, such as `wrap₄₁₂`, and the agent sends the command again with one of them
 ([program.md](../package/compiler/program.md#things-names-and-places)).
 
+An own method of a function of the language has a name such as `'length(Stack)'` or `'==(Color, Color)'`, and the name in its definition is right too:
+`'Base.length(Stack)'`. The function itself belongs to the language, so `length` alone means its own methods in the program. `giulia show main length`
+prints the only one, or lists all of them when there are more.
+
 ## The queries
 
 `uses`, `list`, `compare` and `show` change nothing. An agent asks them in place of a search in files. The text of a line is the one that `show` prints:
@@ -130,7 +135,8 @@ giulia compare main agent-a
 ```
 
 - **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
-  call with an error counts for each method, because the checker does not know which one it means. A method of a struct, such as `Row(String)`, counts only the calls that
+  call with an error counts for each method, because the checker does not know which one it means. A call in code that never runs calls no method, so the name of the function finds
+  it. When the function has only one method, both names mean the same. A method of a struct, such as `Row(String)`, counts only the calls that
   select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
@@ -232,6 +238,8 @@ of an agent.
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
   branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A decision about a conflict puts no constant in the place of a struct with the same name, because a name keeps its kind in an edit. An agent
+  deletes the struct in the target first, and merges again.
 - A declaration about a library, such as `LIBC_strlen_is_pure`, holds by the name of its constant. So a new name of the library ends it.
   [Decision 9](../design/architecture-decisions.md#9-a-library-is-a-definition) plans the declaration as data of the program, which holds by
   the number of the library.

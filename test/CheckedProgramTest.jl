@@ -22,7 +22,7 @@ function compare_edits(random, edit_count)
             if rand(random) < 0.15 && !isempty(definitions)
                 delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
             else
-                definition = only(read_definitions(make_random_definition(random, checked.program)))
+                definition = only(read_definitions(make_random_definition(random, checked.program; operation_chance = 0.2)))
                 definitions[get_slot(definition)] = definition
             end
         end
@@ -42,7 +42,7 @@ end
 
 @testset "a check after an edit" begin
     @testset "random edits give the checks and the keys of a new check" begin
-        # `QuestionTest.jl` has random edits that also change the compiler, so there are fewer edits here.
+        # `ProofTest.jl` has random edits that also change the compiler, so there are fewer edits here.
         edit_count = 1000
         kept_count, difference_count, _ = compare_edits(MersenneTwister(8), edit_count)
         @test difference_count == 0
@@ -92,8 +92,9 @@ end
         @test all(index -> obstacles["use_$index()"] == minimum(names[[index, index + 10]]) * "()", 1:10)
     end
 
-    @testset "a slot with keywords or of default values that is not valid is blocked by the definition of its method" begin
+    @testset "a slot without a definition that is not valid is blocked by the definition that it comes from" begin
         bad = "function bad()\n return nothing_here()\nend\n"
+        box = "struct Box <: Shape\n size::Int\nend\n"
         cases = [
             # The body waits for `bad()`, so the slot of the call has no result type.
             bad * "function f(a::Int; j::Int = 1, k::Int = 2)\n return a + j + k + bad()\nend\nfunction g()\n return f(1; k = 3)\nend\n" => "bad()",
@@ -105,7 +106,10 @@ end
             # A default value with an error. The definition has the error also when the call gives that keyword.
             "function f(a::Int; j::Int = 1, k::Int = nothing_here())\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
             "function f(a::Int; j::Int = nothing_here(), k::Int = 2)::Int\n return a\nend\nfunction g()\n return f(1; j = 1)\nend\n" => "f(Int)",
-            "function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n" => "f(Int, Int)"]
+            "function f(a::Int, b::Int = nothing_here())::Int\n return a\nend\nfunction g()\n return f(1)\nend\n" => "f(Int, Int)",
+            # A default constructor has no definition of its own, so its struct has the error, also when the call selects it when the program runs.
+            box * "function g()\n return Box(1)\nend\n" => "Box",
+            box * "function keep(x)::Any\n return x\nend\nfunction g()\n return Box(keep(1))\nend\n" => "Box"]
         for (text, error_slot) in cases
             checks = check_program(make_program(text))
             @test Giulia.find_obstacles(checks)["g()"] == error_slot
@@ -113,5 +117,18 @@ end
             blocked_by = checks["g()"].blocked_by
             @test blocked_by === nothing || !Giulia.is_made_slot(blocked_by)
         end
+    end
+
+    @testset "a call that can select the default constructor of a struct with an error is blocked by the struct" begin
+        beside = "function Row()\n return\nend\nfunction use(value)\n return Row(value)\nend\n"
+        for row in ("struct Row\n size::Missing\nend\n", "struct Row <: Missing\n size::Int\nend\n",
+                    "struct Part\n size::Missing\nend\nstruct Row\n part::Part\nend\n")
+            checks = check_program(make_program(row * beside))
+            @test checks["use(Any)"].blocked_by == "Row" && isempty(checks["use(Any)"].errors)
+            @test Giulia.find_obstacles(checks) == Dict("use(Any)" => contains(row, "Part") ? "Part" : "Row")
+        end
+        # `Row` has no error when its field can hold a value of another type. So the type with the error blocks the function.
+        checks = check_program(make_program("struct Part\n part::Part\nend\nstruct Row\n part::Union{Int,Part}\nend\n" * beside))
+        @test checks["use(Any)"].blocked_by == "Part" && Giulia.find_obstacles(checks) == Dict("use(Any)" => "Part")
     end
 end

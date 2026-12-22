@@ -56,6 +56,11 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
 - **The text of a struct** holds its inner methods of the same group, after the fields, and the text of the group does not write them again
   ([decision 110](../../design/architecture-decisions.md#110-a-method-that-calls-new-stands-inside-its-struct-in-the-text)). The reader makes a
   definition of each method inside a struct, so the store does not change.
+- **An own method of a function of the language,** such as `Base.length(stack::Stack)`, is a thing as each other method. Its owner is the function
+  `length`, whose number is its name, because this name never changes. The function itself has no content, no place and no small number, it is in no store, and no
+  edit can change it. So two branches that write different methods of `length` have no conflict
+  ([decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
+  A content does not name such a method, because `a + b` has only the operator. So `uses` finds its callers in the answers of the checker.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing.
@@ -150,6 +155,8 @@ language has this command.
 - A merge is refused when a new name in one branch gives two methods of the other branch the same types. An agent must change one of the
   branches first.
 - When both branches add a field with the same name to a struct, these are two fields, so the content of the struct is a conflict.
+- A decision about a conflict puts no constant in the place of a struct with the same name, because a name keeps its kind in an edit. An agent
+  deletes the struct in the target first, and merges again.
 - The files for git do not say from which program a definition came. So after a small merge, a later merge in the store of another clone can ask a
   question about this definition that an agent decided already.
 - `set` can change the comment of a group, but only `set --whole` can remove it.

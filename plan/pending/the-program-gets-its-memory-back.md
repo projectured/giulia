@@ -876,7 +876,7 @@ call that it leaves. An exception that only one of the two runs has is a differe
         crashed the run. The code gave the parameter the type of all values of the variable, and the caller gives the type of the signature. Now
         the checker keeps the two types apart, and the code converts the argument at the start of the method.
       - A request of an instance now gives back the variable of a `catch`, and keeps what it assigned before a throw.
-      - `ExplanationTest` lost its 5 random faults here, as cut b of [the short tests](the-tests-stay-short-and-github-does-the-heavy-work.md) says,
+      - `ExplanationTest` lost its 5 random faults here, as cut b of [the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md) says,
         which the owner chose on 2026-12-21. The file went over its 3,500 MB on this branch. The memory of one check did not grow: each question
         about the same program takes as much as on main. The questions start again when their region is over `2 * first size + 256 MB`. On
         main this came just before the last part of the file (2,573 MB, the limit was 2,458 MB), and here one part earlier, so the last part
@@ -967,6 +967,12 @@ call that it leaves. An exception that only one of the two runs has is a differe
     - **A limit until part 5:** a full stack ends a traced run also when a `try` waits. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
 - [x] **Part 4: the list of the calls that waited, on 2026-12-22.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
   *Done when* the list names the function and the expression of each call, in both servers.
+  - **The merge with the closures and the operations of a struct, on 2026-12-23** (`main` 0f1e215d):
+    - The three entries of the machine for the lists come after the words of the measures and of the declared exceptions: 100 to 102. A throw first takes away the records of the calls that it leaves,
+      and then writes its list. A `rethrow()` and the end of a `finally` take the records away too, and a test shows it.
+    - The list names the call in a closure, in an operator of the program and in a function as a value, in both servers.
+    - A request that ends with a function without a value gives the address 0, and the search for a `Base.Backtrace` in the value checks this.
+    - **A fault of `main`, corrected here:** a `return`, `break` or `continue` out of a `try` made no boxes for the shared variables of its `finally` block, so the run crashed. `ClosureTest` has a test.
   - **What the probe found on 2026-12-22,** with [frame-table.jl](../../probe/frame-table.jl): 1,328 functions of the compiler, 193 of the language test and 20 of the
     measures.
     - **The stack pointer is enough.** LLVM writes the distance from the stack pointer to the return address for each instruction, with the attribute `uwtable`. All 18,123
@@ -1079,7 +1085,8 @@ call that it leaves. An exception that only one of the two runs has is a differe
    comes later with `showerror(io, exception)`, when the language has its own print
    ([plan A](the-language-gets-the-values-of-julia.md)). **Rejected:** an `ErrorException` with the text. The run process then needs a table with the names, and a rename must
    run each test again that can read such a text.
-   **Open, and no plan has it:** a text with names makes a kept result of a test depend on names, also the print of a struct in the program. One solution must serve both.
+   **The record of the names:** a text with names makes a kept result of a test depend on names, also the print of a struct in the program. One solution serves both: the record of a test holds each name that a print gave,
+   in [the design of the print](the-language-gets-the-values-of-julia.md#print), part 4.4 of plan A.
 4. **The value of `catch_backtrace()`** (part 4). In Julia, it is a vector of machine addresses, which differ from run to run. The editor calls it at 32 places. Each one
    passes the value on, and 31 of them stand in the text of a `catch` block. Only `showerror`, `CapturedException` and the log make a text from it, and Giulia does not have
    them yet. Proposal of the assistant: the value is closed. A program can keep it, pass it on and print it, and nothing else. It holds the function and the call of each
@@ -1154,7 +1161,7 @@ end
 These functions are ordinary code. The branch `library` of section 7 of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) starts with them.
 
 - **`for item in items`** calls `iterate(items)` and `iterate(items, state)`, as in Julia, when `items` is no array, no range, no text and no tuple. Plan A had this in its step 4. It comes here, because no program can walk over a
-  dictionary without it. `enumerate`, `zip` and `pairs` stay in step 4 of plan A.
+  dictionary without it. `enumerate`, `zip` and `pairs` stay in plan A, in part 4.3 of [its step 4](the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5).
 - **`Pair{A,B}`** is a struct with the fields `first` and `second`, and `a => b` is a call of a function. No plan named it before.
 - **`hash(x, h::UInt)`** has a method for each kind of value of the language, and a program adds methods for its structs. `hash(x)` calls it with a fixed number.
 
@@ -1235,5 +1242,5 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 |---|---|
 | 1, 2 and 4 | the cells, step 3 of the port, when the other steps that they need are ready too |
 | 2 | part 2 of step 2 of [the tasks](a-program-has-tasks-files-and-processes.md), with the closures and the exceptions |
-| 3 | `enumerate`, `zip` and `pairs` in step 4 of plan A |
-| 4 | step 5 of plan A, the library |
+| 3 | part 4.3 of plan A: lists from a rule, `enumerate`, `zip` and `pairs` |
+| 4 | the functions of the library that take a dictionary, in part 5.3 of plan A |

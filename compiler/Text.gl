@@ -99,12 +99,26 @@ function get_text_part(text::String, first::Int, last::Int)
     return make_text(bytes)
 end
 
+# The same as `has_text_at` for the first byte. Most questions about a slot or a type call it, so it has a loop of its own.
 function starts_with(text::String, start::String)
     if ncodeunits(text) < ncodeunits(start)
         return false
     end
     for index in 1:ncodeunits(start)
         if codeunit(text, index) != codeunit(start, index)
+            return false
+        end
+    end
+    return true
+end
+
+# Whether a text has another one at a place.
+function has_text_at(text::String, first::Int, part::String)
+    if ncodeunits(text) < first - 1 + ncodeunits(part)
+        return false
+    end
+    for index in 1:ncodeunits(part)
+        if codeunit(text, first - 1 + index) != codeunit(part, index)
             return false
         end
     end
@@ -194,6 +208,13 @@ function has_number(numbers::Vector{Int}, number::Int)
         end
     end
     return false
+end
+
+# Put a number behind the others, when it is not there.
+function add_number!(numbers::Vector{Int}, number::Int)
+    if !has_number(numbers, number)
+        push!(numbers, number)
+    end
 end
 
 function has_same_numbers(numbers::Vector{Int}, others::Vector{Int})

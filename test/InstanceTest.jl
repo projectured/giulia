@@ -287,18 +287,18 @@ end
 
 """
 Start an instance. A run process with test points stops at the points that `points` names, in its second request, as `2,13`. `control` is
-the file that the instance gets as its control socket, or `nothing`.
+the file that the instance gets as its control socket, or `nothing`. The tests make the socket that listens, as the server does.
 """
 function start_instance(compiled::CompiledProgram; has_backup = true, memory_limit = 2^30, runtime = get_runtime_path(), points = "",
                         control = nothing, name = "a", branch = "main")
     path = joinpath(INSTANCE_FOLDER, "instance-$(INSTANCE_COUNT[] += 1)")
-    input, output = Pipe(), Pipe()
+    input, output, listener = Pipe(), Pipe(), listen_at(path)
     command = addenv(`$runtime run-instance $(compiled.code_path)`, "GIULIA_TEST_POINTS" => points)
-    process = run(command, input, output, stderr, (control === nothing ? () : (RawFD(control),))...; wait = false)
-    close(input.out)
-    close(output.in)
+    process = run(command, input, output, stderr, RawFD(listener), (control === nothing ? () : (RawFD(control),))...; wait = false)
+    foreach(close, (input.out, output.in))
+    close_descriptor(listener)
     # The program 1 of the code file 1, and the safety level 2, which only the server reads.
-    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 3, 1, 1, 2]
+    header = Int64[length(compiled.slot_numbers), length(compiled.offsets), memory_limit, has_backup, control === nothing ? -1 : 4, 3, 1, 1, 2]
     for (slot, offset) in compiled.offsets
         push!(header, compiled.slot_numbers[slot], offset)
     end
@@ -306,7 +306,7 @@ function start_instance(compiled::CompiledProgram; has_backup = true, memory_lim
     push!(header, length(type_slots))
     write(input, header)
     foreach(slot -> (write(input, Int64(compiled.slot_numbers[slot])); write_instance_text(input, get_type_name(compiled, slot))), type_slots)
-    foreach(text -> write_instance_text(input, text), (path, name, branch))
+    foreach(text -> write_instance_text(input, text), (name, branch))
     close(input)
     @test read(output, UInt8) == UInt8('r')
     close(output)
@@ -340,7 +340,7 @@ function make_control_pair()
 end
 
 """
-The file of a new socket that listens at a path, as the server makes one for a copy. Julia deletes the path of a socket that it closes, so this is no socket
+The file of a new socket that listens at a path, as the server makes one for an instance. Julia deletes the path of a socket that it closes, so this is no socket
 of Julia.
 """
 function listen_at(path)
@@ -465,7 +465,8 @@ function evaluate!(instance::TestInstance, code; time_limit = 10.0, names = inst
     message = IOBuffer()
     write(message, Int64[1, length(instance.compiled.slot_numbers), length(entries) ÷ 2, entries..., length(type_names)])
     foreach(((number, name),) -> (write(message, Int64(number)); write_instance_text(message, name)), type_names)
-    write(message, Int64[offset, round(Int, 1e6 * time_limit), layout.argument_size, length(answer.arguments)])
+    # The 1 says that a variable can keep a function after the request.
+    write(message, Int64[1, offset, round(Int, 1e6 * time_limit), layout.argument_size, length(answer.arguments)])
     for (index, variable) in enumerate(answer.arguments)
         write_instance_text(message, names[variable])
         write_instance_text(message, types[variable])
@@ -870,6 +871,30 @@ end
             how == :message && close_descriptor(ends[1])
             close(instance.connection)
         end
+    end
+
+    @testset "the server gives an instance another place on the control socket, and the instance tells the server its branch there" begin
+        ends = make_control_pair()
+        instance = start_instance(compiled; control = ends[2], name = "first")
+        close_descriptor(ends[2])
+        evaluate!(instance, "table = make_table(2)")
+        get_place() = (state = get_state(instance); (state.name, state.origin))
+        send_place(text) = (message = [collect(reinterpret(UInt8, Int64[11, 0, 0, 0, 0])); codeunits(text)];
+                            @test ccall(:write, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], message, length(message)) == length(message))
+        # The instance reads the message before its next request on the same connection, and before each request that waits for it.
+        send_place("second\nfirst")
+        @test get_place() == ("second", "first")
+        # The backup that takes the place of the instance has the last of two messages.
+        foreach(send_place, ("third\nsecond", "fourth\n"))
+        @test evaluate!(instance, "push!(table.rows, 3)\nerror(\"no\")").outcome == Giulia.stopped
+        @test get_place() == ("fourth", "")
+        @test first(update!(instance, 5; branch = "work")) == 0
+        message = zeros(UInt8, 100)
+        @test ccall(:read, Cssize_t, (Cint, Ptr{UInt8}, Csize_t), ends[1], message, length(message)) == 44
+        @test (reinterpret(Int64, message[1:8])[1], String(message[41:44])) == (8, "work")
+        @test evaluate!(instance, "table.rows").text == "[1, 2]"
+        stop_instance(instance)
+        close_descriptor(ends[1])
     end
 
     @testset "the print is the one of Julia" begin

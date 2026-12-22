@@ -131,7 +131,7 @@ static bool is_same(Printer *printer, int64_t type, const char *value, const cha
         return read_address(value) == read_address(other);
     if (part->kind == VALUE_NOTHING) return true;
     if (part->kind == VALUE_BOOL) return (*value & 1) == (*other & 1);
-    if (part->kind != VALUE_STRUCT) return memcmp(value, other, get_description(printer, type)->size) == 0;
+    if (part->kind != VALUE_STRUCT && part->kind != VALUE_FUNCTION) return memcmp(value, other, get_description(printer, type)->size) == 0;
     for (int64_t field = 0; field < part->count; field++) {
         int64_t offset = get_field_offset(part, field);
         if (!is_same(printer, get_field_type(part, field), value + offset, other + offset)) return false;
@@ -538,6 +538,7 @@ static void show(Printer *printer, int64_t type, const char *value, int64_t type
     case VALUE_ARRAY: show_array(printer, type, (const Array *)read_address(value), typeinfo); break;
     case VALUE_STRUCT: show_struct(printer, type, value, value); break;
     case VALUE_MUTABLE_STRUCT: show_struct(printer, type, read_address(value), read_address(value)); break;
+    case VALUE_FUNCTION: put_name(printer, type); break;
     case VALUE_NOTHING: put(printer, "nothing"); break;
     case VALUE_DATA_TYPE: put_name(printer, find_julia_part((const TypeDescription *)read_address(value))->type); break;
     case VALUE_OPEN: {
@@ -565,6 +566,10 @@ void print_open_value(char **table, const char *place, char **text, size_t *size
 // time at which it has used its time.
 bool print_answer_value(char **table, int64_t slot_count, int64_t type, const char *value, int64_t time_end, AnswerPrint *print) {
     Printer printer = {.table = table, .is_answer = true, .time_end = time_end};
+    if (get_kind(&printer, type) == VALUE_OPEN && !read_address(value)) {
+        *print = (AnswerPrint){0};
+        return true;
+    }
     printer.end = allocate(PRINT_PART, 1);
     printer.name_counts = allocate(slot_count + 1, sizeof(int64_t));
     show(&printer, type, value, 0);
@@ -585,12 +590,13 @@ bool print_answer_value(char **table, int64_t slot_count, int64_t type, const ch
     return true;
 }
 
-// The numbers of the calls that the value of a request holds, or NULL when it is no value of `catch_backtrace()`. The print shows none of them.
+// The numbers of the calls that the value of a request holds, or NULL when it is no value of `catch_backtrace()`. The print shows none of them. The address
+// of the value is 0 when the request ends with the call of a value whose function gives no value.
 const Array *find_backtrace_calls(char **table, int64_t type, const char *place) {
     int64_t kind = find_julia_part((const TypeDescription *)table[type])->kind;
     if (kind != VALUE_OPEN && kind != VALUE_MUTABLE_STRUCT) return NULL;
     const char *value = read_address(place);
-    return has_type_name(table, value, "Base.Backtrace") ? (const Array *)read_address(value) : NULL;
+    return value && has_type_name(table, value, "Base.Backtrace") ? (const Array *)read_address(value) : NULL;
 }
 
 void free_answer_print(AnswerPrint *print) {

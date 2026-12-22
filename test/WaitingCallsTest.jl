@@ -316,6 +316,71 @@ const WAITING_PROGRAM = """
     function call_no_end(text::String)
         return name_number(count_with_end(0 - 1))
     end
+
+    struct Point
+        x::Int
+    end
+
+    function Base.:+(point::Point, other::Point)
+        return Point(1 + check(point.x + other.x))
+    end
+
+    function Base.getindex(point::Point, place::Int)
+        return 1 + check(place + point.x)
+    end
+
+    function call_operator(text::String)
+        return name_number((Point(1) + Point(ncodeunits(text))).x)
+    end
+
+    function call_brackets(text::String)
+        return name_number(Point(1)[ncodeunits(text)])
+    end
+
+    function apply(f::Function, x::Int)::Int
+        return f(x)::Int
+    end
+
+    function call_closure(text::String)
+        limit = 5
+        return name_number(apply((x::Int) -> 1 + check(x + limit), ncodeunits(text)))
+    end
+
+    function call_name(text::String)
+        return name_number(apply(add_one, ncodeunits(text)))
+    end
+
+    function call_local(text::String)
+        sum = 0
+        function add(x::Int)::Int
+            try
+                sum = sum + add_one(x)
+            catch
+                rethrow()
+            end
+            return sum
+        end
+        add(1)
+        return name_number(add(ncodeunits(text)))
+    end
+
+    function leave_shared(x::Int)
+        try
+            return x
+        finally
+            last = x
+            next = () -> begin
+                last = last + 1
+                return last
+            end
+            next()
+            add_one(last)
+        end
+    end
+
+    function call_leave(text::String)
+        return name_number(leave_shared(ncodeunits(text)))
+    end
     """
 
 @testset "a run that ended has the calls that waited" begin
@@ -328,11 +393,15 @@ const WAITING_PROGRAM = """
         function show_call((slot, call))
             node = get(get_call_nodes(program.questions, slot), call, 0)
             node == 0 && return slot
-            found = Compiler.find_node(trees[replace(slot, r"; .*\)" => ")")], node)
+            # The code of a closure is a part of the text of its method, and that of a method with keywords has a slot of its own.
+            number = Compiler.get_number!(program.questions.names, slot)
+            Compiler.is_closure_slot(program.questions.names, number) && (node = Compiler.find_method_node(program.questions, number, node))
+            method = program.questions.names.texts[Compiler.find_code_definition(program.questions, number)]
+            found = Compiler.find_node(trees[method], node)
             return "$slot: $(WAITING_PROGRAM[found.first:found.last])"
         end
         names = ["call_throw", "call_select", "call_divide", "call_default", "call_keyword", "call_deep", "call_forever", "call_values", "call_empty", "call_steps", "call_again",
-                 "call_twice", "call_other", "call_ends", "call_no_end"]
+                 "call_twice", "call_other", "call_ends", "call_no_end", "call_operator", "call_brackets", "call_closure", "call_name", "call_local", "call_leave"]
         results = Dict(zip(names, run_calls(program, [name => "x" ^ 30 for name in names]; time_limit = 1.0)))
         show_calls(name) = show_call.(results[name].waiting.calls)
         @test results["call_throw"].exception == "Oops"
@@ -363,6 +432,16 @@ const WAITING_PROGRAM = """
         @test show_calls("call_ends") == ["count_with_end(Int): error(\"the end\")"; fill("count_with_end(Int): count_with_end(x - 1)", 18); "call_ends(String): count_with_end(ncodeunits(text))"]
         @test results["call_no_end"].outcome == Giulia.stack_full && results["call_no_end"].waiting.count > 1_000
         @test show_calls("call_no_end")[16:20] == [fill("count_with_end(Int): count_with_end(x - 1)", 4); "call_no_end(String): count_with_end(0 - 1)"]
+        # An operator and the brackets are calls of the methods that the program has for its struct.
+        @test show_calls("call_operator") == ["check(Int): throw(Oops(x))", "+(Point, Point): check(point.x + other.x)", "call_operator(String): Point(1) + Point(ncodeunits(text))"]
+        @test show_calls("call_brackets") == ["check(Int): throw(Oops(x))", "getindex(Point, Int): check(place + point.x)", "call_brackets(String): Point(1)[ncodeunits(text)]"]
+        # A closure waits with its own slot. The code between the call of a function as a value and the function has no place in the list.
+        @test show_calls("call_closure") == ["check(Int): throw(Oops(x))", "Closure{1, call_closure(String)}(Int): check(x + limit)", "apply(Function, Int): f(x)",
+                                             "call_closure(String): apply((x::Int) -> 1 + check(x + limit), ncodeunits(text))"]
+        @test show_calls("call_name") == [thrown; "apply(Function, Int): f(x)"; "call_name(String): apply(add_one, ncodeunits(text))"]
+        @test show_calls("call_local") == [thrown; "Closure{1, call_local(String)}(Int): add_one(x)"; "call_local(String): add(ncodeunits(text))"]
+        # A `return` runs the `finally` block, whose shared variables get their boxes there.
+        @test show_calls("call_leave") == [thrown; "leave_shared(Int): add_one(last)"; "call_leave(String): leave_shared(ncodeunits(text))"]
     end
 end
 
@@ -430,6 +509,18 @@ const REPORT_PROGRAM = """
         calls = pass_calls(1)
         return calls === nothing
     end
+
+    function apply(f::Function, x::Int)
+        return f(x)
+    end
+
+    function test_closure()
+        values = [1, 2]
+        value = apply(3) do place::Int
+            get_value(values, place)
+        end
+        return value === 3
+    end
     """
 
 @testset "the answers have the method and the expression of each call that waited" begin
@@ -440,6 +531,8 @@ const REPORT_PROGRAM = """
     of_depth = show_list(("count_down(Int)", "error(\\\"the end\\\")"), fill(count_down, 18)..., ("test_depth()", "count_down(19)"))
     of_forever = show_list(fill(count_down, 19)..., ("test_forever()", "count_down(0 - 1)"))
     of_place = show_list((get_value, "values[place]"), (sum_values, "get_value(values, place)"), ("test_place()", "sum_values([1, 2], 3)"))
+    of_closure = show_list((get_value, "values[place]"), ("closure 1 of test_closure()(Int)", "get_value(values, place)"), ("apply(Function, Int)", "f(x)"),
+                           ("test_closure()", "apply(3) do place::Int …"))
     # The two servers give the same lists. After the 15 calls and the 5 calls of a long list comes the count of the others.
     function check_answers(send)
         answer = send("test", "main")
@@ -448,6 +541,7 @@ const REPORT_PROGRAM = """
         @test contains(answer, "\"reason\": \"the end\", $of_depth, \"more_calls\": 1, \"used\": ")
         @test contains(answer, "\"outcome\": \"stack_full\", \"signal\": 0, $of_forever, \"more_calls\": ")
         @test contains(answer, "\"reason\": \"the index 3 is outside, the number of elements is 2\", $of_place, \"used\": ")
+        @test contains(answer, "\"reason\": \"the index 3 is outside, the number of elements is 2\", $of_closure, \"used\": ")
         @test contains(send("explain", "main", "test_place()"), "\"reason\": \"the index 3 is outside, the number of elements is 2\", $of_place, \"passed_in\": null, ")
         @test contains(send("explain", "main", "test_calls()"), "{\"call\": \"pass_calls(1)\", \"result\": \"Base.Backtrace()\"}")
     end
@@ -466,6 +560,9 @@ const REPORT_PROGRAM = """
             answer = send("evaluate", "work", "values = [1, 2]\nsum_values(values, 3)")
             @test contains(answer, "$(show_list((get_value, "values[place]"), (sum_values, "get_value(values, place)"))), \"changed\": ")
             @test contains(send("evaluate", "work", "count_down(30)"), "\"reason\": \"the end\", \"calls\": [{") && !contains(send("evaluate", "work", "[1][2]"), "\"calls\"")
+            # A closure of a request has no expression, because its text is in no method.
+            @test contains(send("evaluate", "work", "apply((place::Int) -> get_value([1], place), 2)"),
+                           "$(show_list((get_value, "values[place]"), ("closure 1 of a request(Int)",), ("apply(Function, Int)", "f(x)"))), \"changed\": ")
             # The value of `catch_backtrace()` shows no part of itself. The answer has its calls.
             answer = send("evaluate", "work", "calls = pass_calls(1)\ncalls")
             of_value = show_list(("count_down(Int)", "error(\\\"the end\\\")"), count_down, ("get_calls(Int)", "count_down(depth)"), ("pass_calls(Int)", "get_calls(depth)"))
