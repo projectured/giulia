@@ -96,6 +96,8 @@ results into its answer ([decision 76](architecture-decisions.md#76-an-edit-runs
   30 ms in the server in Julia.
 - **The answer counts and names.** It counts the tests that passed, and names each other one, with the functions that it used or with the error that
   stops it. It counts what compiled and what ran, and `giulia test` gives their names.
+- **An agent that does not believe a result** runs the test again with `giulia test <branch> --again <test>`. The answer names under `changed` each outcome that is
+  not the kept one ([decision 136](architecture-decisions.md#136-an-agent-can-run-a-test-again-although-a-result-is-there)).
 - **`rename` and `move` run no test,** because they change no result. A new name can make a function a test, such as `test_wrap` for `check_wrap`. Then
   `giulia test` runs it.
 - **A test that fails** gets its cause from `explain`: the first call that gives another value than in the last program where the test passed

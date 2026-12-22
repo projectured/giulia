@@ -2608,6 +2608,23 @@ the plan, which the owner approved on 2026-12-22. The other points are proposals
   [CheckerTest.jl](../../test/CheckerTest.jl), the test "a struct behind an address of C" of [BinderTest.jl](../../test/BinderTest.jl), and
   [WindowTest.jl](../../test/WindowTest.jl).
 
+## 136. An agent can run a test again although a result is there
+
+**Built** in step 2 of [the plan of the test results](../../plan/pending/the-test-results-go-with-a-version.md) ([TestRun.gl](../../server/TestRun.gl),
+[command-reference.md](../guide/command-reference.md#a-test-runs-again)). **The owner**, on 2026-12-22: "Shouldn't we allow forcing a test if the agent decides?" The form is a
+proposal of the assistant: `giulia test <branch> --again [<test>...]`.
+
+- **How:** the request reads the kept outcome of each test, runs all of them, and compares. The new result takes the place of each old one that holds in the program, in one
+  transaction. A test that gives two outcomes can run other functions each time, so it can have more than one old result.
+- **Why `changed` is a fault:** the same code gave two outcomes, and [decision 14](#14-a-test-result-depends-only-on-the-code) says that this can not be. The answer is then
+  not good, also when each test passes now. An agent that looks only at the exit code sees it too.
+- **Why the old result goes away without a new one:** a test that stops now has no kept outcome. If the old `passed` stayed, the next `giulia test` would give it again.
+- **Rejected:** an option that deletes the results first. The answer could then not compare. Also rejected: `giulia test <branch> <test>` without `--again`. An agent asks for
+  one test because it wants a run, and a kept result would answer it.
+- **Cost:** the server in Julia does not have it, because it goes away.
+- **Shown by:** the test "a test runs again with --again, and the answer names each kept outcome that is not the new one" of
+  [NewServerTest.jl](../../test/NewServerTest.jl), and the random comparison `again` of [AgainComparison.jl](../../test/AgainComparison.jl).
+
 ## Open decisions
 
 | Question | Used now |

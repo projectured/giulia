@@ -36,6 +36,7 @@ database. A server refuses a store with another form, because there is no way ye
 - **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots. The set also has a name `selected f(M)` for
   each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key
   ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)).
+  A test that gives two outcomes with one code can have two such sets. In the server in the language, `giulia test --again` leaves only the result of its own run.
 - **The store keeps no history** of who edited what ([decision 33](../../design/architecture-decisions.md#33-the-store-keeps-no-history)). Git
   has the history ([git.md](git.md)).
 
