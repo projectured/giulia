@@ -341,6 +341,10 @@ of the owner.
   - The summary of the run is the output of the test command, so it names each test that did not pass.
   - The first green run of `tests.yml` on the branch (9845b8b): 41 files, 28,664 checks, 230.8 s for all test files, and 5 min 53 s from the push to the
     result.
+  - A push of only this document after it (186d0c5) ran only the check of the documents.
+  - **Measure 5 holds.** The pull request 1 had one broken test in `NamesTest`. Its run was red after 5 min 47 s, and its summary names the test, with the
+    file, the line and both values. The other 40 files passed. The pull request is closed, and its commit is on no branch of this repository.
+  - **Open:** measure 4, the first five pushes to `main`.
   *Done when* measures 4 and 5 hold.
 - [ ] **Step 5: the two counts of each comparison.** The table of the kinds gets the count of the short comparison and the count of a night.
   `run-comparisons.jl` gets the run without a count and `--night`, and `run-faults.jl` gets the form of a report.
