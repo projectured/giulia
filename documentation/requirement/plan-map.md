@@ -2,29 +2,34 @@
 
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
-This document shows which step of a plan needs which other step, which steps are in work, and which steps can start now. It has the state of
-2026-12-22, 10:29. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
+state of 2026-12-22, 11:05. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 19 open plans in [plan/pending/](../../plan/pending/) have 120 steps: 32 are done and on `main`, and 88 are open. The port of the editor is a
+The 20 open plans in [plan/pending/](../../plan/pending/) have 126 steps: 33 are done and on `main`, and 93 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
+
+## The progress of each plan
+
+![One row for each plan, with its steps from left to right](../design/diagrams/plan-map-progress.svg)
+
+Green is done, blue is in work, yellow can start now, pink waits for the owner, and gray waits for the step before it or for another plan. The
+picture does not show which other plan.
 
 ## What can start now
 
-Nobody works on these five steps, and they wait for no other step:
+Nobody works on these two steps, and they wait for no other step:
 
 | Step | Plan |
 | --- | --- |
-| the probe of the update: the time and the memory of the conversion of old values, and 50 real changes of structs | [a live program takes a changed struct](../../plan/pending/a-live-program-takes-a-changed-struct.md), step 1 |
-| the probe of a live copy: a copy that lives for hours, its files and connections, and a window in a copy | [an agent works on a copy of a live program](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md), step 1 |
-| the probe of the copy between stores: the name of a version, and two stores that merge the same two versions | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md), step 1 |
+| the probe of the small merge: the origin of each definition, and what a definition needs from its program | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md), step 1 |
 | the converter, which puts the Julia program of the editor into a store | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
-| a test that opens a window without a screen, and compares its pixels with stock Julia | [a program opens a window](../../plan/pending/a-program-opens-a-window.md), step 1 |
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
 
 ## How to read the pictures
 
-An arrow goes from a step to a step that needs it. A dashed arrow is an order that the owner or a plan chose, and not a need.
+The first picture has one row for each plan. The other pictures show what a step needs: an arrow goes from a step to a step that needs it, and a
+dashed arrow is an order that the owner or a plan chose, and not a need. The colors are the same in all pictures.
 
 | Box | The step |
 | --- | --- |
@@ -87,15 +92,16 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 | Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). One point of its step 6 is open: the documents make the server in the language the one that agents use. The plan proposes that this point waits for the decision of the owner about the limits that do not hold. |
 | Holder | [a holder keeps the program of a branch](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
 | No Julia | [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) |
-| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The ten tasks of the comparison are written on a branch. The run of the agents waits for the word of the owner. |
+| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The first comparison is done on a branch: 60 runs of agents in a small program. The design of the comparison in a large program waits for the approval of the owner. |
 
 ## Two stores
 
-![The copy between two stores, and stages 8 to 10 of the roadmap](../design/diagrams/plan-map-two-stores.svg)
+![The copy between two stores, the small merge, and stages 8 and 10 of the roadmap](../design/diagrams/plan-map-two-stores.svg)
 
 | Name | Plan |
 | --- | --- |
 | Copy | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md) |
+| Small merge | [a merge brings single definitions](../../plan/pending/a-merge-brings-single-definitions.md) |
 
 ## Facts, measures and tests
 
@@ -112,7 +118,7 @@ These plans are outside of the roadmap.
 
 ## The work on branches
 
-Each branch has a worktree of its own on the computer of the owner, and none of them is on GitHub. The plan files of the branches have more than
+Each branch has a worktree of its own on the computer of the owner, and only `github-probe` is on GitHub. The plan files of the branches have more than
 those of `main`.
 
 | Branch | Step | State |
@@ -120,15 +126,22 @@ those of `main`.
 | `open-types-proof` | B2, part 6 | The random programs of the language have open types. The programs with tests, the rows of the real server and the limits are open. |
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, waits for `open-types-proof`. |
 | `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. The design of part 2, in which each fault of Julia throws its exception, is done, and its code is in work. |
-| `facts` | Facts 4 | Parts 1 to 3 of 4 are done. Two questions wait for the owner. |
-| `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits of a large program much slower. It is written, and its measures run. |
-| `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. The correction of the frame pointers is on `main`, and that of `facts-cost` is open. |
+| `facts` | Facts 4 | Parts 1 to 3 of 4 are done, and part 4 is in work. The owner answered its two questions. |
+| `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. Both corrections are on `main`. |
 | `short-tests` | Short tests 2 | On `main`: the budget and the limit of a file work. The runs on a quiet machine are open. The owner approved the land before them; they run in the night of 2026-12-22. |
 | `github-probe` | Short tests 3 | The workflow that runs all test files on GitHub is in work. |
-| `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks, the texts for the agents and the command that runs them are done. The run of the agents waits for the owner. |
+| `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks and 60 runs of agents are done. All runs solved their task, and in this small program the tools cost a little more than text files. The design of the comparison in a large program waits for the owner. |
+| `addresses` | Window 2 | Started: the types of the addresses of C, `C_NULL`, and the names of the types of C such as `Cint`. |
+| `changed-struct` | Update 1 | The probe is in work: the time and the memory of the conversion of old values, and 50 real changes of structs. |
+| `live-copy` | Live copy 1 | The probe is in work: a copy that lives for hours, its files and connections, and a window in a copy. |
+| `store-copy` | Copy 1 | The probe is in work: the name of a version, and two stores that merge the same two versions. |
 
 ## How to change the map
 
 Each picture is a file of Graphviz in [design/diagrams/](../design/diagrams/), whose name starts with `plan-map`. Each step is one line there, in
-the block of its state. When the state of a step changes, move its line into another block, and make the pictures again with
-`sh documentation/design/diagrams/build.sh`. Then change the time at the start of this document.
+the block of its state. A step is in `plan-map-progress.dot` and in the picture that shows what it needs. When the state of a step changes:
+
+1. Move its line into another block in both files.
+2. When the step is done, change the number of the done steps in `plan-map-progress.dot` and in `plan-map.dot`.
+3. Make the pictures again with `sh documentation/design/diagrams/build.sh`.
+4. Change the time at the start of this document.

@@ -41,7 +41,14 @@ show_test(set) = (write(REPORT_PATH, "test: ", describe_names(set), "\n"); set)
 
 describe_names((; names)) = length(names) == 1 ? "outside of a set of tests" : join(names[2:end], ", ")
 
-Test.record(::FileTestSet, result::Union{Test.Pass,Test.Broken}) = (Threads.atomic_add!(CHECK_COUNT, 1); result)
+Test.record(::FileTestSet, result::Test.Pass) = (Threads.atomic_add!(CHECK_COUNT, 1); result)
+
+"A test that this machine can not run, as `@test_skip \"bwrap can not make a container here\"`, gives a line with its reason."
+function Test.record(set::FileTestSet, result::Test.Broken)
+    Threads.atomic_add!(CHECK_COUNT, 1)
+    result.test_type === :skipped && println(SKIP_MARK, describe_names(set), ": ", result.orig_expr)
+    return result
+end
 
 function Test.record(set::FileTestSet, result::Union{Test.Fail,Test.Error})
     Threads.atomic_add!(CHECK_COUNT, 1)

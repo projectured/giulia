@@ -107,7 +107,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ⬜ | An exception for each fault of the language and for a full stack, the list of the calls, and the report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 2 to 6 |
 | ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
-| ⬜ | The forms of Julia for a C library such as SDL2: `Ptr{T}`, `C_NULL`, `Cint`, `unsafe_load`, `unsafe_string` and `Ref`, and a test that opens a window without a screen | [the window](plan/pending/a-program-opens-a-window.md) |
+| 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. Open: the forms of Julia for such a library, which are `Ptr{T}`, `C_NULL`, `Cint`, `unsafe_load`, `unsafe_string` and `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
 
 ### Conditions and facts of a method
 
@@ -169,7 +169,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | --- | --- | --- |
 | ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | ➖ | A team has a common program: a branch that its store moves on the request of a member, after the tests pass in this store | [the roadmap](plan/pending/the-roadmap.md), stage 8 |
-| ➖ | A take brings one function or one library from another program, without the rest of that program | [the roadmap](plan/pending/the-roadmap.md), stage 9 |
+| ⬜ | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
 | ➖ | Machine code and the results of tests go with a version, between stores that trust each other | [the roadmap](plan/pending/the-roadmap.md), stage 10 |
 
 No plan covers these yet:

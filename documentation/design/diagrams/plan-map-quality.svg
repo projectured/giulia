@@ -91,15 +91,16 @@
 <!-- R1 -->
 <g id="node16" class="node">
 <title>R1</title>
-<path fill="#eeeeee" stroke="#777777" stroke-width="1.6" d="M284.77,-504.57C284.77,-504.57 179.62,-504.57 179.62,-504.57 173.62,-504.57 167.62,-498.57 167.62,-492.57 167.62,-492.57 167.62,-480.57 167.62,-480.57 167.62,-474.57 173.62,-468.57 179.62,-468.57 179.62,-468.57 284.77,-468.57 284.77,-468.57 290.77,-468.57 296.77,-474.57 296.77,-480.57 296.77,-480.57 296.77,-492.57 296.77,-492.57 296.77,-498.57 290.77,-504.57 284.77,-504.57"/>
-<text xml:space="preserve" text-anchor="middle" x="232.2" y="-489.62" font-family="Helvetica,sans-Serif" font-size="11.00">Restrictions 1 · a set</text>
-<text xml:space="preserve" text-anchor="middle" x="232.2" y="-476.12" font-family="Helvetica,sans-Serif" font-size="11.00">on a method</text>
+<path fill="#eeeeee" stroke="#777777" stroke-width="1.6" d="M284.77,-511.14C284.77,-511.14 179.62,-511.14 179.62,-511.14 173.62,-511.14 167.62,-505.14 167.62,-499.14 167.62,-499.14 167.62,-474 167.62,-474 167.62,-468 173.62,-462 179.62,-462 179.62,-462 284.77,-462 284.77,-462 290.77,-462 296.77,-468 296.77,-474 296.77,-474 296.77,-499.14 296.77,-499.14 296.77,-505.14 290.77,-511.14 284.77,-511.14"/>
+<text xml:space="preserve" text-anchor="middle" x="232.2" y="-496.37" font-family="Helvetica,sans-Serif" font-size="11.00">Restrictions 1 · a set</text>
+<text xml:space="preserve" text-anchor="middle" x="232.2" y="-482.87" font-family="Helvetica,sans-Serif" font-size="11.00">on a method</text>
+<text xml:space="preserve" text-anchor="middle" x="232.2" y="-469.37" font-family="Helvetica,sans-Serif" font-size="11.00">part 1 of 4 is done</text>
 </g>
 <!-- F4&#45;&gt;R1 -->
 <g id="edge10" class="edge">
 <title>F4&#45;&gt;R1</title>
-<path fill="none" stroke="#555555" d="M135.74,-540.46C154.66,-530.09 175.33,-518.75 192.66,-509.25"/>
-<polygon fill="#555555" stroke="#555555" points="193.59,-511.54 198.55,-506.02 191.23,-507.24 193.59,-511.54"/>
+<path fill="none" stroke="#555555" d="M135.74,-540.46C150.38,-532.43 166.07,-523.83 180.46,-515.94"/>
+<polygon fill="#555555" stroke="#555555" points="181.56,-518.13 186.52,-512.62 179.2,-513.83 181.56,-518.13"/>
 </g>
 <!-- G6 -->
 <g id="node20" class="node">
@@ -236,8 +237,8 @@
 <!-- R1&#45;&gt;R2 -->
 <g id="edge11" class="edge">
 <title>R1&#45;&gt;R2</title>
-<path fill="none" stroke="#555555" d="M232.2,-468.13C232.2,-459.96 232.2,-450.06 232.2,-441.04"/>
-<polygon fill="#555555" stroke="#555555" points="234.65,-441.25 232.2,-434.25 229.75,-441.25 234.65,-441.25"/>
+<path fill="none" stroke="#555555" d="M232.2,-461.28C232.2,-454.67 232.2,-447.48 232.2,-440.78"/>
+<polygon fill="#555555" stroke="#555555" points="234.65,-441.16 232.2,-434.16 229.75,-441.16 234.65,-441.16"/>
 </g>
 <!-- R4 -->
 <g id="node19" class="node">
@@ -249,8 +250,8 @@
 <!-- R1&#45;&gt;R4 -->
 <g id="edge13" class="edge">
 <title>R1&#45;&gt;R4</title>
-<path fill="none" stroke="#555555" d="M272.41,-467.94C294.42,-458.3 321.84,-446.28 344.99,-436.13"/>
-<polygon fill="#555555" stroke="#555555" points="345.85,-438.43 351.28,-433.38 343.88,-433.94 345.85,-438.43"/>
+<path fill="none" stroke="#555555" d="M287.61,-461.28C306.31,-453.09 327.02,-444.01 345.11,-436.08"/>
+<polygon fill="#555555" stroke="#555555" points="345.88,-438.42 351.31,-433.36 343.91,-433.93 345.88,-438.42"/>
 </g>
 <!-- R3 -->
 <g id="node18" class="node">
