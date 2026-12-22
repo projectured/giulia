@@ -1452,6 +1452,27 @@ end
             function apply(cell::Cell, value::Int)
                 return cell.compute(value)::Int
             end
+            function apply_twice(cell::Cell, value::Int)
+                return apply(cell, apply(cell, value))
+            end
+            function put_value(numbers::Vector{Int}, value::Int)
+                numbers[1] = value
+            end
+            function fill_one(cell::Cell, numbers::Vector{Int})
+                cell.compute(numbers, 1)
+            end
+            function test_twice()
+                return apply_twice(Cell("a", make_adder(1)), 2) == 4
+            end
+            function test_put()
+                numbers = [0]
+                fill_one(Cell("a", put_value), numbers)
+                return numbers[1] == 1
+            end
+            function test_wrong()
+                cell = Cell("a", make_adder(1))
+                return cell.compute(2)::Int == 4
+            end
             function test_sum()
                 return sum_all([1, 2, 3], 1) == 10
             end
@@ -1481,8 +1502,8 @@ end
             foreach(slot -> ask("show", "main", slot), ("double", "sum_all"))
             ask("uses", "main", "double")
             # The number of the values is wrong, the result has another type, there is no result, and the run ends in the code of a closure.
-            foreach(test -> ask("explain", "main", test), ("test_count", "test_type", "test_nothing", "test_index"))
-            for (edit, tests) in (("number > limit" => "number > 2") => ("test_sum",), ("value + limit" => "value - limit") => ("test_adder", "test_cell"),
+            foreach(test -> ask("explain", "main", test), ("test_count", "test_type", "test_nothing", "test_index", "test_wrong"))
+            for (edit, tests) in (("number > limit" => "number > 2") => ("test_sum",), ("value + limit" => "value - limit") => ("test_adder", "test_cell", "test_twice"), ("(numbers, 1)" => "(numbers, 2)") => ("test_put",),
                                   ("2 * value" => "3 * value") => ("test_sum", "test_cell"),
                                   # A method can not run when it can reach `double`: by the call in its closure, or because it has `double` as a value, also in a closure.
                                   ("2 * value" => "2 * other") => (),
@@ -1505,6 +1526,10 @@ end
         @test has_answer(""""reason": "the called function gives no value, and the place of its call needs one\"""")
         @test has_answer(""""reason": "the index 3 is outside, the number of elements is 2", "call": "closure 1 of test_index()(closure 1 of test_index(), 3)", "expression": null""")
         @test has_answer(""""first_difference": {"call": "closure 1 of make_adder(Int)(closure 1 of make_adder(Int), 4)", "place": "result", "before": "7", "now": "1", "callers": [{"call": "test_adder()", "expression": "make_adder(3)(4)"}]}""")
+        # A function that calls a value is a caller of its code, a write in this code is a difference of the changed function, and the test calls it too.
+        @test has_answer(""""callers": [{"call": "apply(Cell(\\"a\\", closure 1 of make_adder(Int)), 2)", "expression": "cell.compute(value)"}, {"call": "apply_twice(""")
+        @test has_answer(""""first_difference": {"call": "fill_one(Cell(\\"a\\", typeof(put_value)), [0])", "place": "numbers[1]", "before": "1", "now": "2\"""")
+        @test has_answer(""""last_calls": [{"call": "make_adder(1)", "result": "closure 1 of make_adder(Int)"}, {"call": "closure 1 of make_adder(Int)(closure 1 of make_adder(Int), 2)", "result": "3"}]""")
         @test has_answer(""""blocked": [{"test": "test_cell()", "error_in": "double(Int)"}, {"test": "test_nothing()", "error_in": "double(Int)"}, {"test": "test_sum()", "error_in": "double(Int)"}]""")
     end
 

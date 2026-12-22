@@ -27,24 +27,43 @@ end
 "The slots that the code of a function names, or none for another slot."
 get_function_called_slots(checks, slot::String) = (check = get(checks, slot, nothing); check isa FunctionCheck ? check.called_slots : String[])
 
+"The slots `called f(T)` of the values that were called in a run."
+list_called_values(program::TracedProgram) = filter(slot -> startswith(slot, Compiler.CALLED_SLOT_START), program.slots)
+
+"Whether the function in a slot can call a value whose code only the run finds. The local facts of the function say so."
+can_call_value(checked::CheckedProgram, slot::String) = @lock COMPILER_LOCK begin
+    (; program) = use_questions!(checked)
+    name = Compiler.get_number!(program.names, slot)
+    Compiler.has_made_code(program.names, name) && return false
+    Compiler.find_answer!(program, Compiler.get_question!(program, Compiler.ASK_LOCAL_FACTS, name))
+    facts = Compiler.read_local_facts(program, Compiler.ask(program, Compiler.ASK_LOCAL_FACTS, name))
+    return !facts.is_known || Compiler.get_number!(program.names, Compiler.OPEN_CALL_SLOT) in facts.slots
+end
+
 """
 The functions that ran and whose calls the report can need: those that a changed function calls, also through others, those that call it
-in the same way, the test, and the functions that the test calls. A call with values of open types reaches its method through the slots of
-the selection.
+in the same way, the test, and the functions that the test calls. A call that finds its function in the run reaches it through the slots of a
+selection. The call of a value names no slot, so a function with such a call can call each value whose code ran.
 """
 function find_traced_slots(program::TracedProgram, changed_slots::Vector{String}, test::String)
     (; checks) = program.checked
-    get_called_slots(slot) = get_function_called_slots(checks, slot)
+    values = list_called_values(program)
+    get_called_slots(slot) = !isempty(values) && can_call_value(program.checked, slot) ? [get_function_called_slots(checks, slot); values] : get_function_called_slots(checks, slot)
+    # The slots that `next` gives for some slots, and for these, and so on, with the slots themselves.
+    function follow(next::Function, slots::Vector{String})
+        found, waiting = Set(slots), copy(slots)
+        while !isempty(waiting)
+            new_slots = filter(!in(found), next(pop!(waiting)))
+            union!(found, new_slots)
+            append!(waiting, new_slots)
+        end
+        return found
+    end
     callers = Dict{String,Vector{String}}()
     foreach(slot -> foreach(called_slot -> push!(get!(() -> String[], callers, called_slot), slot), get_called_slots(slot)), program.slots)
-    found, waiting = Set(changed_slots), copy(changed_slots)
-    while !isempty(waiting)
-        new_slots = filter(!in(found), get(callers, pop!(waiting), String[]))
-        union!(found, new_slots)
-        append!(waiting, new_slots)
-    end
-    union!(found, find_reached_slots(checks, changed_slots), [test], get_called_slots(test))
-    return filter(in(found), program.slots)
+    found = union!(follow(slot -> get(callers, slot, String[]), changed_slots), follow(get_called_slots, changed_slots),
+                   follow(slot -> is_selection_slot(slot) ? get_called_slots(slot) : String[], get_called_slots(test)))
+    return filter(slot -> slot == test || slot in found, program.slots)
 end
 
 # The report looks for a program where the test passed for so many seconds. It runs the test where no result is kept.
