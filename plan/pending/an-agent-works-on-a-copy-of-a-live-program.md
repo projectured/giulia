@@ -1,8 +1,8 @@
 # An agent works on a copy of a live program
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). Step 1, the probe, ran: a window opens in a copy,
-> and the measures 1, 2 and 4 hold. Measure 3 does not hold when all data changes, so the plan waits for the owner, with
-> [the proposals 15 to 21](#96-proposals-for-the-owner). [Section 9](#9-the-results-of-the-probe) has the numbers. It is the plan of stage 5 of
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 14 (section 2). Step 1, the probe, is done, and
+> [section 9](#9-the-results-of-the-probe) has its results. The owner approved [the proposals 15 to 21](#96-the-proposals-15-to-21) that came from it, on
+> the same day. Step 2 is in work, on the branch `live-copy`. It is the plan of stage 5 of
 > [the roadmap](the-roadmap.md). Steps 2 and 3 need only step 1. Steps 4 and 5 need steps of plan E and of the plan of stage 4, which section 4 names.
 
 ## 1. The goal
@@ -74,6 +74,8 @@ All other choices are proposals of the assistant. The owner approved them with t
 | 13 | **At most one copy of a program is automatic,** and its code is compiled when the copy is made. So it takes the place also when no server runs. | A compile after the fault. |
 | 14 | **The text that the agent carries is the print of `evaluate`,** with its limit of 10,000 bytes. For more data, the program writes a file and reads it with code of its own. | A request that reads a variable of another process. The two processes can have two versions of a struct, so the system must convert the values. It can come later, and changes nothing here. |
 
+The proposals 15 to 21 came from the probe. [Section 9.6](#96-the-proposals-15-to-21) has them, with what each one rejects.
+
 ## 3. The design
 
 ### 3.1 The things and their flow
@@ -112,9 +114,15 @@ The store gets no new part. A copy is a process with a name, and all of this pla
 
 1. All tasks of the program stop at their checks, as before each request
    ([section 10 of plan E](a-program-has-tasks-files-and-processes.md#10-background-tasks-in-an-instance)).
-2. The process makes a copy of itself with `fork`, and its tasks continue.
-3. The copy holds each task. It takes the rules of section 3.4 for its files and connections, and makes a socket file with its name.
-4. The answer comes when the copy takes requests. When a part fails, the copy ends, and the program did not change.
+2. The code of `--close` runs, when the instance has one. It closes the window and ends its library, because a copy can not use a library whose threads it
+   does not have.
+3. The process makes a copy of itself with `fork`. The program runs the code of `--open`, which opens the window again, and its tasks continue.
+4. The copy holds each task. It takes the rules of section 3.4 for its files and connections, and makes a socket file with its name.
+5. The copy searches its own memory, and gives back each page without a live value. The program does not wait for this.
+6. The answer comes when the copy takes requests. When a part fails, the copy ends, and the program did not change.
+
+The copy ends with `_exit`, after it ran its own ends, as each instance does. `exit` also runs the ends of the C libraries, and one of them can wait for a
+thread that the copy does not have.
 
 **What a copy has:**
 
@@ -126,17 +134,17 @@ The store gets no new part. A copy is a process with a name, and all of this pla
 | a task that waited or computed | held. It continues where it was, when the agent says so. |
 | a task inside of a C function | held. It gets an exception from this call when it continues, as in plan E. |
 | a program that the instance started | It belongs to the program. A task that waits for its end gets an exception when it continues. |
-| the code of `--restore` | the same |
+| the codes of `--close` and `--open` | the same |
 
 **A held task keeps its own references.** `letters = String[]` in a copy gives the variable another list, and the task still has the old one. So the agent
 changes the list itself, as `empty!(letters)` does.
 
 **A copy of a copy** needs no rule, because a copy is an instance.
 
-**The cost in memory.** A new copy costs the tables of its pages, and then each page that one of the two processes writes. So the two processes together
-need at most the data one more time. A search moves no value out of a shared page
+**The cost in memory.** A new copy costs the tables of its pages, and then each page that one of the two processes writes. A page belongs to a process as
+long as one live value is in it, so in the worst case a copy costs more than the data one more time. A search moves no value out of a shared page
 ([decision 97](../../documentation/design/architecture-decisions.md#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). While
-a copy lives, the program therefore can not empty its older pages, and it needs more memory than without the copy. Step 1 measures how much.
+a copy lives, the program therefore can not empty its older pages, and it needs more memory than without the copy. [Section 9.1](#91-the-memory-and-the-time) has the numbers.
 
 ### 3.3 The tasks
 
@@ -179,14 +187,19 @@ A backup lives for a moment, so this seldom matters there. A copy can live for h
 
 | The program has | The copy gets |
 |---|---|
-| an ordinary file | the same file, at the same place, with a position of its own |
+| an ordinary file, also one that was deleted | the same file, at the same place, with a position of its own |
+| a file that this user can not open again | an end that gives an error |
 | a pipe, a connection, or a socket that waits for connections | an end that the other side closed: a read gives the end, and a write gives an exception |
-| a list of waits, a watched file | its own list. A task that continues watches again, and does not learn what changed in between. |
-| the terminal of a person | the same terminal |
+| a pipe with both ends in the program | a new pipe between the same two places |
+| a counter or a timer of Linux (`eventfd`, `timerfd`) | a new one with the same state |
+| a list of waits (`epoll`) | its own list, with the same entries |
+| a watched file (`inotify`) | an empty list of its own. A task that continues watches again, and does not learn what changed in between. |
+| the terminal of a person, and devices such as `/dev/zero` | the same |
+| another device, such as the graphics card | `/dev/null`, and empty memory in place of the memory of the device |
+| other memory that it shares with another process and can write | memory of its own, with the same contents |
 
 - **A write into a file still changes the one file.** Decision C allows it. The agent stops the task that writes, or gives the copy another path.
 - **The agent opens a new connection** when the copy needs one.
-- **Memory that a C library shares with another process,** such as the pixels of a window, stays shared. Section 7 has this risk.
 
 **The list of what a process did outside.** The functions of the library note each write of a file, each start of a program and each connection. A call of a
 C function without the pure declaration notes its name
@@ -203,15 +216,17 @@ giulia exchange-instances mailer before [--before <code>] [--then <code>]
 1. The request takes both instances, so other requests wait. The answer is an error when one of the two is not a copy of the other one, directly or
    through other copies.
 2. The code of `--before` runs in the program, for example to save a file. A fault here ends the command, and nothing changed.
-3. The program becomes a copy: all its tasks are held, and its connections close as in section 3.4. So its window goes away, also when the program does not
-   work any more.
+3. The program becomes a copy: all its tasks are held, the code of `--close` closes its window, and its connections close as in section 3.4. So its window
+   goes away, also when the program does not work any more and can not run the code.
 4. **The two names change.** This is the one moment: before it the old process is `mailer`, and after it the other one. Linux has one operation for it,
-   `renameat2` with `RENAME_EXCHANGE`. The test of 2026-12-22 showed that it works for the socket files of two processes that run.
-5. The code of `--then` runs in the new program. Without this option, the code of `--restore` runs, which opens the window again.
+   `renameat2` with `RENAME_EXCHANGE`, and the command does it. A kill at each point of it makes no wrong state ([section 9.4](#94-the-names)).
+5. The code of `--then` runs in the new program, and then the code of `--open`, which opens the window.
 6. The tasks of the new program continue, but for those that the agent holds.
 
-- **A fault in step 5** changes the names back. The old process runs its `--restore` code, and its tasks continue. The answer has the fault.
-- **A process that ends in the middle:** each of the two processes finds out which name leads to it now, and acts by this name.
+- **A fault in step 5** changes the names back. The old process runs its `--open` code, and its tasks continue. The answer has the fault. When the
+  old process does not live any more, the names stay, and the new program keeps all its tasks held. A request can then look at its data and correct it.
+- **A process that ends in the middle:** each of the two processes looks at which socket file has the name now. When it is its own file, it
+  is the program, else it is the copy.
 - **The list.** `exchange-instances mailer before --list` changes nothing. It shows what the agent must look at first:
 
 ```json
@@ -233,18 +248,20 @@ giulia exchange-instances mailer before [--before <code>] [--then <code>]
 - **How it notices.** A pipe goes from the program to the copy. A program that ends well writes one letter into it, as an instance does for its backup
   ([instance.md](../../documentation/package/runtime/instance.md#a-request-takes-effect-completely-or-not-at-all)). A pipe that closes without it means a fault.
 - **`giulia stop` and a normal end** are no fault.
-- **The code** runs in the copy first, for example `empty!(letters)`. Then the steps 4 to 6 of section 3.5 follow.
+- **The code** runs in the copy first, for example `empty!(letters)`. Then the steps 4 to 6 of section 3.5 follow. When a code fails, the copy has the name
+  and holds its tasks, and the command of the person prints the fault.
 - **A copy that took the place is used up.** The new program has no automatic copy, until the agent makes one.
 
 ### 3.7 A program of a person
 
-The plan of stage 4 lets a person start a program as an instance, with `giulia run <branch> <name> '<call>' --restore '<code>'`
+The plan of stage 4 lets a person start a program as an instance, with `giulia run <branch> <name> '<call>' --close '<code>' --open '<code>'`
 ([its section 3.7](a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)). This plan adds:
 
 - **The command follows the name.** After a change of places, the terminal, Ctrl-C and the exit code belong to the process that has the name now.
 - **The commands work from each terminal.** A person whose window is broken can not reach an agent inside of the program. The person then types
   `giulia exchange-instances mailer before`.
-- **A copy gets no signal of the terminal.** Ctrl-C ends only the program.
+- **A copy gets no signal of the terminal.** Ctrl-C ends only the program. For this, each instance has a process group of its own, and the command gives the
+  terminal to the group that has the name.
 - **When the program ends,** the command prints the copies that live, with the command that ends them.
 
 ### 3.8 The commands
@@ -275,7 +292,9 @@ These limits stay:
 - **Nothing outside goes back:** a letter, a file, a row in a database. The list only shows it.
 - **A copy does not know what is right.** Two processes can write one file, and no check stops this (decision C).
 - **The text has limits:** 10,000 bytes. Two values that share a third one no longer share it, and a value that leads to itself has no text that a request
-  can read.
+  can read. The print shows each field, so an application with cells has a function that gives its data without them, and the agent calls it, as in
+  `evaluate before 'get_content(document)'`.
+- **The window goes away for a moment at each copy,** also for a try or a question.
 - **A C library with threads of its own** loses them in a copy ([plan E](a-program-has-tasks-files-and-processes.md#17-risks)).
 - **All copies are on one machine,** and they end when it stops. The store keeps nothing of them.
 
@@ -300,8 +319,8 @@ stops the plan and asks the owner.
   *Done when* this plan has the numbers of the measures 1 to 4 of section 5, and the owner saw what the probe found. The probe stops the plan when one of
   these measures does not hold, or when no way opens a window in a copy.
 
-  *Done on 2026-12-22.* [Section 9](#9-the-results-of-the-probe) has the numbers. Measure 3 holds when a part of the data changes, and not when all of it
-  changes. So the plan waits for the answer of the owner to the proposals of section 9.6.
+  *Done on 2026-12-22.* [Section 9](#9-the-results-of-the-probe) has the numbers. Measure 3 held when a part of the data changes, and not when all of it
+  changes. The owner approved the proposals of section 9.6, which give this measure two limits.
 - [ ] **Step 2: the copy of an instance of an agent.** `copy-instance`, `update --branch`, `instances`, and the refusal when the memory is full.
   *Done when* an agent makes five copies of an instance with a table that took 3 s to make, gives each one the program of another branch, and each answer is
   that of a new instance of this branch with the same table. The instance did not change. A kill at each test point leaves the instance as it was. An
@@ -340,7 +359,7 @@ values of the editor with 150 MB, as in plan E.
 |---|---|---|---|
 | 1 | the program stands still for a copy, with the editor and 20 tasks | 20 ms | 10.9 ms, with 8 threads and no task |
 | 2 | the own memory of a new copy of the editor, before its first request | 5 MB | 3.5 to 4.8 MB, and 1.3 to 1.5 MB for the tables of the pages |
-| 3 | the memory that a copy adds to the machine after the editor worked for one hour beside it | the live data one more time, 150 MB | 9 MB when 1 of 79 documents changes, 33 to 59 MB with 10, **198 to 356 MB with all** |
+| 3 | the memory that a copy adds to the machine after the editor worked for one hour beside it | 75 MB when 10 of 79 documents change, and 2.5 times the live data, 375 MB, when all change | 33 to 59 MB with 10, and 198 to 356 MB with all |
 | 4 | the time of a search in the program while a copy lives, against the same search without a copy | 1.3 times | 1.09 times |
 | 5 | a change of places, from the command to the first task that continues, without the code of the application | 100 ms | 0.04 ms for the names alone |
 | 6 | a question on the editor: a copy, one request that reads one value, and the stop | 200 ms | |
@@ -358,8 +377,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
   to 6 need other plans.
 - **[Plan E](a-program-has-tasks-files-and-processes.md):** section 10 has the field `used_outside` for a request that failed. Step 4 of this plan gives the
   same list for each request.
-- **[The plan of stage 4](a-live-program-takes-a-changed-struct.md):** its `--restart` stays. Its `--restore` is also the code that opens the window after a
-  change of places.
+- **[The plan of stage 4](a-live-program-takes-a-changed-struct.md):** its `--restart` stays. Its codes `--close` and `--open` also serve
+  each copy and each change of places.
 - **[instance.md](../../documentation/package/runtime/instance.md):** the life of an instance, the commands, and a section about copies.
 - **`collect`** needs no change. It asks each instance for its program, and a copy is an instance.
 
@@ -391,9 +410,8 @@ If a limit does not hold, the report names the cause. The owner then decides how
 
 ## 9. The results of the probe
 
-The five parts of step 1 ran on 2026-12-22. **The plan stops here by its own rule,** because measure 3 does not hold when all data of the program changes
-while the copy lives. The other measures hold, and a window opens in a copy. The proposals of section 9.6 wait for the owner. The sections 2 to 5 do not
-have them yet.
+The five parts of step 1 ran on 2026-12-22, with the design of that day. **The plan then stopped by its own rule,** because measure 3 did not hold when all
+data of the program changes while the copy lives. The other measures held, and a window opens in a copy. It goes on with the proposals of section 9.6.
 
 | | Part | Program |
 |---|---|---|
@@ -421,8 +439,8 @@ the same values.
   keeps the dead values of the program too, and adds 262 MB with 1 document and 453 MB with 79. The search needs 90 to 120 ms in the copy, and the
   program runs on meanwhile.
 - **Measure 3 depends on what changes.** The copy adds 9 MB with 1 document, 33 to 59 MB with 10, and 198 to 356 MB with all 79. The last case is over the
-  limit of 150 MB. The cause is very probably this: live values lie between dead ones, and a page stays as long as one live value is in it. So the sentence of
-  section 3.2, "at most the data one more time", is wrong.
+  limit of that day, 150 MB. The cause is very probably this: live values lie between dead ones, and a page stays as long as one live value is in it. So the
+  design of that day, "at most the data one more time", was wrong.
 - **A search in the program before the copy** makes this case only a little better, 193 MB. The program then stands still for 109 ms.
 - **The memory comes back.** One search after the end of the copy brings the program to the memory that it has without a copy.
 - **Measure 1:** the `fork` needs 10.9 ms as the median of 100, and between 3.9 and 13.5 ms, with 8 threads. The process has 424 MB in memory at this
@@ -434,19 +452,9 @@ the same values.
 ### 9.2 The outside
 
 18 tests use a part of the outside in the program and in the copy. When both keep all of it, 14 tests are wrong for the program. When the copy follows
-section 3.4, all 18 are right, in three equal runs. The probe needed more rules than the table of section 3.4 has:
-
-| The program has | The copy gets |
-|---|---|
-| a file that was deleted | the same file, with a position of its own, through `/proc/self/fd` |
-| a file that this user can not open again | an end that gives an error |
-| a pipe with both ends in the program | a new pipe between the same two places |
-| a counter or a timer of Linux (`eventfd`, `timerfd`) | a new one with the same state |
-| a list of waits (`epoll`) | a new list with the same entries |
-| watched files (`inotify`) | an empty list of its own |
-| a device, such as the graphics card | `/dev/null`. The terminal and devices such as `/dev/zero` stay. |
-| memory of a device | empty memory at the same address |
-| other shared memory that it can write | memory of its own, with the same contents |
+section 3.4, all 18 are right, in three equal runs. The table of
+that day had only files, pipes, connections, lists of waits, watched files and the terminal. The other rows of section 3.4 came from the probe. The copy
+opens a file again through `/proc/self/fd`, so this works for a deleted file too.
 
 For a program with a window, this needs 1 to 3 ms. The copy then can not write into the window of the program.
 
@@ -507,9 +515,10 @@ The probe took 85 documents of the examples of the editor, with 8,355 values.
 - **No text gave another value.** The probe read 5,508 texts again: 5,007 gave an equal value, and 501 gave none, because the simple reader of the
   probe does not know how to make each struct. Of 59 whole documents, 44 came back.
 
-### 9.6 Proposals for the owner
+### 9.6 The proposals 15 to 21
 
-These are proposals of the assistant.
+These were proposals of the assistant. **The owner approved them on 2026-12-22:** "yes, approve the proposals, merge, push and start step 2". The sections 3
+to 7 have them.
 
 | | Proposal | Rejected |
 |---|---|---|
