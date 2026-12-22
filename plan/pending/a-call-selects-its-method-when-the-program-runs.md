@@ -1688,8 +1688,8 @@ tests of the new server give the same program with closures to both servers and 
 [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl) has the requests and the refused update. So part 4 has less to do: the facts, the record of a test, the calls of closures in
 a report, and an executable work.
 
-**Left for part 4:** the comparison of the closures of two programs in an update, a closure in the text of a request, and the text of an expression in a closure in a report. A report also
-writes a call with a `do` block of many lines in one line, which is hard to read.
+**Left for part 4:** the comparison of the closures of two programs in an update (done, see [what part 4 decided](#what-part-4-decided)), a closure in the text of a request, and the text of an
+expression in a closure in a report. A report also writes a call with a `do` block of many lines in one line, which is hard to read.
 
 ### What part 3 decided
 
