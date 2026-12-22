@@ -92,6 +92,10 @@ end
             @test find_users("compute_price") == ["compute_price(Order)", "compute_income(Shop)", "test_income()"]
             @test find_users("compute_price(Order)") == ["compute_income(Shop)"]
             @test find_users("compute_price(Int)") == ["compute_price(Order)", "test_income()"]
+            # A call in code that never runs calls no method, so only the name of the function finds it.
+            ask("set", "main", "dead.gl"; input = "function guess_price(count::Int)\n if count isa Order\n  return compute_price(count)\n end\n return count\nend")
+            @test "guess_price(Int)" in find_users("compute_price") && !("guess_price(Int)" in find_users("compute_price(Int)"))
+            ask("delete", "main", "guess_price"), ask("delete", "main", "dead.gl")
             # Only some groups.
             @test ask("uses", "main", "compute_price", "add_order!", "--in", "test.gl") == string(
                 """{"uses": [{"thing": "compute_price", "definitions": [{"slot": "test_income()", "lines": ["return compute_income(shop) == compute_price(1) + shop.count"]}]}, """,
@@ -125,6 +129,45 @@ end
                 """{"uses": [{"thing": "Orderₙ", "definitions": [{"slot": "make_test_shop()", "lines": ["return Orderₙ([Orderₙ(compute_number_of_the_day(1000000), true),", """,
                 """"Orderₙ(compute_number_of_the_day(2000000), false)], 2)"]}]}, {"thing": "Orderₙ", "definitions": [{"slot": "make_test_shop()", """,
                 """"lines": ["return Orderₙ([Orderₙ(compute_number_of_the_day(1000000), true),\\n               Orderₙ(compute_number_of_the_day(2000000), false)], 2)"]}]}]}""")
+        end
+    end
+
+    @testset "where a method of a function of the language is used" begin
+        with_shop() do ask
+            @test !contains(ask("set", "main", "shop.gl"; input = """
+                function Base.:(==)(a::Order, b::Order)
+                    return a.count == b.count
+                end
+
+                function Base.length(shop::Shop)
+                    return length(shop.orders)
+                end
+
+                function Base.getindex(shop::Shop, place::Int)
+                    return shop.orders[place]
+                end
+
+                function has_two_equal_orders(shop::Shop)
+                    # No name of the method stands in the text.
+                    for place in 2:length(shop)
+                        if shop[place] == shop[place - 1]
+                            return true
+                        end
+                    end
+                    return false
+                end
+
+                function is_other(a::Order, b::Order)
+                    return a != b
+                end
+                """), "message")
+            @test ask("uses", "main", "==(Order, Order)") == string(
+                """{"uses": [{"thing": "==(Order, Order)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["if shop[place] == shop[place - 1]"]}, """,
+                """{"slot": "is_other(Order, Order)", "lines": ["return a != b"]}]}]}""")
+            @test ask("uses", "main", "length", "getindex(Shop, Int)") == string(
+                """{"uses": [{"thing": "length(Shop)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["for place in 2:length(shop)"]}]}, """,
+                """{"thing": "getindex(Shop, Int)", "definitions": [{"slot": "has_two_equal_orders(Shop)", "lines": ["if shop[place] == shop[place - 1]"]}]}]}""")
+            @test ask("uses", "main", "length(Shop)", "--in", "test.gl") == """{"uses": [{"thing": "length(Shop)", "definitions": []}]}"""
         end
     end
 

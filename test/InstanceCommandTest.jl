@@ -479,6 +479,26 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "a fault of the server while it stores the edit of a request changes nothing, and the instance stays" begin
+        with_instance_server(; program = CALLERS_PROGRAM) do send, server, folder
+            ask_json(send, "start", "main", "work")
+            ask_json(send, "evaluate", "work", "marker = 1")
+            code = "marker = 2\nset_text!(program, \"function caller_1(table::Table)\\n    return 7\\nend\")"
+            old = ask_json(send, "show", "main", "caller_1")
+            # The server opens this file before the end of its transaction, and a folder in its place does not open for a write.
+            news = joinpath(folder, "news")
+            rm(news; force = true), mkdir(news)
+            answer = ask_json(send, "evaluate", "work", code)
+            @test answer["code"] == 1 && startswith(answer["error"], "a fault in the server: can not open the news")
+            @test ask_json(send, "show", "main", "caller_1") == old
+            @test ask_json(send, "evaluate", "work", "marker")["value"] == "1"
+            rm(news)
+            @test ask_json(send, "evaluate", "work", code)["code"] == 0
+            @test contains(ask_json(send, "show", "main", "caller_1")["text"], "return 7")
+            @test ask_json(send, "evaluate", "work", "marker")["value"] == "2"
+        end
+    end
+
     @testset "two agents on one branch never lose an edit" begin
         with_instance_server(; program = CALLERS_PROGRAM) do send, server, folder
             ask_json(send, "start", "main", "work")

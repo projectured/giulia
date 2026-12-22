@@ -14,9 +14,10 @@ function with_store(action)
     end
 end
 
-"The run process for all tests of this process. Its first use builds it."
+"The run process for the tests of each process. The first process builds it, and it stays in the folder `build` until a file of `runtime/` changes."
 const get_runtime_path = OncePerProcess{String}() do
-    build_runtime(joinpath(mktempdir(), "giulia"))
+    folder = joinpath(dirname(@__DIR__), "build", "runtime")
+    Giulia.with_folder_lock(() -> build_runtime(joinpath(folder, "giulia")), folder)
 end
 
 "Make the code that some tests reach, and run the tests."

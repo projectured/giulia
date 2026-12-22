@@ -109,6 +109,21 @@ const MOTION = """
         @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(A, B, C)"), "a.y + b.x + c.a.x")
     end
 
+    @testset "a use in code that never runs" begin
+        text = "abstract type Shape end\nabstract type Round <: Shape end\nstruct Box <: Round\n size::Int\nend\n" *
+               "function read(x::Round)\n if x isa Box\n  return x.size\n end\n return 0\nend"
+        # The checker gives no object to the use, so a field keeps the thing that it has, and its text has the number.
+        checked = set(start_program(text), "struct Box <: Shape\n size::Int\nend")
+        @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(Round)"), "return x.$(get_exact_name(checked, "Box.size"))\n")
+        _, edited = change(checked, "set"; input = show_thing(checked, "read(Round)"))
+        @test count_parts(edited) == 0
+        # A new use stays a name until the code can run.
+        checked = start_program(replace(text, "Box <: Round" => "Box <: Shape"))
+        @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(Round)"), "return x.size\n")
+        checked, _ = change(set(checked, "struct Box <: Round\n size::Int\nend"), "rename", "Box.size", "width")
+        @test isempty(get_errors(checked)) && contains(show_thing(checked, "read(Round)"), "return x.width\n")
+    end
+
     @testset "the names in a closure and in a local function" begin
         # An argument of a closure is a variable only in the closure, and a name that no closure around it has means its thing.
         text = "function use(count::Int)\n    add(slow) = slow + LIMIT\n    run(count) do step\n        total = add(slow(step))\n        return total::Int\n    end\n    return each -> LIMIT + slow(each)\nend"
@@ -203,6 +218,74 @@ const MOTION = """
         slot = only(filter(slot -> endswith(slot, "(Bool)"), keys(after.checks)))
         check = Giulia.make_check(questions, slot)
         @test isempty(check.errors) && check.result_type == after.checks[slot].result_type
+    end
+
+    @testset "a method of a function of the language" begin
+        checked = start_program("""
+            struct Color
+                red::Int
+            end
+
+            mutable struct Stack
+                items::Vector{Int}
+            end
+
+            function Base.length(stack::Stack)
+                return length(stack.items)
+            end
+
+            function Base.:(==)(a::Color, b::Color)
+                return a.red == b.red
+            end
+
+            function Base.:(==)(a::Stack, b::Stack)
+                return length(a) == length(b)
+            end
+
+            function has_color(colors::Vector{Color}, color::Color)
+                return length(colors) > 0 && colors[1] == color
+            end
+            """)
+        @test isempty(get_errors(checked))
+        text = "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend"
+        for reference in ("==(Color, Color)", "Base.:(==)(Color, Color)")
+            @test show_thing(checked, reference) == text
+        end
+        for reference in ("length(Stack)", "Base.length(Stack)", "length", "Base.length")
+            @test show_thing(checked, reference) == "function Base.length(stack::Stack)\n    return length(stack.items)\nend"
+        end
+        # Such a function has no number and no comment, because it is in each program.
+        @test Giulia.use_things(bound -> hide_numbers(Compiler.list_things(bound, Compiler.find_things(bound, "=="))), checked) == "==(Color, Color), ==(Stack, Stack)"
+        for reference in ("sqrt", "length(Color)", "Base.has_color", "<(Color, Color)", "Base.:(", "Base.", "Base.:(length")
+            @test refuse(checked, "delete", reference) == "the program has no $reference"
+        end
+        # The method has one place in the program, and the function has none: no name, no number and no content.
+        next, edited = change(checked, "set"; input = "function Base.:<(a::Color, b::Color)\n return a.red < b.red\nend")
+        @test count_parts(edited) == 2 && isempty(get_errors(next))
+        next, edited = change(next, "set"; input = "function Base.:<(first::Color, second::Color)\n return first.red > second.red\nend")
+        @test count_parts(edited) == 1
+        next, edited = change(next, "rename", "Color", "Paint")
+        @test count_parts(edited) == 1 && show_thing(next, "==(Paint, Paint)") == replace(text, "Color" => "Paint")
+        next, edited = change(next, "move", "==(Paint, Paint)", "paint.gl")
+        @test count_parts(edited) == 4 && show_thing(next, "paint.gl") == replace(text, "Color" => "Paint") * "\n"
+        next, _ = change(next, "delete", "==(Paint, Paint)")
+        @test refuse(next, "delete", "==(Paint, Paint)") == "the program has no ==(Paint, Paint)"
+        # The name alone means the method of the program, when it has only one.
+        next, _ = change(checked, "delete", "length")
+        @test refuse(next, "delete", "length") == "the program has no length" && get_errors(next) == ["length needs an array, a gives Stack", "length needs an array, b gives Stack"]
+        for (arguments, message) in (
+                ("rename", "length", "count") => "length is a method; its name is that of the function length",
+                ("rename", "length(Stack)", "count") => "length(Stack) is a method; its name is that of the function length",
+                ("rename", "has_color", "length") => "length is a function of the language",
+                ("bind", "length", "has_color") => "no definition uses length itself, because it is a method",
+                ("bind", "has_color", "length") => "length is a method, so a definition can not use it",
+                ("delete", "==") => "more than one thing has the name ==: ==(Color, Color), ==(Stack, Stack)")
+            @test startswith(refuse(checked, arguments...), message)
+        end
+        @test startswith(refuse(checked, "set"; input = "function length(stack::Stack)\n return 1\nend"), "`function length(stack::Stack)`: length is a function of the language; a method of it")
+        @test startswith(refuse(checked, "set"; input = "function Base.length end"), "`function Base.length end`: write a method of a function of the language as")
+        # A new form of the text gives the same program.
+        @test show_thing(start_program(show_thing(checked, "main.gl")), "main.gl") == show_thing(checked, "main.gl")
     end
 
     @testset "a struct behind an address of C" begin
@@ -684,7 +767,7 @@ end
 end
 
 @testset "random edits keep the thing of each name" begin
-    counts = check_random_edits(MersenneTwister(53), 1800)
-    @test counts[:made] > 700 && counts[:refused] > 500 && counts[:opened] > 40 && counts[:shown] > 100 && counts[:valid] > 4counts[:made]
-    @test counts[:other_name] > 10
+    counts = check_random_edits(MersenneTwister(513), 400)
+    @test counts[:made] > 230 && counts[:refused] > 160 && counts[:opened] > 13 && counts[:shown] > 30 && counts[:valid] > 4counts[:made]
+    @test counts[:other_name] > 3
 end

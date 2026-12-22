@@ -124,7 +124,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | `requires` and `provides`. A broken condition ends the run, and names the condition and the side that broke it. A condition only reads | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), steps 1 to 4 |
 | ✅ | Three levels of checks, which the text of a condition or the option `--safety` sets | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), step 5 |
 | ✅ | The proof of the conditions in 10,000 random edits, their measures, and the conditions of the compiler in its own source | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), step 6 |
-| 🔶 | The summary of each method holds facts that the compiler computes or an agent declares: it terminates, what it writes, its faults, the same result each time, no effect outside the program, no allocation, bounds, no shared state, a fresh result, and the invariants of a struct | [the facts](plan/pending/the-summary-of-a-method-holds-its-facts.md), steps 1 to 3 of 12. Step 4 is in work, on a branch |
+| 🔶 | The summary of each method holds facts that the compiler computes or an agent declares: it terminates, what it writes, its faults, the same result each time, no effect outside the program, no allocation, bounds, no shared state, a fresh result, and the invariants of a struct. Three facts are done: what a method writes, that it has no effect outside of the program, and that it ends | [the facts](plan/pending/the-summary-of-a-method-holds-its-facts.md), steps 1 to 4 of 12 |
 | ⬜ | Named sets of restrictions, such as `Algorithm`. A function, or one method of it, keeps a set, and each edit that leaves the set is an error. A function that comes in as an argument must keep it too | [the restrictions](plan/pending/a-function-keeps-a-set-of-restrictions.md) |
 | ➖ | Conditions that make the code faster, conditions that limit the reach of an edit, and proved conditions | [the conditions](plan/done/a-method-says-what-it-requires-and-provides.md), stages 2 to 4 |
 
@@ -159,9 +159,9 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | 🔶 | One table of the measures, and one command that runs them: the time, the memory, the size and the use of the processor, for the compiler, the server and ten programs that stock Julia runs too | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 1 to 4. Step 1 is in work |
 | ⬜ | A guard before each land and a guard of each day keep each gain, with a record of the measures in git and a history of each run | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 5 and 6 |
 | ⬜ | Rounds that remove one cost each, until each program needs at most the time and the memory of stock Julia | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), step 7 |
-| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 13 % of it for one file. So an agent waits for at most 90 s of test work before a land | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. The budget works, and its runs on a quiet machine are open |
-| ✅ | GitHub runs all test files on a clean machine after each push of code, with the official Julia and only what this README names | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 3 and 4 |
-| 🔶 | Each night, GitHub runs each random comparison with many rounds and new seeds, and the runs with planted faults. A difference opens an issue | [the short tests](plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 5 and 6. Each comparison has its two counts, and the run of the night is in work |
+| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 13 % of it for one file. So an agent waits for at most 90 s of test work before a land | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. The budget works, and its runs on a quiet machine are open |
+| ✅ | GitHub runs all test files on a clean machine after each push of code, with the official Julia and only what this README names | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 3 and 4 |
+| ✅ | Each night, GitHub runs each random comparison with many rounds and new seeds, and the runs with planted faults. A difference opens an issue | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 5 and 6 |
 
 ### Development from within
 
@@ -195,6 +195,7 @@ No plan covers these yet:
 | [src/](src/) | a Julia package: it runs the compiler for the first time, and it has a second server, which serves only the tests and the comparisons |
 | [compiler/](compiler/) | the compiler, written in the language itself |
 | [server/](server/) | the server that is written in the language |
+| [library/](library/) | the library: a program of the language with functions of Julia, which each program can take ([library.md](documentation/package/library/library.md)) |
 | [seed/](seed/) | the machine code of this server, from which a clone starts |
 | [runtime/](runtime/) | the command `giulia` in C, which is also the process that runs the code |
 | [test/](test/) | the tests: `julia --project test/runtests.jl` |

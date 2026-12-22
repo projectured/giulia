@@ -61,6 +61,8 @@ function make_model_merge(programs, source, target, only, has_used, is_replaced)
         # When only the target changed the function, its version stays.
         is_wanted = name in merge.taken || get_text(programs, source, name) == get_text(programs, target, name) || is_new(name)
         called = something(get_text(programs, is_wanted ? source : target, name), (; called = nothing)).called
+        # The target does not know which method of `length` a call needs when it does not have the method.
+        is_wanted || called === nothing || !is_length(called) || continue
         union!(merge.taken, find_needed(programs, source, programs[target].texts, called))
     end
     append!(merge.names, sort!(collect(setdiff(merge.taken, merge.names))))
@@ -99,7 +101,6 @@ end
 function make_model_report(programs, merge, texts, given, source_name, target_name)
     (; source, target) = merge
     sources, before = programs[source].texts, programs[target].texts
-    show_name(name) = is_test(name) ? "$name()" : "$name(Int)"
     merged = filter(name -> haskey(texts, name), merge.names)
     missing_things, differ, needed = Dict{String,Vector{Symbol}}(), Dict{String,Vector{Symbol}}(), Set{Symbol}()
     for name in merged
@@ -107,8 +108,10 @@ function make_model_report(programs, merge, texts, given, source_name, target_na
         called === nothing && continue
         haskey(sources, called) || continue
         if !haskey(texts, called)
-            # The source knows only for its own version which method a call selects. For another one, the function is missing.
-            push!(get!(missing_things, texts[name] == get(sources, name, nothing) ? show_name(called) : "$called", Symbol[]), name)
+            # The source knows only for its own version which method a call selects. For another one, the function is missing, but no text names `length`.
+            is_known = texts[name] == get(sources, name, nothing)
+            is_known || !is_length(called) || continue
+            push!(get!(missing_things, is_known ? show_name(called) : "$called", Symbol[]), name)
             union!(needed, find_needed(programs, source, texts, called))
         elseif sources[called] != texts[called]
             push!(get!(differ, show_name(called), Symbol[]), name)
@@ -129,21 +132,37 @@ function make_model_report(programs, merge, texts, given, source_name, target_na
     show_uses(uses) = sort!([name => show_names(users) for (name, users) in uses])
     return make_report(; only = merge.only === nothing ? nothing : sort!([show_name(name) => describe(name) for name in merge.only]),
                        missing_things = show_uses(missing_things), with_used = length(needed), differ = show_uses(differ), source_tests = show_names(source_tests),
+                       new_methods = show_names(filter(name -> is_length(name) && !haskey(texts, name), open_names)),
                        deleted = show_names(filter(name -> !haskey(sources, name), open_names)), still_open = length(open_names))
 end
 
+# Each third function is a method of the function `length` of the language, for a struct of its own that each branch has: `f3` is `length(S3)`.
+const LENGTH_COUNT = 30
+const STRUCTS = join(("struct S$index\n value::Int\nend\n" for index in 3:3:LENGTH_COUNT))
+get_age(name) = parse(Int, match(r"\d+", string(name)).match)
 is_test(name) = startswith(string(name), "test_")
+is_length(name) = !is_test(name) && get_age(name) % 3 == 0 && get_age(name) <= LENGTH_COUNT
+make_reference(name) = is_length(name) ? "length(S$(get_age(name)))" : string(name)
+show_name(name) = is_length(name) ? make_reference(name) : is_test(name) ? "$name()" : "$name(Int)"
+make_call(name, argument) = is_length(name) ? "length(S$(get_age(name))($argument))" : "$name($argument)"
 
 function make_text(name, (; number, called))
-    is_test(name) && return "function $name()\n return $(called === nothing ? 1 : "$called(1)") > $number\nend"
-    return "function $name(x::Int)\n return $(called === nothing ? "" : "$called(x) + ")$number\nend"
+    is_test(name) && return "function $name()\n return $(called === nothing ? 1 : make_call(called, 1)) > $number\nend"
+    head, argument = is_length(name) ? ("Base.length(x::S$(get_age(name)))", "x.value") : ("$name(x::Int)", "x")
+    return "function $head\n return $(called === nothing ? "" : "$(make_call(called, argument)) + ")$number\nend"
 end
+
+"The name in the model of a function or of `length(S3)`, whose number is `index`."
+find_name(name, index) = Symbol(something(name, index === nothing ? nothing : "f$index"))
 
 "The functions of a program, from the text that the server shows. A function that calls a name without a definition there shows the name with its number."
 function read_functions(text)
-    pattern = r"function (\w+)\((?:x::Int)?\)\n    return (?:(?:1|(\w+?)[₀-₉]*\([x1]\)) [+>] )?(\d+)\nend"
-    return Dict{Symbol,ModelText}(Symbol(name) => (; number = parse(Int, number), called = called === nothing ? nothing : Symbol(called))
-                                  for (name, called, number) in eachmatch(pattern, text))
+    argument = raw"(?:x|x\.value|1)"
+    call = "(?:length\\(S(\\d+)\\($argument\\)\\)|(\\w+?)[₀-₉]*\\($argument\\))"
+    pattern = Regex("function (?:(\\w+)\\((?:x::Int)?\\)|Base\\.length\\(x::S(\\d+)\\))\n    return (?:(?:1|$call) [+>] )?(\\d+)\nend")
+    return Dict{Symbol,ModelText}(find_name(name, index) => (; number = parse(Int, number),
+                                                             called = called_index === called === nothing ? nothing : find_name(called, called_index))
+                                  for (name, index, called_index, called, number) in eachmatch(pattern, text))
 end
 
 remove_small_numbers(text) = replace(text, r"[₀-₉]+" => "")
@@ -192,7 +211,7 @@ function run_random_steps!(counts, random, step_count, send, send_other)
     end
     "Make an edit, and give the branch the program that it wrote."
     function edit!(branch, name, text)
-        answer = text === nothing ? ask("delete", branch, "$name") : ask("set", branch; input = make_text(name, text))
+        answer = text === nothing ? ask("delete", branch, make_reference(name)) : ask("set", branch; input = make_text(name, text))
         number, known = read_program_number(answer), branches[branch]
         number == known && return
         texts = copy(programs[known].texts)
@@ -206,7 +225,7 @@ function run_random_steps!(counts, random, step_count, send, send_other)
     function merge!(decide, source, target, only, options...)
         from, into = branches[source], branches[target]
         is_small = only !== nothing || "--known" in options
-        words = only === nothing ? [options...] : ["--only"; string.(only); options...]
+        words = only === nothing ? [options...] : ["--only"; make_reference.(only); options...]
         # A function that the source does not have must come from a program from which the merge starts.
         lacking = only === nothing ? Symbol[] : filter(only) do name
             haskey(programs[from].texts, name) && return false
@@ -215,7 +234,7 @@ function run_random_steps!(counts, random, step_count, send, send_other)
         if !isempty(lacking)
             counts[:refused] += 1
             answer = ask("merge", source, target, words...)
-            answer == "{\"error\": \"the branch $source has no $(first(lacking))\"}\n" || fail("the merge of $lacking gives $answer")
+            answer == "{\"error\": \"the branch $source has no $(make_reference(first(lacking)))\"}\n" || fail("the merge of $lacking gives $answer")
             return
         end
         merge = is_small ? make_model_merge(programs, from, into, only, "--with-used" in options, "--replace" in options) : nothing
@@ -225,10 +244,10 @@ function run_random_steps!(counts, random, step_count, send, send_other)
         given = filter(name -> decide(name) !== nothing, conflicts)
         if !isempty(conflicts)
             counts[:conflicts] += length(conflicts)
-            slots = sort!([Symbol(found[1]) for found in eachmatch(r"\{\"slot\": \"(\w+)\((?:Int)?\)\", \"part\"", answer)])
+            slots = sort!([find_name(found["name"], found["index"]) for found in eachmatch(r"\{\"slot\": \"(?:length\(S(?<index>\d+)\)|(?<name>\w+)\((?:Int)?\))\", \"part\"", answer)])
             slots == conflicts || return fail("the merge of $source $from into $target $into has the conflicts $slots, and the model has $conflicts:\n$answer")
             input = join((make_text(name, decide(name)) for name in given), "\n")
-            answer = ask("merge", source, target, string.(setdiff(conflicts, given))..., words..., "-"; input)
+            answer = ask("merge", source, target, make_reference.(setdiff(conflicts, given))..., words..., "-"; input)
         end
         contains(answer, "\"program\"") && !contains(answer, "\"conflicts\"") || return fail("the merge of $source $from into $target $into gives $answer")
         # The name of a function that went away has its small number when another one still calls it.
@@ -252,14 +271,13 @@ function run_random_steps!(counts, random, step_count, send, send_other)
         (known = sort!(collect(union(keys.((programs[branches[source]].texts, programs[branches[target]].texts))...))); unique(rand(random, known, rand(random, 1:3))))
     "A text of a function, which can call an older one of the branch."
     function choose_text(branch, name)
-        get_age(name) = parse(Int, match(r"\d+", string(name)).match)
         older = sort!(filter(other -> !is_test(other) && get_age(other) < get_age(name), collect(keys(programs[branches[branch]].texts))))
         return (; number = rand(random, 1:3), called = isempty(older) || rand(random) < 0.4 ? nothing : rand(random, older))
     end
 
     names = [Symbol("f$index") for index in 1:4]
     first_text = (; number = 1, called = nothing)
-    answer = ask("set", "main"; input = join((make_text(name, first_text) for name in names), "\n"))
+    answer = ask("set", "main"; input = STRUCTS * join((make_text(name, first_text) for name in names), "\n"))
     number = read_program_number(answer)
     programs[number], branches["main"], name_count[] = ModelProgram(Dict(name => first_text for name in names), []), number, length(names)
     for branch in ("a", "b", "c")

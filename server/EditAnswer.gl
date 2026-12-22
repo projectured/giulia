@@ -149,42 +149,47 @@ function answer_edit(store::Store, holder::Holder, branch::String, from::String,
     if !stored.refusal.is_good
         return stored.refusal
     end
-    bound = stored.programs[1]
-    return answer_changes(bound, stored.number, list_edited_things(bound, stored.changes, list_numbers(edited, edited.given_things)), has_tests(command))
+    return end_change_answer(stored.answer, stored.programs[1], has_tests(command))
 end
 
-# An edit as the branch has it after a store: the program with the edit and its number, and the parts that changed. Or why the edit did not take effect.
+# An edit as the branch has it after a store: the program with the edit, and its answer without the tests. Or why the edit did not take effect.
 struct StoredEdit
     programs::Vector{BoundProgram}           # the program with the edit, or none when the edit did not take effect
-    number::Int
-    changes::Vector{PartChange}
+    answer::JsonWriter                       # from `start_change_answer`
     refusal::Answer                          # a good answer without a text when the edit took effect
 end
 
+function make_refused_edit(refusal::Answer)
+    return StoredEdit(BoundProgram[], make_json_writer(), refusal)
+end
+
 # Store an edit that a request made in the program `number` as the new program of the branch. When the branch has another program now, the edit is merged
-# into it, and takes effect only as a whole. An edit that changes nothing stores nothing.
+# into it, and takes effect only as a whole. An edit that changes nothing stores nothing. The answer is made before the transaction ends, so a fault in it
+# changes nothing.
 function store_edit!(store::Store, holder::Holder, branch::String, edited::BoundProgram, number::Int, chance::UInt64, last_number::Int)
     known = get_branch_program(store, branch)
+    given = list_numbers(edited, edited.given_things)
     while true
         bound = edited
         if number != known
-            merged = merge_edit(edited, known, number, chance)
-            if !merged.refusal.is_good
-                return StoredEdit(BoundProgram[], known, PartChange[], merged.refusal)
+            bound = open_program(store, known)
+            refusal = merge_edit!(bound, edited, number, chance)
+            if !refusal.is_good
+                return make_refused_edit(refusal)
             end
-            bound = merged.programs[1]
         end
         changes = list_changes(bound)
         if length(changes) == 0
-            return StoredEdit([bound], known, changes, Answer(true, ""))
+            return StoredEdit([bound], start_change_answer(bound, known, list_edited_things(bound, changes, given)), Answer(true, ""))
         end
         start_writing!(store)
         if find_branch(store, branch) == known
             move_short_numbers!(bound, last_number)
             new_number = write_program!(bound, branch, [known], changes)
+            answer = start_change_answer(bound, new_number, list_edited_things(bound, changes, given))
             end_writing!(store)
             keep_written_program!(holder, branch, bound, new_number)
-            return StoredEdit([bound], new_number, changes, Answer(true, ""))
+            return StoredEdit([bound], answer, Answer(true, ""))
         end
         # Another agent was faster.
         cancel_writing!(store)
@@ -192,11 +197,9 @@ function store_edit!(store::Store, holder::Holder, branch::String, edited::Bound
     end
 end
 
-# The program `target` of the branch with an edit that a request made in the older program `base`. The whole edit holds, or the answer has the conflicts or
-# the errors of the merged program.
-function merge_edit(edited::BoundProgram, target::Int, base::Int, chance::UInt64)
-    link = edited.program.store
-    bound = open_program(link.store, target)
+# Make in the program of the branch an edit that a request made in the older program `base`. The whole edit holds, or the answer has the conflicts or the
+# errors of the merged program. It is a good answer without a text when the edit holds.
+function merge_edit!(bound::BoundProgram, edited::BoundProgram, base::Int, chance::UInt64)
     numbers = String[]
     versions = String[]
     things = list_merged_things(edited)
@@ -220,9 +223,10 @@ function merge_edit(edited::BoundProgram, target::Int, base::Int, chance::UInt64
     end
     refusal = find_edit_refusal(bound)
     if refusal.is_good && length(conflicts) > 0
-        refusal = make_conflict_answer(target, conflicts)
+        link = bound.program.store
+        refusal = make_conflict_answer(link.program, conflicts)
     end
-    return StoredEdit([bound], target, PartChange[], refusal)
+    return refusal
 end
 
 # The things that an edit changed, and those that the merged program must have for them: what they use, their functions, and their groups.
@@ -376,18 +380,14 @@ struct ThingChange
     change::String
 end
 
-# Say what changed from the first program to the bound one, and what is wrong now.
-function answer_changes(bound::BoundProgram, number::Int, changed::ChangedThings, is_tested::Bool)
-    writer = make_json_writer()
-    open_object!(writer)
-    write_number_field!(writer, "program", number)
-    write_changes!(writer, bound, changed, is_tested)
-    close_object!(writer)
-    return make_answer(true, writer)
+# Say what changed from the first program to the bound one, and what is wrong now. A request that changes a branch calls this function before the end of its
+# transaction, and `end_change_answer` after it.
+function start_change_answer(bound::BoundProgram, number::Int, changed::ChangedThings)
+    return start_reported_answer(bound, number, make_json_writer(), changed)
 end
 
-# Write the changes, the errors and, with `is_tested`, the results of the tests as fields of an answer.
-function write_changes!(writer::JsonWriter, bound::BoundProgram, changed::ChangedThings, is_tested::Bool)
+# The same with the fields that `report` has, such as what a small merge left out. They come before the changes.
+function start_reported_answer(bound::BoundProgram, number::Int, report::JsonWriter, changed::ChangedThings)
     kinds = find_change_kinds(bound, changed)
     slots = String[]
     keys = String[]
@@ -396,6 +396,10 @@ function write_changes!(writer::JsonWriter, bound::BoundProgram, changed::Change
         # Two things can have the same slot, such as a method that went away and a new one. Then the long numbers give the order.
         push!(keys, combine_texts([slots[length(slots)], "\n", get_text(bound.program.names, load_thing!(bound, changed.indices[kind.place]).number)]))
     end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_number_field!(writer, "program", number)
+    write_made_fields!(writer, report)
     write_key!(writer, "changes")
     open_list!(writer)
     for index in compute_text_order(keys)
@@ -409,10 +413,17 @@ function write_changes!(writer::JsonWriter, bound::BoundProgram, changed::Change
     close_list!(writer)
     write_faults!(writer, bound)
     write_same_names!(writer, bound, changed)
+    return writer
+end
+
+# Bring the answer of `start_change_answer` to its end. The tests need the program in the store, because a process of its own runs them.
+function end_change_answer(writer::JsonWriter, bound::BoundProgram, is_tested::Bool)
     if is_tested
         write_key!(writer, "tests")
         write_made_value!(writer, find_test_answer(bound, make_test_request(false, PROCESS_LEVEL)).value)
     end
+    close_object!(writer)
+    return make_answer(true, writer)
 end
 
 # Whether an edit can change the result of a test, so that its answer has the results. A rename and a move can not.
@@ -598,13 +609,11 @@ function write_change!(writer::JsonWriter, bound::BoundProgram, changed::Changed
     close_object!(writer)
     if old_result != result
         callers = Int[]
-        for caller in list_old_callers(old_bound, old_slot)
+        for caller in list_calling_definitions(old_bound, old_slot, true)
             push!(callers, move_name(old_bound, bound, caller))
         end
-        for caller in list_callers(bound, slot)
-            if !has_number(callers, caller)
-                push!(callers, caller)
-            end
+        for caller in list_calling_definitions(bound, slot, false)
+            add_number!(callers, caller)
         end
         shown = Int[]
         for caller in callers

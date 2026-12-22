@@ -606,14 +606,16 @@ a fix goes back into the library with `--known`, and the next merge of the libra
 | 7 | **A result for each named definition,** such as `from alice` or `main has a newer version`. | Section 3.4 has two examples only. |
 | 8 | **The lists have at most 10,000 characters together,** and `left_out` says how many entries are not there. | The same limit as for the other answers. |
 | 9 | **An answer with conflicts has none of the fields.** | Nothing changed, and the agent sends the command again. |
+| 10 | **The server makes the fields before it takes the lock of the store.** | They can need 437 ms, and no other agent can write while a merge has the lock. The owner decided on 2026-12-22 that a fault in an answer must change nothing. |
+| 11 | **The answers of the compiler find the callers of a method such as `length(Color)`.** | `main` got such methods while this step was in work. No text names them, and `a != b` calls the method of `==`. |
 
 **The proof of this step,** on 2026-12-22, on a machine with much other work:
 
 | Check | Result |
 |---|---|
-| `SmallMergeTest` | 266 checks pass. It uses 1.3 % of the budget of all test files; before this step, it used 1.1 %. |
+| `SmallMergeTest` | 298 checks pass. It uses 1.6 % of the budget of all test files; before this step, it used 1.1 %. |
 | all 44 test files, on the merged code | They pass. The run needed 106.3 % of the budget, and `main` alone 96.6 % in the next run. See below. |
-| `small-merges`, whose model now gives each field and each option | no difference in 60 rounds, and in 20 rounds after the last changes |
+| `small-merges`, whose model now gives each field and each option | no difference in 60 rounds, and in 40 rounds after the rows 10 and 11, with methods of `length` |
 | 32 faults, one after the other in the server | `SmallMergeTest` finds each one that is still possible. |
 
 The faults were worth their time. Some changed no answer, because the code around them was not needed, and this code is gone. Others showed cases without a test, and the

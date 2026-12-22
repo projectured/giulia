@@ -35,6 +35,18 @@ function old(x::Int)
     return x
 end
 
+struct Color
+    red::Int
+end
+
+function Base.:(==)(a::Color, b::Color)
+    return a.red == b.red
+end
+
+function Base.length(a::Color)
+    return a.red
+end
+
 # group shape.gl
 
 function side(x::Int)
@@ -55,6 +67,8 @@ const EDITS = [
     ("State", value -> "struct State\n    position::Int\n    speed$value::Int\nend", "State"),
     ("LIMIT", value -> "const LIMIT = $value", "LIMIT"),
     ("share", value -> make_function("share", "x"; first_line = "    requires(x > $value)\n"), "share(Int)"),
+    ("==(Color, Color)", value -> "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red + $value\nend", "==(Color, Color)"),
+    ("length", value -> "function Base.length(a::Color)\n    return a.red + $value\nend", "length(Color)"),
     ("shape.gl", value -> make_function("side", "x + $value") * "\n" * make_function("corner$value", "x"), "side(Int)"),
 ]
 
@@ -219,6 +233,15 @@ end
             foreach(name -> ask("branch", name, "main"), ("dan", "eve", "finn"))
             @test is_good(ask("merge", "alice", "dan", "--only", "Row(Bool)")) && is_good(ask("merge", "alice", "eve", "--only", "Row"))
             @test show("dan") == show("eve") && contains(show("eve"), "width::Int") && contains(show("eve"), "function Row(x::Bool)")
+            # A method of a function of the language brings its group, and not the function, which each program has.
+            ask("set", "alice", "color.gl"; input = "struct Color\n    red::Int\nend\nfunction Base.length(color::Color)\n    return color.red\nend\n" *
+                                                    "function Base.length(row::Row)\n    return row.width\nend")
+            ask("branch", "hugo", "main")
+            @test ask("merge", "alice", "hugo", "--only", "length") ==
+                  "{\"error\": \"more than one thing has the name length: length(Color), length(Row); write its types too\"}"
+            @test contains(ask("merge", "alice", "hugo", "--only", "length(Color)"), "Color") && contains(show("hugo"), "# group color.gl\n\nfunction Base.length(")
+            @test is_good(ask("merge", "alice", "hugo", "--only", "Color")) && contains(show("hugo"), "function Base.length(color::Color)")
+            @test !contains(show("hugo"), "row::Row")
             # A group has only the methods that stand in it.
             @test is_good(ask("merge", "alice", "finn", "--only", "shape.gl"))
             @test contains(show("finn"), "function wrap(x::Int)") && !contains(show("finn"), "row::Row")
@@ -321,6 +344,28 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
         end
     end
 
+    @testset "the methods of the language that a definition uses" begin
+        with_commands() do ask, show, _
+            ask("set", "main"; input = "struct Color\n    red::Int\nend\nabstract type Shape end\nstruct Disk <: Shape\n    size::Int\nend")
+            foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol"))
+            ask("set", "alice"; input = "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red\nend\nfunction Base.length(a::Color)\n    return a.red\nend\n" *
+                                        "function Base.length(a::Shape)\n    return 5\nend\nfunction is_other(a::Color, b::Color)\n    return a != b\nend\n" *
+                                        "function measure(x::Disk)\n    return length(x)\nend\n" * make_function("total", "length(Color(x))") * "\n" *
+                                        make_test("other", "is_other(Color(1), Color(2))") * "\n" * make_test("total", "total(3) == 3") * "\n" *
+                                        make_test("measure", "measure(Disk(2)) == 5"))
+            # A definition that calls such a method needs it, also through `!=`, and the tests of such a method are found although no text names it.
+            @test read_report(ask("merge", "alice", "bob", "--only", "is_other", "measure")) ==
+                  make_report(; only = ["is_other(Color, Color)" => "from alice", "measure(Disk)" => "from alice"],
+                              missing_things = ["==(Color, Color)" => ["is_other(Color, Color)"], "length(Shape)" => ["measure(Disk)"]],
+                              source_tests = ["test_measure()", "test_other()"], still_open = 7)
+            @test read_report(ask("merge", "alice", "carol", "--only", "length(Shape)", "==(Color, Color)")) ==
+                  make_report(; only = ["==(Color, Color)" => "from alice", "length(Shape)" => "from alice"], source_tests = ["test_measure()", "test_other()"], still_open = 7)
+            @test contains(ask("merge", "alice", "carol", "--only", "length(Color)"), "\"source_tests\": [\"test_total()\"], ")
+            answer = ask("merge", "alice", "bob", "--only", "is_other", "measure", "--with-used")
+            @test is_good(answer) && contains(answer, "\"missing\": [], ") && contains(show("bob"), "function Base.length(a::Shape)")
+        end
+    end
+
     @testset "what occurred to each named definition" begin
         with_commands() do ask, show, _
             names = ["both", "mine", "kept", "parts", "text", "gone", "ended", "lost", "away", "title"]
@@ -362,7 +407,9 @@ make_test(name, value) = "function test_$name()\n    return $value\nend"
             ask("set", "alice"; input = make_function("wrap", "x + 1")), ask("set", "bob"; input = make_function("wrap", "x + 2"))
             # Without `--replace`, an edit of both asks, also with `--known`.
             @test find_conflicts(ask("merge", "alice", "bob", "--known")) == find_conflicts(ask("merge", "alice", "bob", "--only", "wrap")) == ["wrap(Int)"]
-            @test is_good(ask("merge", "alice", "bob", "--known", "-"; input = make_function("wrap", "x + 3"))) && contains(show("bob"), "x + 3")
+            # The text can also have a new definition, which the source does not know.
+            answer = ask("merge", "alice", "bob", "--known", "-"; input = make_function("wrap", "own(x) + 3") * "\n" * make_function("own", "x"))
+            @test is_good(answer) && read_report(answer) == make_report() && contains(show("bob"), "own(x) + 3")
             # When the version of the target holds, `--with-used` brings what this version uses. Bob deleted both functions, and his `total` uses only one.
             ask("set", "alice"; input = join((make_function("low", "x"), make_function("high", "x"), make_function("total", "low(x)")), "\n")), ask("branch", "carol", "alice")
             ask("set", "carol"; input = make_function("total", "high(x)")), ask("delete", "carol", "low"), ask("delete", "carol", "high")

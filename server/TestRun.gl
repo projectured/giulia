@@ -43,13 +43,16 @@ function read_run_fault(slots::NumberMap, kind::Int, first::Int, text::String)
 end
 
 # Why a run stopped, with the names of the program and the long numbers of things that `show_names` turns into names. A broken condition has the
-# text of the condition, and a broken declaration names the method that declares.
+# text of the condition, and a broken declaration names the method that declares. The body of a method with keywords has a slot of its own, and the
+# reason names the method.
 function describe_run_fault(bound::BoundProgram, fault::RunFault)
     if !has_fault_method(fault.kind)
         return fault.text
     end
-    definition = show_definition(bound, find_slot_thing(bound, fault.slot))
-    return describe_method_fault(bound.program, definition, get_text(bound.program.names, fault.slot), fault.kind, fault.place, fault.text)
+    names = bound.program.names
+    slot = get_positional_slot(names, fault.slot)
+    definition = show_definition(bound, find_slot_thing(bound, slot))
+    return describe_method_fault(bound.program, definition, get_text(names, slot), fault.kind, fault.place, fault.text)
 end
 
 # Write why a run stopped: the type of the exception, when the fault is one in Julia, and the reason.
@@ -228,7 +231,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    append_type_names!(bytes, make_type_names(program, reached, use.numbers))
+    append_slot_names!(bytes, make_type_names(program, reached, use.numbers))
     for test in tests
         append_word!(bytes, find_value(numbers, test))
     end

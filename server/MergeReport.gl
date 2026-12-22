@@ -93,7 +93,8 @@ function has_method_of(bound::BoundProgram, methods::Vector{Int}, owner::Int)
 end
 
 # The methods that the definition in a slot calls. A call that leaves out an argument or that names a keyword goes to a slot that is made from the definition
-# of the called method. A call that selects its method when the program runs goes to a slot that calls each method that it can select.
+# of the called method. A call that selects its method when the program runs goes to a slot that calls each method that it can select. A call such as `a != b`
+# goes to a slot of the language that calls the method of `==`.
 function list_called_methods(bound::BoundProgram, slot::Int)
     program = bound.program
     methods = make_distinct_numbers()
@@ -103,7 +104,7 @@ function list_called_methods(bound::BoundProgram, slot::Int)
     while place <= length(slots.numbers)
         for called in list_called_slots(bound, slots.numbers[place])
             method = find_made_method(program, called)
-            if method == slot || has_made_code(program.names, called)
+            if method == slot || has_made_code(program.names, called) || has_slot_start(program.names, called, LANGUAGE_SLOT_START)
                 add_number!(slots, called)
             else
                 if method == 0
@@ -132,6 +133,19 @@ function has_same_definition(source_bound::BoundProgram, source::Int, bound::Bou
     return true
 end
 
+# The things that a definition of a program uses, by their numbers in the store. A thing that the text of the request defined has no number yet. Only the target
+# has it, so it is not in the list.
+function list_used_numbers(bound::BoundProgram, index::Int)
+    numbers = Int[]
+    for used in list_used_things(bound, index)
+        number = get_stored_number!(bound, used)
+        if number != 0
+            push!(numbers, number)
+        end
+    end
+    return numbers
+end
+
 # Add what a merged definition of the target uses and the target does not have, and what both programs have in two versions. The definition can be one of the
 # source, one of the target, or a mix of both. Only for the one of the source does the source know which methods it calls.
 function add_needs!(missing_things::UsedThings, other_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, number::Int)
@@ -145,9 +159,9 @@ function add_needs!(missing_things::UsedThings, other_things::UsedThings, bound:
     end
     name = show_slot(bound, target)
     add_missing_things!(missing_things, bound, source_bound, user_bound, user, name)
-    for used in list_used_things(user_bound, user)
-        from = find_stored_thing!(source_bound, get_stored_number!(user_bound, used))
-        into = find_stored_thing!(bound, get_stored_number!(user_bound, used))
+    for used in list_used_numbers(user_bound, user)
+        from = find_stored_thing!(source_bound, used)
+        into = find_stored_thing!(bound, used)
         if is_definition(source_bound, from) && is_live(load_thing!(bound, into)) && !has_same_definition(source_bound, from, bound, into)
             add_user_name!(other_things, from, name)
         end
@@ -156,9 +170,9 @@ end
 
 # Add what a definition of a program uses, when the source has it and the target does not.
 function add_missing_things!(missing_things::UsedThings, bound::BoundProgram, source_bound::BoundProgram, user_bound::BoundProgram, user::Int, name::String)
-    for used in list_used_things(user_bound, user)
-        from = find_stored_thing!(source_bound, get_stored_number!(user_bound, used))
-        into = find_stored_thing!(bound, get_stored_number!(user_bound, used))
+    for used in list_used_numbers(user_bound, user)
+        from = find_stored_thing!(source_bound, used)
+        into = find_stored_thing!(bound, used)
         if is_live(load_thing!(source_bound, from)) && is_missing(source_bound, from, bound, into)
             add_user_name!(missing_things, from, name)
         end
@@ -325,24 +339,55 @@ end
 # Add the definitions that use a definition. The text of a user has the name of the thing or of its function, and what the user calls says if it uses this
 # method. The user of a field also names the struct, or it uses a definition that does.
 function add_users!(reached::DistinctNumbers, bound::BoundProgram, index::Int)
-    names = [index]
-    if load_thing!(bound, index).kind == NODE_FUNCTION
-        push!(names, load_thing!(bound, index).owner)
+    thing = load_thing!(bound, index)
+    users = copy(load_users!(bound, index))
+    if thing.kind == NODE_FUNCTION && is_language_thing(load_thing!(bound, thing.owner))
+        users = list_possible_callers(bound, thing.slot)
+    elseif thing.kind == NODE_FUNCTION
+        for user in load_users!(bound, thing.owner)
+            push!(users, user)
+        end
     end
-    for name in names
-        for user in load_users!(bound, name)
-            if find_value(reached.is_listed, user) == 0 && has_number(list_used_things(bound, user), index)
-                add_number!(reached, user)
-            end
+    for user in users
+        if find_value(reached.is_listed, user) == 0 && has_number(list_used_things(bound, user), index)
+            add_number!(reached, user)
         end
     end
 end
 
+# The definitions that can call a method of a function of the language. A content does not name such a function, as in `a + b`, so the questions that the
+# compiler answered about the callers find them. A definition can also call the method through a slot that the compiler makes, as `a != b` calls `==`.
+function list_possible_callers(bound::BoundProgram, slot::Int)
+    program = bound.program
+    callers = make_distinct_numbers()
+    slots = make_distinct_numbers()
+    add_number!(slots, slot)
+    place = 1
+    while place <= length(slots.numbers)
+        for read in list_call_questions!(program, slots.numbers[place])
+            for reader in load_readers!(program, read)
+                question = program.questions[reader]
+                if question.kind == ASK_BODY && is_made_slot(program.names, question.name)
+                    add_number!(slots, question.name)
+                elseif question.kind == ASK_BODY
+                    caller = find_slot_thing(bound, question.name)
+                    if caller != 0 && load_thing!(bound, caller).kind == NODE_FUNCTION
+                        add_number!(callers, caller)
+                    end
+                end
+            end
+        end
+        place = place + 1
+    end
+    return callers.numbers
+end
+
 # ----------------------------------------------------------------------------------------------------------------------- the report
 
-# Write the fields of the answer that say what the merge did and what it left out. `bound` is the program after the merge, and it still knows its parts
-# from before. `given` has the numbers of the things whose text came with the request.
-function write_merge_report!(writer::JsonWriter, merge::SmallMerge, bound::BoundProgram, given::Vector{String})
+# Make the fields of the answer that say what the merge did and what it left out. `bound` is the program after the merge, and it still knows its parts
+# from before. The store does not need to have it yet. `given` has the numbers of the things whose text came with the request.
+function make_merge_report(merge::SmallMerge, bound::BoundProgram, given::Vector{String})
+    writer = make_json_writer()
     source_bound = merge.source_bound
     entries = AnswerEntries(ANSWER_LIMIT, 0, 0)
     if !merge.is_known
@@ -367,6 +412,7 @@ function write_merge_report!(writer::JsonWriter, merge::SmallMerge, bound::Bound
     end
     write_number_field!(writer, "still_open", open_edits.count)
     write_left_out!(writer, entries)
+    return writer
 end
 
 # The definitions at which the merge looked and that the program has now, by their numbers in the store.
@@ -477,15 +523,6 @@ function list_result_parts(bound::BoundProgram, index::Int, names::Vector{Int}, 
         push!(parts, list_versions(bound, find_stored_thing!(bound, number), is_before)[PART_NAME])
     end
     return parts
-end
-
-function has_same_texts(texts::Vector{String}, others::Vector{String})
-    for place in 1:length(texts)
-        if texts[place] != others[place]
-            return false
-        end
-    end
-    return true
 end
 
 function write_used_things!(writer::JsonWriter, entries::AnswerEntries, field::String, source_bound::BoundProgram, used::UsedThings)
