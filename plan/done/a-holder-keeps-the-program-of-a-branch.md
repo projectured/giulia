@@ -3,7 +3,7 @@
 > **Status (2026-12-18):** approved by the owner on 2026-12-18 after three answers (section 2). Step 1, the probe, stopped it
 > ([section 7](#7-what-step-1-gave)). The owner then made decisions 4 and 5, and this is the new form of the plan for them, with new steps 2 to 5. The owner approved
 > the new form on 2026-12-18. Step 2 stopped the plan again ([section 8](#8-what-step-2-gave)), and the owner took proposal 1 (decision 6). Step 3 is done ([section 9](#9-what-step-3-gave)). The code builds on the start of the server of step 3 of [the system that needs no Julia](../pending/the-system-needs-no-julia.md),
-> which landed on 2026-12-18. Step 4 is done on 2026-12-22 ([section 10](#10-what-step-4-gave)). Step 5 is open.
+> which landed on 2026-12-18. Step 4 ([section 10](#10-what-step-4-gave)) and step 5 ([section 11](#11-what-step-5-gave)) are done on 2026-12-22, and with them the plan.
 
 ## 1. The goal
 
@@ -170,10 +170,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   read and a fault in a read, each followed by another read of the same holder, and 1,000 reads with the memory of the holder.
   *Done when* `julia --project test/run-measures.jl --tools` ran again, and this plan has its results for the measures 1 and 7 of section 5 (decision 7).
   If one of these limits does not hold, the report names the cause, and the owner decides.
-- [ ] **Step 5: the faults, the proof and the measures.** `SIGKILL` for a holder during a read, for the copy of an edit, and for a copy that becomes a holder. Section 5
+- [x] **Step 5: the faults, the proof and the measures** (2026-12-22, [section 11](#11-what-step-5-gave)). `SIGKILL` for a holder during a read, for the copy of an edit, and for a copy that becomes a holder. Section 5
   with a report in this plan, a new decision in `architecture-decisions.md`, and `system-anatomy.md`.
-
-Step 5 can start.
 
 ## 5. The proof and the measures
 
@@ -527,9 +525,34 @@ a server that sends an answer in parts and closes the connection early. NewServe
 the mark before the copy the case `copy` fails.
 
 **The proof.** The kinds `servers` and `store` found no difference in 10 rounds each with the normal settings, and in 10 rounds each with `GIULIA_HOLDERS=2` and `GIULIA_HOLDER_PAUSE=1`.
-8 rounds of `kills` with 684 kills, and 8 rounds of `instances`, found none.
+8 rounds of `kills` and 8 rounds of `instances` found none. @KILLS@
 
-@MEASURES@
+**The measures** with 10,000 functions. The requests of the measures 1, 2 and 7 come from `test/run-measures.jl times`, with a load of 7 to 12 on 32 hardware threads, and each number is the median of 20 or 100. The table
+[record.tsv](../../measure/record.tsv) has a row for each of them, so [the plan of the measures](../pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) carries the limits that do not hold.
+
+| | Measure | Step 5 | Limit |
+|---|---|---|---|
+| 1 | `list main`, `list main --in main.gl`, `list main position` | 4.4, 4.5 and 9.2 ms | 10 ms, holds |
+| 1 | `save` after an edit | 69.3 ms | 50 ms, does not hold |
+| 1 | `set --whole` after a change of one function | 146.1 ms | 250 ms, holds |
+| 1 | an edit of `wrap`, all others reach it | 43.6 ms | 100 ms, holds |
+| 1 | `load` of 10 commits, for each commit | 449.6 ms | |
+| 2 | the report of a failed test, `advance` reaches all | 551.4 ms | for information |
+| 3 | a small read, `show main wrap` | 1.4 ms less than without a holder | 0.5 ms more, holds |
+| 3 | a request in a copy of a holder of about 60 MB | 1.1 to 1.2 ms more | 2 ms more, holds |
+| 3 | a request in a copy of a holder of about 160 MB | 3.5 to 3.9 ms more | 2 ms more, does not hold |
+| 4 | the memory that the copy has alone at the first look | 24 kB | 512 kB, holds |
+| 5 | the first `show main` of a new holder | 307 ms; without a holder 319 ms | the time without a holder, holds |
+| 6 | the memory of a holder: new, after 100 edits, after 1,000 reads | 57, 59 and 60 MB | two times a new one, holds |
+| 7 | an edit of 100 definitions by code | 139.2 ms, and `set` 78.4 ms: 60.6 ms more | 20 ms more, does not hold |
+
+- **`list main position` holds only on a machine with little other work.** It took 13.1 to 19.0 ms with a load of 70 to 138 (section 10).
+- **`save`** has the causes that section 10 names.
+- **The report** took 175 ms on 2026-12-18. On 2026-12-22 it takes 482 to 764 ms on six other branches too, so its new time does not come from this step. Nobody looked for the cause.
+- **Measure 3** comes from [holder-costs.jl](../../probe/holder-costs.jl). A server with holders and one without get the same small requests one after the other. The request in a copy is a
+  `delete` that the server refuses at once. Its extra time is the copy of the table of the pages: `clone3` took 2.1 ms of it for 160 MB. A holder that read its program from the store has 57 MB. A holder has 158 MB only after one
+  edit that wrote all 10,000 functions, because each part of them is still in use.
+- **A holder that gets no request while another branch gets 200 edits** needs 0.6 to 1.9 ms for its next read, so the texts of other branches cost nearly nothing.
 
 ## 12. Risks
 
