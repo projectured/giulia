@@ -901,6 +901,9 @@ are equal in a comparison with Julia, and a `NaN` with other bits shows in a cou
   [library-against-julia.jl](../../probe/library-against-julia.jl) found 661 such sums in 10,000.
 - **The owner, 2026-12-20:** `sum` of floats has one order on each processor: the order of Julia with rows of 8 floats, as on a processor with AVX-512. So a kept result equals a new one on
   each machine. On a processor with AVX2, Julia has rows of 4 floats, and the result differs from Julia in the last bits.
+- **The owner, 2026-12-22:** `sum(f, items)` adds one item after the other, in halves of at most 1,024 items, for each function `f`. Julia has no rule for it, because LLVM decides for each `f`
+  whether it adds in rows. This order is that of Julia for a field of a mutable struct, as in the documents of the editor. For an `f` such as `abs`, the result can differ from Julia in the last bits.
+  [library-of-arrays-times.jl](../../probe/library-of-arrays-times.jl) counts the orders. **Rejected:** rows of 8 for each `f`. For a field of a mutable struct, no list had the sum of only that order.
 - **The C code joins no two operations either.** The run process is compiled with `-ffp-contract=off`, and it has its own exact `fma` and remainder, because
   the executable of `giulia build` loads only `libc`. [float-arithmetic.c](../../probe/float-arithmetic.c) compares them with the processor for
   30,000,000 random sums and remainders. [float-copies-against-julia.jl](../../probe/float-copies-against-julia.jl) compares the power and the print with
@@ -2668,18 +2671,21 @@ the history: proposals P2, P3, P4, P7 and P11 of the plan, which the owner appro
 - **The table:** [record.tsv](../../measure/record.tsv) has a row for each number: its name, unit, kind, limit, step, record and reason. A
   smaller value is better in each row.
 - **The kinds:** an `exact` row has a count of instructions in user mode, a size in bytes or in kB, or a count. Each other row is a `time`. An
-  exact run gives the counted server and each executable fixed addresses, gives each server 8 processors, and does six parts of the groups at a time.
+  exact run gives the counted server and each executable fixed addresses, gives each server 4 processors, and does five parts of the groups at a time.
   The instructions of a request are the least of its runs, and each counted request waits until the server is quiet, so that they contain no other work.
 - **The record** moves in one direction without a word: a value better than the record by more than the step must become the new record, and
-  a worse one needs the word of the owner and a reason.
+  a worse one needs a reason. One land can make a row up to 2 % worse than on `main`. A larger loss, or one over a limit that holds on `main`, needs the
+  word of the owner: `record --reason <text> --owner`.
 - **The history** of each result is outside of git, in `~/.local/state/giulia-measures/`.
 - **Each plan that states a limit** adds its measure to the table in the step that builds it.
 - **Why:** a count of instructions holds under the load of the machine, so an agent can check it before each land. A record in git shows each
   move of a number in the diff of the branch.
+- **Why 2 %:** the owner decided it on 2026-12-22. The questions about small losses stopped the queue of the lands, and nearly each new function of the
+  compiler costs a part of a percent.
 - **Rejected:** times before a land, because the load moves a time. A run of `main` beside each branch, which takes two times as long. A record
   outside of git, which a branch can not show. Three edits of 125 functions before each counted request, which bring the holder into other states: a wait for a
   quiet server gives a smaller spread and costs no processor time. The history in git, which each land changes and each merge must join.
-- **Cost:** about one minute for each land on 8 cores. A record holds for one configuration: the processor and the versions of LLVM, of the C
+- **Cost:** about one minute for each land on 4 cores. A record holds for one configuration: the processor and the versions of LLVM, of the C
   compiler, of the C library and of Julia. A new version is a commit of its own with the new records.
 - **Shown by:** [MeasureTableTest.jl](../../test/MeasureTableTest.jl), which checks each rule with made rows, and the proof of step 5 of the
   plan: 20 exact runs of one commit, and ten changes with a known cost.

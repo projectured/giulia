@@ -6,12 +6,12 @@
 # kind     `exact`: the same commit gives the same value, so each land compares it with its record; `time`: only the run of each day sees it
 # limit    the largest value that the plans allow; empty when no plan gives one
 # step     how far a value can be from its record without a word: a share in %, and at least a number of units
-# record   the best value that a commit on `main` gave; only `record` changes it, and a worse one needs the word of the owner
+# record   the best value that a commit on `main` gave; only `record` changes it; a worse one needs a reason, and above 2 % in one land the word of the owner
 # reason   why the limit does not hold, or why the record is worse than before
 # configuration	processor znver5; LLVM 23.0.0; C compiler 15.2.0; C library 2.43; Julia 1.14.0-beta2.37
 measure	unit	kind	limit	step	record	reason
 from the edit to its results, the example	ms	time	50	10 %		
-from the edit to its results, the example, instructions	instructions	exact		0.5 %	54_019_626	worse since 2026-12-22, landed with the word of the owner: the store keeps and checks the facts of each method
+from the edit to its results, the example, instructions	instructions	exact		0.5 %	54_236_557	worse since 2026-12-22: the store keeps and checks the facts of each method; 0.4 % more on 2026-12-22 with the facts about the end, the same result and the exceptions
 the first edit with its tests, the example	ms	time		10 %		
 functions that the edit compiles, the example	count	exact		0 %	3	
 tests that the edit runs, the example	count	exact		0 %	3	
@@ -95,9 +95,9 @@ memory that one more process of the tests has alone at the first look	kB	time	51
 `evaluate` of a new expression in an instance with 1000 MB, instructions	instructions	exact		0.5 %	16_060_431	
 memory that a new instance has alone	kB	exact	512	2 % 512	164	
 an edit of 100 definitions by code	ms	time		10 %		
-an edit of 100 definitions by code, instructions	instructions	exact		0.5 %	1_301_993_200	worse since 2026-12-22: 0.6 % more on 2026-12-22: the server finds and keeps three more facts of each method; 0.4 % was on `main` before, below the step; landed with the word of the owner
+an edit of 100 definitions by code, instructions	instructions	exact		0.5 %	1_268_042_517	worse since 2026-12-22: 0.6 % more on 2026-12-22: the server finds and keeps three more facts of each method; 0.4 % was on `main` before, below the step; landed with the word of the owner
 `set` with the same 100 texts	ms	time		10 %		
-`set` with the same 100 texts, instructions	instructions	exact		2 %	935_901_311	
+`set` with the same 100 texts, instructions	instructions	exact		2 %	906_695_060	
 an edit of 100 definitions by code, more than `set` with the same texts	ms	time	20	10 %		open since 2026-12-19: 118.9 to 122.4 ms in three runs of the plan of the tools, at a load of 5 to 10; the holder grows with each edit, and the search for free memory in it is step 4 of the plan of the holder
 the size of a file that only gives a number	bytes	exact	60_000	1 %	131_163	open since 2026-12-20: it had 49,243 bytes on 2026-12-19; the small run process in it grew from 45,280 to 150,720 bytes with the print of floats and of symbols (merge 638df2b); the table of operators without pointers took 36,520 bytes away on 2026-12-22; a round of step 7 makes it smaller, or the owner gives a new limit; 8,192 bytes more on 2026-12-22 with the exceptions; 6.7 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner
 from the start to the end of this file	ms	time	1	10 %		

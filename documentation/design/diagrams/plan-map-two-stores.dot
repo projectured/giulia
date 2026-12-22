@@ -22,10 +22,10 @@ digraph plan_map_two_stores {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  T2 [label="Team 2 · the git branch\nthat follows\n(in work)", group=T];
 
   // can start now, and nobody works on it
   node [style="rounded,filled", fillcolor="#ffe9a3", color="#a87900", penwidth=1.6];
-  T2 [label="Team 2 · the git branch\nthat follows\n(can start now)", group=T];
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];

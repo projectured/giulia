@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-22, 21:48. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-22, 22:24. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 24 open plans in [plan/pending/](../../plan/pending/) have 143 steps: 48 are done and on `main`, and 95 are open. The port of the editor is a
+The 25 open plans in [plan/pending/](../../plan/pending/) have 148 steps: 48 are done and on `main`, and 100 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 10 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -17,12 +17,11 @@ picture does not show which other plan.
 
 ## What can start now
 
-Nobody works on these steps, and they wait for no other step:
+Nobody works on this step, and it waits for no other step:
 
 | Step | Plan |
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
-| the store commits each move of a branch to a git branch, with the list of the commits that wait, `giulia branches` and `giulia branch-settings` | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md), step 2 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
 
@@ -111,7 +110,7 @@ The owner put the proofs of the language plans, the exact codes of the tests and
 
 ## Facts, measures and tests
 
-![The facts of a method, the restrictions, the same answers in each store, and the measures](../design/diagrams/plan-map-quality.svg)
+![The facts of a method, the restrictions, the same answers in each store, the measures, and the tests of a land on GitHub](../design/diagrams/plan-map-quality.svg)
 
 These plans are outside of the roadmap.
 
@@ -121,6 +120,7 @@ These plans are outside of the roadmap.
 | Restrictions | [a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) |
 | Same answers | [the compiler names all, and never picks one](../../plan/pending/the-compiler-names-all-and-never-picks-one.md) |
 | Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
+| Land on GitHub | [the tests of a land run on GitHub](../../plan/pending/the-tests-of-a-land-run-on-github.md) |
 
 ## The work on branches
 
@@ -142,12 +142,14 @@ those of `main`.
 | `own-operations` | Operations 2 | In work: a program writes methods of the functions and operators of the language for its own structs, such as `c[]` and an own `==`. |
 | `keyword-calls` | Operations 3 | Done: calls with keywords that select their method when the program runs, and `invoke`. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
+| `land-queue` | Land on GitHub 1 | Started: a workflow of GitHub runs the tests of a land for many branches at the same time, and `main` gets only commits that passed. |
 | `agent-tasks` | Tools 7, part 4 | Done on the branch: 60 runs of agents in a small program, and 100 runs in a program of about 45 times the size. All runs solved their task. In the large program, a run with the tools takes 42 % of the time of a run with text files, and the agent reads 21 % more text. The land needs the word of the owner. |
 | `live-copy` | Live copy 3 | Done: an instance and its copy change places, with the command `exchange-instances`. The owner approved the proposals 22 to 25. The land is open. |
 | `c-memory` | Window 3 | Done: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The last tests run before the land. |
 | `output-of-a-test` | Print 1 | Done: the answer of a test process leaves the standard output, so a test that writes there does not break the results of the other tests. |
 | `result-key` | Results 3 | Done: the key of a test result holds no processor, and a rule covers the C functions that take or give a float. |
 | `two-kinds-of-tables` | New version 1 | Done: the tables that never change, and the tables that the system computes again. |
+| `git-branch-follows` | Team 2 | In work: a git branch follows a branch of the store, so a person can read each state of the program as files. It is built on `two-kinds-of-tables` and lands after it. |
 | `small-merge-answer` | Small merge 3 | Done: the answer names what is missing, and the options `--with-used`, `--replace` and `--known`. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
 | `stopped-request`, `answer-before-store` | no step | Built: two faults that stop a request, after which the store refuses each later edit. The converter of the editor found them. |
