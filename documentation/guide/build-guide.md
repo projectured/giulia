@@ -18,7 +18,7 @@ Giulia has five things that are built. This guide says how to build each one, an
 2. The script compiles each C file of `runtime/`, links the small run process of an executable, puts its bytes into `giulia`, and links `giulia`.
 3. The script writes `giulia.new` and then gives it the name. So a process that runs the old file keeps it.
 
-`giulia runtime-version` prints the hash of the sources that made the file. [executable.md](../package/runtime/executable.md#the-small-run-process)
+`giulia runtime-version` prints the hash of the sources and of the options that made the file. Another C compiler gives the same version. [executable.md](../package/runtime/executable.md#the-small-run-process)
 says why `giulia` carries a second program.
 
 ## The server in the language, for the tests

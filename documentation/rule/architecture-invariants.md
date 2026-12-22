@@ -122,14 +122,17 @@ The agent chooses this, in one of two ways:
 
 An edit of a branch has no exception, also when it belongs to such a request. An update has none.
 
+**The answer comes before the store.** A request that changes a branch makes its answer before the change holds: what changed, the errors and the
+warnings. So a fault of the server in the answer changes nothing. The tests run after the store, and a fault in their run is a part of the answer.
+
 - **Stands on:** [decision 37](../design/architecture-decisions.md#37-the-code-of-a-request-runs-in-the-instance-and-a-copy-is-the-backup),
   [decision 45](../design/architecture-decisions.md#45-each-edit-names-the-program-that-it-was-made-from),
   [decision 77](../design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store).
-- **In the code:** an edit writes its program, its check and the move of its branch in one transaction. An instance makes a copy of itself
-  before the code of a request runs.
-- **Kept by:** the test "a process of the server that gets SIGKILL stops only its own work" of
-  [NewServerTest.jl](../../test/NewServerTest.jl), and [InstanceTest.jl](../../test/InstanceTest.jl), which stops an instance at each of its 13
-  points.
+- **In the code:** an edit writes its program, its check and the move of its branch in one transaction, and makes its answer before the end of this
+  transaction. An instance makes a copy of itself before the code of a request runs.
+- **Kept by:** the tests "a process of the server that gets SIGKILL stops only its own work" and "a fault in the answer of a request changes no branch" of
+  [NewServerTest.jl](../../test/NewServerTest.jl), the second one also of [ServerTest.jl](../../test/ServerTest.jl), and
+  [InstanceTest.jl](../../test/InstanceTest.jl), which stops an instance at each of its 13 points.
 
 ## The machine code and the run
 
@@ -171,7 +174,8 @@ program of Julia. It can not accept one and give another result. The only except
 ### GAR-RESULT-DEPENDS-ON-CODE
 
 **The result of a test depends only on the code.** The stack always has the same size, the time limit counts processor time, and the memory is
-one region of a fixed size. A result that the machine can change is not kept. Planned: a file that a test reads is an input of its result, and the record holds its hash
+one region of a fixed size. A result that the machine can change is not kept. A result that the kind of the processor can change holds only for this kind
+([decision 141](../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). Planned: a file that a test reads is an input of its result, and the record holds its hash
 ([decision 62](../design/architecture-decisions.md#62-a-file-that-a-test-reads-is-an-input-of-its-result)).
 
 - **Stands on:** [decision 14](../design/architecture-decisions.md#14-a-test-result-depends-only-on-the-code),

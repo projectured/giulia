@@ -58,6 +58,11 @@ machine. So a block has the same bytes in each process, and its key can be the h
   code of `function f(a::Int) b = 2; return f(a, b) end`, which the compiler makes from the definition. The call in it selects its method as
   each other call does, so the method with the fewest types wins, as in Julia. No caller holds a copy of it, so a new default value changes
   only this code.
+- **The methods of the language.** `a + b` of two `Int` is an instruction in the code of the caller. `a != b` of two structs has the made slot
+  `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays, and `isless` of two numbers
+  ([LanguageMethod.gl](../../../compiler/LanguageMethod.gl),
+  [decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
+  A caller can hold a copy of such a code, as of each small function.
 - **The keywords.** A call with keywords goes to a slot such as `draw(String; size::Int)`, with the type of each value and the keywords in the
   order of the call. The definition `function draw(text::String; color::Int = 0, size::Int)` stays in the slot `draw(String)`, whose code is
   the small code for a call without keywords. The body has the slot `draw(String; color::Int, size::Int)`, with all keywords in the order
@@ -68,7 +73,9 @@ machine. So a block has the same bytes in each process, and its key can be the h
   small code of `draw(String)` then throws an `UndefKeywordError`. No caller holds a copy of a small code or of a body, so a new default value or a new
   keyword changes only these codes ([decision 57](../../design/architecture-decisions.md#57-a-small-code-fills-in-the-keywords-that-a-caller-does-not-give)).
 - **C functions.** A C function has a slot, such as `ccall((:strlen, LIBC))`. Its block gives the address of the function.
-  The text of this block has the version of the library, so a new library gives it another key.
+  The text of this block has the version of the library, so a new library gives it another key. In the text of a function, the line `; C gets or gives a float` stands before each
+  call that gives C a float or takes one from it. The server reads it for the key of a test result
+  ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)).
 - **Fixed values.** A `ccall` that gives C the address of a text or of the elements of an array sets the bit of C in the value, so the value does not
   move any more, as in Julia ([decision 96](../../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)). A constant text lies in the block of the code, so it gets no bit, and it never
   moves. When C gets an address in another way, for example in a struct, the program calls `fix_address!(x)` before. `free_address!(x)` ends a fix or
