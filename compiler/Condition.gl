@@ -1,7 +1,7 @@
 # A method has three side parts beside its content: the `requires` and the `provides`, which are its conditions, and the `declares`, which are
 # the facts that it declares. A side part holds its statements as the printer writes them at the start of the body, with their comments. It
-# names an argument by its place, as `var"#2"` for the second one, so a new name of an argument changes only the content. Only the printer
-# writes this form, into a part, and only the join of the parts reads it.
+# names an argument by its place, as `var"#2"` for the second one, and a type parameter as `var"#T1"`, so a new name of one of them changes only the
+# content. Only the printer writes this form, into a part, and only the join of the parts reads it.
 
 mutable struct DefinitionParts
     content::String                          # the definition without its conditions and its declarations
@@ -21,6 +21,31 @@ function is_argument_mark(text::String)
         end
     end
     return true
+end
+
+# Whether a name is the place of a type parameter in a part, such as `#T2`.
+function is_parameter_mark(text::String)
+    return starts_with(text, "#T") && is_argument_mark(combine_texts(["#", get_text_part(text, 3, ncodeunits(text))]))
+end
+
+# The names of a method that have a mark in its side parts: the arguments, and the type parameters, which can also stand in a type.
+struct MarkedNames
+    arguments::Vector{Int}
+    argument_marks::Vector{Int}
+    parameters::Vector{Int}
+    parameter_marks::Vector{Int}
+end
+
+function make_marked_names(names::TextTable, tree::Node)
+    marked = MarkedNames(Int[], Int[], collect_type_parameters(tree), Int[])
+    for argument in tree.children[1].children
+        push!(marked.arguments, get_argument(argument).name)
+        push!(marked.argument_marks, get_number!(names, combine_texts(["#", make_number_text(length(marked.arguments))])))
+    end
+    for index in 1:length(marked.parameters)
+        push!(marked.parameter_marks, get_number!(names, combine_texts(["#T", make_number_text(index)])))
+    end
+    return marked
 end
 
 # Take the conditions and the declarations out of the tree of a definition, and print its four parts. The tree is the same afterwards.
@@ -50,29 +75,26 @@ function split_definition(names::TextTable, tree::Node, notes::Vector{Note})
     block.children = others
     parts.content = print_content(names, tree, notes)
     block.children = statements
-    arguments = Int[]
-    marks = Int[]
-    for argument in tree.children[1].children
-        push!(arguments, get_argument(argument).name)
-        push!(marks, get_number!(names, combine_texts(["#", make_number_text(length(marks) + 1)])))
-    end
-    parts.requires = print_side_part(names, requires_nodes, notes, arguments, marks)
-    parts.provides = print_side_part(names, provides_nodes, notes, arguments, marks)
-    parts.declares = print_side_part(names, declares_nodes, notes, arguments, marks)
+    marked = make_marked_names(names, tree)
+    parts.requires = print_side_part(names, requires_nodes, notes, marked)
+    parts.provides = print_side_part(names, provides_nodes, notes, marked)
+    parts.declares = print_side_part(names, declares_nodes, notes, marked)
     return parts
 end
 
 # The text of a side part: its statements with the indent of a body, without the end of the last line.
-function print_side_part(names::TextTable, statements::Vector{Node}, notes::Vector{Note}, arguments::Vector{Int}, marks::Vector{Int})
+function print_side_part(names::TextTable, statements::Vector{Node}, notes::Vector{Note}, marked::MarkedNames)
     if length(statements) == 0
         return ""
     end
     printer = make_printer(names, notes)
     printer.indent = 4
     for statement in statements
-        replace_names!(statement, arguments, marks)
+        replace_names!(statement, marked.arguments, marked.argument_marks)
+        replace_type_names!(names, statement, marked.parameters, marked.parameter_marks)
         print_statement!(printer, statement)
-        replace_names!(statement, marks, arguments)
+        replace_type_names!(names, statement, marked.parameter_marks, marked.parameters)
+        replace_names!(statement, marked.argument_marks, marked.arguments)
     end
     text = make_text(printer.bytes)
     return get_text_part(text, 1, ncodeunits(text) - 1)
@@ -90,6 +112,18 @@ function replace_names!(node::Node, from::Vector{Int}, to::Vector{Int})
     end
     for child in node.children
         replace_names!(child, from, to)
+    end
+end
+
+# The same for the names of type parameters, which can also stand in a type, such as `T` in `Vector{T}` and in `Box{T}(3)`.
+function replace_type_names!(names::TextTable, node::Node, from::Vector{Int}, to::Vector{Int})
+    if node.kind == NODE_NAME || node.kind == NODE_CALL && has_braces(names, node.name)
+        for index in 1:length(from)
+            node.name = replace_named_type(names, node.name, from[index], to[index])
+        end
+    end
+    for child in node.children
+        replace_type_names!(names, child, from, to)
     end
 end
 
@@ -111,11 +145,11 @@ function join_definition(names::TextTable, parts::DefinitionParts)
             push!(arguments, get_text(names, name))
         end
     end
-    last = tree.children[1].last
-    if tree.children[2].kind != NODE_NONE && tree.children[2].last > last
-        last = tree.children[2].last
+    parameters = String[]
+    for parameter in get_type_parameters(tree)
+        push!(parameters, get_text(names, parameter.name))
     end
-    place = last + 1
+    place = get_signature_last(tree) + 1
     while get_byte(content, place) != 10
         place = place + 1
     end
@@ -123,7 +157,7 @@ function join_definition(names::TextTable, parts::DefinitionParts)
     append_text!(bytes, get_text_part(content, 1, place))
     for part in [parts.requires, parts.provides, parts.declares]
         if part != ""
-            append_named_part!(bytes, part, arguments)
+            append_named_part!(bytes, part, arguments, parameters)
             append_byte!(bytes, 10)
         end
     end
@@ -136,9 +170,10 @@ function join_side_texts(names::TextTable, content::String, side_texts::Vector{S
     return join_definition(names, DefinitionParts(content, side_texts[1], side_texts[2], side_texts[3]))
 end
 
-# Add a part with the names of the arguments in the place of their marks. A mark is not in a text in quotes or in a comment. The printer writes
-# each comment of a part as lines that start with `#`.
-function append_named_part!(bytes::Vector{UInt8}, part::String, arguments::Vector{String})
+# Add a part with the names of the arguments and of the type parameters in the place of their marks. A mark is not in a text in quotes or in a
+# comment. The printer writes each comment of a part as lines that start with `#`. A mark of a place that the definition does not have stays, and the
+# reader refuses it, so a merge finds that the part does not fit.
+function append_named_part!(bytes::Vector{UInt8}, part::String, arguments::Vector{String}, parameters::Vector{String})
     index = 1
     size = ncodeunits(part)
     while index <= size
@@ -164,8 +199,14 @@ function append_named_part!(bytes::Vector{UInt8}, part::String, arguments::Vecto
             end
             name = get_text_part(part, start + 4, index - 1)
             index = index + 1
+            marked_name = ""
             if is_argument_mark(name)
-                append_text!(bytes, arguments[read_number_text(get_text_part(name, 2, ncodeunits(name)))])
+                marked_name = get_marked_name(arguments, get_text_part(name, 2, ncodeunits(name)))
+            elseif is_parameter_mark(name)
+                marked_name = get_marked_name(parameters, get_text_part(name, 3, ncodeunits(name)))
+            end
+            if marked_name != ""
+                append_text!(bytes, marked_name)
                 start = index
             end
         else
@@ -173,6 +214,15 @@ function append_named_part!(bytes::Vector{UInt8}, part::String, arguments::Vecto
         end
         append_text!(bytes, get_text_part(part, start, index - 1))
     end
+end
+
+# The name at the place that the digits of a mark give, or "" when no name is there.
+function get_marked_name(marked_names::Vector{String}, digits::String)
+    place = read_number_text(digits)
+    if place < 1 || place > length(marked_names)
+        return ""
+    end
+    return marked_names[place]
 end
 
 # Whether `var"` starts at a place, and not at the end of a longer name.

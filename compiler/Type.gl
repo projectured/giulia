@@ -172,21 +172,7 @@ function get_member_types(names::TextTable, type::Int)
         push!(members, type)
         return members
     end
-    text = get_text(names, type)
-    first = 7
-    depth = 0
-    for index in first:ncodeunits(text)
-        byte = get_byte(text, index)
-        if depth == 0 && (byte == 44 || byte == 125)
-            push!(members, get_number!(names, get_text_part(text, first, index - 1)))
-            first = index + 1
-        elseif byte == 123
-            depth = depth + 1
-        elseif byte == 125
-            depth = depth - 1
-        end
-    end
-    return members
+    return get_type_arguments(names, type)
 end
 
 # The type that holds the values of some types. A union has one form: each type one time, `Nothing` first, and the others in the order of
@@ -219,35 +205,121 @@ function make_union_type(names::TextTable, types::Vector{Int})
     return get_number!(names, combine_texts(["Union{", text, "}"]))
 end
 
+# Whether a type has something in braces, such as `Vector{Int}`, `Union{A,B}` or `Box{T}`. A type of the language with a fixed name, such as
+# `Ptr{UInt8}`, is one name.
+function has_braces(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return ncodeunits(text) > 2 && get_byte(text, ncodeunits(text)) == 125 && (type < FIRST_TYPE || type > LAST_SIGN)
+end
+
+# The name before the braces of a type: `Box` of `Box{Int}`.
+function get_type_family(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return get_number!(names, get_text_part(text, 1, find_byte(text, 123) - 1))
+end
+
+# What stands in the braces of a type: types, limits such as `<:Item`, and the values of a `Val`, such as `:dark`.
+function get_type_arguments(names::TextTable, type::Int)
+    text = get_text(names, type)
+    return split_type_list(names, text, find_byte(text, 123) + 1)
+end
+
+# The parts of a list in braces, from the place `first` to the brace that ends it. A comma in other braces belongs to a part.
+function split_type_list(names::TextTable, text::String, first::Int)
+    parts = Int[]
+    start = first
+    depth = 0
+    for index in first:ncodeunits(text)
+        byte = get_byte(text, index)
+        if depth == 0 && (byte == 44 || byte == 125)
+            if index > start
+                push!(parts, get_number!(names, get_text_part(text, start, index - 1)))
+            end
+            start = index + 1
+            if byte == 125
+                return parts
+            end
+        elseif byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        end
+    end
+    return parts
+end
+
+# The type with a family and with what stands in its braces. `Pair{Int,<:Any}` accepts the same values as `Pair{Int}`, so it is this type.
+function make_braces_type(names::TextTable, family::Int, arguments::Vector{Int})
+    count = length(arguments)
+    while count > 0 && get_text(names, arguments[count]) == "<:Any"
+        count = count - 1
+    end
+    if count == 0
+        return family
+    end
+    texts = String[]
+    for index in 1:count
+        push!(texts, get_text(names, arguments[index]))
+    end
+    return get_number!(names, combine_texts([get_text(names, family), "{", join_texts(texts, ","), "}"]))
+end
+
+# Whether a part in braces is a limit: `<:Item` stands for each type below `Item`.
+function is_limit(names::TextTable, part::Int)
+    text = get_text(names, part)
+    return ncodeunits(text) > 2 && starts_with(text, "<:")
+end
+
+# The type of the limit `<:Item`.
+function get_limit_type(names::TextTable, limit::Int)
+    text = get_text(names, limit)
+    return get_number!(names, get_text_part(text, 3, ncodeunits(text)))
+end
+
+function make_limit(names::TextTable, type::Int)
+    return get_number!(names, combine_texts(["<:", get_text(names, type)]))
+end
+
+# Whether a part in braces is a value, as in `Val{:dark}`, `Val{-1}` and `Val{true}`.
+function is_type_value(names::TextTable, part::Int)
+    byte = get_byte(get_text(names, part), 1)
+    return byte == 58 || byte == 45 || is_digit(byte) || part == NAME_TRUE || part == NAME_FALSE
+end
+
 # Add the types of a program that a type names, each one time.
 function collect_named_types!(found::Vector{Int}, names::TextTable, type::Int)
-    if is_vector_type(names, type)
-        collect_named_types!(found, names, get_element_type(names, type))
-    elseif is_address_type(names, type)
-        collect_named_types!(found, names, get_address_target(names, type))
-    elseif is_union_type(names, type)
-        for member in get_member_types(names, type)
-            collect_named_types!(found, names, member)
+    if is_limit(names, type)
+        collect_named_types!(found, names, get_limit_type(names, type))
+    elseif has_braces(names, type)
+        family = get_type_family(names, type)
+        if !is_language_name(family) && !has_number(found, family)
+            push!(found, family)
         end
-    elseif !is_plain_type(type) && !has_number(found, type)
+        for part in get_type_arguments(names, type)
+            if !is_type_value(names, part)
+                collect_named_types!(found, names, part)
+            end
+        end
+    elseif (type < FIRST_TYPE || type > LAST_TYPE) && !has_number(found, type)
         push!(found, type)
     end
 end
 
 # The type with the name `to` in the place of `from`.
 function replace_named_type(names::TextTable, type::Int, from::Int, to::Int)::Int
-    if is_vector_type(names, type)
-        return get_vector_type(names, replace_named_type(names, get_element_type(names, type), from, to))
-    elseif is_address_type(names, type)
-        return get_address_type(names, replace_named_type(names, get_address_target(names, type), from, to))
-    elseif is_union_type(names, type)
-        members = Int[]
-        for member in get_member_types(names, type)
-            push!(members, replace_named_type(names, member, from, to))
-        end
-        return make_union_type(names, members)
-    elseif type == from
+    if type == from
         return to
+    elseif is_limit(names, type)
+        return make_limit(names, replace_named_type(names, get_limit_type(names, type), from, to))
+    elseif !has_braces(names, type)
+        return type
     end
-    return type
+    parts = Int[]
+    for part in get_type_arguments(names, type)
+        push!(parts, replace_named_type(names, part, from, to))
+    end
+    if is_union_type(names, type)
+        return make_union_type(names, parts)
+    end
+    return make_braces_type(names, replace_named_type(names, get_type_family(names, type), from, to), parts)
 end

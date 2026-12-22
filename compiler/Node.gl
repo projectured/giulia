@@ -13,11 +13,11 @@ const NODE_RETURN = 9                        # the value, or no child; `name` is
 const NODE_INTEGER = 10                      # `name` is the number itself
 const NODE_BOOL = 11                         # `name` is 1 for `true`
 const NODE_NAME = 12                         # a variable, a constant, a type or `nothing`; the name of `Vector{Int}` is its whole text
-const NODE_CALL = 13                         # the arguments; `name` is a function, a struct, a type or an operator
+const NODE_CALL = 13                         # the arguments; `name` is a function, a struct, a type such as `Box{Int}`, or an operator
 const NODE_FIELD = 14                        # the object; `name` is the field
 const NODE_OTHER = 15                        # not in the language; `name` is the number of a message
 const NODE_MUTABLE_STRUCT = 16               # as `NODE_STRUCT`
-const NODE_CONSTANT = 17                     # its value, which is a number, a `Bool`, a character, a symbol or a text
+const NODE_CONSTANT = 17                     # its value, which is a number, a `Bool`, a character, a symbol, a text or a type
 const NODE_TEXT = 18                         # `name` is the number of the text itself
 const NODE_ARRAY = 19                        # the elements, at least one
 const NODE_EMPTY_ARRAY = 20                  # the type of its elements
@@ -27,7 +27,7 @@ const NODE_FOR = 23                          # the array, or a call of `:` with 
 const NODE_BREAK = 24
 const NODE_CONTINUE = 25
 const NODE_C_CALL = 26                       # the constant with the library, the result type, the types as a list, and the arguments
-const NODE_PARAMETERS = 27                   # a name with types in braces, such as `Vector{Int}`; after the reader only `Tuple{...}` of `hasmethod`
+const NODE_PARAMETERS = 27                   # a name with what stands in its braces, such as `Vector{Int}`; after the reader only `Tuple{...}` of `hasmethod`
 const NODE_FUNCTION_NAME = 28                # a function without a method, as `function wrap end`
 const NODE_ABSTRACT_TYPE = 30                # its supertype, when it is written; the kind 29 is that of a group of things
 const NODE_SUPERTYPE = 31                    # `name` is the abstract type
@@ -46,6 +46,8 @@ const NODE_CLOSURE = 41                      # a function inside another one: it
                                              # is the name of a local function, which is a statement, or 0 for a value such as `x -> x + 1`
 const NODE_VALUE_CALL = 42                   # the call of a value, as `cell.compute(x)`, or as `f(x)` where `f` is a variable: the value, and what it gets
 const NODE_TYPED_VALUE = 43                  # `value::Type`: the value, and the type
+const NODE_TYPE_PARAMETERS = 45              # the last child of a method, a struct or an abstract type with type parameters: for each one, a typed name
+                                             # whose type is its limit, which is `Any` for `T` and `Item` for `T<:Item`; the kind 44 is that of a tuple
 
 # `first`, `last` and `line` say where the node is in the text. `number` counts the nodes from the start of the tree, so that an
 # error can name its node without a place in the text. The checker writes `type`, and `target`: the variable of a name, of an
@@ -106,7 +108,7 @@ end
 function get_field_block(node::Node)
     fields = Node[]
     for child in node.children
-        if child.kind != NODE_SUPERTYPE
+        if child.kind != NODE_SUPERTYPE && child.kind != NODE_TYPE_PARAMETERS
             push!(fields, child)
         end
     end
@@ -127,6 +129,15 @@ function get_supertype(node::Node)
         end
     end
     return NAME_ANY
+end
+
+# The type parameters of a method, a struct or an abstract type, such as `T` and `S<:Item` of `where {T, S<:Item}`: typed names whose type is the limit.
+function get_type_parameters(node::Node)
+    count = length(node.children)
+    if count > 0 && node.children[count].kind == NODE_TYPE_PARAMETERS
+        return node.children[count].children
+    end
+    return Node[]
 end
 
 # Whether a node is a statement in the form `condition || statement` or `condition && statement`.

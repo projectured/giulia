@@ -100,7 +100,7 @@ function list_inner_methods(bound::BoundProgram, index::Int)
     end
     for member in list_thing_methods(bound, index)
         method = load_thing!(bound, member)
-        if method.kind == NODE_FUNCTION && method.group == thing.group && calls_new(ask_tree(bound.program, method.slot))
+        if method.kind == NODE_FUNCTION && method.group == thing.group && calls_new(bound.program.names, ask_tree(bound.program, method.slot))
             push!(methods, member)
         end
     end

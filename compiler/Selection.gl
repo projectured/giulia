@@ -89,7 +89,7 @@ function find_default_constructor(program::Program, name::Int)
         return 0
     end
     for method in read_lines(program, ask(program, ASK_METHODS, name))
-        if calls_new(ask_tree(program, method))
+        if calls_new(program.names, ask_tree(program, method))
             return 0
         end
     end
@@ -106,13 +106,13 @@ function get_shown_method(names::TextTable, method::Int)
     return method
 end
 
-# Whether a tree calls `new`.
-function calls_new(node::Node)::Bool
-    if node.kind == NODE_CALL && node.name == NAME_NEW
+# Whether a tree calls `new`, or `new{T}`.
+function calls_new(names::TextTable, node::Node)::Bool
+    if node.kind == NODE_CALL && (node.name == NAME_NEW || starts_with(get_text(names, node.name), "new{"))
         return true
     end
     for child in node.children
-        if calls_new(child)
+        if calls_new(names, child)
             return true
         end
     end

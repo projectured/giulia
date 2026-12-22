@@ -145,15 +145,32 @@ function split_types(text::String, start::Int)
     return types
 end
 
+# Whether a type in a slot is the one of a request. What stands before a `<:` is the same: nothing in `<:Item`, or the number in `#1<:Item`.
 function is_type_meant(bound::BoundProgram, type::String, reference::String)::Bool
     if type == reference
         return true
-    elseif starts_with(type, "Vector{") && starts_with(reference, "Vector{")
-        return is_type_meant(bound, get_text_part(type, 8, ncodeunits(type) - 1), get_text_part(reference, 8, ncodeunits(reference) - 1))
-    elseif starts_with(type, "Ptr{") && starts_with(reference, "Ptr{")
-        return is_type_meant(bound, get_text_part(type, 5, ncodeunits(type) - 1), get_text_part(reference, 5, ncodeunits(reference) - 1))
+    end
+    limit = find_limit(type)
+    if limit != 0
+        return limit == find_limit(reference) && starts_with(reference, get_text_part(type, 1, limit)) &&
+               is_type_meant(bound, get_text_part(type, limit + 2, ncodeunits(type)), get_text_part(reference, limit + 2, ncodeunits(reference)))
     elseif starts_with(type, "Union{") && starts_with(reference, "Union{")
         return are_members_meant(bound, split_types(type, 7), split_types(reference, 7))
+    end
+    brace = find_byte(type, 123)
+    other_brace = find_byte(reference, 123)
+    if brace != 0 && other_brace != 0
+        types = split_types(type, brace + 1)
+        others = split_types(reference, other_brace + 1)
+        if length(types) != length(others) || !is_type_meant(bound, get_text_part(type, 1, brace - 1), get_text_part(reference, 1, other_brace - 1))
+            return false
+        end
+        for index in 1:length(types)
+            if !is_type_meant(bound, types[index], others[index])
+                return false
+            end
+        end
+        return true
     elseif is_thing_number(type)
         index = get_thing!(bound, get_number!(bound.program.names, type))
         if has_short_number(reference)
@@ -175,6 +192,19 @@ function find_meant_thing!(bound::BoundProgram, reference::String)
         refuse!(bound, combine_texts(["the program has no ", reference]))
     else
         refuse!(bound, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), "; write its number too"]))
+    end
+    return 0
+end
+
+# The place of the `<:` of a limit outside of braces, or 0.
+function find_limit(type::String)
+    for index in 1:ncodeunits(type)
+        byte = get_byte(type, index)
+        if byte == 123
+            return 0
+        elseif byte == 60
+            return index
+        end
     end
     return 0
 end
