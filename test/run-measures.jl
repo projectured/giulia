@@ -37,6 +37,7 @@ const SIGNAL_USER, SIGNAL_KILL, SIGNAL_STOP, SIGNAL_CONTINUE = 10, 9, 19, 18
 # The runs of a request before those that a measure counts, and those that it counts. A count of instructions is exact, so few runs give it.
 const CYCLE_RUNS = IS_EXACT ? (3, 5) : (20, 100)
 const OTHER_RUNS = IS_EXACT ? (2, 5) : (5, 20)
+const SMALL_EDIT_RUNS = IS_EXACT ? (2, 10) : (5, 20)
 const PROCESS_RUNS = IS_EXACT ? 100 : 1000
 # The server splits a compile among the processors that it can use, and each more compile process counts more instructions: 8.3 million for an edit
 # of 100 functions. So an exact run gives each server the same count.
@@ -120,6 +121,21 @@ end
 
 "Run a request. After the runs before the measure, add its time and its instructions to the samples."
 measure_run!(action, samples, server, index, warm_count) = index > warm_count ? measure_request!(action, samples, server) : action()
+
+"""
+Wait until the processes of the server need less than 100,000 instructions in 200 ms. After the answer to a request, its process still ends, and a holder
+starts a search for free memory after 100 ms without a request: 180 million instructions after an edit of 100 functions. The next request would count a
+part of this work, which is as much as a small request needs itself.
+"""
+function wait_until_quiet!(server::CountedServer)
+    count = read_instructions!(server)
+    for _ in 1:100
+        sleep(0.2)
+        before, count = count, read_instructions!(server)
+        count - before < 100_000 && return
+    end
+    push!(CHECK_FAILURES, "the server still works 20 s after an edit")
+end
 
 """
 The median of the times of a request, and the least of its instructions. A request runs in a copy of the holder of the branch, and the copy pays for a
@@ -307,8 +323,9 @@ function measure_renames()
     with_counted_server() do server
         send_edit(server.folder, "set"; input = program)
         names, samples = ["wrap", "wrap_position"], RequestSamples()
-        warm_count, counted_count = OTHER_RUNS
+        warm_count, counted_count = SMALL_EDIT_RUNS
         for index in 1:warm_count+counted_count
+            wait_until_quiet!(server)
             measure_run!(() -> send_edit(server.folder, "rename", names...), samples, server, index, warm_count)
             reverse!(names)
             answer = run_command(server.folder, "test", "main")
@@ -381,28 +398,40 @@ function measure_git()
     end
 end
 
+"Edit 100 functions of the branch `other` from its program with the number, with another text for each index, and return the number of the new program."
+function edit_other_branch(server::CountedServer, number, index)
+    changed = join("function work_$function_index(x::Int)\n    return x - $(function_index + index)\nend\n" for function_index in 100:199)
+    answer = run_command(server.folder, "set", "other", "--from", number; input = changed)
+    found = match(r"^\{\"program\": (\d+)", answer)
+    found === nothing && error("the edit of the other branch made no program: $(first(answer, 500))")
+    return found[1]
+end
+
 "Ask each query many times, about a program with another branch that has 100 other definitions. `list` with a text reads the text of each definition."
 function measure_queries()
     with_counted_server() do server
         send_edit(server.folder, "set"; input = CALLERS_PROGRAM)
         run_command(server.folder, "branch", "other", "main")
-        changed = join("function work_$index(x::Int)\n    return x - $index\nend\n" for index in 100:199)
-        answer = run_command(server.folder, "set", "other", "--from", PROGRAM_NUMBERS[server.folder]; input = changed)
-        occursin("\"program\": ", answer) || push!(CHECK_FAILURES, "the other branch has no changes")
+        number = edit_other_branch(server, PROGRAM_NUMBERS[server.folder], 0)
         queries = [("show", "main", "wrap"), ("show", "main", "wrap", "State", "work_1"), ("uses", "main", "wrap"), ("list", "main"),
                    ("list", "main", "--in", "main.gl"), ("list", "main", "position"), ("compare", "main", "other")]
         samples = [RequestSamples() for _ in queries]
         warm_count, counted_count = OTHER_RUNS
-        # Each request on `main` pays for a large edit of another branch until the next edit of `main`.
-        late_samples = RequestSamples()
-        foreach(index -> measure_run!(() -> run_command(server.folder, "show", "main", "wrap"), late_samples, server, index, warm_count), 1:warm_count+counted_count)
         send_edit(server.folder, "set"; input = make_edit(1000))
         for index in 1:warm_count+counted_count
             move_holder(server, index - warm_count, CALLERS_PROGRAM)
+            wait_until_quiet!(server)
             for (query, query_samples) in zip(queries, samples)
                 answer = measure_run!(() -> run_command(server.folder, query...), query_samples, server, index, warm_count)
                 occursin("\"error\"", answer) && push!(CHECK_FAILURES, "a query has an error: $(first(answer, 500))")
             end
+        end
+        # The first request on `main` after an edit of another branch reads what the edit wrote, and the next requests do not. So each run has its own edit.
+        late_samples = RequestSamples()
+        for index in 1:warm_count+counted_count
+            number = edit_other_branch(server, number, index)
+            wait_until_quiet!(server)
+            measure_run!(() -> run_command(server.folder, "show", "main", "wrap"), late_samples, server, index, warm_count)
         end
         return [make_request_results("`show main wrap` after an edit of 100 functions of another branch, $FUNCTION_COUNT functions", late_samples);
                 [result for (query, query_samples) in zip(queries, samples)
@@ -432,10 +461,12 @@ end
 function measure_quiet_edits()
     with_counted_server() do server
         send_edit(server.folder, "set"; input = CALLERS_PROGRAM)
-        body(index) = "function work_$(FUNCTION_COUNT ÷ 2 + index)(x::Int)\n    return work_$(FUNCTION_COUNT ÷ 20 + index % 10)(x) + $index\nend\n"
+        # Each edit calls another function than the text before it, because an edit that keeps its calls costs only a seventh.
+        body(index) = "function work_$(FUNCTION_COUNT ÷ 2 + index)(x::Int)\n    return work_$(FUNCTION_COUNT ÷ 20 + 5 + index % 10)(x) + $index\nend\n"
         samples = RequestSamples()
-        warm_count, counted_count = OTHER_RUNS
+        warm_count, counted_count = SMALL_EDIT_RUNS
         for index in 1:warm_count+counted_count
+            wait_until_quiet!(server)
             measure_run!(() -> send_edit(server.folder, "set"; input = body(index)), samples, server, index, warm_count)
         end
         return make_request_results("an edit that no test reaches, $FUNCTION_COUNT functions", samples)
@@ -711,7 +742,10 @@ function measure_executables()
         send_checked(folder, "build", "zero", "give_zero()", zero)
         push!(results, MeasureResult("the size of a file that only gives a number", filesize(zero)))
         push!(results, make_median_result("from the start to the end of this file", measure_process_times(zero, PROCESS_RUNS)))
-        push!(results, MeasureResult("from the start to the end of this file, instructions", last(count_command(`$zero`))["instructions"]))
+        zero_counts = last(count_command(`$zero`))
+        push!(results, MeasureResult("from the start to the end of this file, instructions", zero_counts["instructions"]))
+        # The rows of the programs have only the memory that their work adds, so this row shows the memory that each executable takes at its start.
+        push!(results, MeasureResult("the largest memory of this file", zero_counts["largest_kB"]))
 
         # The first build of the compiler, in a store with no code for it. The processor time of the server and its processes in this time, divided
         # by this time, says how many cores the build uses. The row has the cores of this process that it leaves unused, so a smaller value is better.
