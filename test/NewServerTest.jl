@@ -1619,6 +1619,50 @@ end
         end
     end
 
+    # Both servers make the answer of a request that changes a branch before they store the change. Here the text of the stored answer about `bad` is
+    # shorter than it says, so each answer about the errors of the program has a fault. The check of an edit elsewhere does not read this text.
+    @testset "a fault in the answer of a request changes no branch" begin
+        make_good(value) = "function good()\n    return $value\nend\n"
+        "Replace a part of the stored answer about `bad`."
+        function change_answer!(folder, change)
+            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
+            try
+                run_query!(database, "UPDATE texts SET text = replace(text, ?, ?) WHERE number IN (SELECT answer FROM states WHERE question % 64 = ?)", change...,
+                           Giulia.CompilerInJulia.ASK_FUNCTION)
+            finally
+                Giulia.close_database!(database)
+            end
+        end
+        mktempdir() do folder
+            files = mkdir(joinpath(folder, "files"))
+            git(files, "init", "-q", "-b", "main")
+            read_branches(send) = [last(send("show", branch, "good")) for branch in ("main", "newer", "other")]
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = "function bad()\n    return nothing_here()\nend\n" * make_good(1))) == 0
+                send("branch", "newer", "main"), send("branch", "other", "main")
+                @test first(send("set", "newer"; input = make_good(2))) == 0
+                @test first(send("set", "other"; input = "const LIMIT = 3\n")) == 0
+                send("save", "newer", files), commit_folder(files)
+            end
+            message = "there is no function or struct nothing_here"
+            change = "$(length(message)):$message" => "$(length(message)):there"
+            change_answer!(folder, change)
+            requests = [(["set", "main", "--from", "2"], make_good(3)), (["merge", "newer", "main"], ""), (["merge", "newer", "other"], ""), (["load", files, "main"], "")]
+            with_new_server(folder) do send
+                branches, programs = read_branches(send), read_row_counts(folder, ["programs"])
+                for (arguments, input) in requests
+                    code, answer = send_request(folder, arguments, input)
+                    @test code == 1 && startswith(answer, "{\"error\": \"a fault in the server: ")
+                    @test read_branches(send) == branches && read_row_counts(folder, ["programs"]) == programs
+                end
+            end
+            change_answer!(folder, reverse(change))
+            with_new_server(folder) do send
+                @test all(((arguments, input),) -> first(send(arguments...; input)) == 0, requests[2:3])
+            end
+        end
+    end
+
     @testset "a process of the server that gets SIGKILL stops only its own work" begin
         mktempdir() do folder
             server = start_new_server(folder)

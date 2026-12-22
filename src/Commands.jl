@@ -193,8 +193,8 @@ function answer_save!(server::Server, branch::String, folder::String)
 end
 
 function answer_load!(server::Server, folder::String, branch::String, commit::String)
-    (; state, commit_count, skipped) = load_branch!(server, folder, branch, commit)
-    answer = (; branch, program = state.number, commits = commit_count, describe_faults(state.checked)...)
+    (; state, faults, commit_count, skipped) = load_branch!(server, folder, branch, commit)
+    answer = (; branch, program = state.number, commits = commit_count, faults...)
     return make_answer(true, isempty(skipped) ? answer : (; answer..., skipped))
 end
 
@@ -228,7 +228,7 @@ end
 
 """
 Edit a branch. `from` is the number of the program in which the agent read the names and the text. When the branch has another program now, the edit is made in
-the old one, and then merged. Return the program before the edit, the state of the branch, and the edit.
+the old one, and then merged. Return the state of the branch and the answer that describes the edit.
 """
 function edit_branch!(edit::Function, server::Server, branch::String, from::String)
     known, seed = get_branch_state!(server, branch), server.draw_seed()
@@ -237,21 +237,21 @@ function edit_branch!(edit::Function, server::Server, branch::String, from::Stri
     edited = edit_program(edit, known.checked.questions, program, seed, server.store.last_number)
     while true
         merged = number == known.number ? edited : merge_edit(program, edited, known.checked, known.number, seed, server.store.last_number)
-        state = put_branch_state!(server, branch, known, [known.number], merged)
-        state === nothing || return known.checked, state, merged
+        stored = put_branch_state!(server, branch, known, [known.number], merged)
+        stored === nothing || return stored
         # Another agent was faster.
         known = get_branch_state!(server, branch)
     end
 end
 
 function answer_edit!(edit::Function, server::Server, branch::String, from::String; has_tests::Bool)
-    before, state, edited = edit_branch!(edit, server, branch, from)
-    return has_tests ? answer_tested_edit!(server, before, state, edited) : make_answer(true, describe_edit(before, state, edited))
+    (; state, answer) = edit_branch!(edit, server, branch, from)
+    return has_tests ? answer_tested_edit!(server, state, answer) : make_answer(true, answer)
 end
 
-"The answer of an edit that can change the results of tests. It runs each test that has no result yet."
-answer_tested_edit!(server::Server, before::CheckedProgram, state::BranchState, edited::EditedProgram) =
-    make_answer(true, (; describe_edit(before, state, edited)..., tests = describe_edit_tests!(server, state)))
+"The answer of an edit that can change the results of tests, from the answer that describes it. It runs each test that has no result yet."
+answer_tested_edit!(server::Server, state::BranchState, answer::NamedTuple) =
+    make_answer(true, (; answer..., tests = describe_edit_tests!(server, state)))
 
 # The program is in the store already, so a fault in the run of the tests is no fault of the edit.
 function describe_edit_tests!(server::Server, state::BranchState)
@@ -282,26 +282,30 @@ function answer_merge!(server::Server, source::String, target::String, resolutio
             bases = find_merge_bases(server.store, source_state.number, known.number, isempty(resolutions))
             bases, [get_program(server.store, number, known.number, known.checked.program) for number in something(bases, Int[])]
         end
-        bases === nothing && return answer_tested_edit!(server, known.checked, known, EditedProgram(known.checked.program, [], Set()))
+        if bases === nothing
+            edited = EditedProgram(known.checked.program, [], Set())
+            return answer_tested_edit!(server, known, (; program = known.number, describe_edit(known.checked, known.checked, edited)...))
+        end
         if bases == [known.number]
-            state = move_branch_state!(server, target, known, source_state)
             changes = find_changes(known.checked.program, source_state.checked.program)
             edited = EditedProgram(source_state.checked.program, changes, Set(change.thing for change in changes))
+            answer = (; program = source_state.number, describe_edit(known.checked, source_state.checked, edited)...)
+            state = move_branch_state!(server, target, known, source_state)
+            stored = state === nothing ? nothing : (; state, answer)
         else
             edited = merge_programs(base_programs, source_state.checked.program, known.checked, known.number; resolutions, seed = server.draw_seed(),
                                     server.store.last_number)
-            state = put_branch_state!(server, target, known, [known.number, source_state.number], edited)
+            stored = put_branch_state!(server, target, known, [known.number, source_state.number], edited)
         end
         # Another agent can change the branch before this merge ends. Then the merge starts again.
-        state === nothing || return answer_tested_edit!(server, known.checked, state, edited)
+        stored === nothing || return answer_tested_edit!(server, stored.state, stored.answer)
     end
 end
 
-"Say what an edit changed, and what is wrong now."
-function describe_edit(before::CheckedProgram, state::BranchState, edited::EditedProgram)
-    after = state.checked
+"Say what an edit changed, and what is wrong now. The number of the program is not in this answer, because the store gives it later."
+function describe_edit(before::CheckedProgram, after::CheckedProgram, edited::EditedProgram)
     changes = show_names(after, describe_changes(before, after, edited), before.program)
-    answer = (; program = state.number, changes = sort!(changes; by = change -> change.slot), describe_faults(after)...)
+    answer = (; changes = sort!(changes; by = change -> change.slot), describe_faults(after)...)
     same_names = find_same_names(before, after, edited.changes)
     return isempty(same_names) ? answer : (; answer..., same_names)
 end
