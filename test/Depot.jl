@@ -10,10 +10,10 @@ function use_own_depot()
     depot in DEPOT_PATH && return
     cache, link = mkpath(joinpath(first(DEPOT_PATH), "cache")), joinpath(mkpath(depot), "cache")
     try
-        islink(link) || symlink(cache, link)
+        ispath(link) || symlink(cache, link)
     catch exception
         # Another process can make the link at the same time.
-        exception isa Base.IOError && islink(link) || rethrow()
+        exception isa Base.IOError && ispath(link) || rethrow()
     end
     pushfirst!(DEPOT_PATH, depot)
     ENV["JULIA_DEPOT_PATH"] = join(DEPOT_PATH, ':')
