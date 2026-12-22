@@ -51,6 +51,20 @@ function find_known_result_type(program::Program, slot::Int)
     return get_number!(program.names, text)
 end
 
+# Whether a call can have values of some types and a result of a type. A written result type is known also when a type of an argument has an error,
+# and then no value of this type can exist.
+function can_have_call(checker::FunctionChecker, types::Vector{Int}, result::Int)
+    if result != NAME_NOTHING && !can_have_values(checker, result)
+        return false
+    end
+    for type in types
+        if !can_have_values(checker, type)
+            return false
+        end
+    end
+    return true
+end
+
 function write_slot_start!(writer::LlvmWriter)
     append_text!(writer.bytes, "{\nstart:\n")
     write_slot_mark!(writer)
@@ -82,6 +96,9 @@ function compute_select_code(program::Program, slot::Int, is_traced::Bool)
     call = get_inner_slot(names, slot)
     types = get_slot_types(names, call)
     checker = make_slot_checker(program, slot)
+    if !can_have_call(checker, types, result)
+        return ""
+    end
     writer = make_slot_writer(checker, is_traced)
     methods = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
     llvm_result = get_result_type(checker, result)
@@ -150,6 +167,11 @@ function compute_entry_code(program::Program, slot::Int, is_traced::Bool)
     writer = make_slot_writer(checker, false)
     target = make_number_text(add_slot!(checker, method))
     write_slot_start!(writer)
+    if !can_have_call(checker, types, result)
+        # The entry calls the method all the same, so the error of the type reaches each function that can select it.
+        add_line!(writer, ["unreachable"])
+        return write_slot_module(program, slot, checker, writer, "void", String[], [""], is_traced)
+    end
     llvm_types = String[]
     arguments = UInt8[]
     pointers = String[]

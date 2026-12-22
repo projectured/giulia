@@ -381,7 +381,8 @@ function describe_changes(before::CheckedProgram, after::CheckedProgram, edited:
         get(after.checks, slot, get(before.checks, slot, nothing)) isa FunctionCheck || return (; slot, change)
         result = results[slot]
         result.old == result.new && return (; slot, change, result)
-        callers = filter(caller -> haskey(after.checks, caller), union(old_callers[slot], new_callers[slot]))
+        # A function that selects the method when it runs calls it only through slots that the compiler makes, so it is no direct caller.
+        callers = filter(caller -> haskey(after.checks, caller) && !is_selection_slot(caller), union(old_callers[slot], new_callers[slot]))
         return (; slot, change, result, callers = sort_by_names!(after, collect(String, callers)))
     end
 end

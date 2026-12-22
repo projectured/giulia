@@ -15,7 +15,7 @@ mutable struct ProgramGenerator
     const supertypes::Dict{String,String}                     # the abstract type above a struct, for each struct that has one
     const helpers::Set{String}                                # the open types that have a function `as_<type>`
     const can_add_helpers::Bool                               # whether an expression can use a function `as_<type>` that the program does not have yet
-    const calls::Vector{RandomFunction}                       # the methods that the calls so far selected, with their types
+    const calls::Vector{RandomFunction}                       # the calls so far, with the types of their values
     method::RandomFunction                                    # the method whose body the generator writes
 end
 
@@ -207,12 +207,26 @@ function make_block(generator, variables, result_type, depth, must_return)
     return join(lines), must_return
 end
 
-"A call of a method of another function, with values of the types of its arguments."
+"""
+A call of a method of another function, with values of the types of its arguments. An argument sometimes has a wider open type, so the run selects the
+method. Then the call fits also the methods of the name for the other values of this type.
+"""
 function make_random_call(generator, variables, callee, depth)
     generator.call_count -= 1
-    push!(generator.calls, callee)
-    return "$(callee.name)($(join((make_expression(generator, variables, argument, depth - 1) for argument in callee.argument_types), ", ")))"
+    wider_types = [generator.can_add_helpers && rand(generator.random) < 0.1 ? choose_wider_type(generator, type) : type for type in callee.argument_types]
+    can_call(generator, RandomFunction(callee.name, wider_types, "")) || (wider_types = callee.argument_types)
+    push!(generator.calls, RandomFunction(callee.name, wider_types, callee.result_type))
+    arguments = map(callee.argument_types, wider_types) do type, wider_type
+        value = make_expression(generator, variables, type, depth - 1)
+        type == wider_type && return value
+        push!(generator.helpers, wider_type)
+        return "$(name_helper(wider_type))($value)"
+    end
+    return "$(callee.name)($(join(arguments, ", ")))"
 end
+
+"`Any`, or the abstract type above a struct."
+choose_wider_type(generator, type) = haskey(generator.supertypes, type) && rand(generator.random) < 0.7 ? generator.supertypes[type] : "Any"
 
 function make_expression(generator, variables, type, depth)
     random = generator.random

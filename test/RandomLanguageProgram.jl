@@ -243,15 +243,44 @@ end
 "The variables with an open type."
 list_open_variables(variables) = sort!([name for (name, type) in variables if is_open(type)])
 
+"The variables with an exact type."
+list_exact_variables(variables) = sort!([name for (name, type) in variables if !is_open(type)])
+
 """
 A test of the type of a variable with an open type, and an assignment in the branch that reads the variable as a value of the type of the test,
 as a whole or by a field. The branch does not change the variable.
 """
 function make_type_test(generator, variables, depth)
-    indent = "    "^depth
     name = choose(generator, list_open_variables(variables))
     test, narrow = make_type_condition(generator, name, variables[name])
     narrow == "" && return ""
+    text = make_narrow_read(generator, variables, name, narrow, depth + 1)
+    text == "" && return ""
+    indent = "    "^depth
+    return "$(indent)if $test\n$text$(indent)end\n"
+end
+
+"""
+A test that never holds, because it asks a variable with an exact type for another exact type, and the code that never runs. This code reads the
+variable as a value of the other type.
+"""
+function make_dead_test(generator, variables, depth)
+    name = choose(generator, list_exact_variables(variables))
+    others = filter(!=(variables[name]), [[owner.name for owner in generator.structs]; "Int"; "String"])
+    other = choose(generator, others)
+    text = make_narrow_read(generator, variables, name, other, depth + 1)
+    text == "" && return ""
+    indent = "    "^depth
+    test = "$name isa $other"
+    form = choose(generator, 1:4)
+    form == 1 && return "$(indent)if !($test)\n$(indent)else\n$text$(indent)end\n"
+    form == 2 && return "$(indent)while $test\n$text$(indent)end\n"
+    form == 3 && return "$(indent)if $name === nothing || $test\n$text$(indent)end\n"
+    return "$(indent)if $test && $(make_value(generator, variables, "Bool", 2))\n$text$(indent)end\n"
+end
+
+"An assignment that reads a variable as a value of a type that a test asks for, as a whole or by a field, or \"\" when its variable has another type."
+function make_narrow_read(generator, variables, name, narrow, depth)
     owner = find_struct_of(generator, narrow)
     type, value = narrow, name
     if owner !== nothing && !isempty(owner.field_types) && has_chance(generator, 0.6)
@@ -261,7 +290,7 @@ function make_type_test(generator, variables, depth)
     target = "v$(choose(generator, 1:2))_$(make_tag(type))"
     get(variables, target, type) == type || return ""
     is_open(type) && (value = "as_$(make_tag(type))($value)")
-    return "$(indent)if $test\n$indent    $target = $value\n$(indent)end\n"
+    return "$("    "^depth)$target = $value\n"
 end
 
 """
@@ -420,6 +449,8 @@ function make_statements(generator, variables, result_type, depth, must_return, 
         elseif kind == 14 && has_chance(generator, 0.1)
             push!(lines, "$(indent)error($(make_value(generator, variables, "String", 1)))\n")
             return join(lines), false
+        elseif kind == 15 && !isempty(list_exact_variables(variables)) && has_chance(generator, 0.4)
+            push!(lines, make_dead_test(generator, variables, depth))
         elseif kind == 15 && !isempty(list_open_variables(variables))
             push!(lines, make_type_test(generator, variables, depth))
         elseif kind == 16 && generator.call_count > 0 && any(method -> startswith(method.name, 'h'), generator.functions)

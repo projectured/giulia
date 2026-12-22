@@ -355,19 +355,17 @@ end
 end
 
 @testset "a kept answer is the one of a new computation" begin
-    counts = compare_questions(MersenneTwister(3), 500)
+    counts = compare_questions(MersenneTwister(5), 500)
     @test counts.different == 0
     # The edits make and break cycles of calls, and they give the two facts each value.
     @test counts.cycle_edits >= 50 && counts.in_cycles >= 500
     @test counts.changes >= 100 && counts.effects >= 100 && counts.unknown >= 100 && counts.functions >= counts.unknown + 1000
 end
 
-# A call with a value of an open type selects among the methods of `Point` and its default constructor when the program runs. The kept program
-# still has the questions about the default constructor, and the next program has no `Point`.
-@testset "a kept program asks about the default constructor of a struct that an edit took away" begin
-    with_point = """
-        struct Mark
-        end
+# The kept program still has the questions about the slots that the compiler made for `Point`, and the next program has no `Point`.
+@testset "a kept program asks about a struct that an edit took away" begin
+    # The call has a value of an open type, so it selects among the methods of `Point` and its default constructor when the program runs.
+    constructor = """
         struct Point
             x::Union{Nothing,Mark}
         end
@@ -375,11 +373,41 @@ end
             return Point(x)
         end
         """
-    questions = Giulia.Questions()
-    Giulia.set_program!(questions, Giulia.make_program(read_definitions(with_point)))
-    @test compare_answers(questions, "").different == 0
-    Giulia.set_program!(questions, Giulia.make_program(read_definitions("struct Mark\nend\n")))
-    @test compare_answers(questions, "").different == 0
+    # After the edit, a method still fits the types of the call, so the result type of the selection is known.
+    methods = """
+        function measure(x::Mark)::Int
+            return 1
+        end
+        function measure(x)::Int
+            return 2
+        end
+        """
+    argument = """
+        struct Point
+            x::Int
+        end
+        function measure_shape(shape::Union{Mark,Point})
+            return measure(shape)
+        end
+        """
+    # The memory of an array has the description of the type `Vector{Point}`.
+    array = """
+        struct Point
+            x::Int
+        end
+        function make_points()
+            points = Point[]
+            push!(points, Point(1))
+            return points
+        end
+        """
+    for (kept, lost) in (("", constructor), (methods, argument), ("", array))
+        questions = Giulia.Questions()
+        for text in (kept * lost, kept)
+            Giulia.set_program!(questions, Giulia.make_program(read_definitions("struct Mark\nend\n" * text)))
+            @test compare_answers(questions, "").different == 0
+        end
+    end
 end
 
 "The access that the system gives to the page at an address of this process, as `/proc/self/maps` writes it, or `nothing` without a mapping."

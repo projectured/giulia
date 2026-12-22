@@ -4,7 +4,7 @@
 > done. Parts 1 to 3 of step 2 are done: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, and the calls
 > that select their method when the program runs, with the record of a test and `===` of two values of open types. Part 4 is done: the methods of a type, the default
 > constructor as a method, and a method inside its struct. Part 5.1, `hasmethod`, and part 5.2, the warning for two methods without a
-> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 124). Part 6.2, the programs with tests and the edits of the servers, has its generators with open types. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. Two faults on `main` wait for a rule of the owner: a test of a type that a value can never have breaks the code, and the method that a call with open values names as its obstacle depends on the long numbers of the store. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
+> winner, are done, and main is merged in (2026-12-20). Part 5.3, an instance with open values, is done with option B, which the owner chose on 2026-12-20, and each run process has the names of the types beside its table. Main is merged in again after 5.3. Part 5.4, the report of a fault with open values, is done (decision 115), so part 5 is done. Part 6.1, the random programs of the language with open types, is done: it found four faults, and a selection that stops in an executable or in the run of a program names the methods as the program shows them (decision 124). Part 6.2, the programs with tests and the edits of the servers, has its generators with open types. It corrected the fault of seed 1003, a fault of the functions with keywords in the server in the language, the names of a selection that stops, the narrowing to a struct with an error, and the obstacles behind a call with open values in both servers. A branch whose test can never hold now has no check and no code, which the owner chose on 2026-12-22 (decision 102). Two faults on `main` wait for a rule of the owner: the method that a call with open values names as its obstacle depends on the long numbers of the store, and a method without a `return` gives `nothing` to a call with open values. A selection is faster than in Julia, except for functions with two or three methods. The first rule did not fit some methods of the editor, so the owner approved a better one. It is the second of five language plans for the port of the projectured editor. Step 2 starts now, and not
 > after the server is a Giulia program. [Section 16](#16-the-order-of-the-language-plans) has the reason and the order of all language plans.
 
 ## 1. The goal
@@ -637,8 +637,8 @@ that is its own supertype. A struct or an abstract type whose supertype has an e
 - after an `if`, the type of now is the type of all branches that reach the end. A guard is an `if`;
 - at the start of a loop and after it, each variable that the loop assigns has its whole type.
 
-The checker runs again when the whole type of a variable grew after a read, so that a loop sees the type of all its passes. A type only grows, so the checker runs at
-most four times.
+The checker runs again when the whole type of a variable grew after a read, so that a loop sees the type of all its passes. A type only grows, so this ends. Part 6.2
+removed a limit of four checks, which gave a wrong type for a chain of variables in a loop.
 
 **What the checker refuses in part 2,** with a message that says what to write:
 
@@ -1152,7 +1152,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     `printer` 20 rounds give no difference. Of 12 random faults in `CodeText.gl`, `Checker.gl`, `Selection.gl` and `Question.gl`, the tests
     find 9. One missed fault was a gap: `x !== y` with two variables narrowed `x`, and a case of `CheckerTest.jl` now finds it. The other two
     change no result: `fits_types` gets only lists of one length, and `find_node` never meets a first child with a larger number.
-- [ ] **6.2: the programs with tests and the edits of the servers.** `make_random_program` gets an abstract type, supertypes, and arguments
+- [x] **6.2: the programs with tests and the edits of the servers.** Done on 2026-12-22, with two questions for the owner open. `make_random_program` gets an abstract type, supertypes, and arguments
   and fields of open types. `make_random_definition` sometimes adds a method of a function for a type below the type of a method that it has,
   so the edit changes a selection, and `make_tested_program` calls the functions with open values. `make_random_text` gets `abstract type`,
   `<:`, `Any`, `Union` and `nothing`, so the comparisons of the servers reach the slots `select`, `methods`, `open`, `boxed` and `has`, the
@@ -1244,7 +1244,7 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
   - **Two seeds changed, as in commit 13ebf34.** The generators changed the random walk of each seed, so two counts of the old seeds came
     under their limits. `CollectTest.jl` uses seed 40 (deleted 47, conflicts 4, kept work 44) in the place of 34, and the test of the runs in
     `ProgramRunTest.jl` seed 33 (taken 37, refused 13, equal 3,680) in the place of 27.
-  - **A first open fault, for the owner (`proof`, seed 1000).** A test `if value isa S` of a value of an exact type that can never be an `S`:
+  - **A fault with a rule of the owner (`proof`, seed 1000).** A test `if value isa S` of a value of an exact type that can never be an `S`:
 
     ```julia
     function f()
@@ -1264,15 +1264,80 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
     has `br i1 false` there but writes the branch all the same, and reads a field of `S` from an `Int`. LLVM refuses the text, so the tests
     give "a fault in the server". With `return value` in the branch, the method gets an error that Julia does not give, because its result
     is `S` there. The fault is on `main` since part 2 of step 2. The generators make such a test after an edit changes the result type
-    of a function to an exact one. The choice of the rule for a branch that never runs is the owner's.
-  - **A second open fault, for the owner (`proof`, seed 1002).** A call with open values that two methods with an error can fit:
+    of a function to an exact one.
+
+    **The rule: the owner, 2026-12-22.** The checker does not check a branch whose test can never hold, the function has no code for it, and its
+    results add nothing to the result type. Julia does the same. The rejected choices were an error for such a test, which a Julia program
+    can have, and a check of the branch as before with code that never runs. The form in the compiler is a proposal of the assistant:
+    - `can_hold` of `Checker.gl` finds from the types of a condition whether it can be true, and whether it can be false. `check_branch!` skips a
+      block that can never run, and `check_statements!` skips the statements after one whose end no path reaches.
+    - A skipped part reserves the places of its variables, because the next check of the function can find that the part runs.
+    - After the last check, `cut_block!` takes the skipped parts out of the tree. So the writer of the code, the facts and the conditions see only
+      what runs, and no new kind of node is necessary. A condition that the types decide stays as a statement, for the effects of its calls.
+    - A made function, such as the small code of a method with keywords, ends with `return f(…)`, and `f` can now give no value although its text has
+      a result. The `return` of a made function has a mark, and it accepts such a call.
+    - Decision 102 has the rule and its cost.
+    Tests: "a branch whose test can never hold has no check and no result" of `CheckerTest.jl`, which compares the result types with those of
+    Julia, "a use in code that never runs" of `BinderTest.jl`, and `run_decided_tests` of `LanguageProgram.gl`. The random programs of the
+    language have such tests too (`make_dead_test`).
+  - **Two more faults of part 2 of step 2, corrected,** each with a test that fails without its correction:
+    1. *The narrowing to a union.* For `x::Union{Int,Shape}`, the test `x isa Union{Int,Box}` narrowed `x` to `Int`, because `narrow_type` kept only
+       the members of `x` that are whole in the type of the test. The value can also be a `Box`. `narrow_type` now takes the lower type of each two
+       members that meet.
+    2. *The limit of four checks.* In a loop with `a = b`, `b = c` and so on through six variables, each check gives one more variable its whole
+       type. After four checks the first variables kept the type `Nothing`, so a test of them gave a wrong result. The checks now end when no type
+       grows.
+  - **Wider programs, and the faults that they found.** A call of `make_random_program` now sometimes gives a value of a wider open type to an
+    argument, so 60 random programs have 197 slots `select`, 122 `open` and 12 `boxed` in the place of 123, 92 and 1. The comparison `questions` now also
+    asks for the code of the slots that the compiler makes, as the servers do. They found six faults of the compiler and the servers, all
+    corrected, each with a test that fails without its correction:
+    1. *A method with an error in an argument type* (`proof`, seed 1001). With a written result type, the result of `select f(Any)` is known, so the
+       compiler made the entry `open f(Wrong)` and broke a condition of its own. The entry has the body `unreachable` now, and it still
+       calls the method, so the error reaches each function that can select it.
+    2. *The `callers` of a method whose result changed.* The server in Julia named the slot `select f(Any)` or `open f(Int)` there. It
+       leaves out the slots that the compiler makes, as the server in the language does.
+    3. *`===` with a struct that has an open field* (`memory`, seed 1002). `x === nothing` gave an error for such a struct, and Julia gives `false`.
+       Two values of different exact types are never the same, and the comparison needs no rule for their fields.
+    4. *An array of a struct that an edit took away* (`questions`, seed 1000). The kept question about the description of `Vector{Point}` stopped the
+       compiler, so an agent that deleted `Point` got "a fault in the server". This fault is on `main`. The code of a slot whose type is gone is "" now.
+    5. *The kept code of `select f(Union{Mark,Point})`* stopped in the same way after the correction of point 1.
+    6. *A valid struct that names a type with an error.* A field that is an address needs only the names of its types, so `struct Holder` with the
+       field `items::Vector{Wrong}` is valid, and `x isa Holder` needs its description, which names the one of `Wrong`. There was none, so the test gave
+       "a fault in the server: there is no function". This fault is on `main` too. A type with an error has the description of an abstract type now:
+       no value of it can exist (decision 90).
+  - **Corrections of the comparisons.** Stock Julia can not define two structs that name each other, so `load_in_julia` gives the type `Any` to a field whose
+    type comes later. The reader of the test programs knows that Julia refuses a line that starts with `/`, `^` or `%`. `compare_questions`
+    puts the compiler back with new questions, because the memory of the old ones is not complete after a fault. Four tests have other seeds, because the
+    generators changed and the old seeds reached fewer cases than the tests ask for: `QuestionTest.jl` 5, `ProofTest.jl` 61, `ProgramRunTest.jl`
+    42 and `CollectTest.jl` 43. No round of about 30 other seeds gave a difference.
+  - **One fault of the reader, corrected** (`reader`, seed 1000). Julia reads `a *==(b)` as `a * ==(b)`, because an assignment such as `*=` has no `=` after
+    it. The reader read `*=` there. The fault is on `main`.
+  - **An open fault, for the owner (`proof`, seed 1002).** A call with open values that two methods with an error can fit:
     `f4(S2, Union{Bool,S2}, Union{S1,S2})` and `f4(S2, Union{Bool,S2}, S1)`. `find_select_obstacle` of `Checker.gl` names the first
     method with an error in the order of `ASK_METHODS`, and that is the order of the texts of the slots, which hold the long numbers of the
     types. So the store named the first method, and a new store with the same program the second. Both servers order the other obstacles
     by the names (`find_obstacles`), but the compiler does not know the names. The fault is on `main` since part 3 of step 2 (c7e34be).
+  - **A second open fault, for the owner,** which the session of the closures found. A call with open values can reach a method without a `return` and
+    another one with a value:
+
+    ```julia
+    function visit(sizes::Vector{Int}, shape::Box)
+        push!(sizes, shape.size)
+    end
+    function visit(sizes::Vector{Int}, shape::Ring)
+        return shape.size
+    end
+    ```
+
+    For `shape::Union{Box,Ring}` with a `Box` in it, `visit(sizes, shape) === nothing` is `true` here, because the selection gives `nothing` for the first
+    method (`compute_select_result_type`). Julia gives the value of the last statement, so it is `false` there. For `shape::Box` the checker refuses the
+    use of the result: "visit(Vector{Int}, Box) gives no value". A call whose result nobody uses is right in both cases.
   - **The check before the commit of the generators.** 38 of 39 test files pass with 70,632 checks, and the documents with 167. `ProofTest.jl`
     fails with the open fault of seed 1000. Of the 20 comparisons with 4 rounds, `proof` gives a difference for seeds 1000 and 1002, the two
     open faults, and the other 19 give none; `executables` with 20 rounds gives none.
+  - **The check at the end of 6.2** (2026-12-22). All 39 test files pass with 70,835 checks, and the documents with 171. All 21 comparisons give no difference, with
+    2 to 20 rounds each; `proof` has seeds 1000 to 1003. `QuestionTest.jl` needs 3,200 MB, before the change too, so it ran with the limit of
+    3,500 MB that `main` has.
 
 - [ ] **6.3: the rows of section 10 from the real server.** A test of `NewServerTest.jl` makes the seven rows without closures in the
   server in the language, with 3 callers of each thing, and compares the names that each edit compiles and runs with the names that the rows

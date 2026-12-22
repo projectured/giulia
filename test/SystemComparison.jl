@@ -54,20 +54,10 @@ end
 remove_errors(program, checks) = Giulia.Program(filter(((slot, _),) -> is_valid(checks[slot]), program.definitions))
 
 """
-The program that stock Julia runs: the valid definitions, and each type that Julia can define. A field of an open type needs only the names of its
-types, so a valid struct can name a struct that holds itself, which Julia accepts and the language refuses.
+The program that stock Julia runs: the valid functions and constants, and each type. A valid function can name a type with an error, because no value of it exists.
 """
 make_julia_program(program, checks) =
-    Giulia.Program(filter(((slot, definition),) -> is_valid(checks[slot]) || !(definition isa FunctionDefinition) && can_define_in_julia(program, checks, slot),
-                          program.definitions))
-
-"Whether stock Julia can define a type of a program: its only errors are that it holds itself, and Julia can define each type that it names."
-function can_define_in_julia(program, checks, slot, seen = Set{String}())
-    (slot in seen || !haskey(program.definitions, slot)) && return true
-    push!(seen, slot)
-    all(error -> endswith(error.message, " holds itself"), checks[slot].errors) || return false
-    return all(name -> can_define_in_julia(program, checks, name, seen), (name for type in find_types(program.definitions[slot]) for name in find_type_names(type)))
-end
+    Giulia.Program(filter(((slot, definition),) -> is_valid(checks[slot]) || is_type_definition(definition), program.definitions))
 
 get_random_key(random, dict) = rand(random, sort!(collect(keys(dict))))
 
@@ -198,7 +188,7 @@ Sometimes the server starts again, and it deletes what it does not need. With `k
 happened.
 """
 function compare_three_systems(random, edit_count; known_store = nothing)
-    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves))
+    counts = Dict(name => 0 for name in (:different, :edits, :outcomes, :passed, :failed, :stopped, :no_end, :crashed, :blocked, :kept, :ran, :compiled, :changed, :merges, :late, :restarts, :renames, :moves))
     folder = mktempdir()
     cp(get_runtime_path(), joinpath(folder, "giulia"))
     draw_seed = make_seed_source(1)

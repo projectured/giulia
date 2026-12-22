@@ -790,6 +790,68 @@ function run_nothing(text::String)
     return join_texts(texts, ", ")
 end
 
+# Tests that the types decide. Each one still computes its value, with the effects of its calls.
+function count_label(label::Label)
+    label.text = combine_texts([label.text, "."])
+    return label
+end
+
+function get_first_size(shape::Union{Int,Shape})
+    shape isa Union{Int,Box} || return 0 - 1
+    shape isa Int && return shape
+    return shape.width
+end
+
+function run_decided_tests(text::String)
+    texts = String[]
+    label = Label(text)
+    if count_label(label) isa Box
+        push!(texts, "no box")
+    else
+        push!(texts, label.text)
+    end
+    if !(count_label(label) isa Label)
+        push!(texts, "no label")
+    end
+    push!(texts, label.text)
+    count_label(label) isa Shape || return "no shape"
+    while count_label(label) === nothing
+        push!(texts, "no nothing")
+        break
+    end
+    push!(texts, describe(count_label(label) isa Box && label.text == "" || count_label(label) isa Label))
+    push!(texts, label.text)
+    # Two values of different types are never the same, also when a field has an open type.
+    holder = Holder(text, label)
+    push!(texts, describe(holder === nothing || holder === label || holder !== label && holder.first === text))
+    push!(texts, describe(get_first_size(ncodeunits(text))))
+    push!(texts, describe(get_first_size(Box(3, 4))))
+    push!(texts, describe(get_first_size(label)))
+    first = nothing
+    second = nothing
+    third = nothing
+    fourth = nothing
+    fifth = nothing
+    sixth = nothing
+    for index in 1:ncodeunits(text)
+        first = second
+        second = third
+        third = fourth
+        fourth = fifth
+        fifth = sixth
+        sixth = label
+    end
+    if first === nothing
+        push!(texts, "short")
+    else
+        push!(texts, first.text)
+    end
+    if label isa Label
+        return join_texts(texts, ", ")
+    end
+    return 1
+end
+
 function run_identity(text::String)
     first = Label("same")
     second = Label("same")

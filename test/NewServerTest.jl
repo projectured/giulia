@@ -370,11 +370,7 @@ end
     @testset "a call with an open value that can reach a method with an error blocks its function, as in the server in Julia" begin
         # The written result type keeps the result of `select f(Any)` known, so the block `methods f(Any)` holds the entries of `f(Int)`. They are
         # slots that the compiler makes: no test and no function that the count names.
-        program = """
-            function f(x::Int)::Union{Nothing,Int}
-                return x + true
-            end
-
+        callers = """
             function g(x)
                 return f(x)
             end
@@ -383,12 +379,36 @@ end
                 return g(1) === 1
             end
             """
-        julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
-        @test contains(julia_answer, """"blocked_count": 2, "tests": {"passed": 0, "problems": [], "blocked": [{"test": "test_g()", "error_in": "f(Int)"}]""")
-        mktempdir() do folder
-            with_new_server(folder) do send
-                code, answer = send("set", "main"; input = program)
-                @test code == 0 && chomp(answer) == chomp(julia_answer)
+        wrong_body = "function f(x::Int)::Union{Nothing,Int}\n return x + true\nend\n"
+        # No value of a type with an error can exist, so the entries of a method with such an argument have no code.
+        wrong_type = "struct Wrong\n self::Wrong\nend\nfunction f(x::Wrong)::Int\n return 1\nend\nfunction f(x::Int)::Int\n return x\nend\n"
+        for (program, count, slot) in ((wrong_body * callers, 2, "f(Int)"), (wrong_type * callers, 3, "Wrong"))
+            # Both servers name only the direct callers of a method in `callers`, and `g` selects `f` when it runs.
+            julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
+            @test contains(julia_answer, """"blocked_count": $count, "tests": {"passed": 0, "problems": [], "blocked": [{"test": "test_g()", "error_in": "$slot"}]""")
+            mktempdir() do folder
+                with_new_server(folder) do send
+                    code, answer = send("set", "main"; input = program)
+                    @test code == 0 && chomp(answer) == chomp(julia_answer)
+                end
+            end
+        end
+    end
+
+    @testset "a valid struct can name a type with an error, and the tests that need its type number run, as in the server in Julia" begin
+        # A field that is an address needs only the names of its types. No value of `Holder` can exist, and `x isa Holder` needs its description all the same.
+        wrong_types = ("struct Wrong\n self::Wrong\nend\nstruct Holder\n items::Vector{Wrong}\nend\n",
+                       "mutable struct Wrong\n lost::Lost\nend\nstruct Holder\n item::Wrong\nend\n",
+                       "abstract type Wrong <: Lost end\nstruct Holder\n item::Wrong\nend\n")
+        test = "function is_holder(x)\n return x isa Holder\nend\nfunction test_holder()\n return !is_holder(1)\nend\n"
+        for program in wrong_types .* test
+            julia_answer = with_server(server -> ask_server(server, "set", "main"; input = program).text)
+            @test contains(julia_answer, """"blocked_count": 0, "tests": {"passed": 1,""")
+            mktempdir() do folder
+                with_new_server(folder) do send
+                    code, answer = send("set", "main"; input = program)
+                    @test code == 0 && chomp(answer) == chomp(julia_answer)
+                end
             end
         end
     end

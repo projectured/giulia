@@ -1227,6 +1227,8 @@ the size of each value in a page and the place of each pointer in it.
 - **The description** is a list of numbers of 8 bytes: the kind (a struct that can change or a box, an array, a text, or an abstract type), the size of a value or of one element, the count of
   the pointers, the place of each pointer, and the abstract types above the type: their count, and then their type numbers. A struct that can not change lies inside another value, so it
   adds its places to those of the value. Its own description is that of its box ([decision 100](#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box)).
+- **A type with an error** has the description of an abstract type, because no value of it can exist. A valid struct can name it: a field that is an address needs
+  only the names of its types. The code that needs the number of such a struct, as `x isa Holder` does, reaches the description of each type that the struct names.
 - **The block of elements:** the 8 bytes before it hold the number of the type of the array as a negative number, and the next 8 bytes how many elements have room. So each block in a page says
   what it is.
 - **How it reaches a process:** the compiler answers the question of the code of the slot `type X` with a constant in a text for LLVM. LLVM computes each offset. The servers treat the slot as
@@ -1236,6 +1238,7 @@ the size of each value in a page and the place of each pointer in it.
 - **Cost:** a block for each type that a program makes, and 16 bytes more for each block of elements.
 - **Shown by:** the check of the memory, which each run process of the tests does after each call that ends, when `GIULIA_CHECK_MEMORY` is set. It walks the whole region and checks each value
   and each pointer against the descriptions. The comparisons `servers` and `store` of [run-comparisons.jl](../../test/run-comparisons.jl) show that both servers keep the same blocks.
+  [NewServerTest.jl](../../test/NewServerTest.jl) runs tests that need the description of a struct with a type that has an error.
 
 ## 91. A run keeps its values in pages, and a search frees each page without a live value
 
@@ -1564,12 +1567,22 @@ it also fits each other one.
   the tests. After an `if`, the branches that reach its end join. A loop gives each variable that it assigns its whole type.
 - **A test that narrows nothing:** a type that does not exist, and a type of which no value can exist, such as a struct with an error, narrow nothing. The check of
   `isa` gives the error or the obstacle of the type, so no check reads the fields of such a type. Found by the random programs of part 6.2 of plan B.
-- **The check runs again** while the whole type of a variable grew after a read, at most four times.
+- **A branch whose test can never hold: the owner, 2026-12-22.** The types of the values can say that a test never holds, such as `x isa Label` for
+  `x::Int`, or that it always holds. The checker does not check the branch that never runs, its results add nothing to the result type, and the
+  function has no code for it. The test itself still runs, because it can have effects. The same holds for the right value of `&&` and `||`, for the
+  body of a `while`, and for what follows an `if` when no branch that runs reaches its end. Only a test of a type decides, so a written `false` has a
+  checked branch. When each result of a method is in such code, the method gives no value, as a method that ends with `error`.
+- **The check runs again** while the whole type of a variable grew after a read. Each check starts with the types that the last one found, and a type
+  only grows, so this ends. After the last check, `cut_block!` takes the code that never runs out of the tree, so no later step sees it.
 - **Why:** a Julia program tests a value with `isa` or `=== nothing`, and then uses it without a cast. Julia finds the same types.
 - **Rejected:** the type of a variable from its first value only. `best = nothing` and then `best = label` is a common form in Julia.
-- **Cost:** the check of a function with a loop can run up to four times.
-- **Shown by:** the tests "a value of an open type needs a test with `isa`" and "a type exists, and a struct does not hold itself" of
-  [CheckerTest.jl](../../test/CheckerTest.jl), and `run_nothing` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
+- **Rejected:** an error for a test that can never hold, because a Julia program with such a test must run. **Rejected:** to check the branch with the
+  type of the test, because the code would then read an `Int` as a `Label`.
+- **Cost:** the check of a function with a loop runs again for each variable that gets its type from another one that grew later. In code that never
+  runs, a call is no use for `callers`, and a field without its number stays a name that a rename does not change.
+- **Shown by:** the tests "a value of an open type needs a test with `isa`", "a branch whose test can never hold has no check and no result" and "a
+  type exists, and a struct does not hold itself" of [CheckerTest.jl](../../test/CheckerTest.jl), "a use in code that never runs" of
+  [BinderTest.jl](../../test/BinderTest.jl), and `run_nothing` and `run_decided_tests` of [LanguageProgram.gl](../../test/LanguageProgram.gl).
 
 ## 103. The conditions of a method are two parts of its thing
 
