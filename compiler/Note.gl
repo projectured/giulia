@@ -164,6 +164,11 @@ end
 function read_head_notes!(reader::NoteReader, node::Node, head::Node, last::Int, limit::Int)
     closures = Node[]
     collect_long_closures!(reader, closures, head)
+    if length(closures) == 0
+        add_note!(reader, node, NOTE_ABOVE, take_comments!(reader, last))
+        add_note!(reader, node, NOTE_BEHIND, join_lines(take_comments!(reader, find_line_stop(reader, last, limit))))
+        return
+    end
     notes = reader.notes
     reader.notes = Note[]
     above = ""

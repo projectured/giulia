@@ -1217,6 +1217,9 @@ the text always leads back to the same things.
 of 15,000 texts gave no difference. The tests of the binder and the merge rename a function that a closure calls. The reader of the tests also takes a method inside a struct now. Before, it
 gave no answer about the program of the language, so the comparison of the printer said nothing about it.
 
+**The cost for a text without closures,** counted in instructions over the 916 KB of the compiler of `main`, by the compiled compiler of each side: the read needs 631 M against 618 M,
+and the print 115 M against 109 M. The first version of the printer looked for a closure in each value that it tried in one line. Now it looks one time for each definition.
+
 ### The type of a value
 
 **The owner, 2026-12-22:** step 3 also adds `value::Type`. Section 4 did not name it. The result of `is_match(item)` is `Any`, and the language refuses a value of an open type as a

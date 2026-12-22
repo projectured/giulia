@@ -12,11 +12,16 @@ mutable struct Printer
     line_start::Int                          # the number of the bytes before the line
     indent::Int                              # the spaces before the statement
     is_flat::Bool                            # whether the code stays in its line
+    has_closure::Bool                        # whether a closure is in the definition
+end
+
+function make_printer(names::TextTable, notes::Vector{Note})
+    return Printer(names, notes, UInt8[], 0, 0, false, false)
 end
 
 # The text of a reading. An empty line is between two definitions, but not between two constants.
 function print_definitions(reading::Reading)
-    printer = Printer(reading.names, Note[], UInt8[], 0, 0, false)
+    printer = make_printer(reading.names, Note[])
     if reading.comment != ""
         print_comment_lines!(printer, reading.comment)
         end_line!(printer)
@@ -30,15 +35,20 @@ function print_definitions(reading::Reading)
                 end_line!(printer)
             end
         end
-        print_statement!(printer, definition.tree)
+        print_definition_tree!(printer, definition.tree)
     end
     return make_text(printer.bytes)
 end
 
 function print_definition(names::TextTable, tree::Node, notes::Vector{Note})
-    printer = Printer(names, notes, UInt8[], 0, 0, false)
-    print_statement!(printer, tree)
+    printer = make_printer(names, notes)
+    print_definition_tree!(printer, tree)
     return make_text(printer.bytes)
+end
+
+function print_definition_tree!(printer::Printer, tree::Node)
+    printer.has_closure = has_closure(tree)
+    print_statement!(printer, tree)
 end
 
 # The text of a note, or "" when the node has none of this kind.
@@ -775,12 +785,16 @@ function is_short_closure(printer::Printer, node::Node)
 end
 
 # Whether a closure in many lines is in a node.
-function has_long_closure(printer::Printer, node::Node)::Bool
+function has_long_closure(printer::Printer, node::Node)
+    return printer.has_closure && find_long_closure(printer, node)
+end
+
+function find_long_closure(printer::Printer, node::Node)::Bool
     if node.kind == NODE_CLOSURE && !is_short_closure(printer, node)
         return true
     end
     for child in node.children
-        if has_long_closure(printer, child)
+        if find_long_closure(printer, child)
             return true
         end
     end
