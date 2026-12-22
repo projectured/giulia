@@ -263,7 +263,7 @@ reads the text of the measure at this place.
 ### The exceptions that leave a method
 
 At the safety level 2, the run also checks the declarations `throws_nothing` and `throws` of a method
-([decision 150](../../design/architecture-decisions.md#150-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). Such a
+([decision 152](../../design/architecture-decisions.md#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown)). Such a
 method has a record in its frame: the address of a constant with its declaration, and the address of the record before it. The word `active_throws` of
 the machine has the address of the newest record, or 0. The constant (`ThrowsDeclaration`) has the slot of the method, a bit for each kind of fault
 whose exception the declaration has, and the numbers of the declared types. A fault has no value at its throw, so its kind is enough.

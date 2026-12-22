@@ -245,9 +245,10 @@ plan comes last.
   fact, and part 4 has a proposal of another limit. Value: a condition can not run without end. Cost: the cycles and the loops, and the check of a measure.
   *Done when* a condition that calls a method with a `while` or a cycle without a measure gets an error, and level 2 ends a run whose measure does not
   get smaller.
-- [ ] **Step 5: fact 4, the same result each time.** Value: a call that the compiler evaluates. Cost: small, after facts 2 and 5.
+- [x] **Step 5: fact 4, the same result each time.** *Done 2026-12-22 on the branch `facts`, with the four parts of
+  [section 19](#19-step-5-the-design-in-the-work).* Value: a call that the compiler evaluates. Cost: small, after facts 2 and 5.
   *Done when* `explain` shows the fact, the rule for a kept result did not change, and level 2 ends the call of a declared method that reaches another result.
-- [x] **Step 6: fact 3, faults.** *Done 2026-12-22 on the branch `fault-facts`, with the four parts of
+- [x] **Step 6: fact 3, faults.** *Done 2026-12-22 on the branch `facts`, with the four parts of
   [section 20](#20-step-6-the-design-in-the-work).* The kinds of faults are types of exceptions. Measure 3 does not hold for the smallest method. Value: grows with stage 4. Cost: each fault site.
   *Done when* each kind of fault has a test, and level 2 names the declaration of a method that gave a fault that it declared away.
 - [ ] **Step 7: fact 6, allocation and references.** Value: fact 11 needs it. Cost: small, from the summary of step 4.
@@ -1622,5 +1623,5 @@ must be under a type of the list of this test. It also gets methods that declare
   each call, because a ratio against a call of 0.6 ns says little.
 - **Measure 4 holds:** the machine code of the 210 functions of the language tests, which declare nothing, is the same text on `facts` and on this branch at each
   level. `LanguageTest` compares the code of a program with these declarations at the levels 1 and 0 with that of the program without them.
-- **The documents** have the fact, its two words and the check: [decision 150](../../documentation/design/architecture-decisions.md#150-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown).
+- **The documents** have the fact, its two words and the check: [decision 152](../../documentation/design/architecture-decisions.md#152-a-method-declares-which-exceptions-can-leave-it-and-the-run-ends-where-another-one-is-thrown).
 - **Open:** a new seed, all test files and the exact measures. They come with the land, after the word of the owner.
