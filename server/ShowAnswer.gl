@@ -368,14 +368,14 @@ end
 
 # A list of errors or of warnings in the order of their keys.
 function make_error_list(name::String, errors::Vector{ShownError}, keys::Vector{String})
-    list = make_answer_list(name)
+    list = make_answer_list(name, length(errors))
     for index in compute_text_order(keys)
         entry = make_json_writer()
         open_object!(entry)
         write_text_field!(entry, "slot", errors[index].slot)
         write_error!(entry, errors[index])
         close_object!(entry)
-        push!(list.entries, entry)
+        add_long_entry!(list, entry)
     end
     return list
 end

@@ -553,7 +553,8 @@ function count_passed(report::TestReport)
 end
 
 function write_test_report!(writer::JsonWriter, bound::BoundProgram, request::TestRequest, report::TestReport)
-    shown = share_room([list_test_changes(bound, report.changes), list_problems(bound, report), list_blocked_tests(bound, report)], request.limit)
+    problems = list_problems(bound, report, AnswerRoom(request.limit, 3))
+    shown = share_room([list_test_changes(bound, report.changes), problems, list_blocked_tests(bound, report)], request.limit)
     open_object!(writer)
     write_number_field!(writer, "passed", count_passed(report))
     if request.is_again
@@ -587,7 +588,7 @@ function write_names_or_count!(writer::JsonWriter, name::String, names::Vector{S
 end
 
 # The tests that did not pass, in the order of the names. The short form of a problem has the number of the functions that the test used and not their names.
-function list_problems(bound::BoundProgram, report::TestReport)
+function list_problems(bound::BoundProgram, report::TestReport, room::AnswerRoom)
     problems = TestResult[]
     names = String[]
     for result in report.results
@@ -596,10 +597,19 @@ function list_problems(bound::BoundProgram, report::TestReport)
             push!(names, show_name(bound, result.test))
         end
     end
-    list = make_answer_list("problems")
-    for index in compute_text_order(names)
-        push!(list.entries, describe_problem(bound, problems[index], names[index], true))
-        push!(list.short_entries, describe_problem(bound, problems[index], names[index], false))
+    list = make_answer_list("problems", length(problems))
+    order = compute_text_order(names)
+    for index in order
+        if list.size <= room.limit
+            add_long_entry!(list, describe_problem(bound, problems[index], names[index], true))
+        end
+    end
+    if needs_short_entries(list, room)
+        for index in order
+            if list.short_size <= room.limit
+                add_short_entry!(list, describe_problem(bound, problems[index], names[index], false))
+            end
+        end
     end
     return list
 end
@@ -629,14 +639,14 @@ function list_blocked_tests(bound::BoundProgram, report::TestReport)
     for test in report.blocked
         push!(names, show_name(bound, test))
     end
-    list = make_answer_list("blocked")
+    list = make_answer_list("blocked", length(names))
     for index in compute_text_order(names)
         entry = make_json_writer()
         open_object!(entry)
         write_text_field!(entry, "test", names[index])
         write_text_field!(entry, "error_in", show_name(bound, report.error_slots[index]))
         close_object!(entry)
-        push!(list.entries, entry)
+        add_long_entry!(list, entry)
     end
     return list
 end
@@ -647,7 +657,7 @@ function list_test_changes(bound::BoundProgram, changes::Vector{TestChange})
     for change in changes
         push!(names, show_name(bound, change.test))
     end
-    list = make_answer_list("changed")
+    list = make_answer_list("changed", length(names))
     for index in compute_text_order(names)
         entry = make_json_writer()
         open_object!(entry)
@@ -655,7 +665,7 @@ function list_test_changes(bound::BoundProgram, changes::Vector{TestChange})
         write_text_field!(entry, "before", get_outcome_name(changes[index].before))
         write_text_field!(entry, "now", get_outcome_name(changes[index].now))
         close_object!(entry)
-        push!(list.entries, entry)
+        add_long_entry!(list, entry)
     end
     return list
 end

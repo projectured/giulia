@@ -11,15 +11,40 @@ function read_answer_limit(words::Vector{String})
     return ANSWER_LIMIT
 end
 
-# One list of an answer. An entry can have a short form, which has the number of some names in place of the names.
-struct AnswerList
-    name::String
-    entries::Vector{JsonWriter}
-    short_entries::Vector{JsonWriter}        # empty when the entries have no short form
+# The room that some lists of an answer share: the largest number of characters of their entries together, and how many lists they are.
+struct AnswerRoom
+    limit::Int
+    list_count::Int
 end
 
-function make_answer_list(name::String)
-    return AnswerList(name, JsonWriter[], JsonWriter[])
+# One list of an answer, with `count` entries. An entry can have a short form, which has the number of some names in place of the names. Entries behind the first
+# one that does not fit into the whole room are not made, because no answer shows them.
+mutable struct AnswerList
+    name::String
+    count::Int
+    entries::Vector{JsonWriter}
+    size::Int                                # the characters of `entries`
+    short_entries::Vector{JsonWriter}        # empty when the entries have no short form, or when they fit into an equal part of the room
+    short_size::Int
+end
+
+function make_answer_list(name::String, count::Int)
+    return AnswerList(name, count, JsonWriter[], 0, JsonWriter[], 0)
+end
+
+function add_long_entry!(list::AnswerList, entry::JsonWriter)
+    push!(list.entries, entry)
+    list.size = list.size + measure_entry(entry)
+end
+
+function add_short_entry!(list::AnswerList, entry::JsonWriter)
+    push!(list.short_entries, entry)
+    list.short_size = list.short_size + measure_entry(entry)
+end
+
+# Whether an answer can show the short entries of a list. A list that fits into an equal part of the room is always complete.
+function needs_short_entries(list::AnswerList, room::AnswerRoom)
+    return list.size > div(room.limit, room.list_count)
 end
 
 # What an answer shows of a list.
@@ -30,21 +55,21 @@ struct ShownList
     left_out_count::Int
 end
 
-# What an answer shows of each of its lists, with at most `limit` characters together. A list that needs less than an equal part of the room is complete,
-# and the others share the rest. A list that is not complete then shows its short entries.
+# What an answer shows of each of its lists. A list that needs less than an equal part of the room is complete, and the others share the rest. A list that is
+# not complete then shows its short entries.
 function share_room(lists::Vector{AnswerList}, limit::Int)
     entries = Vector{JsonWriter}[]
     sizes = Int[]
     for list in lists
         push!(entries, list.entries)
-        push!(sizes, measure_entries(list.entries))
+        push!(sizes, list.size)
     end
     rooms = divide_room(sizes, limit)
     has_new_sizes = false
     for index in 1:length(lists)
         if sizes[index] > rooms[index] && length(lists[index].short_entries) > 0
             entries[index] = lists[index].short_entries
-            sizes[index] = measure_entries(entries[index])
+            sizes[index] = lists[index].short_size
             has_new_sizes = true
         end
     end
@@ -53,7 +78,7 @@ function share_room(lists::Vector{AnswerList}, limit::Int)
     end
     shown = ShownList[]
     for index in 1:length(lists)
-        push!(shown, take_entries(lists[index].name, entries[index], rooms[index]))
+        push!(shown, take_entries(lists[index], entries[index], rooms[index]))
     end
     return shown
 end
@@ -88,26 +113,18 @@ function divide_room(sizes::Vector{Int}, limit::Int)
 end
 
 # The first entries of a list that fit into a room.
-function take_entries(name::String, entries::Vector{JsonWriter}, room::Int)
+function take_entries(list::AnswerList, entries::Vector{JsonWriter}, room::Int)
     taken = JsonWriter[]
     size = 0
     for entry in entries
         larger_size = size + measure_entry(entry)
         if larger_size > room
-            return ShownList(name, taken, size, length(entries) - length(taken))
+            return ShownList(list.name, taken, size, list.count - length(taken))
         end
         size = larger_size
         push!(taken, entry)
     end
-    return ShownList(name, taken, size, 0)
-end
-
-function measure_entries(entries::Vector{JsonWriter})
-    size = 0
-    for entry in entries
-        size = size + measure_entry(entry)
-    end
-    return size
+    return ShownList(list.name, taken, size, 0)
 end
 
 # The characters of an entry, with the two between it and the next one.

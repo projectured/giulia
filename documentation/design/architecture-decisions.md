@@ -2805,7 +2805,9 @@ complete, and `--all` gives each entry ([AnswerList.gl](../../server/AnswerList.
   would name one test. Without the names, more than 100 problems fit, and `explain` or `--all` says more about one of them.
 - **Rejected:** one number under `left_out`, as in a query. It would not say if an error or only a change is missing. Also rejected: a fixed room for each
   list, because most answers have one long list, and then most of the room would be empty.
-- **Cost:** the server writes each entry in both forms and measures it, before it chooses.
+- **Cost:** the server measures each entry that it writes. It writes no entry behind the first one that does not fit into the whole room, and no short entry for
+  a list that fits into an equal part. So a large edit costs less than an answer with all entries: the first build of the compiler, which sets 1,100 functions
+  at once, needs 1.5 % fewer instructions.
 - **Shown by:** the test "an answer of an edit and of the tests has a limit" of [NewServerTest.jl](../../test/NewServerTest.jl), which compares both servers.
 
 ## 134. A small merge notes an origin for each definition
