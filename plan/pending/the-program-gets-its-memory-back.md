@@ -15,6 +15,7 @@
 > Part 1, `try`, `catch`, `finally`, `throw` and `rethrow()`, is done on 2026-12-20. Measures 5 and 6 hold.
 >
 > **The design of step 4, the scoped values and the dictionaries, is written and approved by the owner on 2026-12-22,** in [section 18](#18-the-design-of-step-4), with the weak references as its part 1.
+> Part 1, `WeakRef` and `@noinline`, is done on 2026-12-22.
 
 ## 1. The goal
 
@@ -322,10 +323,10 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, and a random fault that throws in one of two runs gives
   a report that names the changed function or one that calls it, 100 of 100 times.
   *Needs* step 2 of the plan of the calls.
-- [ ] **Step 4: weak references, scoped values and dictionaries.** Sections 6, 8 and 9. [Section 18](#18-the-design-of-step-4) has its design and its parts.
+- [ ] **Step 4: weak references, scoped values and dictionaries.** Sections 6, 8 and 9. **Started on 2026-12-22; part 1 of 5 is done.** [Section 18](#18-the-design-of-step-4) has its design and its parts.
   *Done when* 10,000 random series of edits of a dictionary give the result of Julia with the same order, and an edit of the first value of a scoped value repeats only
   the tests that read it.
-  *Needs* steps 3 and 4 of the plan of the calls for its parts 2 to 4. Part 1, the weak references, needs nothing that is open.
+  *Needs* steps 3 and 4 of the plan of the calls for its parts 2 to 4.
 - [ ] **Step 5: the check before an update.** Section 10.
   *Done when* an old value is found in each place where a value can be: a variable, a field, an array, a dictionary, a closure, a scoped value and the stack; and
   an old value that only a `WeakRef` names does not stop the update.
@@ -739,7 +740,7 @@ shows. Without a setting, a search starts as section 5 says.
 
 **Weak references and `@noinline` come later, after part 2 of step 2 of the plan of the calls.** `reference.value` has the type `Any`, and the language gets `Any` there.
 `@noinline` serves only the tests that check that a value is gone, and these tests need weak references. **The owner agreed on 2026-12-18.**
-They are part 1 of step 4 ([section 18](#18-the-design-of-step-4)).
+They are part 1 of step 4 ([section 18](#18-the-design-of-step-4)), which is done.
 
 ## 17. The design of step 3
 
@@ -1121,8 +1122,27 @@ place of the loop would need a correction at each move.
 
 The number of the parts is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Part 1: weak references and `@noinline`.** *Done when* a program that drops its values and calls `GC.gc()` gives the result of stock Julia, also when each page moves at each search; the store keeps no result of a test
+- [x] **Part 1: weak references and `@noinline`.** *Done when* a program that drops its values and calls `GC.gc()` gives the result of stock Julia, also when each page moves at each search; the store keeps no result of a test
   whose search made a `WeakRef` empty; and a method with `@noinline` is in no caller. *Needs* nothing that is open.
+  - **Built on 2026-12-22.** What the work decided and found, all proposals of the assistant:
+    - **`WeakRef` has a description of its own,** kind 5 of the descriptions of the types, with the place of its field and the type number of `Nothing`. The search marks a `WeakRef` as each value, does not follow
+      its field, and notes its page. After the marks it reads only the pages with such a note, and writes `nothing` where the value has no mark.
+    - **`@noinline` is a node of its own,** kind 44, as the last part of the node of the method. So it is a part of the content of the method, and the edit that adds it compiles the callers again and not the method.
+      It stands only before `function name(…) … end`, at the top level or in a struct. The short form, a call and a closure get a message, also where Julia accepts them.
+    - **`pop!` kept the value alive.** The search reads the whole room of an array and not only the elements up to its length, so a value that `pop!` took stayed in its old place. Stock Julia clears this place, and
+      now the machine code clears it too, when the element holds an address. An array of numbers has no new instruction.
+    - **A value goes after the last use of its variable, and not at the end of its function,** in Julia and in Giulia. So a program that keeps a value must use it after the search. The tests do this. The searches
+      of the tests also start earlier than those of Julia, so a program can compare an empty reference only after `GC.gc()`.
+    - **The value behind a `WeakRef` in a shared page does not move,** because the correction would write into the page. The rule of section 16 for the other addresses is the same.
+    - **The store keeps no result** when a search of the test made a `WeakRef` empty. The sign goes with the answer of `run-tests`, and both servers read it.
+    - **The report of a broken condition skips the value of a `WeakRef`.** The number that says whether a value changed follows it only for an argument that a `declares` names. So a search in a method that declares
+      `reads_only` gives no false report.
+    - **Refused, with a message:** `WeakRef()` without a value, and `==` of two `WeakRef`. `===`, `objectid`, `typeof`, `isa` and the print give what stock Julia gives.
+    - **The tests.** Lists, rings, kinds of values, changes of the field and random graphs of 400 values, against stock Julia, with a search at each place. Four rules were broken by hand in the C code, one at a time:
+      the number of the content, the search that empties, the sign for the store, and the correction. The tests found each of them. A fifth rule, the one for a shared page, breaks no result. It costs memory,
+      976 kB with it and 4,268 kB without it, and a test has a limit of 2,048 kB.
+    - **A limit that the random graphs found:** the start of the memory of a value is also the end of the value before it, and the end of a value counts. So a variable can keep the dead value right before its own.
+      With a search at each new value, this occurred in 2 of 428 graphs, and with the settings of the tests in none of 400. [memory.md](../../documentation/package/runtime/memory.md) names it.
 - [ ] **Part 2: scoped values.** *Done when* random programs with nested `with`s, exceptions and closures give the result of stock Julia, an edit of a first value repeats only the tests that read it, both servers give the same answers,
   and measure 7 holds. *Needs* part 2 of [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts).
 - [ ] **Part 3: `iterate`, `Pair`, `hash` and `isequal`.** *Done when* each rule of "Loops, pairs and `hash`" has a test, and equal values have equal hashes for 10,000 random pairs of values. *Needs* part 3 of
@@ -1136,7 +1156,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 | Part on `main` | What can start |
 |---|---|
-| 1, 2 and 4 | the cells, step 3 of the port, when the other steps that they need are ready too |
+| 2 and 4, with part 1, which is done | the cells, step 3 of the port, when the other steps that they need are ready too |
 | 2 | part 2 of step 2 of [the tasks](a-program-has-tasks-files-and-processes.md), with the closures and the exceptions |
 | 3 | `enumerate`, `zip` and `pairs` in step 4 of plan A |
 | 4 | step 5 of plan A, the library |

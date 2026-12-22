@@ -30,7 +30,7 @@ Each other step is in work, or it waits for another step or for a decision of th
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
 Three steps wait only for the land of the branch `open-types-proof`: part 1 of the type parameters, the plain tuples, which are part 6.1 of step 2 of
-plan A, and the open uses of a field, which are step 2 of plan D. The scoped values, part 2 of step 4 of plan C, wait only for part 2 of the closures.
+plan A, and the open uses of a field, which are step 2 of plan D. The weak references, part 1 of step 4 of plan C, are done. The scoped values, its part 2, wait only for part 2 of the closures.
 
 ## How to read the pictures
 
@@ -135,7 +135,6 @@ those of `main`.
 | --- | --- | --- |
 | `open-types-proof` | B2, part 6 | The random programs of the language and the programs with tests have open types. The merge with `main` is in work, and its comparisons run. The owner decided on 2026-12-22 that the branch lands without the rows of the real server and the limits, which are parts 6.3 and 6.4. They come later, on a branch of their own. |
 | `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, is done on top of `open-types-proof`, and lands after it. Part 3 is next: variables that closures share, and local functions. |
-| `weak-references` | C4 | Part 1 of 5 is started: `WeakRef(x)` and `@noinline`. |
 | `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is started. |
 | `loop-measure`, `facts` | Facts 4 | Done: a condition calls only methods that end, and a method in a cycle of calls, or a `while`, declares a measure. The owner approved the land, which waits for `open-types-proof`. |
 | `facts` | Facts 5 | In work: a method has the same result each time. Parts 1 to 3 of 4 are done. |

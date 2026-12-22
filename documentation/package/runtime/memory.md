@@ -152,6 +152,9 @@ A run that takes more memory than its region has ends with the outcome `stopped`
 ## Limits of today
 
 - A page that a word of the stack points into does not move. A word of the stack that looks like an address keeps a dead value alive.
+  The start of the memory of a value is also the end of the value before it, and the end of a value counts. So a variable can keep the dead value that lies
+  right before its own value. In 428 random graphs of 400 values, with a search at each new value, this kept a dead array in two graphs, and a weak reference
+  to a value that this array names was not empty.
 - A traced run and the compiler in the process of Julia have no search, so no `WeakRef` becomes empty there. An `explain` of a test that needs an empty `WeakRef`
   can then show another result than the test has.
 - `WeakKeyDict` is part 5 of step 4 of the plan.
