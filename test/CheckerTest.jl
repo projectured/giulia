@@ -61,6 +61,18 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors("function g()\n return f(true)\nend") == Dict("g()" => [(2, "there is no function or struct f")])
     end
 
+    @testset "a closure, a call of a value and a type of a value are refused, each one with one error" begin
+        closure = "a function inside another one is not in the language yet"
+        value_call = "the call of a value is not in the language yet"
+        value_type = "the type of a value, as `value::Type`, is not in the language yet"
+        run = "function run(action::Any, x::Int)\n return x\nend\n"
+        @test find_check_errors(run * "function f(k::Int)\n return run(x -> x + k, 1)\nend") == Dict("f(Int)" => [(2, closure)])
+        @test find_check_errors(run * "function f(k::Int)\n run(1) do x\n  return x + k\n end\n return 1\nend") == Dict("f(Int)" => [(2, closure)])
+        @test find_check_errors("function f(k::Int)\n add(x) = x + k\n return add(1) + add(2)\nend") == Dict("f(Int)" => [(2, closure), (3, value_call), (3, value_call)])
+        @test find_check_errors("function f(action::Any)\n return action(1)\nend") == Dict("f(Any)" => [(2, value_call)])
+        @test find_check_errors("function f(x::Any)\n return x::Int\nend") == Dict("f(Any)" => [(2, value_type)])
+    end
+
     @testset "a default value gives a method of default values" begin
         program = make_program("""
             function f(a::Int, b::Int = a + 1, c::Int = b * 2)

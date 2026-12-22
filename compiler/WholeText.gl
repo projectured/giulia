@@ -5,7 +5,7 @@ const GROUP_LINE = "# group "
 
 # The text of the program. With `is_for_file`, the text of each group is the one of its file in git, where each thing has its number.
 function show_program(bound::BoundProgram, is_for_file::Bool)
-    printer = Printer(bound.program.names, Note[], UInt8[], 0, 0, false)
+    printer = make_printer(bound.program.names, Note[])
     for file in list_group_files(bound)
         size = length(printer.bytes)
         if size > 0 && !(printer.bytes[size] == UInt8(10) && printer.bytes[size - 1] == UInt8(10))

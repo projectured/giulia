@@ -58,8 +58,8 @@
 
 # Functions of the C library must not be called, because the code can hold no address. A function with a large frame touches
 # each page of it, so that a full stack always reaches the pages without access at its end.
-# Each function keeps its frame pointer, so that `throw` can walk the frames.
-const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\" \"frame-pointer\"=\"all\" }\n"
+# Only a function with a `try` keeps its frame pointer, because its handler holds the address of the frame.
+const LLVM_ATTRIBUTES = "attributes #0 = { nounwind \"no-builtins\" \"probe-stack\"=\"inline-asm\" }\n"
 
 # Why a run ended. `runtime/Machine.c` has the same numbers.
 const FAULT_INDEX = 2                        # the index, and the number of elements
