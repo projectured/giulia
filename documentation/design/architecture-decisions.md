@@ -2673,7 +2673,7 @@ file at its end ([memory.md](../package/runtime/memory.md#the-report-about-the-s
 - **Shown by:** "each end of a run has its exit code and its lines" in [BuildTest.jl](../../test/BuildTest.jl), with a run that ends well, a run that
   breaks, and a file that the process can not write.
 
-## 130. A method declares that it ends with a measure, and a condition calls only methods that end
+## 138. A method declares that it ends with a measure, and a condition calls only methods that end
 
 **Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and
 [Machine.c](../../runtime/Machine.c)** by step 4 of
@@ -2721,7 +2721,7 @@ end
   compiler has 278 methods. **Rejected:** a condition that can call a method that is not known to end, with a limit of the time. The outcome then
   depends on the load of the machine.
 - **A limit:** the measure of a method says nothing about a `while` in it. A `while` takes a measure of its own
-  ([decision 131](#131-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). **A second limit:** the fact of a call that selects its method when the program
+  ([decision 139](#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). **A second limit:** the fact of a call that selects its method when the program
   runs is unknown, so a condition calls no method with such a call. **A third limit:** all objects that a method made are one object for the
   compiler. So a `for` over an array that the method made is unknown when its body changes another array that the method made.
 - **Cost:** of the 1,334 methods of the compiler, 389 are known to end. The rule refuses none of the conditions of the compiler and of the
@@ -2739,7 +2739,7 @@ end
   runs at a measure, with the outcome of stock Julia and of an empty store. The comparison `questions` compares the fact for random cycles, loops and measures:
   8 rounds give no difference in 6,468,806 answers.
 
-## 131. A `while` has a measure of its own, at the start of its body
+## 139. A `while` has a measure of its own, at the start of its body
 
 **Built in [Summary.gl](../../compiler/Summary.gl), [Checker.gl](../../compiler/Checker.gl) and [LlvmText.gl](../../compiler/LlvmText.gl)** by
 [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), as a part after its step 4. **That a `while` can have a
@@ -2763,7 +2763,7 @@ function search(values::Vector{Int}, value::Int)
 end
 ```
 
-- **The text** is the statement of [decision 130](#130-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end), as the first
+- **The text** is the statement of [decision 138](#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end), as the first
   statement of the body. It names only `ends`. The measure reads the variables, which a measure of the method can not do. A `for` takes none.
 - **It is a part of the content of the method,** because a loop is no thing of its own in the store. So a merge of the content merges the loop with
   its measure. **Rejected:** a `declares` of the method that names the loop. A loop has no name, and its place changes with an edit of the body.

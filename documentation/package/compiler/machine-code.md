@@ -209,7 +209,7 @@ and it can move each object behind it.
 ### The measure of a method
 
 At the safety level 2, the run checks the measure of a method that declares `ends`, as in `declares(ends, measure = depth)`
-([decision 130](../../design/architecture-decisions.md#130-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)). A method with a
+([decision 138](../../design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end)). A method with a
 measure has a record in its frame: the slot of the method, the measure, and the address of the record of its group before it. The methods are in
 64 groups (`MEASURE_GROUP_COUNT`), by their slots modulo 64, and the machine has a word for each group, `active_measures`, with the address of the
 newest record of the group, or 0.
@@ -230,7 +230,7 @@ gives each run words of 0, and `start_call` of a traced run gives the inner mach
 ### The measure of a loop
 
 At the safety level 2, the run also checks the measure of each `while` whose body starts with a `declares`
-([decision 131](../../design/architecture-decisions.md#131-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). The check needs no word of the
+([decision 139](../../design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). The check needs no word of the
 machine: the frame has one number for each such loop, the largest value that its next measure can have.
 
 | Code | What it does |

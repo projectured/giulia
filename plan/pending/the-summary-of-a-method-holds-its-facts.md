@@ -1305,7 +1305,7 @@ executable checks the measure of a method at the safety level 2, with the names 
 8 rounds of each of the comparisons `questions`, `servers`, `store`, `conditions`, `executables` and `builds` show no difference.
 
 **Part 4: the proof of step 4.** Done 2026-12-22, with
-[decision 130](../../documentation/design/architecture-decisions.md#130-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end).
+[decision 138](../../documentation/design/architecture-decisions.md#138-a-method-declares-that-it-ends-with-a-measure-and-a-condition-calls-only-methods-that-end).
 The comparisons `questions` and `conditions` have cycles of calls with measures and loops.
 
 - **64 words in place of one.** Measure 3 found the fault: with one word for all methods, the walk to the nearest record of the same method
@@ -1394,7 +1394,7 @@ Without a measure, a `while` is unknown. A `for` over a range with a `break` end
   a program with a loop; and a condition can call a method with such a loop.
 
 **The results of the measure of a `while`.** Built 2026-12-22 on the branch `loop-measure`, with
-[decision 131](../../documentation/design/architecture-decisions.md#131-a-while-has-a-measure-of-its-own-at-the-start-of-its-body).
+[decision 139](../../documentation/design/architecture-decisions.md#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body).
 
 - **Measure 1 holds:** the check of each definition of the compiler takes 0.600 s, the local facts 0.153 s and the summaries 0.166 s, the median of 3
   rounds. The facts take 0.53 times the check, against the limit of 3 times, and 0.31 times its memory, against 2. `answers_differ 0` in three orders.
