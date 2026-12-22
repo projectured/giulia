@@ -2846,7 +2846,7 @@ gives to others goes through the system, so an end before each system call shows
 
 ## 146. The tests before a land have a budget, and GitHub does the heavy work
 
-**Built** in steps 2 to 5 of [the plan of the short tests](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
+**Built** in steps 2 to 5 of [the plan of the short tests](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the run
 of the night in its step 6. **The owner**, on 2026-12-20 and 2026-12-22: GitHub runs all test files after each push and the heavy random work each
 night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **Proposals of the assistant**, approved with the plan: the rest.
 
@@ -2864,7 +2864,7 @@ night, the budget is 60 s with 8 free cores, and one file can use 13 % of it. **
   fault of a night.
 - **Cost:** a fault that only much random work finds is up to one day old, and many lands can be between two nights. GitHub can not count instructions,
   so only the machine of the agents checks the budget.
-- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 and 15 of the plan for the measures.
+- **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, and sections 14 to 16 of the plan for the measures.
 
 ## Open decisions
 

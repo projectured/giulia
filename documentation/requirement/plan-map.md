@@ -124,7 +124,7 @@ These plans are outside of the roadmap.
 | Restrictions | [a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) |
 | Same answers | [the compiler names all, and never picks one](../../plan/pending/the-compiler-names-all-and-never-picks-one.md) |
 | Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
-| Short tests | [the tests stay short, and GitHub does the heavy work](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) |
+| Short tests | [the tests stay short, and GitHub does the heavy work](../../plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md) |
 
 ## The work on branches
 
