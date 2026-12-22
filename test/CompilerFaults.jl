@@ -142,6 +142,32 @@ function explain_random_faults(show_report, server, ask, random, count)
     return reports, hidden_count
 end
 
+# One of so many functions of the compiler gets a change without an effect.
+const HARMLESS_STEP = 4
+
+"""
+Change many functions of the compiler without an effect, and a test so that it fails. The report must name only the test. An array more in a
+function gives the objects of the two runs other places, and each call of the function is compared. Return how many functions changed, and whether
+the report names something else.
+"""
+function check_harmless_change(random)
+    definitions = filter(definition -> startswith(definition.text, "function"), read_definitions(CompilerInJulia.SOURCE))
+    # The array comes after the signature, which can take more than one line, and after the conditions, which stand at the start of the body.
+    parts = [replace(definition.text, r"\)(::[^\n]*)?\n(?: +(?:requires|provides)\([^\n]*\n)*" => start -> start * "    unused_array = [0]\n"; count = 1)
+             for definition in definitions[rand(random, 1:HARMLESS_STEP):HARMLESS_STEP:end]]
+    answer = with_tested_compiler() do server, ask
+        # The server has the program checked. A check in new questions would hold the compiler a second time.
+        test = make_named_program(get_branch_state!(server, "main").checked).definitions["test_example()"].text
+        ask("branch", "harmless", "main")
+        answer = ask("set", "harmless"; input = join([parts; replace(test, r"== \d+\n" => "== 1\n")], "\n"))
+        answer.is_good || error("the store does not take the change without an effect: $(answer.text)")
+        return ask("explain", "harmless", "test_example()").text
+    end
+    is_right = read_difference(answer) == ("test_example()", "result", "true", "false")
+    is_right || println("The report of a change without an effect names more than the test:\n$answer\n")
+    return (; functions = length(parts), different = Int(!is_right))
+end
+
 "Make random faults until `count` of them have a report. Return how many faults no test found, and how many reports name another function."
 function check_random_reports(random, count)
     different = 0
