@@ -33,6 +33,8 @@ end
 
 `find_select_obstacle` of [Checker.gl](../../compiler/Checker.gl) returns the first method without a result type. The random comparison `proof` found this with the seed
 1002, and [plan B](a-call-selects-its-method-when-the-program-runs.md) has it as an open fault of its part 6.2 on the branch `open-types-proof`.
+The same comparison with `compare_three_systems(MersenneTwister(462), 24)` shows the fault with two methods that have an error:
+the server names `f1(T2, S2, T2)` for `test_9_1()`, and an empty store names `f1(T2, S2, S2)`.
 
 ### The second case: methods that call each other
 
