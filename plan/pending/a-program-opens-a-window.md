@@ -221,6 +221,7 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   - `giulia set` needs the name of a group for this program, because its first comment belongs to the whole file.
   - The test takes 3.4 to 4.0 s with 2 cores, beside other work. The start of the server takes 1.9 s of it, as in each other test with a server. So measure 4
     does not hold on such a machine. Step 3 measures it alone, with 8 cores.
+  - The test uses 0.7 % of the budget of all test files. One file can use 13 %.
 - [ ] **Step 2: addresses and the names of C.** Section 5.1, the forms of step 2 in section 4, and their messages.
   *Done when* each form gives the result of stock Julia in `LanguageProgram.gl`, each message has a test, both servers give the same answers, and an instance, the
   state of `giulia run` and an executable hold an address.
