@@ -878,6 +878,20 @@ call that it leaves. An exception that only one of the two runs has is a differe
       wrong call in a test that catches an exception. [fault-report.md](../../documentation/package/runtime/fault-report.md) names it.
 - [ ] **Part 2: each fault of Julia throws its exception,** as in the table above, also the faults that C functions of the machine find. The limits of Giulia end the
   run. The answer of a run that stopped names the type of the exception. *Done when* each fault that ends a run today has a test that compares the exception with stock Julia, with its type and its fields.
+  - **The design of part 2, proposals of the assistant (2026-12-22):**
+    - **The `catch` makes the exception, not the check.** A check gives the kind of its fault and its numbers to `stop`, as now. When a `try` waits, `stop` keeps
+      them in the machine and jumps to its handler. The code there calls the machine entry `take_exception(table, types)`, which makes the value for a
+      fault and gives the value of a `throw` as it is. `types` is a constant of the function with the numbers of the types that the machine needs. So only a function
+      with a `try` uses these types, a run without a `catch` makes no value, and a check costs what it costs now.
+    - **The array or the text of a `BoundsError`** is the second number of the fault, in place of the number of the elements, which the machine reads from it.
+    - **A field that is not ready holds what the reason needs,** and the checker refuses to read it: `i` of `BoundsError` the index, `args` of `InexactError` the
+      number, and `f` of `MethodError` the text of the call. The checker refuses the constructors of these three types too, because their values need these fields.
+    - **The reason of an exception that a `rethrow()` or a `throw` gives on** comes from its type and its fields, with the function that writes the reason of the fault.
+    - **`Base.CodePointError{UInt32}` and `Base.InvalidCharError{Char}`** have their whole text as their name, so no program can name them. Stock Julia does not export
+      these two names either.
+    - **What stock Julia 1.14 gives beyond the table above:** `func` of an `InexactError` is `:convert` when both types have the same number of bits, else `:trunc`, and for a
+      float the name of the type, such as `:Int8`. An index of a text gives `i` as a number and an index of an array as a tuple. The `val` of a negative exponent is the
+      exponent.
 - [ ] **Part 3: a full stack throws a `StackOverflowError`.** *Done when* a test catches it and goes on, a full stack in a C function ends the run, and the store keeps no
   result of either test.
 - [ ] **Part 4: the list of the calls that waited.** The table beside each block, `catch_backtrace()`, and the list in the answer of a run that ended with an exception.
