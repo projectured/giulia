@@ -33,12 +33,13 @@ Only the server in the language has the next ways:
 | From | To | Through | What goes |
 | --- | --- | --- | --- |
 | server | holder of a branch | a pair of sockets | `MESSAGE_REQUEST` with the connection of the agent, which goes with `SCM_RIGHTS`; `MESSAGE_END` |
-| holder, or a copy of it | server | the same pair | `MESSAGE_READY`, `MESSAGE_STARTED`, `MESSAGE_TAKEOVER`, `MESSAGE_STALE`, `MESSAGE_INSTANCE` ([Holder.gl](../../server/Holder.gl)) |
+| holder, or a copy of it | server | the same pair | `MESSAGE_READY`, `MESSAGE_STARTED`, `MESSAGE_TAKEOVER`, `MESSAGE_STALE`, `MESSAGE_INSTANCE`, `MESSAGE_COPY`, `MESSAGE_BRANCH` ([Holder.gl](../../server/Holder.gl)) |
 | server | the process of a request | a file that stands for the process (`pidfd`), in `epoll` | the end of the process. A second file holds the reason of a fault. |
 | request | compile processes | `fork` | a share of the functions for each process. The blocks go into the code file. |
 | request | instance | the socket file `instances/<name>` | a request of the instance, and its answer. One connection at a time. ([InstanceRun.c](../../runtime/InstanceRun.c)) |
 | instance | the copy of the holder of the request | the same connection | during the code, a question of a tool with the words of a command, and its answer with JSON; after the answer of a request with an edit, the word `KEEP` or `DROP` of the copy ([instance.md](../package/runtime/instance.md#code-that-reads-and-changes-the-program)) |
 | instance | its backup | `fork`, and a pipe | `d` when the code ended well, or `f` with the outcome, the time and the fault: its kind, two numbers and a text; `w` before the answer of a request with an edit |
+| instance | a copy of it | `fork` | all its variables and its program. The copy gets its two sockets, which the request gave the instance as files, and answers the request |
 | server | instance | a pair of sockets | the end of the instance |
 | a request that adds or moves a branch | each request of `run` | the file `news`, which the requests watch | one byte: "look at your branch" |
 | keeper | the store | a watch of the file `store.sqlite-wal` | 10 s after a change, the keeper brings the log into the database |
@@ -59,13 +60,14 @@ Only the server in the language has the next ways:
 ## What a process shares with its copy
 
 Most processes of Giulia are copies of another one, made with `fork` or `clone`. A copy shares each page of memory that neither of the two
-writes. The design uses this in four places:
+writes. The design uses this in five places:
 
 | Copy | What it shares | Why |
 | --- | --- | --- |
 | a request of the server in the language | the loaded LLVM and SQLite, and the program of the holder | a request loads no library and reads from the store only what the holder does not have. The copy of a holder with 170 MB takes 1.6 to 1.7 ms. |
 | a test | the program table and the mapped code | a test that crashes ends alone, and the next test starts from the same state |
 | the backup of an instance | the variables before the request | a request that fails changes nothing |
+| a copy of an instance that lives on | the variables, the program table and the mapped code | an agent tries an edit, or many versions, on values that took long to make |
 | the next holder | the program that the edit wrote | the next request of the branch does not read the store |
 
 A search for free memory moves no value out of a page that a copy still shares, so the copy costs little memory

@@ -515,6 +515,10 @@ takes its place only when the code fails.
 - **Without a backup:** the owner decided on 2026-12-18 that the backup is there by default, and that `giulia start --no-backup` makes an instance
   without it. It is for many short requests in a large instance, and for a C library with threads of its own, which a copy can stop. When the code of
   such an instance fails, the variables can be changed in part, and the answer says so. The branch still takes an edit only when the code ends well.
+- **Planned: a program with a window** has a backup only when the request asks for it with `--copy`. The owner decided on 2026-12-22 that this is an exception
+  to the rule: when a request without `--copy` fails, its changes stay, and the answer says so
+  ([section 3.7 of the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)). **Rejected:** a backup
+  before each request. A copy of the process needs a closed window, so the window of the person then goes away for a moment at each request of an agent.
 - **Shown by:** [instance-kill.c](../../probe/instance-kill.c), where a process dies at each point of a request, and
   [instance-copy.c](../../probe/instance-copy.c) for the cost.
 
@@ -2540,6 +2544,28 @@ and its last 4,950 bytes, with whole UTF-8 characters.
 - **Shown by:** the tests "the answer shows at most 10,000 bytes of a print, and the print counts in the time of the request" and "a long print
   shows the names that the program has now" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
 
+## 125. A copy of an instance is an instance
+
+**Built** in step 2 of [the plan of the copy](../../plan/pending/an-agent-works-on-a-copy-of-a-live-program.md)
+([InstanceRun.c](../../runtime/InstanceRun.c), [Instance.gl](../../server/Instance.gl), [instance.md](../package/runtime/instance.md#a-copy)). **The owner**,
+on 2026-12-22, on proposals of the assistant. `giulia copy-instance <name> <new name>` makes a copy of an instance with all its variables. The copy has a name
+of its own, and each command of an instance works on it. `giulia update <name> --branch <branch>` gives an instance the program of another branch.
+
+- **How:** the instance makes a copy of its process with `fork`, as it does for the backup before each request. The copy takes a socket file and a control
+  socket of its own, which the request made and gave to the instance. It searches its memory, and then answers the request. The instance does not wait for it.
+- **Why:** a table that took 3 s to make can then serve five versions of a function, each in a process of its own. An edit that is wrong ends or changes
+  only the copy. A copy costs only the pages that one of the two processes writes.
+- **The life:** a copy ends with `giulia stop`, with its branch or with the server. It has no pause of one hour, because the copy can be the way back to older
+  data. `giulia instances` shows its origin and its own memory.
+- **The memory:** a copy is refused when the machine has less free memory than the process of the instance uses. The system ends no copy to make room, because a copy
+  can hold the only values that are right.
+- **Rejected:** commands of their own for a try and for a question, because they repeat `copy-instance`, `evaluate` and `stop` with all their options. Also
+  rejected: the branch as an option of `copy-instance`, because the program of an instance then changes in two ways.
+- **Cost:** a search moves no value out of a page that both processes have, so while a copy lives, the instance can keep pages with few values
+  ([decision 97](#97-a-search-moves-no-value-out-of-a-page-that-a-copy-of-the-process-shares)). A copy that nobody stops keeps this memory.
+- **Shown by:** the tests of [InstanceTest.jl](../../test/InstanceTest.jl) with a copy, one of them with a kill at each point, and the test "five copies of an
+  instance run the programs of five branches, and the instance stays as it was" of [InstanceCommandTest.jl](../../test/InstanceCommandTest.jl).
+
 ## 128. An address comes only from C, and `Ptr{T}` is a type as `Vector{T}` is
 
 **Built** in step 2 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([Type.gl](../../compiler/Type.gl),
@@ -2575,7 +2601,6 @@ the plan, which the owner approved on 2026-12-22. The other points are proposals
 | --- | --- |
 | Who writes the result type of a function? | The compiler finds it. An agent can write it. |
 | Must an accepted program still give the result of stock Julia when the editor runs in Giulia? | Yes, with the exceptions of [decision 1](#1-a-subset-of-julia-with-the-same-result) |
-| What does a request that fails leave in a program with a window? | Its changes stay, and the answer says so, because a copy closes the window. [GAR-ALL-OR-NOTHING](../rule/architecture-invariants.md#gar-all-or-nothing) has no such exception yet ([section 3.7 of the plan](../../plan/pending/a-live-program-takes-a-changed-struct.md#37-a-program-that-a-person-starts)). |
 | Which name has the project in public? | `giulia`, which is close to the name of another tool for agents |
 | How does an agent write that a C function is pure: with a command of its own, or with a text? | The constant `const LIBC_strlen_is_pure = true` ([decision 9](#9-a-library-is-a-definition)) |
 | How does an agent say which program it read when it decides a merge conflict? | The decision is about the newest programs of the two branches |
