@@ -3,7 +3,7 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows which step of a plan needs which other step, which steps are in work, and which steps can start now. It has the state of
-2026-12-22, 09:45. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+2026-12-22, 10:00. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
 The 16 open plans in [plan/pending/](../../plan/pending/) have 106 steps: 31 are done and on `main`, and 75 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
@@ -113,8 +113,8 @@ those of `main`.
 | Branch | Step | State |
 | --- | --- | --- |
 | `open-types-proof` | B2, part 6 | The random programs of the language have open types. The programs with tests, the rows of the real server and the limits are open. |
-| `closures` | B3 | The design is on `main`. The branch holds the work of `exceptions`, on which part 1 builds. |
-| `exceptions` | C3 | Part 1 is done: `try`, `catch`, `finally` and `throw`. Part 2, in which each fault of Julia throws its exception, is next. |
+| `closures` | B3 | The design is on `main`. The branch holds part 1 of the exceptions, on which its own part 1 builds. |
+| `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. Part 2, in which each fault of Julia throws its exception, is in work. |
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done. Two questions wait for the owner. |
 | `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits slower. |
 | `measures` | Measures 5 | Steps 1 to 4 are done. The branch lands after the correction of `facts-cost` and a new run of the measures, as the owner decided. |
