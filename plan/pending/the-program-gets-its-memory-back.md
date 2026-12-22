@@ -1057,7 +1057,7 @@ end
 These functions are ordinary code. The branch `library` of section 7 of [plan A](the-language-gets-the-values-of-julia.md#7-the-library) starts with them.
 
 - **`for item in items`** calls `iterate(items)` and `iterate(items, state)`, as in Julia, when `items` is no array, no range, no text and no tuple. Plan A had this in its step 4. It comes here, because no program can walk over a
-  dictionary without it. `enumerate`, `zip` and `pairs` stay in step 4 of plan A.
+  dictionary without it. `enumerate`, `zip` and `pairs` stay in plan A, in part 4.3 of [its step 4](the-language-gets-the-values-of-julia.md#the-parts-of-steps-4-and-5).
 - **`Pair{A,B}`** is a struct with the fields `first` and `second`, and `a => b` is a call of a function. No plan named it before.
 - **`hash(x, h::UInt)`** has a method for each kind of value of the language, and a program adds methods for its structs. `hash(x)` calls it with a fixed number.
 
@@ -1138,5 +1138,5 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 |---|---|
 | 1, 2 and 4 | the cells, step 3 of the port, when the other steps that they need are ready too |
 | 2 | part 2 of step 2 of [the tasks](a-program-has-tasks-files-and-processes.md), with the closures and the exceptions |
-| 3 | `enumerate`, `zip` and `pairs` in step 4 of plan A |
-| 4 | step 5 of plan A, the library |
+| 3 | part 4.3 of plan A: lists from a rule, `enumerate`, `zip` and `pairs` |
+| 4 | the functions of the library that take a dictionary, in part 5.3 of plan A |
