@@ -1,8 +1,8 @@
 # How long do one `push!` and one `popfirst!` take in Giulia and in stock Julia, for a queue of some items? Both run the same text of a program.
 #
 # The time of a pair is the difference of a call with many pairs and of a call with none, so it has no start of a process. The least time of each
-# call in all rounds counts, and the two systems take turns, because other work on the machine slows both. Stock Julia runs in a plain process of its own: in the process of the
-# tests, the same text needs 3 times as long.
+# call in all rounds counts, and the two systems take turns, because other work on the machine slows both. Stock Julia runs in a plain process of
+# its own: in the process of the tests, the same text needs 3 times as long.
 #
 # Run: julia --startup-file=no --project probe/drop-first-items-times.jl
 const IS_STOCK = ARGS == ["stock"]

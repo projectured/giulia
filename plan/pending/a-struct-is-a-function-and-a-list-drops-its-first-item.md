@@ -211,7 +211,13 @@ push!(…, d)      | -type | room 4 |  -1  |  -2  |  c   |  d   |    items at c,
 
 | Measure | Limit | Result |
 |---|---|---|
-RESULTS
+| 1: one `push!` and one `popfirst!`, for 10 / 100,000 items, against Julia | 1.5 times | `Int`: 1.28 / 1.32 times. 16 bytes with a pointer: 1.15 / 0.63 times. 32 bytes: 1.39 / 1.42 times |
+| 2: a program without `popfirst!` | the same code, no worse row | the language program has the same bytes, with 550 functions |
+| 3: a search with 1,000,000 small arrays, against `main` | 1.02 times | 15.09 against 15.14 ms |
+
+- **Stock Julia must run in a plain process for this measure.** In the process of the tests, the same text needs 3 times as long there, so the first numbers were too good for Giulia.
+  [drop-first-items-times.jl](../../probe/drop-first-items-times.jl) starts a process of its own for Julia, and takes the least time of 30 rounds.
+- **The first form cleared the place of each dropped item.** 32 bytes with 100,000 items then needed 1.54 times the time of Julia. `has_pointer` of [Description.gl](../../compiler/Description.gl) now says which items need the clear.
 
 ## 7. What an edit costs
 
@@ -228,7 +234,7 @@ These rows come from the real server when their step is done.
 
 The number of the steps is fixed. Each one ends with its tests green, the documents up to date, and one commit or more.
 
-- [ ] **Step 1: `popfirst!`.** Section 6, with a new seed.
+- [x] **Step 1: `popfirst!`.** Section 6, with a new seed.
   *Done when* 10,000 random series of `push!`, `pop!`, `popfirst!`, `copy` and writes give the arrays of stock Julia, for items of 1 to 32 bytes with and without pointers, and with a search at each check that moves each page it can; and
   measures 1 to 3 hold. *Needs* nothing that is open.
 - [ ] **Step 2: a struct that is a function.** Section 4: the parser, the reader, the printer, the store, the selection, the entry in the description, the facts, the record of a test, and a program with such a struct in an instance and in an
