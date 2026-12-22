@@ -11,7 +11,7 @@ digraph plan_map_progress {
   C [label="C · memory, exceptions\n2 of 6 done", group=C];
   A [label="A · values, library\n1 of 6 done", group=A];
   D [label="D · fields by name\n1 of 6 done", group=D];
-  J [label="Operations\n1 of 7 done", group=J];
+  J [label="Operations\n2 of 7 done", group=J];
   E [label="E · tasks and files\n1 of 7 done", group=E];
   W [label="Window, C libraries\n2 of 4 done", group=W];
   PR [label="Print of plain values\n0 of 4 done", group=PR];
@@ -38,6 +38,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  J2 [label="2 · brackets and\noperations", group=J];
   Y1 [label="1 · workflow", group=Y];
   F6 [label="6 · faults", group=F];
   F5 [label="5 · same result\neach time", group=F];
@@ -112,7 +113,6 @@ digraph plan_map_progress {
   C4 [label="4 · scoped values,\ndictionaries\n(part 1 on a branch)", group=C];
   T7 [label="7 · comparison\nwith agents\n(on a branch)", group=T];
   N4 [label="4 · tests of\nthe compiler\n(in work)", group=N];
-  J2 [label="2 · brackets and\noperations\n(in work)", group=J];
   B3 [label="3 · closures\n1 of 5 parts done\n(2 to 4 on a branch)", group=B];
   C3 [label="3 · exceptions\n3 of 6 parts done\n(part 4 on a branch)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
