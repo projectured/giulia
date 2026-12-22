@@ -3,20 +3,21 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows which step of a plan needs which other step, which steps are in work, and which steps can start now. It has the state of
-2026-12-22, 10:00. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+2026-12-22, 10:16. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 16 open plans in [plan/pending/](../../plan/pending/) have 106 steps: 31 are done and on `main`, and 75 are open. The port of the editor is a
+The 18 open plans in [plan/pending/](../../plan/pending/) have 114 steps: 31 are done and on `main`, and 83 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 8 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## What can start now
 
-Nobody works on these three steps, and they wait for no other step:
+Nobody works on these four steps, and they wait for no other step:
 
 | Step | Plan |
 | --- | --- |
 | the probe of the update: the time and the memory of the conversion of old values, and 50 real changes of structs | [a live program takes a changed struct](../../plan/pending/a-live-program-takes-a-changed-struct.md), step 1 |
 | the probe of the copy: the name of a version, and two stores that merge the same two versions | [a store copies the versions of another store](../../plan/pending/a-store-copies-the-versions-of-another-store.md), step 1 |
 | the converter, which puts the Julia program of the editor into a store | [the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md), step 1 |
+| a test that opens a window without a screen, and compares its pixels with stock Julia | [a program opens a window](../../plan/pending/a-program-opens-a-window.md), step 1 |
 
 Most other steps wait for the closures and the type parameters, which are steps 3 and 4 of plan B, and for the exceptions, which are step 3 of plan C.
 
@@ -52,6 +53,7 @@ The stages are those of [the roadmap](../../plan/pending/the-roadmap.md#6-the-st
 | A | [the language gets the values of Julia](../../plan/pending/the-language-gets-the-values-of-julia.md) |
 | D | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md) |
 | Port | [the editor moves to Giulia](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md). Its step 2 is the language plans themselves, so it has no box. |
+| Window | [a program opens a window](../../plan/pending/a-program-opens-a-window.md) |
 
 ## After the JSON editor
 
@@ -83,7 +85,7 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 | Compiler | [the compiler compiles itself](../../plan/pending/the-compiler-compiles-itself.md). One point of its step 6 is open: the documents make the server in the language the one that agents use. The plan proposes that this point waits for the decision of the owner about the limits that do not hold. |
 | Holder | [a holder keeps the program of a branch](../../plan/pending/a-holder-keeps-the-program-of-a-branch.md) |
 | No Julia | [the system needs no Julia](../../plan/pending/the-system-needs-no-julia.md) |
-| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md) |
+| Tools | [the tools of an agent are functions](../../plan/pending/the-tools-of-an-agent-are-functions.md). The ten tasks of the comparison are written on a branch. The run of the agents waits for the word of the owner. |
 
 ## Two stores
 
@@ -95,13 +97,14 @@ The owner put the proofs of the language plans and the macros after the JSON edi
 
 ## Facts, measures and tests
 
-![The facts of a method, the measures, and the short tests](../design/diagrams/plan-map-quality.svg)
+![The facts of a method, the restrictions, the measures, and the short tests](../design/diagrams/plan-map-quality.svg)
 
 These plans are outside of the roadmap.
 
 | Name | Plan |
 | --- | --- |
 | Facts | [the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md) |
+| Restrictions | [a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md) |
 | Measures | [the system is as good as Julia, and a guard keeps each gain](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
 | Short tests | [the tests stay short, and GitHub does the heavy work](../../plan/pending/the-tests-stay-short-and-github-does-the-heavy-work.md) |
 
@@ -113,13 +116,13 @@ those of `main`.
 | Branch | Step | State |
 | --- | --- | --- |
 | `open-types-proof` | B2, part 6 | The random programs of the language have open types. The programs with tests, the rows of the real server and the limits are open. |
-| `closures` | B3 | The design is on `main`. The branch holds part 1 of the exceptions, on which its own part 1 builds. |
-| `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. Part 2, in which each fault of Julia throws its exception, is in work. |
+| `closures` | B3 | Part 1 of 5 is on `main`: the text of closures, of local functions and of functions as values. Part 2, which gives them their code, waits for `open-types-proof`. |
+| `fault-exceptions` | C3 | Part 1 is on `main`: `try`, `catch`, `finally` and `throw`. The design of part 2, in which each fault of Julia throws its exception, is done, and its code is in work. |
 | `facts` | Facts 4 | Parts 1 to 3 of 4 are done. Two questions wait for the owner. |
-| `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits slower. |
-| `measures` | Measures 5 | Steps 1 to 4 are done. The branch lands after the correction of `facts-cost` and a new run of the measures, as the owner decided. |
-| `short-tests` | Short tests 2 | Step 1 and seven parts of step 2 are done. |
-| `agent-tasks` | Tools 7, part 4 | The tasks for the comparison with agents. |
+| `facts-cost` | Facts 1 to 3 | A correction: the facts on `main` made some edits of a large program much slower. It is written, and its measures run. |
+| `measures` | Measures 5 | Steps 1 to 4 are done. The guard of step 5 works, and its proof is open. The owner decided that the branch lands after two corrections and a new run of the measures. The correction of the frame pointers is on `main`, and that of `facts-cost` is open. |
+| `short-tests` | Short tests 2 | Step 1 and seven parts of step 2 are done. The last runs of its measures are in work. |
+| `agent-tasks` | Tools 7, part 4 | The ten tasks with their checks, the texts for the agents and the command that runs them are done. The run of the agents waits for the owner. |
 
 ## How to change the map
 

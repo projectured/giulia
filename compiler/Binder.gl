@@ -181,7 +181,7 @@ end
 # The content of a group: its comment, and a last line with its number.
 function make_group_content(bound::BoundProgram, group::Int, comment::String)
     names = bound.program.names
-    printer = Printer(names, Note[], UInt8[], 0, 0, false)
+    printer = make_printer(names, Note[])
     if comment != ""
         print_comment_lines!(printer, comment)
     end
