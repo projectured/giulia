@@ -241,7 +241,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected(in_function("if $value\"c\" == 1\n return 1\nend\nreturn 2"), 2, "this is not in the language")
         end
         for word in ("abstract", "primitive")
-            @test is_rejected(in_function("if b || $word type == 1\n return 1\nend\nreturn 2"), 2, "a value is missing before `$word type`")
+            @test is_rejected(in_function("if b || $word type == 1\n return 1\nend\nreturn 2"), 2, "a value is missing")
         end
         # The block of a closure has the rules of the body of a method.
         @test is_rejected(in_function("return function (x)\n x + 1\nend"), 3, "nothing uses this value")

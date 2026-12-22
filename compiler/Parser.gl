@@ -1204,9 +1204,7 @@ end
 
 function parse_value!(parser::Parser)::Node
     start = get_token(parser)
-    if start.kind == TOKEN_NAME && is_block_start(parser)
-        return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), " type`"]))
-    elseif start.kind == TOKEN_NAME
+    if start.kind == TOKEN_NAME && !((start.name == NAME_ABSTRACT || start.name == NAME_PRIMITIVE) && is_block_start(parser))
         take_token!(parser)
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.kind == TOKEN_INTEGER
