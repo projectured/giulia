@@ -75,13 +75,16 @@ struct CodeUse
     file::Int
 end
 
-# The names that Julia prints of the types among some slots, which a run process keeps beside its table for its print: the number of the slot of each type in
-# the table, and its name. A name holds the long numbers of the things, as the store does, so the server that shows a text of the run shows the names of now.
-struct TypeNames
+# The names of some slots, which a run process keeps beside its table for the texts that it writes: the number of each slot in the table, and its name.
+# The name of a type is the one that Julia prints. The name of a block `methods f(T)` holds the names of the call and of its methods, for the text of a
+# selection that stops.
+struct SlotNames
     numbers::Vector{Int}
     texts::Vector{String}
 end
 
+# The names of the types among some slots. A name holds the long numbers of the things, as the store does, so the server that shows a text of the run
+# shows the names of now.
 function make_type_names(program::Program, reached::Vector{Int}, slot_numbers::Vector{Int})
     numbers = Int[]
     texts = String[]
@@ -91,20 +94,29 @@ function make_type_names(program::Program, reached::Vector{Int}, slot_numbers::V
             push!(texts, get_julia_type_name(program, get_slot_type(program.names, reached[index])))
         end
     end
-    return TypeNames(numbers, texts)
+    return SlotNames(numbers, texts)
 end
 
-# The same names as the program shows them now, for a run process that prints for the person itself, such as the run of a program or an executable.
-function show_type_names(bound::BoundProgram, names::TypeNames)
+# The names of the types and of the blocks `methods f(T)` among some slots, as the program shows them now, for a run process that prints for the
+# person itself, such as the run of a program or an executable.
+function make_shown_names(bound::BoundProgram, reached::Vector{Int}, slot_numbers::Vector{Int})
+    program = bound.program
+    names = make_type_names(program, reached, slot_numbers)
+    for index in 1:length(reached)
+        if has_slot_start(program.names, reached[index], METHODS_SLOT_START)
+            push!(names.numbers, slot_numbers[index])
+            push!(names.texts, make_methods_names(program, reached[index]))
+        end
+    end
     texts = String[]
     for text in names.texts
         push!(texts, show_names(bound, text))
     end
-    return TypeNames(names.numbers, texts)
+    return SlotNames(names.numbers, texts)
 end
 
 # The names after the entries of a request of a run process: their count, and the number of the slot and the text of each one.
-function append_type_names!(bytes::Vector{UInt8}, names::TypeNames)
+function append_slot_names!(bytes::Vector{UInt8}, names::SlotNames)
     append_word!(bytes, length(names.numbers))
     for index in 1:length(names.numbers)
         append_word!(bytes, names.numbers[index])

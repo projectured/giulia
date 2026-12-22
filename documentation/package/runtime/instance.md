@@ -79,7 +79,7 @@ message and of its state, so each `evaluate` and `update` compiles at this level
 ## Where a request differs from the REPL of Julia
 
 The comparison `instances` runs each request also in Julia, with the rules of the REPL, and compares the variables and the value. The first
-three differences come from the rules of the language, and the last two from the bounds of an answer
+four differences come from the rules of the language, and the last two from the bounds of an answer
 ([decision 124](../../design/architecture-decisions.md#124-the-answer-of-a-request-shows-at-most-10000-bytes-of-the-print-of-its-value)):
 
 | Case | The REPL of Julia | An instance |
@@ -87,6 +87,7 @@ three differences come from the rules of the language, and the last two from the
 | the last statement is a call that gives no value, as `push!(a, 1)` or a call of a function without `return` | shows the value of the call | gives no value |
 | the request assigns a variable in a loop, and at its top level only in a branch of an `if` that did not run, before or after the loop | makes the variable of the loop local to the loop, because no global of the name exists when the loop starts, so the variable does not stay | keeps the variable, because the request is a function and the variable belongs to it, as in a function of Julia |
 | the text of an error has bytes that start no UTF-8 character | keeps the bytes | writes U+FFFD for each such byte, because the answer is JSON |
+| the last value is `nothing`, and its type is open, such as `Union{Nothing,Mark}` | shows nothing | shows `nothing` and the type, because the agent asked which value it is |
 | the print of the value has more than 10,000 bytes | shows the whole print, and on its screen only the start and the end of a long text | shows the first 5,000 bytes of the print, ` ⋯ n bytes ⋯ ` and the last 4,950 bytes, with whole UTF-8 characters |
 | the print of the value does not end in the time of the request | prints until Ctrl-C | stops the request with `time_over`, and the request takes no effect |
 

@@ -1232,7 +1232,7 @@ Written on 2026-12-18, before the work. All choices are proposals of the assista
     keeps the things in memory, with requests as copies of it, as "What can go wrong" proposes. It is a new kind of process.
   - Until plan C, a copy of the `load` request for each commit, which gives its memory back at its end.
   - Part 7 item 4 makes the server in the language the one that agents use. **Decided by the owner on 2026-12-22:** it does not wait for these limits.
-    They stay goals, and step 4 of [the plan of the holder](a-holder-keeps-the-program-of-a-branch.md) and
+    They stay goals, and step 4 of [the plan of the holder](../done/a-holder-keeps-the-program-of-a-branch.md) and
     [the plan of the measures](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) work on them. The reasons: in the first comparison with agents, in a small
     program, 95 % of the time was the model. And until the switch, many changes go into two servers: 23 of the 215 commits from 2026-12-19 to 2026-12-22.
 - **The fixes of the two faults of the port.** The owner said yes to the first two proposals, and they are done:

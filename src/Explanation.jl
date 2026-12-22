@@ -313,7 +313,7 @@ function write_program!(io::IO, store::Store, traced::TracedProgram, type_names:
         write(io, get_number!(slot), get_type_number!(get_result_type(slot)))
         write_fields(get_arguments(slot))
     end
-    write_type_names(io, Pair{Int,String}[get_number!(slot) => printed_names[slot] for slot in type_slots])
+    write_slot_names(io, Pair{Int,String}[get_number!(slot) => printed_names[slot] for slot in type_slots])
 end
 
 get_element_type(type::String) = type[ncodeunits("Vector{")+1:end-1]

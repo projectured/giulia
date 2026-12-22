@@ -37,3 +37,56 @@ function test_second_step()
     return advance(make_state()).speed == 2
 end
 """
+
+# Two tests with a full stack. The first one catches the exception and passes. In the second one, the full stack is in a function of C that the program
+# declares to be pure: the parser of regular expressions calls itself for each parenthesis.
+const FULL_STACK_TESTS = """
+    const LIBC = "libc.so.6"
+    const LIBC_regcomp_is_pure = true
+    function dig(depth::Int)::Int
+        return depth - dig(depth + 1)
+    end
+    function test_caught()
+        try
+            dig(1)
+        catch exception
+            return exception isa StackOverflowError
+        end
+        return false
+    end
+    function test_parser()
+        pattern = UInt8[]
+        memory = UInt8[]
+        for index in 1:100000
+            push!(pattern, UInt8(40))
+            push!(memory, UInt8(0))
+        end
+        try
+            return ccall((:regcomp, LIBC), Int32, (Ptr{UInt8}, Ptr{UInt8}, Int32), memory, String(copy(pattern)), Int32(1)) == Int32(0)
+        catch exception
+            return true
+        end
+    end
+    """
+
+# The example with a `make_state` that calls a function with values of an open type, which two methods fit, and none of them accepts fewer types.
+const STOPPED_SELECTION_EXAMPLE = replace(EXAMPLE, "    return State(0, 2)\n" =>
+                                          "    shapes = Shape[]\n    push!(shapes, Box(1))\n    return State(combine(shapes[1], shapes[1]), 2)\n") * """
+
+abstract type Shape end
+
+struct Box <: Shape
+    size::Int
+end
+
+function combine(first::Box, second::Shape)
+    return 0
+end
+
+function combine(first::Shape, second::Box)
+    return 1
+end
+"""
+
+const STOPPED_SELECTION = "the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) with the types of its values, " *
+                          "and none of them accepts fewer types"

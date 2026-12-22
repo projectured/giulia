@@ -26,7 +26,8 @@ This guide says where to look when something does not work. Each section starts 
 | You see | Cause | Do |
 | --- | --- | --- |
 | `the server gave no answer`, exit code 100 | no server has the store open, or the server ended | start the server ([setup-guide.md](setup-guide.md)) |
-| an answer that names a signal, such as `a fault in the server: the process of the request ended with the signal 9` | the process of this request ended. The server in the language goes on, and the store has the state before the request or after it. | send the request again. For the signal 9, look at the memory of the machine. |
+| an answer that names a signal, such as `a fault in the server: the process of the request ended with the signal 9` | the process of this request ended. The server in the language goes on, and the store has the state before the request or after it. | look with `show` whether the store has the edit, and else send the request again. For the signal 9, look at the memory of the machine. |
+| `the server gave only a part of the answer`, with the exit code 100 | the process of this request, or the server, ended while it sent the answer | the same as for a signal. |
 | `another server has this store open` | a second server for one store | use the first one |
 | `the store has the form …` | the store is of another version | [setup-guide.md](setup-guide.md#a-store-of-another-version) |
 | `the system has no library of LLVM …` | no LLVM from 20 to 23 | install one, or set `GIULIA_LLVM` |
@@ -51,6 +52,11 @@ program, and the first request of a branch checks its program again.
 
 When a kept answer differs from a new one, look at the record of the answer first: an answer must read each input through a question, so that
 its record names the input ([questions.md](../package/compiler/questions.md)).
+
+When the compiler stops with a reason such as `the index 1 is outside, the number of elements is 0`, or with the signal 11, the reason has no
+place, because the compiler runs as machine code. Give the same definitions to `Giulia.CompilerInJulia`: it is the same source in Julia, so it
+throws a `BoundsError` with the lines of the compiler. A fault that only a kept program has needs the two programs of the edit: set the first
+one, ask its answers, then set the second one and call `update_program!`.
 
 ## A fault of the memory of a run
 

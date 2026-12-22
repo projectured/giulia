@@ -92,10 +92,7 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     end
     mark = add_value!(writer, ["getelementptr i8, ptr %table, i64 -\$0"])
     add_line!(writer, ["store i8 1, ptr ", mark])
-    # LLVM turns the memory of a variable into registers.
-    for index in 1:length(checker.variables)
-        add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
-    end
+    write_variable_memory!(writer)
     write_question_memory!(writer)
     write_try_memory!(writer, checker.tree.children[3])
     mark_volatile_variables!(writer, checker.tree.children[3], false)
@@ -123,6 +120,16 @@ function write_function_code(checker::FunctionChecker, is_traced::Bool)
     return code
 end
 
+# The memory of the variables, which LLVM turns into registers. A variable without a type is one of code that never runs.
+function write_variable_memory!(writer::LlvmWriter)
+    checker = writer.checker
+    for index in 1:length(checker.variables)
+        if checker.variable_types[index] != 0
+            add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
+        end
+    end
+end
+
 # The memory for the types of a `hasmethod` that the run process answers. It lies in the start block, so a loop does not make it again.
 function write_question_memory!(writer::LlvmWriter)
     if writer.checker.question_size > 0
@@ -136,9 +143,7 @@ function write_request_code(checker::FunctionChecker, layout::RequestLayout)
     writer = LlvmWriter(checker, UInt8[], UInt8[], 0, 0, "start", String[], String[], Int[], false, layout, Node[], Int[], 0, "", false, false, "", "",
                         make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[])
     append_text!(writer.bytes, "{\nstart:\n")
-    for index in 1:length(checker.variables)
-        add_line!(writer, [get_variable(index), " = alloca ", get_llvm_type!(checker, checker.variable_types[index])])
-    end
+    write_variable_memory!(writer)
     for index in 1:length(layout.results)
         add_line!(writer, [get_flag(index), " = alloca i1"])
         add_line!(writer, ["store i1 false, ptr ", get_flag(index)])
@@ -1056,7 +1061,9 @@ function write_try!(writer::LlvmWriter, node::Node)::Bool
     return continues
 end
 
-# Fill a handler and put it into the list of the machine. The code continues at the label `caught` when a throw takes the handler.
+# Fill a handler and put it into the list of the machine. The code continues at the label `caught` when a throw takes the handler. The attribute
+# `returns_twice` keeps LLVM from joining the places of two values in the frame. Without it, the code after the first return can change a place that the
+# code after the second return reads.
 function enter_handler!(writer::LlvmWriter, handler::String, caught::String, finally_block::Node)
     frame = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_FRAME_ADDRESS), "(i32 0)"])
     add_line!(writer, ["store ptr ", frame, ", ptr ", handler])
@@ -1066,7 +1073,7 @@ function enter_handler!(writer::LlvmWriter, handler::String, caught::String, fin
     before = add_value!(writer, ["load ptr, ptr ", place])
     add_line!(writer, ["store ptr ", before, ", ptr ", get_handler_word!(writer, handler, HANDLER_BEFORE)])
     copy_declarations!(writer, handler, true)
-    jump = add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_SET_JUMP), "(ptr ", handler, ")"])
+    jump = add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_SET_JUMP), "(ptr ", handler, ") returns_twice"])
     is_thrown = add_value!(writer, ["icmp ne i32 ", jump, ", 0"])
     number = make_label_number!(writer)
     add_line!(writer, ["br i1 ", is_thrown, ", label %", caught, ", label %entered", number])

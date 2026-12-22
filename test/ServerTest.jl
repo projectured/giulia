@@ -173,13 +173,11 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
         warnings = """"blocked_count": 0, "warnings": [{"slot": "combine_all(Shape, Shape)", "line": 2, "message": "the call combine(Shape, Shape) fits """ *
                 """combine(Box, Shape) and combine(Shape, Box) for values of the types (Box, Box), and none of them accepts fewer types, so the run stops """ *
                 """for them; write a method for combine(Box, Box), or make one of them narrower"}]"""
-        # The methods of a message have the order of the long numbers of the things in their slots, which a new store draws by chance.
-        sort_methods(answer) = replace(answer, "combine(Shape, Box) and combine(Box, Shape)" => "combine(Box, Shape) and combine(Shape, Box)")
         with_server() do server
             answer = ask_server(server, "set", "main"; input = program)
-            @test answer.is_good && contains(sort_methods(answer.text), warnings)
+            @test answer.is_good && contains(sort_selection_names(answer.text), warnings)
             answer = ask_server(server, "set", "main"; input = "function other()\n    return 1\nend\n")
-            @test answer.is_good && contains(sort_methods(answer.text), warnings)
+            @test answer.is_good && contains(sort_selection_names(answer.text), warnings)
             answer = ask_server(server, "set", "main"; input = "function combine(a::Box, b::Box)\n    return 3\nend\n")
             @test answer.is_good && !contains(answer.text, "warnings")
         end
@@ -276,6 +274,12 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "RandomProg
             @test test(text).text == expected * """"compiled": [], "ran": ["test_stack()"]}\n"""
             failing = "function test_stack()\n return false\nend"
             @test occursin("\"ran\": [\"test_stack()\"]", test(failing).text) && occursin("\"ran\": []", test(failing).text)
+            # A test whose stack was full runs each time, also when it caught the exception and passed.
+            for _ in 1:2
+                answer = test(FULL_STACK_TESTS).text
+                @test startswith(answer, """{"passed": 1, "problems": [{"test": "test_parser()", "outcome": "stack_full", "signal": 0, """)
+                @test endswith(answer, "\"ran\": [\"test_caught()\", \"test_parser()\"]}\n")
+            end
         end
     end
 

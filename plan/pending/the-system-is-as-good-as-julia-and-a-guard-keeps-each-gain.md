@@ -70,7 +70,7 @@ Four limits do not hold in the plans today. They are the first work of the round
 
 | What | Limit | Value | Source |
 |---|---|---|---|
-| `giulia save` after an edit, 10,000 functions, in a copy of a holder | 50 ms | 159.3 ms, a probe of 2026-12-18 | [the plan of the holders](a-holder-keeps-the-program-of-a-branch.md#7-what-step-1-gave) |
+| `giulia save` after an edit, 10,000 functions, in a copy of a holder | 50 ms | 159.3 ms, a probe of 2026-12-18 | [the plan of the holders](../done/a-holder-keeps-the-program-of-a-branch.md#7-what-step-1-gave) |
 | from a failed test to its report, 10,000 functions, in a copy of a holder | 100 ms | 175.2 ms, the same probe | the same |
 | the processor time of a run of the compiler, after the memory work against before | 5 % more | 22 % more: 118.8 ms against 97.7 ms, 21 runs. The owner accepted it on 2026-12-19. | [the plan of the memory](the-program-gets-its-memory-back.md#16-the-design-of-step-2) |
 | the size of the seed in git | 1 MB | 1,745,467 bytes on 2026-12-20 | [the plan of the system without Julia](the-system-needs-no-julia.md#6-the-proof-and-the-measures) |
@@ -689,11 +689,11 @@ One run of each program at a load of about 13, on 2026-12-22:
   with random addresses gave the edit of the example 53,548,715 to 53,796,616 instructions, a range of 0.46 %, and one of the five runs
   stopped. With fixed addresses, five runs gave 53,574,189 to 53,615,772, a range of 0.078 %, and the edit with 10,000 functions differed by
   300 instructions. No record moved out of its step.
-- **An exact run runs three groups at a time.** A whole exact run took 173 s on 8 cores at a load of 3 to 8 with one group at a time, and
+- **An exact run runs three groups at a time.** Section 19.5 replaces this with six parts. A whole exact run took 173 s on 8 cores at a load of 3 to 8 with one group at a time, and
   91 s at a load of 7 to 9 with three. A run of the times keeps one group at a time.
 - **The rule before a land** is in `CLAUDE.md` and in the section "Before a land" of the testing guide.
-- **The proposals of section 2 became two decisions:** 125 for the table, the kinds, the record, the history and the measures of each plan
-  (P2, P3, P4, P7, P11), and 126 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
+- **The proposals of section 2 became two decisions:** 126 for the table, the kinds, the record, the history and the measures of each plan
+  (P2, P3, P4, P7, P11), and 127 for the programs and the cost of a round (P1, P5, P6). P12 is the requirement `GR-KEPT-GAIN`. P8 to P10 get
   their decision with steps 6 and 7, which build them.
 - **An exact run gives each server 8 processors.** The server splits a compile among the processors that it can use. In a job with 4, 6 and 8
   processors, `set` with 100 texts counted 950.6, 967.5 and 984.2 million instructions, the same in two runs each: 8.3 million for each more compile
@@ -703,7 +703,7 @@ One run of each program at a load of about 13, on 2026-12-22:
   branch. When the holder took nearly 256 MB since its last search for free memory, each copy pays for a search of its own. With 10,000
   functions this is 100 to 450 million instructions: `list main position` needs 1,937 million without a search, and 2,185 to 2,345 million with
   one. The median of 3 or 5 runs in one state found or missed the search by chance.
-  Now an exact run makes three edits of 125 functions before each of the five counted runs. With both corrections, 13 such edits bring the holder from
+  Section 19.5 replaces the next rule with a wait. An exact run makes three edits of 125 functions before each of the five counted runs. With both corrections, 13 such edits bring the holder from
   one search to the next one, and 5 of the 13 states have no search. 31 small edits were not enough: they left the holder in one
   state, and all five runs had the search. Two runs of one commit then differ by less than 0.1 % in most rows. The two
   rows of an edit of an older program and the three smallest queries differ by up to 0.84 %, so their step is 1 %, and at least 200,000 instructions for the queries.
@@ -713,16 +713,67 @@ One run of each program at a load of about 13, on 2026-12-22:
 
 ### 19.2 The proof, open
 
-- **Measure 1** held in one run: 91 s on 8 cores at a load of 7 to 9.
+- **The code without a change** must hold each rule before the proof starts. On 529b07e, one row did not: "`show main wrap` after an edit of 100
+  functions of another branch" gave 3,080,081 instructions, against a record of 8,575,434 that an exact run of the same code wrote 31 minutes
+  before. Two causes came together. The holder of `main` reads an edit of another branch one time since it answers a read itself, so only
+  the first of the seven requests after the one edit had the cost that the row names. The server also works on after the answer to an edit, for 180
+  million instructions, and each request before the end of this work counted a part of them. Now each counted request has its own edit
+  of the other branch, and waits until the processes of the server need less than 100,000 instructions in 200 ms. Three runs gave
+  28,010,591 to 28,025,179, a range of 0.05 %.
+- **The steps of three more rows are wider than before.** A whole exact run of ca54270 took 114 s on 8 cores at a load of 9 to 13. Two rows broke
+  their rule against the records, which an exact run of the same code wrote: `list main` by 0.65 % and `set` with the same 100 texts by 1.03 %.
+  The samples show no other cause than the spread of the row. The reads of `list main` in one run differ by 50,000 and 100,000 instructions, which is
+  0.35 to 0.65 % of its 15.8 million, so `list main` and `list main --in main.gl` have the step of the smallest queries, at least 200,000
+  instructions. The counted runs of `set` with the 100 texts differ by 1.8 % in one run, and the least of them by 1.0 to 1.8 % between runs, so its
+  step is 2 %. A wait for a quiet server before each request changes neither spread. More rows can need a wider step: ten exact runs of one
+  commit give the range of each row before the proof of measure 2.
+- **Measure 1 holds since the exact run is shorter:** 44 s from its start to its end at a load of 21, and 82 s with the compile of the package
+  first. Before, it took 91 s on 8 cores at a load of 7 to 9, 114 s at a load of 9 to 13, and
+  142 s at a load of 12 to 21. Section 19.5 has the changes.
 - **Measure 2:** the first two of the 20 exact runs of b4b62e7 ended with each rule held. The owner asked to stop at a safe point, so the run
   stopped there. [guard-proof-runs.sh](../../probe/guard-proof-runs.sh) runs 10 exact runs alone and 10 beside a loop of all test
   files.
-- **Measure 3:** ten changes with a known cost, two of each kind of section 11, are written and apply to b4b62e7, one at a time in a detached
-  worktree: LLVM with `default<O1>`; 40 more steps in each new value in pages; the reader and the text for LLVM each two times; a count of
-  `texts` in each request and of `records` in each edit; a table of 4,096 bytes in the small run process and one more page before the code of
-  an executable; the first search after 320 MB; 8 MB that an executable writes at its start. No run of them started yet.
-  [guard-proof-change.py](../../probe/guard-proof-change.py) applies one change, and
-  [guard-proof-changes.sh](../../probe/guard-proof-changes.sh) runs the exact run for each one.
+- **The steps of more rows** come from the spread of their values over the exact runs of one day on the same code: 1 % for the edit that no test
+  reaches, for two of the edits of a large program, for one report and for `show` of the whole program, and a least step for the rename, the `set` of one
+  function, the smallest executable and the first read after an edit of another branch. Three records were at the edge of the spread, so they moved to
+  its middle: `wrap` with all others, `load` into an empty store, and `set --whole`. The memory of the compiler rounds moved from 328,120 to
+  334,052 kB for the same reason.
+- **Each small request waits for a quiet server before its count.** The samples of the rename had two levels, 2.0 and 2.6 million instructions, because
+  the process of the request before it ended just before or just after the count. With the wait, its samples are 1.9 to 2.1 million, and `show main wrap`
+  has a middle of 0.5 % over its least in place of 30 %. A pause after the answer changes nothing. The rename and the edit that no test reaches also
+  count ten runs in place of five.
+- **Measure 3 holds: the exact run stopped each of the ten changes** on 2026-12-22, one at a time in a detached worktree. Each change was stopped by
+  rows that it makes worse. [guard-proof-change.py](../../probe/guard-proof-change.py) applies one change, and
+  [guard-proof-changes.sh](../../probe/guard-proof-changes.sh) runs the groups that show its cost.
+
+| | Change | What stopped it |
+|---|---|---|
+| 1 | LLVM optimizes with `default<O1>` | a round of `MatrixProduct` +19.5 %, `Bodies` +5.7 %, `Quicksort` +2.1 % |
+| 2 | 1,000 more steps for each new page of values | a round of `GrownArray` +2.9 %, `TextWork` +2.4 %, the compiler rounds, `Shapes` and `BinaryTree` +1.0 to +1.1 % |
+| 3 | the reader reads each text two times | `set --whole` +44 %, `load` of one more commit +23 %, the compiler rounds +15 %, and more rows |
+| 4 | the text for LLVM of each function is written two times | the compiler rounds +22 %, the compiler as a file +20 % |
+| 5 | a count of `texts` in each request | `show main wrap` +61 %, `uses main wrap` +25 %, and 8 more rows |
+| 6 | a count of `records` in each edit | the rename +35 %, an edit that no test reaches +2.0 % |
+| 7 | a table of 4,096 bytes in the small run process | the size of each of the ten small executables +3 % |
+| 8 | the code of an executable starts one page later | the size of each of the ten small executables +3 % |
+| 9 | the first search for free memory after 320 MB | the memory of the work of four programs +25 %, the compiler rounds +19 % |
+| 10 | 8 MB that an executable writes at its start | the largest memory of the smallest executable: 5.8 times its record; its instructions +152 %; the memory of the compiler as a file +2.5 % |
+
+**What the proof found:**
+
+- **The rows of the small requests are not stable enough yet.** The code without a change held each rule at 15:18, and broke four of them at 15:42, at a
+  load of 20: the rename by −7.0 %, the smallest executable by 1.16 %, the first read after an edit of another branch by −1.1 %, and `show` of the whole
+  program by 0.61 %. The small requests are measured in another way since then, and the code without a change held each rule at 15:56, at a load of 15. A step
+  from a few runs of one day is a guess, so measure 2 gets
+  two sets of 20 exact runs: the first one gives each row its step, and the second one is the proof.
+- **Two changes were weak at first.** Change 2 had 40 more steps for each new page, not for each value, so it cost 0.05 to 0.14 %, and only a row
+  that became better stopped it. It has 1,000 steps now. Change 6 was stopped in the edits of a large program by 0.76 % only, so it runs on the small edits.
+- **The memory at the start of an executable had no row.** The rows of the programs have only the memory that the work adds, because they take away the
+  memory of a run with zero rounds. So 8 MB more at the start broke no rule of the programs. The row "the largest memory of this file" shows it now.
+
+**A finding for a round:** an edit that no test reaches costs 33 million instructions when the new text calls another function than the old one, and 5
+million when it calls the same function. The difference of 28 million is the work that follows from the changed call. It is a
+candidate for step 7. Nobody measured how often an edit of an agent changes a call.
 
 ### 19.3 The first merge with `main` after the guard
 
@@ -805,6 +856,7 @@ walks through the calls yet.
 - **A query reads the edits of another branch again each time.** After an edit of 100 functions of another branch, each
   request on `main` needs 26.5 million instructions more, until the next edit of `main`: `show main wrap` needs 29.0 million in place of 2.5. A request most likely reads the new rows of the store again each time,
   because only an edit moves the holder. The row "`show main wrap` after an edit of 100 functions of another branch" keeps this number.
+  Since the holder answers a read itself, only the first request pays: 28.0 million, and 1.8 million for each next one. Section 19.2 says what this did to the row.
 
 **The owner decided on 2026-12-22:** "wait for the correction, then measure again and land". After the exact run with the exceptions:
 "wait for both corrections, then measure again and land". The two corrections are that of the facts and that of the frame pointer.
@@ -855,3 +907,42 @@ of its processes when its first job was out of memory. The shares of the budget 
 **A finding for step 5:** an exact run needs 8 cores, and on 2026-12-22 a job waited for one hour and did not get them, because up to 12 sessions worked
 on the machine. Eight jobs that hold one core each got them in 4 to 8 minutes. A guard that each session runs before a land needs fewer cores, or a way
 to collect them.
+
+### 19.5 The exact run gets shorter
+
+The owner asked on 2026-12-22: "make the exact run shorter". A whole run took 131 s from its start to its end at a load of 14 to 18, and used 377 s of
+processor time: 2.9 of its 8 cores. Each line of this table is one whole run, or two.
+
+| What changed | All groups | From start to end | Processor time |
+|---|---|---|---|
+| before | not measured apart | 131 s | 377 s |
+| independent parts at the same time, six in place of three, the longest first | 61 s | about 85 s | 434 s |
+| a prepared store, a wait in place of three edits, fewer loads | 40 to 49 s | 53 s | 274 s |
+| no memory of the server | 41 to 42 s | 44 s | 201 s |
+
+- **A group has parts,** and no part uses a server of another part. The programs run three at a time, and the comparison of the compiler with stock Julia
+  runs beside its rounds.
+- **A prepared store:** the first edit of the program in which `advance` reaches all needs 19 s of processor time, and seven parts made such a program from
+  zero. Now the first part that needs a program makes its store, and each other part starts with a copy. Only the three parts of the edit of the example
+  still make their program in their own server.
+- **A wait for a quiet server** before each counted request replaces the three edits of 125 functions, which brought the holder into another state.
+  Since step 4 of the holder, a holder searches for free memory itself after 100 ms without a request, so no counted request pays for a search. The
+  spread also got smaller: the reports of a failed test differ by 0.00 to 0.06 % between three runs, and before by up to 0.6 %.
+- **Fewer runs of `load`:** two counted runs in place of five, because its instructions differ by 0.1 %.
+- **Left to the run of each day:** the memory of the server; and the check that the compiler as a
+  file gives the same bytes as the code of the tests. `SelfCompileTest` and the program `CompilerRounds` check the same code before a land.
+- **Seven records moved** with the new way to measure, not with the code. A holder that loaded its program from the store needs less for three queries
+  than a holder that made the program itself: `compare` −44 %, `list` with a text −19 %, `show` of the whole program −12 %. The three
+  reports need 1.4 to 1.8 % less. The edit that no test reaches needs 3.2 % more. Why a holder that made its program needs more for a query is a
+  question for step 7.
+- **A finding for step 7: after a load from the store, each edit of a large program costs more.** The edit of `wrap` in the program that no other function
+  reaches needs 73 million instructions in a server that made the program itself, and 111 million in a server that loaded it from the store: 52 % more. In
+  the program in which `advance` reaches all, it needs 445 and 677 million. All of 24 edits after the load cost the same, so the loss stays
+  until the server ends. Each start of a server with a store has this state.
+- **Eight rows got new records with the word of the owner.** Several lands of 2026-12-22 were each worse by less than the step of a row, so none of them
+  stopped, and the sum was 67 to 99 % of the step. The next branch with a small cost would get a stop for the cost of the others. The run of each day in
+  step 6 must name each row that used more than half of its step.
+- **The package compiled again in most runs.** Each worktree has its own compiled file of `Giulia` in one folder, and the environment of this machine keeps
+  only four files of a package. With 26 checkouts, the sessions deleted the files of each other: the logs of the jobs name 144 runs that compiled
+  the package again, for 28 s on average and 67 minutes together. [Setup.jl](../../test/Setup.jl) now sets the limit to 40 files for the processes of the
+  tests, which needs 1.5 GB. It helps when each branch has this line, because a process without it still deletes the others.
