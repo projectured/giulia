@@ -47,10 +47,7 @@ function add_program!(store::Store, line::ProgramLine, origins::Vector{Int})
     number = add_to_line!(store, line, statement, prepare_query!(store, QUERY_SET_PROGRAM_LINE, "UPDATE programs SET line = ? WHERE number = ?"),
                           prepare_query!(store, QUERY_LAST_PROGRAM, "SELECT MAX(number) FROM programs WHERE line = ? AND number < ?"))
     for origin in origins
-        statement = prepare_query!(store, QUERY_ADD_ORIGIN, "INSERT INTO origins VALUES (?, ?)")
-        bind_number!(statement, 1, number)
-        bind_number!(statement, 2, origin)
-        run_statement!(statement)
+        add_origin!(store, number, origin, 0)
     end
     return number
 end

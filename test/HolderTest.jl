@@ -160,7 +160,9 @@ end
             count_files() = length(list_open_files(getpid(server)))
             before = count_files()
             slow = start_request(folder, "show", "main")
-            @test contains(last(send("show", "main", "wrap")), "function wrap") && list_holders(server) == [holder]
+            @test contains(last(send("show", "main", "wrap")), "function wrap")
+            # The copy of the holder that waits for the slow agent has the name `holder` until it runs.
+            @test wait_until(() -> list_holders(server) == [holder])
             @test String(read(slow)) == "0" * shown
             for request in (("show", "main"), ("list", "main"), ("show", "main", "wrap"))
                 close(start_request(folder, request...))

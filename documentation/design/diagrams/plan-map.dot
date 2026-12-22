@@ -12,7 +12,7 @@ digraph plan_map {
   S10 [label="Stage 10 · the test results\ngo with a version\n2 of 5 steps\n(step 3 is done on a branch)"];
   W [label="Window, C libraries\n2 of 4 steps\n(in work)"];
   PR [label="Print of plain values\n0 of 4 steps\n(in work)"];
-  S9 [label="Stage 9 · a merge brings\nsingle definitions\n1 of 6 steps\n(step 2 is done on a branch)"];
+  S9 [label="Stage 9 · a merge brings\nsingle definitions\n2 of 6 steps\n(in work)"];
   S5 [label="Stage 5 · the copy\nof a live program\n2 of 6 steps\n(step 3 is done on a branch)"];
   B [label="B · calls and closures\n1 of 6 steps\n(in work)"];
   C [label="C · memory, exceptions\n2 of 6 steps\n(in work)"];

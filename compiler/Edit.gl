@@ -214,13 +214,19 @@ function find_meant_thing!(bound::BoundProgram, reference::String)
     elseif length(found) == 0
         refuse!(bound, combine_texts(["the program has no ", reference]))
     else
-        needed = "; write its number too"
-        if takes_methods(find_number(bound.program.names, remove_module_name(bound.program.names, reference)))
-            needed = "; write its types too"
-        end
-        refuse!(bound, combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), needed]))
+        refuse!(bound, describe_same_names(bound, reference, found))
     end
     return 0
+end
+
+# The message about more than one thing for a name. The methods of a function of the language have no number that an agent could write, but their types
+# differ.
+function describe_same_names(bound::BoundProgram, reference::String, found::Vector{Int})
+    needed = "; write its number too"
+    if takes_methods(find_number(bound.program.names, remove_module_name(bound.program.names, reference)))
+        needed = "; write its types too"
+    end
+    return combine_texts(["more than one thing has the name ", reference, ": ", list_things(bound, found), needed])
 end
 
 # Whether each type of a union is in a request, in any order.
