@@ -218,13 +218,7 @@ function read_base_part(bases::MergeBases, program::Int, thing::Int, part::Int)
         place = length(bases.lines)
         set_value!(bases.line_places, program, place)
     end
-    version = read_line_version(bases.store, bases.lines[place], thing, part)
-    if version == 0
-        return ""
-    elseif part == PART_SHORT_NUMBER
-        return make_number_text(version)
-    end
-    return read_text(bases.store, version)
+    return read_line_text(bases.store, bases.lines[place], thing, part)
 end
 
 # ------------------------------------------------------------------------------------------------------------------- what `collect` keeps

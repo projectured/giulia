@@ -23,6 +23,17 @@ function read_line_version(store::Store, line::ProgramLine, thing::Int, part::In
     return 0
 end
 
+# The text of this version, or "" when the program has no such part.
+function read_line_text(store::Store, line::ProgramLine, thing::Int, part::Int)
+    version = read_line_version(store, line, thing, part)
+    if version == 0
+        return ""
+    elseif part == PART_SHORT_NUMBER
+        return make_number_text(version)
+    end
+    return read_text(store, version)
+end
+
 # What the store has about a thing, with an entry for each thing in the memory.
 function get_stored_thing!(bound::BoundProgram, index::Int)
     link = bound.program.store

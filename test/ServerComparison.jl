@@ -2,16 +2,17 @@
 
 using Giulia: get_branch_state!, get_program, run_query!
 
-load_helpers("BinderComparison", "GitUse", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
+load_helpers("BinderComparison", "FormComparison", "GitUse", "NamedProgram", "NewServerUse", "ServerUse", "SystemComparison")
 
 """
 Send random commands to both servers, and compare each answer and each new program in the stores. Each server has a store of its own. Sometimes the server in the
 language starts again, also with other settings of its compiler. Return how many commands of each kind there were.
 
 With `check_store`, two more checks prove the store of the server in the language: after each command, the compiler made no answer that the store had and
-that its search looked at, and at the end, each answer of a new store with the program of a branch is the answer of the kept store.
+that its search looked at, and at the end, each answer of a new store with the program of a branch is the answer of the kept store. With `spoils_tables`, the
+server starts more often, and each time it finds the computed tables of another version and makes them again.
 """
-function compare_servers(random, command_count; check_store = false)
+function compare_servers(random, command_count; check_store = false, spoils_tables = false)
     counts = Dict(name => 0 for name in (:different, :refused, :late, :restarts))
     seed, last_number, program_count = rand(random, 1:1_000_000), Ref{Function}(), Ref{Function}()
     with_server(; draw_seed = () -> UInt64(seed + program_count[]())) do server
@@ -116,12 +117,20 @@ function compare_servers(random, command_count; check_store = false)
                         isempty(references) || compare(["show", branch, references...])
                     end
                     counts[:different] > 0 && return
-                    if rand(random) < 0.02
+                    if rand(random) < (spoils_tables ? 0.05 : 0.02)
                         kill(process, Base.SIGKILL)
                         wait(process)
                         settings[] = rand(random, ("", "copy limit=0"))
-                        process = start_new_server(folder; seed, settings = settings[])
-                        has_other_settings[] |= settings[] != ""
+                        start() = start_new_server(folder; seed, settings = settings[])
+                        if spoils_tables
+                            process, differences = start_with_spoiled_tables(start, folder)
+                            foreach(println, differences)
+                            counts[:different] += length(differences)
+                            judged_records[] = 0
+                        else
+                            process = start()
+                        end
+                        has_other_settings[] |= spoils_tables || settings[] != ""
                         counts[:restarts] += 1
                     end
                 end

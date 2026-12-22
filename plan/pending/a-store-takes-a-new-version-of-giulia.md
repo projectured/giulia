@@ -283,13 +283,25 @@ The code starts on the branch `two-kinds-of-tables` when the small merge is on `
   - **`is_ancestor` can not stop at the number of the program that it looks for.** It looks at the programs with the largest numbers first, so it finds a program of the branch as fast as before. Only an answer
     "no" reads the whole history, as the search for the start of a merge does.
   - **The comparison `small-merges` also gives a program an origin with a larger number.** 24 rounds with 35 of these had no difference.
-- [ ] **Part 2: the computed tables come again.** When the number of the computed tables is another one, the start of the server does this in one transaction:
-  1. It drops each table that `COMPUTED_TABLES` names, and makes them new.
+- [x] **Part 2: the computed tables come again** (2026-12-22). When the number of the computed tables is another one, the start of the server does this in one transaction
+  ([ComputedTables.gl](../../server/ComputedTables.gl)). A new store takes the same way.
+  1. It drops each table and each index that `COMPUTED_TABLES` names, and makes them new.
   2. It deletes the texts that no row of `changes` and `origins` names (proposal 9).
-  3. It reads each set of a content and its side parts that a thing had in any program, and writes its row of `contents`. The row follows from the text alone, with `add_links!` and `write_content!`.
-  4. It makes `users` and `places` with the functions of `collect`, and the groups and the open fields of `lists` with the contents.
-  5. It gives each program an empty check of no compiler, so the first request looks at each definition again.
+  3. For each thing and each program that changed its content or a side part, it reads the whole definition of the thing in this program, and writes its row of `contents`. The row follows from
+     the text alone, with `add_links!` and `write_content!`. The same function also writes `users`, the groups and the open fields of `lists`.
+  4. It makes `places` with the function of `collect`.
+  - **No program gets an empty check.** `open_program` takes a program without a check as one with the check of another compiler. So a program that comes by a copy needs no check either.
+  - **The inputs of the compiler are answers in `states` too,** such as the text in a slot and the names of the things. They went away with the table, and the first request then failed. So
+    `check_again!` gives the compiler all inputs from the things. The sentence of section 3.1 about `check_again!` was true only for a store that kept the old check.
+  - **A test looks at the list of the constants** (proposal 11). A new kind of question or a new list without its place in `list_row_constants` fails there. A new kind of question changes the
+    number, also at the end of the list, because an older server can not load a question of a kind that it does not know.
+  - **The function that makes the rows takes each thing out of the program again.** A function with 2,000 methods showed why: the start needs 280 ms, and 1,616 ms when the things stay, because
+    each method then goes through a list of all methods with its name.
+  - **The tests find 22 of 22 planted faults** that change a result, in the code of parts 1 and 2.
 - [ ] **Part 3: the comparison `forms`,** the documents, a new seed, and the measure of the time of part 2 with a program of 10,000 functions.
+  - **`forms` is the comparison `store` with spoiled tables.** The server starts about 15 times in 300 commands. Each time, the test first drops a table, renames a column, writes wrong rows and
+    another number. After the start, the four tables must be equal to those before and to a slow reading of all programs. The comparison goes on with this store, so the server in Julia
+    checks each later answer. This is stronger than a copy of the store at the end, which section 4 names.
 
 **The number of the computed tables** is 31 bits of the hash of `COMPUTED_TABLES` and of the constants whose values are in the rows: the kinds of questions, the room for them, the kinds of
 definitions, the parts and the lists (proposal 11). A store of today has a number up to 106 and no table `kept`. The server refuses it, as it refuses each other form today.

@@ -136,13 +136,10 @@ end
                 @test contains(last(send("save", "main", other)), "no `giulia save` wrote the files")
             end
             @test send("show", "main") == shown && list_holders(server) == [holder]
-            # A program without a check is a fault of the store. The holder of main reads it for the comparison.
-            database = Giulia.open_database(joinpath(folder, "store.sqlite"))
-            number = only(only(run_query!(database, "SELECT program FROM branches WHERE name = 'agent-a'")))
-            run_query!(database, "DELETE FROM checks WHERE program = $number")
-            Giulia.close_database!(database)
+            # A branch whose program is not there is a fault of the store. The holder of main reads this program for the comparison.
+            run_store_query(folder, "UPDATE branches SET program = 1000 WHERE name = 'agent-a'")
             code, answer = send("compare", "main", "agent-a")
-            @test code == 1 && contains(answer, "a fault in the server: ") && contains(answer, "the store has no check of the program $number")
+            @test code == 1 && contains(answer, "a fault in the server: ") && contains(answer, "the store has no program or check 1000")
             @test send("show", "main") == shown && first(send("list", "main")) == 0 && list_holders(server) == [holder]
             @test wait_until(() -> sort!(list_open_files(holder)) == files)
             @test first(send("set", "main"; input = "const AFTER = 1")) == 0

@@ -327,8 +327,12 @@ function write_code_file!(store::Store)
     ccall((:fdatasync, LIBC), Int32, (Int32,), Int32(new_file))
     close_file(new_file)
     close_file(old_file)
+    set_code_file_number!(store, number + 1)
+end
+
+function set_code_file_number!(store::Store, number::Int)
     statement = prepare_query!(store, QUERY_SET_CODE_FILE, "UPDATE code_file SET number = ?")
-    bind_number!(statement, 1, number + 1)
+    bind_number!(statement, 1, number)
     run_statement!(statement)
 end
 

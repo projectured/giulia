@@ -19,7 +19,7 @@
 #   commits    the program of each commit of git that `load` read, for one folder of its repository
 #   kept       each program that `collect` must keep for another reason than a branch or git, with this reason
 #
-# The system computed the data of the other tables from the first ones, so a new version can change their form.
+# The system computed the data of the other tables, so a new version can change their form. `ComputedTables.gl` makes them again.
 #
 #   slots      the number in the program table for a slot
 #   contents   what a content says: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that
@@ -35,7 +35,6 @@
 #   code_file  the number of the code file, which holds the blocks of the table `code`: `code-1`, `code-2`, and so on
 
 const STORE_FILE = "store.sqlite"
-const STORE_VERSION = 107
 
 const MADE_TABLES = "
 CREATE TABLE texts (number INTEGER PRIMARY KEY AUTOINCREMENT, hash INTEGER NOT NULL, text TEXT NOT NULL);
@@ -47,7 +46,8 @@ CREATE TABLE saves (hash TEXT, program INTEGER, PRIMARY KEY (hash, program)) WIT
 CREATE TABLE commits (folder TEXT, id TEXT, program INTEGER, PRIMARY KEY (folder, id, program)) WITHOUT ROWID;
 CREATE TABLE kept (program INTEGER, reason TEXT, PRIMARY KEY (program, reason)) WITHOUT ROWID;"
 
-# The indexes of the first tables hold no data, so they are here.
+# The indexes of the first tables hold no data, so they are here. A change of this text makes a server throw away the tables of the version before. When a row
+# gets another meaning and its columns stay, a comment of SQL in this text must say so.
 const COMPUTED_TABLES = "
 CREATE INDEX texts_by_hash ON texts (hash);
 CREATE INDEX programs_by_line ON programs (line, number);
@@ -76,8 +76,7 @@ INSERT INTO code_file VALUES (1);
 CREATE TABLE runs (number INTEGER PRIMARY KEY AUTOINCREMENT, test INTEGER NOT NULL, slots BLOB NOT NULL);
 CREATE UNIQUE INDEX runs_by_test ON runs (test, slots);
 CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
-CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;
-PRAGMA user_version = 107;"
+CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;"
 
 const LIST_GROUPS = 1                        # things that were a group
 const LIST_OPEN_FIELDS = 2                   # things with a use of a field without a number

@@ -1,6 +1,6 @@
 # The form of the data that somebody made. It only grows, so each later version of the server reads the stores of this one.
 
-load_helpers("NewServerUse")
+load_helpers("Example", "FormComparison", "NewServerUse")
 
 make_wrap(value) = "function wrap(x::Int)\n    return x + $value\nend"
 make_own(name) = "function $name(x::Int)\n    return x\nend"
@@ -94,6 +94,85 @@ collect_programs(ask) = Tuple(parse(Int, found[2]) for found in eachmatch(COUNTS
             number = read_numbers()["agent-a"]
             ask("delete-branch", "agent-a"), ask("branch", "agent-a", "main")
             @test read_numbers() == Dict("main" => 1, "agent-a" => number + 1)
+        end
+    end
+
+    # A server throws the computed tables of another version away and makes them again. It keeps all that somebody made.
+    @testset "a store with the computed tables of another version" begin
+        mktempdir() do folder
+            commands = (("show", "main"), ("show", "main", "--numbers"), ("show", "other"), ("list", "main"), ("list", "main", "shape.gl"), ("uses", "main", "wrap"),
+                        ("uses", "main", "Row.width"), ("compare", "main", "other"), ("explain", "main", "is_even(Int)", "--facts"))
+            old_answers = with_new_server(folder; seed = 1) do send
+                send("set", "main"; input = EXAMPLE), send("branch", "other", "main"), send("set", "other"; input = make_wrap(7))
+                make_share(sides...) = "function share(row::Row, x::Int)\n$(join("    " .* sides .* "\n"))    return row.width + LIMIT + x + missing_name(row.missing_field)\nend"
+                sides = ("requires(x > 0)", "provides(result -> result >= 0)", "declares(reads_only)")
+                send("set", "main", "shape.gl"; input = """
+                    abstract type Shape end
+                    mutable struct Row <: Shape
+                        width::Int
+                    end
+                    const LIMIT = 9
+                    function share(row::Row)
+                        return row.width
+                    end
+                    function test_share()
+                        return share(Row(1)) == 1
+                    end
+                    const LIBC = "libc.so.6"
+                    const LIBC_abs_is_pure = true
+                    function is_even(x::Int)::Bool
+                        return x == 0 || is_odd(x - 1)
+                    end
+                    function is_odd(x::Int)::Bool
+                        return x != 0 && is_even(x - 1)
+                    end
+                    function test_cycle()
+                        return is_even(Int(ccall((:abs, LIBC), Int32, (Int32,), Int32(-4))))
+                    end
+                    """ * make_share(sides...))
+                # A store also has the old programs. In each of them one part of a definition changed: a side part, the content, or the name of a group. One
+                # definition has the slot of another one that went away.
+                foreach(count -> send("set", "main"; input = make_share(sides[1:count]...)), (2, 1, 0))
+                send("delete", "main", "share(Row,Int)"), send("set", "main"; input = make_share(sides...))
+                send("delete", "main", "share(Row,Int)")
+                send("rename", "main", "shape.gl", "form.gl"), send("rename", "main", "form.gl", "shape.gl")
+                foreach(branch -> send("test", branch), ("main", "other"))
+                [send(command...) for command in commands]
+            end
+            process, differences = start_with_spoiled_tables(() -> start_new_server(folder; seed = 1), folder)
+            try
+                @test isempty(differences)
+                send(arguments...; options...) = send_command(folder, arguments...; options...)
+                @test [send(command...) for command in commands] == old_answers
+                @test filter(startswith("code-"), readdir(folder)) == ["code-2"]
+                # The compiler and the tests did all work again. An edit works as before.
+                @test contains(last(send("test", "main")), "\"passed\": 6, \"problems\": []")
+                @test contains(last(send("explain", "other", "test_wrap()")), "\"passed_in\": 2")
+                @test contains(last(send("set", "main"; input = make_own("own"))), "\"errors\": []")
+                @test contains(last(send("merge", "main", "other")), "\"errors\": []") && contains(last(send("show", "other")), "function own(")
+            finally
+                kill(process, Base.SIGKILL), wait(process)
+            end
+            # An equal number changes nothing, and a store of a version before these tables is refused.
+            numbers = run_store_query(folder, "SELECT COUNT(*), (SELECT COUNT(*) FROM records) FROM states")
+            process = start_new_server(folder; seed = 1)
+            kill(process, Base.SIGKILL), wait(process)
+            @test run_store_query(folder, "SELECT COUNT(*), (SELECT COUNT(*) FROM records) FROM states") == numbers
+            run_store_query(folder, "DROP TABLE kept"), run_store_query(folder, "PRAGMA user_version = 106")
+            errors = IOBuffer()
+            @test !success(pipeline(ignorestatus(`$(get_server_program()) start $folder`); stderr = errors))
+            @test contains(String(take!(errors)), "the store has the form 106, which this version of Giulia can not read; use the version that made it, or a new folder")
+        end
+    end
+
+    # A constant whose value is in a row belongs to the number of the computed tables, so a new one needs its place in the list.
+    @testset "the constants in the number of the computed tables" begin
+        folder = dirname(@__DIR__)
+        text = read(joinpath(folder, "server", "ComputedTables.gl"), String)
+        listed = Set(found[1] for found in eachmatch(r"(\w+)", match(r"function list_row_constants\(\)(.*?)\nend"s, text)[1]))
+        for (path, start) in (("compiler/Question.gl", "ASK_"), ("server/Store.gl", "LIST_"))
+            names = [found[1] for found in eachmatch(r"^const (\w+)"m, read(joinpath(folder, path), String)) if startswith(found[1], start)]
+            @test !isempty(names) && issubset(names, listed)
         end
     end
 end
