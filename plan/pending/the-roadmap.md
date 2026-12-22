@@ -76,7 +76,7 @@ nothing that it copies?**
 |---|---|---|
 | 1 | The four goals and the three examples of section 1.1. | the owner, 2026-12-19 |
 | 2 | The examples are the measure of the goals: "Maybe the requirements are weaker than I thought." | the owner, 2026-12-19 |
-| 3 | An update of a live program converts each value of an old struct with a function that the agent wrote: "the conversion pass". Without such a function, the update is refused. | the owner, 2026-12-19, to the question "the rule of today, or the conversion pass" |
+| 3 | An update of a live program converts each value of an old struct: "the conversion pass". The system copies each field that stayed, and the agent writes an expression for the rest. Without an expression that the update needs, it is refused. | the owner, 2026-12-19, to the question "the rule of today, or the conversion pass"; the owner, 2026-12-22, for the system that copies, in place of a function for each struct |
 | 4 | The plain parts of the run process move into Giulia. The memory and the start stay in C. The memory can follow later, with a probe first. | the owner, 2026-12-19: "agreed", to the question of the three ways of section 5.4 |
 | 5 | An update is explicit work of the agent. The system makes no computed value again without a request. | the owner, 2026-12-17, section 6 of [the plan of the port](https://github.com/projectured/projectured-julia/blob/main/plan/pending/the-editor-moves-to-giulia.md) |
 | 6 | Each request, each test and each copy is a process of its own. | decisions [77](../../documentation/design/architecture-decisions.md#77-each-request-has-a-process-of-its-own-which-writes-the-store) and [94](../../documentation/design/architecture-decisions.md#94-a-holder-keeps-the-newest-program-of-a-branch) |
@@ -215,27 +215,27 @@ Sections 5.1 to 5.5 belong to stages 1 to 6, and sections 5.6 to 5.11 to stages 
 
 ### 5.1 The conversion pass
 
-For a struct that changed, the agent writes a function in the new program. The function gets the fields of one old value by their names, and it
-gives the new value.
+An update has two phases, and the code changes between them. Phase 1 shows each old value as a record with its fields by name, and writes nothing.
+Phase 2 makes the new values. [The plan of the pass](a-live-program-takes-a-changed-struct.md) has the design.
 
-1. The agent asks for the update. The system finds the old structs, as the check of plan C does.
-2. A struct with live values and without a function refuses the update. The answer names the struct, the number of its values and the way to the
-   first few.
-3. The process makes a copy of itself as the backup, as an instance does before a request.
-4. One search of the memory calls the function for each live old value, and puts the new value in the place of each reference to the old one.
-5. When a function fails, the backup takes the place of the process. So the update takes effect completely, or not at all.
+1. The agent asks for the update. A copy of the process gives a list: which fields the system copies, which it drops, which need a value, which
+   tasks must end, and what C keeps. Nothing changes.
+2. The agent asks again, with an expression for each field that needs a value, such as `Label.font = Font("Sans", old.size)`. The compiler checks
+   the expressions before anything stops.
+3. The process makes a copy of itself as the backup, as an instance does before a request. The tasks that block the update end.
+4. The new code takes its place. The system copies each field that stayed, and the expressions give the rest.
+5. Each reference to an old value gets the new one, ordinary code of the application runs, and the tasks that ended start again.
+6. When a part fails, the backup takes the place of the process. So the update takes effect completely, or not at all.
 
-- **The system converts nothing by itself.** Decision 5 stays: the agent writes each function, and the agent asks for the update.
-- **The process reads two layouts for the time of one update.** The description of the old struct stays until the pass ends. This is the only
-  place where a process has two versions of one thing.
+- **The system copies only what stayed.** Decision 5 stays: the agent asks for the update, and it sees first what the system copies and drops.
+- **An expression reads only old data.** Ordinary code computes what needs finished new values, in step 5. So two expressions never wait for each
+  other.
+- **The process reads two layouts for the time of one update.** This is the only place where a process has two versions of one thing.
 - **The search already moves values,** and it corrects each reference to them
   ([decision 92](../../documentation/design/architecture-decisions.md#92-a-search-moves-the-values-of-each-nearly-empty-page)). A value whose address C saw does not move
-  ([decision 96](../../documentation/design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)), so an old value of this kind refuses the update.
+  ([decision 96](../../documentation/design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)), so the application closes what C holds before the
+  pass.
 - **What it changes:** decision 51, and section 6 of the plan of the port, where the agent saves all data and makes it again.
-
-The plan of the pass decides the rest: how a program names the function of a struct, a closure as an old value, a struct that is a key of a
-`Dict`, and whether a field that did not change needs a line of the agent. Its design starts from the store: which thing holds the function, as
-which part.
 
 ### 5.2 The copy of a live program
 
@@ -430,8 +430,9 @@ The number of stages is fixed. A stage is done when its sentence *Done when* hol
 
 - [ ] **Stage 4: a live program takes an update.** Tasks and threads, the check of the real values, the check of the stacks, the conversion pass,
   and a program that a person started as an instance of the server.
-  *Plans:* step 5 of [plan C](the-program-gets-its-memory-back.md), steps 2, 5 and 6 of plan E, and a new plan for the pass and for the program
-  that a person started.
+  *Plans:* step 5 of [plan C](the-program-gets-its-memory-back.md), steps 2, 5 and 6 of plan E, and, for the pass and for the program that a
+  person started, [a live program takes a changed struct](a-live-program-takes-a-changed-struct.md), approved by the owner on 2026-12-22. It starts with
+  a probe of the pass and of 50 real changes of structs.
   *Done when* a small program with a window and a background task takes three updates without a stop: a new function, a closure with other
   variables, and a changed struct with a conversion. A conversion that fails changes nothing.
 - [ ] **Stage 5: the copy of a live program.** Section 5.2: the try, the way back and the question.
@@ -514,8 +515,8 @@ computers.
 - **A fault that hides.** A compiler with a fault can compile itself to equal bytes and pass its tests. After stage 1, stock Julia is only an
   optional check.
 - **The pass writes many pages.** Each page with a reference to a converted value changes. So the backup of the pass can cost as much memory as
-  these pages. The probe of the new plan measures it with the data of an editor.
-- **A function of the agent is wrong, and it does not fail.** The pass then gives wrong data, and its backup ends with the pass. The way back of
+  these pages. The probe of [its plan](a-live-program-takes-a-changed-struct.md) measures it with the data of an editor.
+- **An expression of the agent is wrong, and it does not fail.** The pass then gives wrong data, and its backup ends with the pass. The way back of
   section 5.2 keeps the copy until the person accepts the update.
 - **An application does not keep its duties.** Then each update is refused, and the answer says why. The examples then need a new start of the
   application.

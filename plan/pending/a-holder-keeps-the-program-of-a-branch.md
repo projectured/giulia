@@ -30,7 +30,7 @@ This plan answers one question:
 
 ## 2. What is decided
 
-The owner answered three questions on 2026-12-18, made two more decisions after step 1, and one after step 2:
+The owner answered three questions on 2026-12-18, made two more decisions after step 1, one after step 2, and one on 2026-12-22:
 
 | | Decision |
 |---|---|
@@ -40,6 +40,7 @@ The owner answered three questions on 2026-12-18, made two more decisions after 
 | 4 | After step 1, on 2026-12-18: a holder for each branch, and not the server. The owner asked whether the server can keep the programs, because another agent makes the garbage collector of plan C. A copy of the server would then copy the programs of all branches for each request: a copy of a process with 1,320 MB, which is 8 programs of 10,000 functions, takes 40 to 59 ms (section 7). |
 | 5 | After step 1, on 2026-12-18, the owner agreed with the proposal of the assistant: a holder answers each read itself, and an edit runs in a copy of the holder, which becomes the holder when it wrote the new program (decision 3). So a refused edit needs no undo: its copy ends. The other way was an edit in the holder itself, which must undo what it changed in memory when it is refused. |
 | 6 | After step 2, on 2026-12-18: step 2 is done at 29 ms, and step 3 starts (proposal 1 of section 8). The copies of a large process for the compile and the tests get a plan of their own. |
+| 7 | On 2026-12-22: the two limits of [the plan of the tools](the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures) that do not hold stay as they are, and step 4 measures them again: `list` in 10 ms, and 100 edits by code in at most 20 ms more than `set`. |
 
 All other choices in this plan are proposals of the assistant. Section 3 names each new mechanism.
 
@@ -145,6 +146,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   a holder, two edits at the same time, a branch that another process moved, the end after the pause and after N.
 - [ ] **Step 4: the reads in the holder itself.** Mechanism 6, and the search for free memory between two reads. *Needs* steps 2 and 3 of plan C. Tests: a refused
   read and a fault in a read, each followed by another read of the same holder, and 1,000 reads with the memory of the holder.
+  *Done when* `julia --project test/run-measures.jl --tools` ran again, and this plan has its results for the measures 1 and 7 of section 5 (decision 7).
+  If one of these limits does not hold, the report names the cause, and the owner decides.
 - [ ] **Step 5: the faults, the proof and the measures.** `SIGKILL` for a holder during a read, for the copy of an edit, and for a copy that becomes a holder. Section 5
   with a report in this plan, a new decision in `architecture-decisions.md`, and `system-anatomy.md`.
 
@@ -165,6 +168,16 @@ often, and with a pause of 1 s in place of 10 minutes. The tests set both with v
 | 4 | memory that the copy of a holder for an edit has alone at the first look | 512 kB |
 | 5 | the start of a holder of 10,000 functions | the time of `show main` now |
 | 6 | memory of a holder after 100 edits, and after 1,000 reads | two times the memory of a new holder |
+| 7 | an edit of 100 definitions by code, against `set` with the same texts | 20 ms more |
+
+**What the measures 1 and 7 give before step 4,** from [the measures of the tools](the-tools-of-an-agent-are-functions.md#108-what-step-7-gave)
+of 2026-12-19, each the median of 100:
+
+| Measure | Now | What step 4 can change |
+|---|---|---|
+| `list main`, `list main --in main.gl` | 17.8 to 21.8 ms | the copy of the holder for each read, which costs 5 to 13 ms |
+| `list main position` | 105.6 to 108.7 ms | the same. The rest is the print of each of the 10,000 definitions, because the store keeps no text, so step 4 alone is probably not enough |
+| an edit of 100 definitions by code, more than `set` | 118.9 to 122.4 ms; 37 to 68 ms with a new holder | the growth of the holder with each edit. The rest is in the end of a request with an edit, and nobody found its function yet |
 
 ## 6. Not in this plan
 
