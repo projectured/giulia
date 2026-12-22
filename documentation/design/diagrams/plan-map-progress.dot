@@ -72,17 +72,10 @@ digraph plan_map_progress {
   Y1 [label="1 · probe", group=Y];
   Y3 [label="3 · probe on\nGitHub", group=Y];
   Y4 [label="4 · run after\neach push", group=Y];
-
-  // done only on a branch
-  node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
   G1 [label="1 · probe", group=G];
   G2 [label="2 · table and\ncommand", group=G];
   G3 [label="3 · programs", group=G];
   G4 [label="4 · other\nmeasures", group=G];
-  Y1 [label="1 · probe", group=Y];
-
-  // done only on a branch
-  node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f"];
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
