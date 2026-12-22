@@ -9,7 +9,8 @@
 #   texts      each text
 #   slots      the number in the program table for a slot
 #   programs   `parent` is the program that its changes count from
-#   origins    each program that a program was made from: its parent, and for a merge also the other one
+#   origins    each program that a program was made from: its parent, and for a merge also the other one; `definition` is the one thing for which an
+#              entry counts, or 0 for all of them, and `OriginGraph.gl` says how a merge uses it
 #   branches   the program of each branch
 #   saves      the hash of the files of each program that `save` wrote or that `load` read
 #   commits    the program of each commit of git that `load` read, for one folder of its repository
@@ -27,7 +28,7 @@
 #   code_file  the number of the code file, which holds the blocks of the table `code`: `code-1`, `code-2`, and so on
 
 const STORE_FILE = "store.sqlite"
-const STORE_VERSION = 105
+const STORE_VERSION = 106
 
 const STORE_TABLES = "
 CREATE TABLE texts (number INTEGER PRIMARY KEY AUTOINCREMENT, hash INTEGER NOT NULL, text TEXT NOT NULL);
@@ -35,7 +36,7 @@ CREATE INDEX texts_by_hash ON texts (hash);
 CREATE TABLE slots (number INTEGER PRIMARY KEY, slot INTEGER NOT NULL UNIQUE);
 CREATE TABLE programs (number INTEGER PRIMARY KEY AUTOINCREMENT, parent INTEGER NOT NULL, line INTEGER NOT NULL);
 CREATE INDEX programs_by_line ON programs (line, number);
-CREATE TABLE origins (program INTEGER, origin INTEGER, PRIMARY KEY (program, origin)) WITHOUT ROWID;
+CREATE TABLE origins (program INTEGER, origin INTEGER, definition INTEGER, PRIMARY KEY (program, origin, definition)) WITHOUT ROWID;
 CREATE TABLE branches (name TEXT PRIMARY KEY, program INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE saves (hash TEXT, program INTEGER, PRIMARY KEY (hash, program)) WITHOUT ROWID;
 CREATE TABLE commits (folder TEXT, id TEXT, program INTEGER, PRIMARY KEY (folder, id, program)) WITHOUT ROWID;
@@ -65,7 +66,7 @@ CREATE TABLE runs (number INTEGER PRIMARY KEY AUTOINCREMENT, test INTEGER NOT NU
 CREATE UNIQUE INDEX runs_by_test ON runs (test, slots);
 CREATE TABLE results (run INTEGER, codes BLOB, outcome INTEGER NOT NULL, PRIMARY KEY (run, codes)) WITHOUT ROWID;
 CREATE TABLE libraries (path TEXT PRIMARY KEY, size INTEGER NOT NULL, seconds INTEGER NOT NULL, nanoseconds INTEGER NOT NULL, version INTEGER NOT NULL) WITHOUT ROWID;
-PRAGMA user_version = 105;"
+PRAGMA user_version = 106;"
 
 const LIST_GROUPS = 1                        # things that were a group
 const LIST_OPEN_FIELDS = 2                   # things with a use of a field without a number

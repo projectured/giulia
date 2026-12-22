@@ -49,6 +49,7 @@ server/Store.gl
 server/ProgramStore.gl
 server/StoredQuestion.gl
 server/StoredThing.gl
+server/OriginGraph.gl
 server/StoreWrite.gl
 server/OpenProgram.gl
 server/Library.gl

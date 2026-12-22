@@ -4,7 +4,7 @@
 
 ## 1. The goal
 
-A store is a folder with a database, the machine code of its server, and the command `giulia`. The tables of the database have a number, which is 105 today
+A store is a folder with a database, the machine code of its server, and the command `giulia`. The tables of the database have a number, which is 106 today
 ([Store.gl](../../server/Store.gl)). A server refuses a store with another number. At least five open plans change the tables again:
 [the copy between two stores](a-store-copies-the-versions-of-another-store.md), [the common program](a-team-has-a-common-program.md),
 [the small merge](a-merge-brings-single-definitions.md), [the test results](the-test-results-go-with-a-version.md) and
@@ -89,7 +89,7 @@ An older server must do no harm when it skips something new. Three tables break 
 
 | What an older server can do | The change |
 |---|---|
-| It takes [a small merge](a-merge-brings-single-definitions.md) for a full one. The definitions that the small merge left out then do not come with the next full merge. | `origins` gets the column `definition` now. A server that does not know small merges skips each row with a definition. |
+| It takes [a small merge](a-merge-brings-single-definitions.md) for a full one. The definitions that the small merge left out then do not come with the next full merge. | `origins` has the column `definition` since step 2 of that plan. A server that does not know small merges skips each row with a definition. |
 | Its `collect` deletes a version that only a new table names, such as a version that another store has. | A new table `kept` has a version and a reason. `collect` keeps each version in it, whatever the reason is. |
 | It deletes the branch `main` and makes a new one. The settings of the old one in a new table then hold for the new one. | A branch gets a number that is never used again, as a program has. A new table names a branch by this number. |
 
@@ -202,7 +202,7 @@ The other plans have these changes since 2026-12-22.
 | Plan | What it adds under the rules |
 |---|---|
 | [the copy between two stores](a-store-copies-the-versions-of-another-store.md) | new tables for the identifier, the names of the versions, the other stores and their branches. The names are not columns of `programs`. The store that made a thing is a part from 100 on. The versions of `known` are also in `kept`. An old store keeps its folder: it draws its identifier, and an old version gets its name when somebody needs it. |
-| [the small merge](a-merge-brings-single-definitions.md) | the column of `origins`. Its step 2 is built on the branch `small-merge` with this column, so step 1 of this plan finds it there. |
+| [the small merge](a-merge-brings-single-definitions.md) | the column of `origins`. Its step 2 made this column on 2026-12-22, so step 1 of this plan finds it on `main`. |
 | [the common program](a-team-has-a-common-program.md) | a table with a row for each setting of a branch, in place of columns of `branches`; its two new tables stay |
 | [the test results](the-test-results-go-with-a-version.md) | a table with a row for each setting of another store, in place of a column. `results` and `brought_results` are computed tables, so they can change. What the store notes about the results that came is a computed table too, because it must go with them. |
 | [the restrictions](a-function-keeps-a-set-of-restrictions.md) | the part `keeps`, below 100 |

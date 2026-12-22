@@ -574,7 +574,7 @@ end
 # A program of the store, or the empty program 0.
 function open_loaded_program(store::Store, number::Int)
     if number == 0
-        return open_base_program(store, 0)
+        return open_empty_program(store)
     end
     return open_program(store, number)
 end
@@ -695,13 +695,10 @@ function find_other_places(load::GitLoad, origins::Vector{Int})
         for origin_index in 2:length(origins)
             origin = origins[origin_index]
             source = open_program(store, origin)
-            bases = BoundProgram[]
-            for base in find_merge_bases(store, origin, load.number)
-                push!(bases, open_base_program(store, base))
-            end
+            bases = find_merge_bases(store, origin, load.number)
             for number in list_changed_numbers(own, source)
-                place = list_stored_versions(source, number)[PART_PLACE]
-                own_place = list_stored_versions(own, number)[PART_PLACE]
+                place = get_place(source, find_stored_thing!(source, number))
+                own_place = get_place(own, find_stored_thing!(own, number))
                 if place != "" && !is_old_place(bases, number, place) && (own_place == "" || is_old_place(bases, number, own_place))
                     thing = get_text(source.program.names, load_name!(source.program, number))
                     index = find_text_place(numbers, thing)
@@ -723,9 +720,9 @@ function find_other_places(load::GitLoad, origins::Vector{Int})
     return sorted
 end
 
-function is_old_place(bases::Vector{BoundProgram}, number::Int, place::String)
-    for base in bases
-        if list_stored_versions(base, number)[PART_PLACE] == place
+function is_old_place(bases::MergeBases, number::Int, place::String)
+    for base in get_bases(bases, number)
+        if read_base_part(bases, base, number, PART_PLACE) == place
             return true
         end
     end
