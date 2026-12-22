@@ -98,7 +98,7 @@ digraph plan_map_progress {
   PR1 [label="1 · output\nin a test\n(in work)", group=PR];
   B2 [label="2 · abstract types\n5 of 6 parts done\n(in work)", group=B];
   B3 [label="3 · closures\n1 of 5 parts done\n(in work)", group=B];
-  C3 [label="3 · exceptions\n2 of 6 parts done\n(part 3 is built)", group=C];
+  C3 [label="3 · exceptions\n3 of 6 parts done\n(part 4 is next)", group=C];
   G5 [label="5 · guard before\neach land\n(in work)", group=G];
   Y2 [label="2 · budget\n(in work)", group=Y];
   U1 [label="1 · probe\n(in work)", group=U];
