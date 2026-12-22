@@ -77,6 +77,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | ✅ | A program is a database of definitions. Each name is stored one time, so a new name compiles nothing | [the bound database](plan/done/the-program-is-a-bound-database.md) |
 | ✅ | An edit of an older program merges into the newest one, and each name keeps the meaning that the agent read | [the bound database](plan/done/the-program-is-a-bound-database.md) |
 | ✅ | `save` and `load`: a program goes into git as text, and comes back as the same definitions | [the bound database](plan/done/the-program-is-a-bound-database.md) |
+| ⬜ | A person reads the newest program and its history in git: the store commits each move of a branch to the git branch that it declares, with the reason. `giulia branches` lists the branches | [the common program](plan/pending/a-team-has-a-common-program.md), step 2 |
+| ⬜ | A branch declares what the tests must show before an edit or a merge moves it: nothing gets worse, or all tests pass | [the common program](plan/pending/a-team-has-a-common-program.md), step 3 |
 | ✅ | The queries `show`, `uses`, `list` and `compare`, and edits by text with the results of the tests in the answer | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 2 and 3 |
 | ✅ | `giulia run` and instances: a program stays open, an agent evaluates code in it, and it takes the edits of its branch. A changed struct with old values in memory still needs a new start | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 4 and 5 |
 | ✅ | Code of an agent reads and changes the program, with the same functions as the commands | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 6 |
@@ -168,7 +170,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-20. The plans
 | | Feature | Plan |
 | --- | --- | --- |
 | ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
-| ➖ | A team has a common program: a branch that its store moves on the request of a member, after the tests pass in this store | [the roadmap](plan/pending/the-roadmap.md), stage 8 |
+| ⬜ | A team has a common program: a member asks its store for a move, and the store makes the merge, runs the tests and moves the branch. A branch is hidden until it is shared | [the common program](plan/pending/a-team-has-a-common-program.md), steps 4 and 5 |
 | ⬜ | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
 | ➖ | Machine code and the results of tests go with a version, between stores that trust each other | [the roadmap](plan/pending/the-roadmap.md), stage 10 |
 
