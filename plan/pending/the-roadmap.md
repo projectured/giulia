@@ -88,7 +88,7 @@ Decisions 7 to 11 are proposals of the assistant. The owner approved them on 202
 | 7 | Two program tables in one process are not a stage. No example needs two versions of a function that run in one process at the same time. | A stage for many programs in one process. Its code part is cheap, because each function gets its table as an argument. Its data part is hard: the number of a type is the same in each program, and two versions that write the same values disturb each other. |
 | 8 | LLVM, SQLite, git, the C library and Linux stay outside of the system. | A replacement of one of them. It serves no goal of section 1. |
 | 9 | A copy of a live program is a tool of the agent: for a try, for the way back after an update, and for a question. | A second version inside the process of the program. A copy shares each page until one side writes it, and a fault in a copy ends only the copy. |
-| 10 | A server can start with an older program of the branch `server`, or with the seed. | Only the move of the branch back. A server whose newest program has a fault can not answer the command that moves the branch. |
+| 10 | A server can start with an older program of the branch `server`, or with the seed. | Only the move of the branch back. A server whose newest program has a fault can not answer the command that moves the branch. [The plan of a new version](a-store-takes-a-new-version-of-giulia.md#35-a-new-server-and-the-way-back) gives the first part: the server before the last one. |
 | 11 | The proof in Giulia uses a small program with a window and a background task. The editor is the proof of the port. | The editor as the test program of Giulia. Giulia has no knowledge of the editor (the owner, 2026-12-17). |
 
 ### 2.2 Two stores
@@ -333,7 +333,8 @@ A copy brings the versions that a store does not have from another store.
 - **The store that gets a version computes the rest at the first use,** as it does after a `giulia load` today.
 - **A store gives only the branches that its person shares.** One person with two computers shares all of them.
 - **The way** is the command `giulia` of the other store, which `ssh` starts on another computer (proposal 25). The answer is a stream of bytes
-  with a form of its own, which has a number. So a file can carry it, and two stores of different forms can copy.
+  with the rows that somebody made. Each row says its kind, and a store skips a kind that it does not know. So a file can carry it, and two stores with different
+  versions of Giulia can copy.
 - **`collect` keeps** each version that another store also has, as it keeps the program of each commit of git. The version of each record
   alone is not enough: [the plan of stage 7](a-store-copies-the-versions-of-another-store.md#34-what-a-store-keeps) shows a merge that then
   starts from a wrong version.
@@ -466,6 +467,7 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
 - [ ] **Stage 7: the copy of versions.** Sections 5.6, 5.7 and 5.11, and the record of section 5.8. It serves one person with two computers.
   *Plans:* [a store copies the versions of another store](a-store-copies-the-versions-of-another-store.md), approved by the owner on
   2026-12-20. Its probe is done: the function of the name is fixed, and the plan has nine corrections, which the owner approved on 2026-12-22.
+  Before its step 2 come steps 1 and 2 of [a store takes a new version of Giulia](a-store-takes-a-new-version-of-giulia.md), approved by the owner on 2026-12-22.
   *Done when* two stores in two containers start from one program, make 100 random edits each, copy in both directions, and each one merges in
   its own way. Then each version has the same name and the same data in both stores, no copy changed what a store had, no merge gave a thing a
   new small number, each store runs a version of the other one with the same outcomes of the tests, the time of a copy follows what is new, and
@@ -498,7 +500,7 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
 | 4 | plans B, C and E as far as stage 4 names them; the instances, which only the server in the language has |
 | 5 | stage 4 and step 6 of plan E, for steps 4 to 6 of its plan. Steps 1 to 3 need no other plan: the copy of an instance of an agent, and the change of places. |
 | 6 | stages 4 and 5; the plans of the language; the switch, the last step of the plan of the port |
-| 7 | step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), after which the server in the language is the server of the agents. This is a choice and not a need: the name is a new form of the store, and two servers would need it two times. |
+| 7 | step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), after which the server in the language is the server of the agents. This is a choice and not a need: two servers would need the new tables two times. Also steps 1 and 2 of [the plan of a new version](a-store-takes-a-new-version-of-giulia.md): the tables that somebody made only grow, and a server skips what it does not know. |
 | 8 | stage 7, only for steps 4 to 6 of its plan: the shared branches, the request of another store, and the proof. Steps 1 to 3 need no other plan. |
 | 9 | stage 7, only for the last step of its plan, the store of another computer. The part for git waits for step 6 of the plan of the compiler. This is a choice and not a need. |
 | 10 | stage 7, only for the last two steps of its plan: the results in a copy, and the proof. For a team also stage 8. Steps 1 to 3 need no other plan. |
@@ -528,8 +530,6 @@ computers.
 - **Who made a version, when and why,** as data of a version. Git keeps these, and the store keeps no history
   ([decision 33](../../documentation/design/architecture-decisions.md#33-the-store-keeps-no-history)).
 - **A long number of a program** (proposal 22).
-- **A way from one form of a store to the next one.** Two stores of different forms can copy (section 5.7), but each store still needs this way
-  for itself. No plan covers it.
 
 ## 9. Risks
 

@@ -76,6 +76,11 @@ program that runs ends its step first, and then it stops.
 
 ## A store of another version
 
-A store has a number for its form ([store.md](../package/server/store.md)). A server refuses a store with another number, and the message names both
-numbers. Use the version of Giulia that made the store, or a new folder. To bring a program into a new store, save it into a git repository with
-the old server, and load it with the new one ([git.md](../package/server/git.md)).
+A store that a clone made has its own server in its folder `server/`. Each start uses this server, also a start with the program `giulia` of a newer clone. So a newer
+version of Giulia needs a new folder today. Save each program into a git repository with the old server, and load it with the new one
+([git.md](../package/server/git.md)). A branch that you do not save stays behind.
+
+A store has a number for its form ([store.md](../package/server/store.md)). A store without its own server, such as one of the tests, can meet a server that needs another number. The
+server then refuses it, and the message names both numbers.
+
+[A plan](../../plan/pending/a-store-takes-a-new-version-of-giulia.md) gives a store the way to a new version.
