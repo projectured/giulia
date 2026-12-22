@@ -1,9 +1,10 @@
 // Can the command of a person be the parent of an instance, so that a backup takes the place of the instance and the command does not end? What do Ctrl-C and a closed
 // terminal do then? Part 3 of step 1 of plan/pending/a-live-program-takes-a-changed-struct.md.
 //
-// Run: cc -O2 -Wall -Wextra -o /tmp/command-parent probe/command-parent.c -lutil && /tmp/command-parent test [<software|opengl> <x11|offscreen>]
+// Run: cc -O2 -Wall -Wextra -o /tmp/command-parent probe/command-parent.c -lutil && /tmp/command-parent test [<software|opengl> <x11|offscreen> [<crashes>]]
 // Each test starts the command in a new terminal (`forkpty`), types into it, and sends requests to the instance. With a renderer and a driver, one more test opens a
-// window with SDL2: the functions for it are those of `window-copy.c`, which must be in the same folder or in a folder of `-I`.
+// window with SDL2: the functions for it are those of `window-copy.c`, which must be in the same folder or in a folder of `-I`. Each backup loads the library one more time,
+// so a window comes back after 6 crashes in a row, and after 15 with GLIBC_TUNABLES=glibc.rtld.nns=16, because glibc has 16 namespaces.
 //
 // The three processes:
 //   the command    starts the instance and waits. It is the subreaper of its children, so the system gives it a backup whose parent ended.
@@ -239,16 +240,16 @@ static void test_terminal(void) {
     check_text("the instance runs on", "good 1", ask('g')); check_text("a request that crashes", "failed 1", ask('c')); check_text("the next request", "good 2", ask('g')); ask('e'); sleep_for(100);
     check("no process stays", count_left() == 0, ""); close_terminal();
 }
-static void test_window(void) {
-    printf("a window, and three requests that crash\n"); start_command(0); ask('d'); check("the first window draws", strstr(shared->window, "are right") != 0, shared->window);
-    for (int i = 0; i < 3; i++) {
-        char seen[300]; check_text("a request that crashes", i ? "failed 1" : "failed 1", ask('c'));
+static void test_window(int crash_count) {
+    printf("a window, and %d requests that crash\n", crash_count); start_command(0); ask('d'); check("the first window draws", strstr(shared->window, "are right") != 0, shared->window);
+    for (int i = 0; i < crash_count; i++) {
+        char seen[300]; check_text("a request that crashes", "failed 1", ask('c'));
         snprintf(seen, sizeof seen, "%s; the window was there again after %.0f ms", shared->window, shared->restore_time); check("the backup opens a window and draws", strstr(shared->window, "are right") != 0, seen);
     }
     check("the command still runs", find_exit_code(50) == -1, ""); type("\003"); check_end(130);
 }
 int main(int argument_count, char **arguments) {
-    if (argument_count < 2 || strcmp(arguments[1], "test") || argument_count == 3) { fprintf(stderr, "command-parent test [<software|opengl> <x11|offscreen>]\n"); return 1; }
+    if (argument_count < 2 || strcmp(arguments[1], "test") || argument_count == 3) { fprintf(stderr, "command-parent test [<software|opengl> <x11|offscreen> [<crashes>]]\n"); return 1; }
     setvbuf(stdout, 0, _IONBF, 0); shared = mmap(0, sizeof *shared, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0); signal(SIGPIPE, SIG_IGN);
     snprintf(socket_path, sizeof socket_path, "/tmp/command-parent-%d", getpid());
     if (argument_count == 2) { test_requests(); test_terminal(); }
@@ -257,7 +258,7 @@ int main(int argument_count, char **arguments) {
 #if HAS_WINDOW
         renderer_name = arguments[2]; setenv("SDL_VIDEODRIVER", arguments[3], 1);
 #endif
-        window_driver = arguments[3]; test_window();
+        window_driver = arguments[3]; test_window(argument_count > 4 ? atoi(arguments[4]) : 3);
     }
     unlink(socket_path); printf("%s\n", is_failed ? "NOT GOOD" : "ALL GOOD");
     return is_failed;
