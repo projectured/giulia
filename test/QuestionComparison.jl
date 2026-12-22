@@ -369,5 +369,7 @@ function compare_answers(questions, limit)
     for key in union(keys(kept), keys(new))
         get(kept, key, nothing) == get(new, key, nothing) || println("The answer to $key differs.\nkept: $(get(kept, key, nothing))\nnew:  $(get(new, key, nothing))")
     end
+    # The garbage collector does not see how large the memory of the new questions is.
+    Giulia.CompilerMemory.free_memory!(Giulia.CompilerMemory.get_region(expected.program))
     return (; answers = length(new), different = Int(kept != new))
 end
