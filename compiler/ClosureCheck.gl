@@ -302,6 +302,15 @@ function can_be_function(names::TextTable, type::Int)
     return false
 end
 
+# The types of the values of a call.
+function list_value_types(nodes::Vector{Node})
+    types = Int[]
+    for node in nodes
+        push!(types, node.type)
+    end
+    return types
+end
+
 # The type of a call such as `limit(5)`, where `limit` is a struct. It is a call of `::` with the struct as its first value, so it selects its method as each
 # other call does.
 function find_struct_call_type!(checker::FunctionChecker, node::Node)
