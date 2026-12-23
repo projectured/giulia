@@ -265,6 +265,8 @@ typedef struct {
     WaitingCalls *thrown_calls;
     void (*rethrow)(char **table, char *exception, const WaitingCalls *calls);     // it does not return
     char *(*make_backtrace)(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type);
+    // `rem` of two floats uses this one.
+    double (*compute_float_rest)(char **table, double x, double y);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
@@ -275,9 +277,9 @@ typedef struct {
 // `compiler/LlvmHelper.gl` has the same numbers for the second to the seventh, for `FAULT_FLOAT` and `FAULT_SQRT`, for the three before
 // `FAULT_SYMBOL`, for `FAULT_DECLARES` and for `FAULT_TEXT_BOUNDS`. The code and the machine give these numbers to `stop`:
 //   FAULT_INDEX, FAULT_TEXT_BOUNDS, FAULT_TEXT_INDEX   the index, and the address of the array, of the tuple or of the text
-//   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type
+//   FAULT_NUMBER                                       the number, and 1 when its type has as many bits as the other type, or 2 for a `Bool`
 //   FAULT_FLOAT                                        the bits of the float as a `Float64`, and two times the place of the other type after
-//                                                      `FIRST_TYPE`, and 1 more for a `Float32`
+//                                                      `FIRST_TYPE`, where `Bool` stands after the whole numbers, and 1 more for a `Float32`
 //   FAULT_SQRT                                         the bits of the float as a `Float64`, and 1 for a `Float32`
 //   FAULT_EXPONENT, FAULT_FLOAT_EXPONENT               the exponent
 //   FAULT_CODE_POINT, FAULT_CHARACTER                  the code point, or the bits of the character

@@ -1037,6 +1037,17 @@ function write_converted!(writer::LlvmWriter, value::String, from::Int, to::Int)
     return value
 end
 
+# The value of a type in a field, in an element or as a result, where a number changes into the type of the place. `node` is the one that throws when the
+# number does not fit.
+function write_placed!(writer::LlvmWriter, node::Node, value::String, from::Int, to::Int)::String
+    type = find_placed_type(writer.checker.program, from, to)
+    if type == 0
+        return write_converted!(writer, value, from, to)
+    end
+    note_node!(writer, node)
+    return write_converted!(writer, write_number_conversion!(writer, value, from, type), type, to)
+end
+
 # The address of a value of a type that is not open, with the number of its type before it.
 function write_box!(writer::LlvmWriter, value::String, type::Int)::String
     checker = writer.checker
@@ -1237,7 +1248,7 @@ function write_return!(writer::LlvmWriter, node::Node)
     end
     type = node.children[1].type
     if !writer.checker.is_request
-        value = write_converted!(writer, value, type, writer.checker.result_type)
+        value = write_placed!(writer, node, value, type, writer.checker.result_type)
         type = writer.checker.result_type
     end
     leave_handlers!(writer, 0)
@@ -1265,7 +1276,7 @@ function write_assignment!(writer::LlvmWriter, node::Node)
         object = write_value!(writer, target.children[1])
         address = write_field_address!(writer, target, object)
         value = write_value!(writer, source)
-        add_line!(writer, ["store ", get_value_type(writer, target), " ", write_converted!(writer, value, source.type, target.type), ", ptr ", address])
+        add_line!(writer, ["store ", get_value_type(writer, target), " ", write_placed!(writer, node, value, source.type, target.type), ", ptr ", address])
         note_write!(writer, target.children[1].type, object, make_number_text(target.target))
     else
         value = write_value!(writer, source)
@@ -1283,14 +1294,18 @@ function write_place!(writer::LlvmWriter, place::Node, value::String, type::Int)
     owner = write_value!(writer, place.children[1])
     address = ""
     number = ""
+    placed = ""
     if place.kind == NODE_FIELD
         address = write_field_address!(writer, place, owner)
         number = make_number_text(place.target)
+        placed = write_placed!(writer, place, value, type, place.type)
     else
-        number = write_value!(writer, place.children[2])
+        number = write_index!(writer, place.children[2])
+        # Julia changes the value into the type of the elements before it looks at the index.
+        placed = write_placed!(writer, place, value, type, place.type)
         address = write_element_address!(writer, place, owner, number)
     end
-    add_line!(writer, ["store ", get_value_type(writer, place), " ", write_converted!(writer, value, type, place.type), ", ptr ", address])
+    add_line!(writer, ["store ", get_value_type(writer, place), " ", placed, ", ptr ", address])
     note_write!(writer, place.children[1].type, owner, number)
 end
 
@@ -1873,7 +1888,7 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_indexed_part!(writer, node)
     elseif node.kind == NODE_INDEX
         array = write_value!(writer, node.children[1])
-        index = write_value!(writer, node.children[2])
+        index = write_index!(writer, node.children[2])
         if node.children[1].type == NAME_STRING
             note_node!(writer, node)
             return add_value!(writer, ["call i32 ", use_helper!(writer, HELPER_READ_CHARACTER), "(ptr %table, ptr ", array, ", i64 ", index, ")"])
@@ -2031,6 +2046,15 @@ function write_given_value!(writer::LlvmWriter, variable::Int, value::String, ty
     end
 end
 
+# An index of any type of whole numbers as an `Int`. A `UInt64` that is no `Int` becomes a number below 0, as in Julia, so it is outside too.
+function write_index!(writer::LlvmWriter, node::Node)
+    value = write_value!(writer, node)
+    if node.type == NAME_INT
+        return value
+    end
+    return write_wide!(writer, node.type, value, is_signed(node.type))
+end
+
 # The address of an element, after the check of the index.
 function write_element_address!(writer::LlvmWriter, node::Node, array::String, index::String)
     count = write_length!(writer, array)
@@ -2062,8 +2086,8 @@ function write_array!(writer::LlvmWriter, node::Node)
     end
     element_type = get_element_type(writer.checker.program.names, node.type)
     for index in 1:length(values)
-        # The functions of an array can have different types.
-        values[index] = write_converted!(writer, values[index], node.children[index].type, element_type)
+        # The functions and the numbers of an array can have different types.
+        values[index] = write_placed!(writer, node, values[index], node.children[index].type, element_type)
     end
     type = get_llvm_type!(writer.checker, element_type)
     count = make_number_text(length(values))
@@ -2089,12 +2113,21 @@ function write_call!(writer::LlvmWriter, node::Node)
         types = get_called_types(checker, checker.called_slots[node.target])
     end
     arguments = String[]
+    if node.target == 0
+        # As in Julia, the code computes all values, and then changes each number into the type of its field.
+        values = String[]
+        for child in node.children
+            push!(values, write_value!(writer, get_argument(child)))
+        end
+        for index in 1:length(values)
+            value = write_placed!(writer, node, values[index], get_argument(node.children[index]).type, types[index])
+            push!(arguments, combine_texts([get_llvm_type!(checker, types[index]), " ", value]))
+        end
+        return write_struct!(writer, node, arguments)
+    end
     for index in 1:length(node.children)
         argument = get_argument(node.children[index])
         push!(arguments, write_argument!(writer, write_value!(writer, argument), argument.type, types[index]))
-    end
-    if node.target == 0
-        return write_struct!(writer, node, arguments)
     end
     return write_call_of!(writer, node, arguments)
 end

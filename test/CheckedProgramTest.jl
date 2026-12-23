@@ -58,17 +58,17 @@ end
     @testset "only what the edit can reach is checked again" begin
         before = make_checked_program(make_program(EXAMPLE))
         find_checked(changes...) = (after = make_checked_program(make_program_like(before.program, replace(EXAMPLE, changes...)), before);
-                                    Set(slot for (slot, check) in after.checks if check isa FunctionCheck && check !== before.checks[slot]))
+                                    Set(slot for (slot, check) in after.checks if check isa FunctionCheck && check !== get(before.checks, slot, nothing)))
         @test find_checked() == Set()
         @test find_checked("< 100" => "< 50") == Set(["wrap(Int)"])
-        @test find_checked("return position\n" => "return true\n", "return 0\n" => "return false\n") ==
-              Set(["wrap(Int)", "advance(State)", "test_wrap()", "test_advance()", "test_second_step()"])
+        @test find_checked("return position\n" => "return nothing\n", "return 0\n" => "return nothing\n") ==
+              Set(["wrap(Int)", "advance(State)", "test_wrap()", "test_advance()", "test_second_step()", "language ==(Nothing, Int)"])
     end
 
     @testset "what stops a function that can not run" begin
         text = """
             function broken()::Int
-             return true
+             return "a"
             end
             function valid()
              return broken()
@@ -86,7 +86,7 @@ end
         # Of two definitions with errors, the first one counts, whatever the order in a table is.
         random = MersenneTwister(5)
         names = shuffle(random, ["broken_$(Char('a' + index))" for index in 0:19])
-        text = join("function $name()::Int\n return true\nend\n" for name in names) *
+        text = join("function $name()::Int\n return nothing\nend\n" for name in names) *
                join("function use_$index()\n return $(names[index])() + $(names[index+10])()\nend\n" for index in 1:10)
         obstacles = Giulia.find_obstacles(check_program(make_program(text)))
         @test all(index -> obstacles["use_$index()"] == minimum(names[[index, index + 10]]) * "()", 1:10)

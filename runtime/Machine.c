@@ -524,6 +524,11 @@ static float raise_single(char **table, float x, int64_t n) {
     return compute_single_power(x, n);
 }
 
+static double compute_float_rest(char **table, double x, double y) {
+    (void)table;
+    return compute_remainder(x, y);
+}
+
 // A whole number with `bits` bits. Julia gives 1 and -1 to a negative exponent too, and ends the run for each other number.
 static int64_t raise_whole(char **table, int64_t x, int64_t n, int64_t bits) {
     if (n >= 0) return compute_whole_power(x, n);
@@ -847,7 +852,7 @@ static char *make_float(char **table, const int64_t *types, int64_t bits, bool i
 
 // The exception of the last fault, with the type, the fields and the texts of Julia 1.14. Julia has no broken condition.
 static char *make_exception(char **table, const int64_t *types) {
-    static const char *const whole_types[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16"};     // as from `FIRST_TYPE` on
+    static const char *const whole_types[] = {"Int64", "UInt8", "Int32", "UInt32", "UInt64", "Int8", "Int16", "UInt16", "Bool"};     // as from `FIRST_TYPE` on, and `Bool`
     int64_t first = thrown.first, second = thrown.second;
     switch ((enum FaultKind)thrown.kind) {
     case FAULT_INDEX:
@@ -855,7 +860,7 @@ static char *make_exception(char **table, const int64_t *types) {
     case FAULT_TEXT_INDEX: return make_two_words(table, types[STRING_INDEX_ERROR], second, first);
     case FAULT_DIVISION: return make_object(table, types[DIVIDE_ERROR], 0);
     case FAULT_NUMBER:
-        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, second ? "convert" : "trunc"), (int64_t)make_word(table, types[INT_TYPE], first));
+        return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, second == 2 ? "Bool" : second ? "convert" : "trunc"), (int64_t)make_word(table, types[INT_TYPE], first));
     case FAULT_FLOAT:
         return make_two_words(table, types[INEXACT_ERROR], find_named_symbol(table, whole_types[second / 2]), (int64_t)make_float(table, types, first, second % 2));
     case FAULT_SQRT: {
@@ -1592,6 +1597,7 @@ MAKE_ENTRY(find_part, "");
 MAKE_ENTRY(take_part, "");
 MAKE_ENTRY(rethrow, "");
 MAKE_ENTRY(make_backtrace, "");
+MAKE_ENTRY(compute_float_rest, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -1607,6 +1613,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .compute_content = enter_compute_content, .throw_exception = enter_throw_exception, .take_exception = enter_take_exception,
                      .make_tuple = enter_make_tuple, .find_part = enter_find_part, .take_part = enter_take_part,
                      .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
+                     .compute_float_rest = enter_compute_float_rest,
                      .region = region, .leave = leave};
 }
 
