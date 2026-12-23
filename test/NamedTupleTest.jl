@@ -509,6 +509,114 @@ const OPEN_NAMED_TUPLES = NAMED_TUPLE_FUNCTIONS * """
         end
         return join_texts(texts, " ")
     end
+    # The run finds the part by its name.
+    function read_parts(options::NamedTuple, name::Symbol)
+        first = options.width
+        return (first, options.height, getfield(options, :width) === first, getfield(options, name))
+    end
+    function run_part_names(text::String)
+        texts = String[]
+        values = NamedTuple[]
+        push!(values, (width = 1, height = text))
+        push!(values, (height = text, note = 2.5, width = (a = 1, b = [text])))
+        push!(values, (width = hide(3), height = UInt8(4)))
+        push!(values, (a = UInt8(1), b = UInt8(2), width = nothing, height = (;)))
+        push!(values, (a = make_note(1), wid = 1, width = make_pair(text), widths = 3, height = make_union(1)))
+        for options in values
+            for name in [:width, :height]
+                push!(texts, describe(read_parts(options, name)))
+            end
+        end
+        options = (note = 1,)
+        push!(texts, show(options.note + getfield(options, :note)))
+        for value in make_values(text)
+            if value isa NamedTuple && value isa @NamedTuple{value}
+                push!(texts, describe(value.value))
+                push!(texts, describe(getfield(value, :value)))
+            end
+        end
+        nested = hide((a = (b = (c = text,),),))
+        if nested isa NamedTuple
+            inner = nested.a
+            if inner isa NamedTuple
+                push!(texts, describe(getfield(inner.b::NamedTuple, Symbol("c"))))
+            end
+        end
+        return join_texts(texts, "; ")
+    end
+    # The names of the tuple are known, and the name is a value. When all parts have one type, the part has it.
+    function run_chosen_names(text::String)
+        size = (width = ncodeunits(text), height = 4, depth = 5)
+        total = 0
+        for name in [:width, :height, Symbol("depth"), :width]
+            total = total * 10 + getfield(size, name)
+        end
+        texts = [show(total)]
+        mixed = (first = text, second = (a = 1, b = text), third = nothing, fourth = hide(5), fifth = make_note(6), sixth = [1])
+        for name in [:sixth, :fifth, :fourth, :third, :second, :first]
+            push!(texts, describe(getfield(mixed, name)))
+        end
+        push!(texts, getfield((a = text, b = "b"), Symbol("b")))
+        push!(texts, describe(getfield((a = (x = 1, y = text), b = (x = 2, y = "b")), Symbol("a")).y))
+        push!(texts, describe(getfield((a = make_union(1), b = make_union(2)), Symbol("b"))))
+        push!(texts, show(getfield(mixed, :first) === text))
+        push!(texts, show(getfield(size, :height)))
+        return join_texts(texts, "; ")
+    end
+    # The values of the call run from left to right, and each one time.
+    function add_text!(texts::Vector{String}, text::String)
+        push!(texts, text)
+        return texts
+    end
+    function choose_name!(texts::Vector{String})
+        if length(texts) == 2
+            push!(texts, "name")
+            return :b
+        end
+        return :c
+    end
+    function run_order(text::String)
+        texts = String[]
+        value = getfield((a = add_text!(texts, "first"), b = add_text!(texts, text)), choose_name!(texts))
+        return join_texts(value, " ")
+    end
+    # A search for free memory between two reads moves the parts.
+    function run_named_memory(text::String)
+        kept = NamedTuple[]
+        total = 0
+        for index in 1:3000
+            options = (name = join_texts([text, "x"], "-"), size = index, rows = [index])
+            push!(kept, options)
+            other = kept[div(index, 2) + 1]
+            total = total + (other.size)::Int + ncodeunits(getfield(other, :name)::String) + (getfield(other, Symbol("rows"))::Vector{Int})[1]
+        end
+        return show(total)
+    end
+    function make_options(text::String)::NamedTuple
+        return (width = 1, height = text)
+    end
+    function fail_part_name(text::String)
+        return describe(make_options(text).depth)
+    end
+    function fail_first_letters(text::String)
+        return describe(make_options(text).wid)
+    end
+    function fail_two_names(text::String)
+        return describe(getfield(make_options(text), Symbol("width,height")))
+    end
+    function fail_empty_name(text::String)
+        return describe(getfield(make_options(text), Symbol(text)))
+    end
+    function fail_chosen_name(text::String)
+        return show(getfield((width = 1, height = 2), Symbol("depth")))
+    end
+    function fail_no_part(text::String)
+        options = (;)
+        if ncodeunits(text) > 5
+            options = (a = 1,)
+        end
+        return describe(options.a)
+    end
     # The call of a value tests the type of the tuple that it gives.
     function sum_two(size::@NamedTuple{a::Int,b::Int})
         return size.a + size.b
@@ -651,6 +759,9 @@ const CHECKED_FUNCTIONS = """
     function make(x::Int)::@NamedTuple{a}
         return (a = x,)
     end
+    function get_options(x::Int)::NamedTuple
+        return (a = x,)
+    end
     """
 
 "The type of the result of `f(x::Int)` with a body, or the messages of its errors."
@@ -673,6 +784,14 @@ const GOOD_BODIES = [
     "return (b = make(x),)" => "NamedTuple{:b,Tuple{NamedTuple{:a,Tuple{Any}}}}",
     "return [make(x)]" => "Vector{NamedTuple{:a,Tuple{Any}}}",
     "return get_size().height" => "Int",
+    "return getfield(get_size(), :height)" => "Int",
+    "return getfield((a = x, b = 1.5), :b)" => "Float64",
+    "return getfield(get_size(), Symbol(\"height\"))" => "Int",
+    "return getfield((a = x, b = 1.5), Symbol(\"b\"))" => "Any",
+    "return getfield((a = get_open(x),), :a)" => "Any",
+    "return make(x).a" => "Any",
+    "return get_options(x).width" => "Any",
+    "return getfield(get_options(x), :width)" => "Any",
     "return (a = x, b = 1.5)[x]" => "Any",
     "return typeof(make(x)) === @NamedTuple{a}" => "Bool",
     "size = (a = x,)\nif x > 1\nsize = (a = \"a\",)\nend\nreturn size" => "NamedTuple",
@@ -685,6 +804,17 @@ const GOOD_BODIES = [
 
 const WRONG_BODIES = [
     "return get_size().depth" => ["@NamedTuple{width::Int,height::Int} has no field depth"],
+    "return getfield(get_size(), :depth)" => ["@NamedTuple{width::Int,height::Int} has no field depth"],
+    "return getfield((;), :depth)" => ["`NamedTuple()` has no part"],
+    "return getfield((;), Symbol(\"a\"))" => ["`NamedTuple()` has no part"],
+    "return getfield(get_size(), 1)" => ["`getfield` finds a part by its name; write the part with a number as `size[1]`"],
+    "return getfield(get_size(), \"width\")" => ["the name of a part needs Symbol, the value gives String"],
+    "return getfield(get_size(), get_open(x))" => ["the name of a part needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
+    "return getfield((1, 2), 1)" => ["`getfield` needs a tuple with names, the value gives Tuple{Int,Int}; write a part as `pair[1]`"],
+    "shape = Shape((width = 1, note = 2))\nreturn getfield(shape, :size)" => ["`getfield` needs a tuple with names, shape gives Shape; write a field as `value.name`"],
+    "return getfield(get_open(x), :size)" => ["`getfield` needs a tuple with names, get_open(Int) gives Any; test it with `isa NamedTuple` first"],
+    "options = get_options(x)\noptions.width = 3\nreturn 1" => ["the parts of a tuple can not change; make a new tuple"],
+    "return get_open(x).width" => ["the field width needs a value of an exact type, get_open(Int) gives Any; test it with `isa` first"],
     "return (a = 1, b = 2)[3]" => ["the value gives @NamedTuple{a::Int,b::Int}, which has no part 3"],
     "return get_size()[:width]" => ["write the part with a name as `size.width`, or as `getfield(size, name)` when `name` is a value"],
     "size = get_size()\nsize.width = 3\nreturn size" => ["@NamedTuple{width::Int,height::Int} is no `mutable struct`, so its fields can not change"],
@@ -711,4 +841,24 @@ const WRONG_BODIES = [
 @testset "the checker of named tuples" begin
     @test [body => found for (body, expected) in GOOD_BODIES for found in [check_body(body)] if found != expected] == []
     @test [body => found for (body, expected) in WRONG_BODIES for found in [check_body(body)] if found != expected] == []
+end
+
+@testset "a name that no part of a tuple has" begin
+    program = compile_program(NAMED_TUPLE_FUNCTIONS * """
+        function make_options(text::String)::NamedTuple
+            return (width = 1, height = text)
+        end
+        function read_depth(text::String)
+            try
+                return show(make_options(text).depth)
+            catch
+                return "caught"
+            finally
+                text = "the end"
+            end
+        end
+        """)
+    # Julia throws a `FieldError`, whose field `type` is a type that only the run knows. The language does not have it, so no `catch` takes the end of the run.
+    result = only(run_calls(program, ["read_depth" => "a"]))
+    @test (result.outcome, result.text) == (Giulia.stopped, "no part of the tuple has the name depth, its names are width,height")
 end

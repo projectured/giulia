@@ -132,7 +132,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 108 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 109 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -162,6 +162,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
+| `take_named_part` | gives the part of an open tuple with a name as a value of an open type, or ends the run: for `options.width` with `options::NamedTuple`, and for `getfield` with a name that is a value |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.

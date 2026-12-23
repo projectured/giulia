@@ -1998,6 +1998,12 @@ function append_constant_bytes!(bytes::Vector{UInt8}, text::String)
 end
 
 function write_field!(writer::LlvmWriter, node::Node)
+    if node.children[1].type == NAME_NAMED_TUPLE
+        tuple = write_value!(writer, node.children[1])
+        symbol = write_value!(writer, make_node(NODE_SYMBOL, node.name, Node[]))
+        note_node!(writer, node)
+        return write_named_part!(writer, tuple, symbol)
+    end
     layout = get_layout!(writer.checker, node.children[1].type)
     object = write_value!(writer, node.children[1])
     if layout.is_mutable

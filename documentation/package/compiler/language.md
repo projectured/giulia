@@ -307,6 +307,7 @@ The parts of a tuple can have names. The type has the names and the types of the
 | a part from the variable or the field with its name | `(; width, height = 4, point.x)`, which is `(width = width, height = 4, x = point.x)` |
 | the type | `@NamedTuple{width::Int, height::Int}`, `@NamedTuple{value}` with a part of the type `Any`, `@NamedTuple{}` |
 | a part | `size.width`, and by its place as a tuple without names: `size[2]`, `length(size)`, `a, b = size`, `for part in size` |
+| a part with a name that is a value | `getfield(size, name)`, where `name` is a symbol |
 | a comparison | `==`, `!=`, `===`, `!==`, `value isa @NamedTuple{width::Int}`, `typeof(size)`, `objectid(size)` |
 
 - **The names are a part of the type.** `(width = 3, height = 4)` and `(height = 4, width = 3)` have two types and are not equal, and none of them is equal to `(3, 4)`.
@@ -317,6 +318,10 @@ The parts of a tuple can have names. The type has the names and the types of the
   `NamedTuple`.
 - **In the place of a value of an open type,** a tuple with names keeps its type. `value isa @NamedTuple{width::Int}` tests the names and each type, and then `value` is a tuple with these types.
   `value isa NamedTuple` says that it has names, and a method, a field and an array can have this type.
+- **With `options::NamedTuple`, the run finds the part by its name:** `options.width` and `getfield(options, name)` give a value of the type `Any`. `getfield(size, name)` of a tuple whose type the
+  compiler knows has the type that all parts have, or `Any`. With a symbol in the text, `getfield(size, :width)` is `size.width`.
+- **A name that no part has** is an error of the edit when the compiler knows the type of the tuple and the name. Else it ends the run, and no `catch` takes it. Julia throws a `FieldError` there. Its field
+  `type` is the type of a tuple that only the run knows, which the language does not have yet.
 - **`(; b = 1, a = 2)` prints as `(b = 1, a = 2)`,** and `(; b, a)` keeps its form. The type prints as `@NamedTuple{width::Int,height::Int}`.
 - **Not in the language yet:** `(; options...)`, `(; name => value)`, `(; width, height) = size`, `size[:width]`, a call of the type, `NamedTuple{(:width,),Tuple{Int}}`, and a part of a written type
   with the type `NamedTuple` or with a tuple type which is not exact, such as `Tuple{Int,Any}`. A call selects no method by the types in a tuple with names that only the run knows, but it
@@ -423,8 +428,8 @@ A `catch` takes the same exception as in stock Julia 1.14, with the same type an
   `MethodError` can be a type, which is no value of its own yet, and `expected` and `got` of a `TypeError` hold tuples for an `invoke`. The compiler refuses to
   read them and names the plan that gives them. A program can not make a value of the first three types itself. The print of such an exception shows what the
   field holds now: `BoundsError([5, 2, 3], 6)`, where Julia prints `BoundsError([5, 2, 3], (6,))`.
-- **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, the exponent of a float outside of -4096 to 24576, and a use
-  of the result of a called value that gave none. A broken
+- **What no `catch` takes:** the limits of Giulia, which Julia does not have: full memory, the time limit, the exponent of a float outside of -4096 to 24576, a use
+  of the result of a called value that gave none, and a name that no part of a tuple has ([Tuples with names](#tuples-with-names)). A broken
   declaration ends the run too, because the program then states a wrong fact about itself. A full stack inside a function of a C library ends the run
   ([runtime.md](../runtime/runtime.md#a-full-stack)).
 - **A `try` always takes a full stack of its body.** Stock Julia does not count a full stack as a throw of a function. So it removes the `catch` of a call
@@ -547,6 +552,9 @@ default constructor of a struct with an error is blocked by the struct.
 | ``write the type of a tuple with names as `@NamedTuple{width::Int, height::Int}`, …`` | `NamedTuple{(:width,),Tuple{Int}}` |
 | ``write a tuple with names as `(width = 3, height = 4)`; …`` | `NamedTuple(point)`, `@NamedTuple{width::Int}((3,))` |
 | ``write the part with a name as `size.width`, …`` | `size[:width]` |
+| `` `getfield` needs a tuple with names, …`` | `getfield(point, :x)` of a struct, `getfield((1, 2), 1)`, `getfield(value, :x)` with `value::Any` |
+| `` `getfield` finds a part by its name; …`` | `getfield(size, 1)` |
+| ``no part of the tuple has the name depth, its names are width,height`` | the reason of a run that ended at `options.depth` or at `getfield(size, name)` |
 | ``a part with the type Tuple{Int,Any} in the type of a tuple with names is not in the language yet; …`` | `@NamedTuple{pair::Tuple{Int,Any}}`, `@NamedTuple{size::NamedTuple}` |
 | ``each part of a tuple goes to a variable, a field or an element, …`` | another form on the left side, such as `a, (b, c) = value` |
 | ``write the number of the parts as a number from 0 to 100, …`` | `NTuple{Int}`, `NTuple{101,Int}` |

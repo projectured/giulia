@@ -3428,6 +3428,10 @@ end
   Rejected: the names beside the program table, because `isa` and `===` then need a second place to look.
 - **`NamedTuple` is a type that the compiler defines,** beside `Function`. Its slot is the number before each open tuple with names, and it is the abstract type above them. So `isa NamedTuple`, a method
   `f(options::NamedTuple)` and an array `NamedTuple[]` need no rule of their own.
+- **The run finds a part by its name with one function of the machine,** which walks over the names of the tuple. It does so for `options.width` with `options::NamedTuple`, and for `getfield(size, name)` with
+  a name that is a value. So a tuple of a known type becomes an open tuple first. Rejected: a comparison of the name with each name in the code, because it is more code for a rare read.
+- **A name that no part has ends the run without a `catch`.** Julia throws a `FieldError`, whose field `type` is the type of the tuple. Only the run knows this type, and part 6.2 of the plan gives the language
+  such types. Then the read throws a `FieldError` too. Rejected: a `FieldError` with the type `NamedTuple`, because a program can compare this field with the right type, and gets a wrong result.
 - **Shown by:** [NamedTupleTest.jl](../../test/NamedTupleTest.jl), which compares each form and each print with stock Julia.
 
 ## Open decisions

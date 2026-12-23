@@ -110,6 +110,7 @@ function make_language_program(random; struct_count = rand(random, 0:4), functio
     end
     append!(parts, (make_open_helper(type) for type in unique(filter(!is_exact, types))))
     append!(parts, (make_named_helpers(type) for type in unique(filter(has_open_part, types))))
+    any(is_named_tuple, types) && push!(parts, "function take_part(options::NamedTuple, name::Symbol)\n    return getfield(options, name)\nend\n")
     for index in 1:choose(generator, 0:2)
         push!(parts, make_family!(generator, "h$index"))
     end
@@ -140,8 +141,15 @@ function make_open_descriptions(generator)
            "function describe(value, depth::Int)::String\n$(tests)    return \"other\"\nend\n"
 end
 
-"The read of a part of a tuple: by its name, or by its place."
-write_part(tuple, type, place) = is_named_tuple(type) ? "$tuple.$(get_part_names(type)[place])" : "$tuple[$place]"
+"The read of a part of a tuple: by its place, by its name, or by a name that only the run knows. The text of the tuple and the place select the form."
+function write_part(tuple, type, place)
+    is_named_tuple(type) || return "$tuple[$place]"
+    name, part_type, form = get_part_names(type)[place], get_parts(type)[place], mod(length(tuple) + place, 5)
+    form == 1 && return "getfield($tuple, :$name)"
+    form == 2 && return "(getfield($tuple, Symbol(\"$name\"))::$part_type)"
+    form == 3 && return "(take_part($tuple, :$name)::$part_type)"
+    return "$tuple.$name"
+end
 
 "The call that describes a value of a type."
 write_description(type, value, depth) = "describe$(is_tuple(type) ? "_$(make_tag(type))" : "")($value, $depth)"

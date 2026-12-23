@@ -905,6 +905,10 @@ end
              ("read_part(pair::Tuple{Int,Int}, i::Int)", "pair[i]", ["BoundsError"], step_throw),
              ("read_width(size::@NamedTuple{width::Int,height::Int})", "size.width + size[2]", String[], 0),
              ("read_named_part(size::@NamedTuple{width::Int,height::Int}, i::Int)", "size[i]", ["BoundsError"], step_throw),
+             ("read_height(size::@NamedTuple{width::Int,height::Int})", "getfield(size, :height)", String[], 0),
+             # The run finds the part, and Julia throws for a name that no part has.
+             ("read_chosen_part(size::@NamedTuple{width::Int,height::Int}, name::Symbol)", "getfield(size, name)", ["Any"], step_throw),
+             ("read_option(options::NamedTuple)", "options.width === 1", ["Any"], step_throw),
              # `typeof` of a value that can be a tuple has no result yet when the type of the tuple is open.
              ("is_number(value)", "typeof(value) === Int", ["ErrorException"], step_throw),
              ("is_box(kind::Kind)", "typeof(kind) === Box", String[], 0),

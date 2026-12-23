@@ -89,7 +89,7 @@ static struct {
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_FIELD_LIMIT: return false;
     default: return true;
     }
 }
@@ -341,6 +341,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         fault.first = fault.second = 0;
         break;
     }
+    case FAULT_FIELD_LIMIT: set_fault(strlen(fault_text)); break;
     case FAULT_NO_VALUE: set_fault(sprintf(fault_text, "the called function gives no value, and the place of its call needs one")); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
@@ -827,6 +828,20 @@ static char *take_part(char **table, const Tuple *tuple, int64_t index) {
     char *box = make_object(table, part.type, part.description->size);
     memcpy(box, part.value, part.description->size);
     return box;
+}
+
+// The names of the parts are the first part of the tuple: one symbol with a `,` between two of them. The empty tuple has no part.
+static char *take_named_part(char **table, const Tuple *tuple, const Text *name) {
+    const char *names = tuple->count ? (*(const Text *const *)walk_to_part(table, tuple, 1).value)->bytes : "";
+    const char *start = names;
+    for (int64_t index = 2; index <= tuple->count; index++) {
+        int64_t size = (int64_t)strcspn(start, ",");
+        if (size == name->count && !memcmp(start, name->bytes, size)) return take_part(table, tuple, index);
+        start += size + 1;
+    }
+    if (tuple->count) snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, its names are %s", name->bytes, names);
+    else snprintf(fault_text, sizeof fault_text, "no part of the tuple has the name %s, because it is `NamedTuple()`", name->bytes);
+    stop(table, FAULT_FIELD_LIMIT, 0, 0);
 }
 
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
@@ -1652,6 +1667,7 @@ MAKE_ENTRY(rethrow, "");
 MAKE_ENTRY(make_backtrace, "");
 MAKE_ENTRY(set_scoped_value, "");
 MAKE_ENTRY(leave_scoped_values, "");
+MAKE_ENTRY(take_named_part, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -1668,6 +1684,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_tuple = enter_make_tuple, .find_part = enter_find_part, .take_part = enter_take_part,
                      .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
+                     .take_named_part = enter_take_named_part,
                      .region = region, .leave = leave};
 }
 

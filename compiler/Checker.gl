@@ -1712,7 +1712,10 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
     field_type = find_value_type!(checker, place)
     if place.kind == NODE_FIELD
         struct_type = place.children[1].type
-        if field_type != 0 && !get_layout!(checker, struct_type).is_mutable
+        if field_type != 0 && struct_type == NAME_NAMED_TUPLE
+            add_check_error!(checker, node, "the parts of a tuple can not change; make a new tuple")
+            return
+        elseif field_type != 0 && !get_layout!(checker, struct_type).is_mutable
             add_check_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
         end
         check_new_value!(checker, node, combine_texts(["field ", get_text(names, place.name)]), field_type, find_given_type!(checker, node, type, part), part)
@@ -2418,7 +2421,10 @@ function find_field_of_type!(checker::FunctionChecker, node::Node, type::Int)
         end
         return 0
     end
-    if is_open_type(checker.program, type)
+    if type == NAME_NAMED_TUPLE && !is_bound
+        # The run finds the part by its name.
+        return NAME_ANY
+    elseif is_open_type(checker.program, type)
         if is_bound
             add_field_use!(checker, node, 0)
         end
@@ -2790,6 +2796,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
         return NAME_NOTHING
     elseif node.name == NAME_CATCH_BACKTRACE
         return NAME_BACKTRACE
+    elseif node.name == NAME_GETFIELD
+        return find_getfield_type!(checker, node)
     end
     first = node.children[1]
     if node.name == NAME_THROW
