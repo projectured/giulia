@@ -496,8 +496,10 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   - *A call of the default constructor with an open value has exact types,* because it selects no method when the program runs. The word `exact_types` accepts it.
   - *A constructor that Julia finds ambiguous* (2026-12-23, found by the random programs): Julia has methods of its own that make a value of a type below `AbstractChar` or `Number`. For a `Letter <: AbstractChar` with a
     field `Int`, Julia refuses `Letter(Int8(1))`. The compiler has no such methods, so it refuses the call at the edit. The rule comes from runs of stock Julia with about 20 structs.
-  - *Two older faults that the random programs found:* the text of a `TypeError` had the types of a union in the order of their names, and Julia puts the types with one value first, then those without a pointer. A line
-    with a range, such as `for index in f(a, b):3`, could have more than 100 letters, because the print did not count what follows the `:`.
+  - *Two older faults that the random programs found.* A line with a range, such as `for index in f(a, b):3`, could have more than 100 letters, because the print did not count what follows the `:`. It is corrected.
+    The text of a `TypeError` names the types of a union in another order than Julia. This stays, and [language.md](../../documentation/package/compiler/language.md) names it: Julia puts the types with one value
+    first, then those without a pointer, then the others, each by its name. A server keeps the text of a result with the numbers of the things and shows it with the names of now, and the old types of an
+    explanation can be gone. So the compiler can not know this order for each text. The tests compare the types of a union as a set.
   - *What stays refused:* `Bool(x)` of a number, a float as an exponent, `for i in Int8(1):3`, `['a', 1]`, and an array or a tuple for a place with other numbers.
     [language.md](../../documentation/package/compiler/language.md#limits-of-today) has the list.
   *Done when* each pair of types and each operation gives the bits and the type of stock Julia for 10,000 random pairs of values, with the limits of each type among them. *Needs* no other step.
