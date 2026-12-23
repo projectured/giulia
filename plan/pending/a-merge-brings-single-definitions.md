@@ -851,3 +851,10 @@ both sides, and one name with two things is a conflict (`choose_side_part!` in [
 ([Limits of today](../../documentation/package/compiler/program.md#limits-of-today)), a union whose members stand in another order, and a deleted function that stays for a method in
 another group and has the new name of the source.
 
+**Measure 7 holds: 0 differences in 100,000 random steps** (limit 0), on 2026-12-24 with all eight repairs. These are 500 rounds of `program-merges` with 200 steps each, the seeds 30000 to
+30499, in 9 min 20 s with three processes. They have 25,500 edits, 25,100 small merges with names, 5,000 with `--known`, 10,000 full merges, 5,000 comparisons of two orders of the merges, and
+5,100 times `collect`. 9,300 merges had conflicts, and an agent decided 2,200 of them. The code is `main` 1bd54ab4 with the repair of fault 8 (a3b798c9).
+
+The other random comparisons with merges have no difference on the same code: `merges`, `small-merges`, `git-merges`, `exchange`, `store`, `forms` and `servers`.
+
+**The repair of fault 8 costs nothing that the exact measures show.** No count of instructions is more than 0.2 % above the one of `main` 1bd54ab4 in a run beside it.
