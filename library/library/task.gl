@@ -315,9 +315,13 @@ function Base.wait(timer::Timer)
     return nothing
 end
 
+function isopen₈₀ end
+
 function isopen₈₀(timer::Timer)::Bool
     return timer.is_open
 end
+
+function close₈₁ end
 
 # The other tasks run before `close` returns, as in Julia.
 function close₈₁(timer::Timer)

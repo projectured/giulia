@@ -1,9 +1,10 @@
-# The library of the tasks: the locks, the condition with a lock, the event and the timers of the group `library/task.gl` give the order, the values and the
-# exceptions of those of Julia.
+# The library of the tasks: the locks, the condition with a lock, the event and the timers of the group `library/task.gl`, and the channel of the group
+# `library/channel.gl`, give the order, the values and the exceptions of those of Julia.
 
 load_helpers("Example", "LanguageRun", "LanguageText")
 
-const TASK_LIBRARY = replace(read(joinpath(dirname(@__DIR__), "library", "library", "task.gl"), String), r"[₀-₉]+" => "")
+read_library_group(name) = replace(read(joinpath(dirname(@__DIR__), "library", "library", name), String), r"[₀-₉]+" => "")
+const TASK_LIBRARY = read_library_group("task.gl") * "\n" * read_library_group("channel.gl")
 # The names of the library that Julia writes with a module, or not at all.
 const JULIA_TYPES = """
     const LockedCondition = Threads.Condition
@@ -12,10 +13,7 @@ const JULIA_TYPES = """
     const reset = Base.reset
     """
 
-# A program that reads a text as the start of a list of random actions. Each task takes its next action from this one list, so a task that runs too early or
-# too late changes each action after it. A task can end with a lock that it keeps, and it can give back a lock that it never took. At the end, the first task
-# stops the tasks that still wait.
-const LOCK_PLAY = TEXT_FUNCTIONS * """
+const DESCRIBE_TEXT = TEXT_FUNCTIONS * """
     struct NotFound <: Exception
         place::Int
     end
@@ -49,6 +47,8 @@ const LOCK_PLAY = TEXT_FUNCTIONS * """
             return combine_texts(["place", make_number_text(value.place)])
         elseif value isa ConcurrencyViolationError
             return combine_texts(["violation:", value.msg])
+        elseif value isa InvalidStateException
+            return combine_texts(["state:", value.msg])
         elseif value isa ErrorException
             return combine_texts(["error:", value.msg])
         elseif value isa EOFError
@@ -64,7 +64,12 @@ const LOCK_PLAY = TEXT_FUNCTIONS * """
         end
         return "another value"
     end
+    """
 
+# A program that reads a text as the start of a list of random actions. Each task takes its next action from this one list, so a task that runs too early or
+# too late changes each action after it. A task can end with a lock that it keeps, and it can give back a lock that it never took. At the end, the first task
+# stops the tasks that still wait.
+const LOCK_PLAY = DESCRIBE_TEXT * """
     mutable struct Play
         seed::Int
         log::Vector{String}
@@ -229,6 +234,215 @@ const LOCK_PLAY = TEXT_FUNCTIONS * """
         note!(play, 0, "second", islocked(second))
         note!(play, 0, "rounds", round)
         return join_texts(play.log, " ")
+    end
+    """
+
+# The same for channels: one that gives each value from task to task, and channels with room for one value, for three and for each number of values.
+const CHANNEL_PLAY = DESCRIBE_TEXT * """
+    mutable struct ChannelPlay
+        seed::Int
+        log::Vector{String}
+        tasks::Vector{Task}
+        channels::Vector{Channel}
+    end
+
+    function draw!(play::ChannelPlay, limit::Int)
+        play.seed = rem(play.seed * 1103515245 + 12345, 2147483648)
+        return rem(div(play.seed, 65536), limit) + 1
+    end
+
+    function note!(play::ChannelPlay, name::Int, word::String, value)
+        push!(play.log, combine_texts([make_number_text(name), word, describe(value)]))
+        return
+    end
+
+    function start!(play::ChannelPlay)
+        if length(play.tasks) >= 12
+            return
+        end
+        name = length(play.tasks) + 1
+        count = draw!(play, 14)
+        push!(play.tasks, @async act_all!(play, name, count))
+        return
+    end
+
+    function act_all!(play::ChannelPlay, name::Int, count::Int)
+        for index in 1:count
+            if draw!(play, 12) == 1
+                act!(play, name)
+            else
+                try
+                    act!(play, name)
+                catch exception
+                    note!(play, name, "x", exception)
+                end
+            end
+        end
+        return name
+    end
+
+    function act!(play::ChannelPlay, name::Int)
+        action = draw!(play, 30)
+        place = draw!(play, length(play.channels))
+        channel = play.channels[place]
+        other = play.tasks[draw!(play, length(play.tasks))]
+        if action <= 3
+            yield()
+        elseif action <= 5
+            start!(play)
+        elseif action <= 11
+            note!(play, name, "put", put!(channel, name * 100 + draw!(play, 100)))
+        elseif action <= 17
+            note!(play, name, "take", take!(channel))
+        elseif action == 18
+            note!(play, name, "fetch", fetch(channel))
+        elseif action == 19
+            wait(channel)
+            note!(play, name, "waited", isready(channel))
+        elseif action == 20
+            note!(play, name, "ready", isready(channel))
+            note!(play, name, "empty", isempty(channel))
+            note!(play, name, "open", isopen(channel))
+        elseif action == 21
+            close(channel)
+            note!(play, name, "close", place)
+        elseif action == 22
+            close(channel, NotFound(name))
+            note!(play, name, "fail", place)
+        elseif action == 23
+            play.channels[place] = Channel(draw!(play, 4) - 1)
+        elseif action == 24
+            note!(play, name, "bind", bind(channel, other) === channel)
+        elseif action <= 26
+            play.channels[place] = channel
+            for index in 1:draw!(play, 6)
+                put!(channel, index)
+            end
+        elseif action == 27
+            for index in 1:draw!(play, 6)
+                note!(play, name, "each", take!(channel))
+            end
+        elseif action == 28
+            throw(NotFound(name))
+        elseif action == 29
+            note!(play, name, "nothing", put!(channel, nothing))
+        elseif other !== current_task()
+            note!(play, name, "sent", schedule(other, NotFound(name + 100); error = true) === other)
+        end
+        return
+    end
+
+    function has_open_task(play::ChannelPlay)
+        for task in play.tasks
+            if !istaskdone(task)
+                return true
+            end
+        end
+        return false
+    end
+
+    function run_channels(text::String)
+        seed = 11
+        for index in 1:ncodeunits(text)
+            seed = rem(seed * 131 + Int(codeunit(text, index)), 2147483648)
+        end
+        play = ChannelPlay(seed, String[], Task[], [Channel(), Channel(1), Channel(3), Channel(Inf)])
+        for index in 1:6
+            start!(play)
+        end
+        round = 0
+        while has_open_task(play) && round < 2000
+            round = round + 1
+            yield()
+            if round > 100 && rem(round, 20) == 0
+                for index in 1:length(play.tasks)
+                    task = play.tasks[index]
+                    if !istaskdone(task)
+                        schedule(task, NotFound(200 + index); error = true)
+                    end
+                end
+            end
+        end
+        for task in play.tasks
+            note!(play, 0, "s", istaskfailed(task))
+            note!(play, 0, "r", task.exception)
+        end
+        for channel in play.channels
+            note!(play, 0, "o", isopen(channel))
+            note!(play, 0, "n", isready(channel))
+        end
+        note!(play, 0, "rounds", round)
+        return join_texts(play.log, " ")
+    end
+    """
+
+const CHANNEL_TEXT = DESCRIBE_TEXT * """
+    function catch_text(action::Function)::String
+        try
+            return describe(action())
+        catch exception
+            return combine_texts(["thrown ", describe(exception)])
+        end
+    end
+    function take_all!(channel::Channel, steps::Vector{String})
+        try
+            while true
+                push!(steps, describe(take!(channel)))
+            end
+        catch exception
+            push!(steps, describe(exception))
+        end
+        return
+    end
+    function channel_of_producer(text::String)
+        steps = String[]
+        for size in 0:3
+            channel = Channel(size)
+            producer = @async begin
+                for number in 1:5
+                    put!(channel, number)
+                    push!(steps, "put")
+                end
+            end
+            bind(channel, producer)
+            take_all!(channel, steps)
+        end
+        return join_texts(steps, " ")
+    end
+    function channel_of_fault(text::String)
+        steps = String[]
+        for size in 0:2
+            channel = Channel(size)
+            bind(channel, @async begin
+                put!(channel, "value")
+                throw(NotFound(size))
+            end)
+            take_all!(channel, steps)
+            push!(steps, catch_text(() -> put!(channel, 1)))
+            push!(steps, catch_text(() -> wait(channel)))
+        end
+        return join_texts(steps, " ")
+    end
+    function channel_sizes(text::String)
+        steps = [catch_text(() -> isopen(Channel(-1))), catch_text(() -> isopen(Channel(2.5))), catch_text(() -> isopen(Channel(Inf))), catch_text(() -> isopen(Channel(2.0)))]
+        channel = Channel(Inf)
+        for number in 1:2000
+            put!(channel, number)
+        end
+        sum = 0
+        while isready(channel)
+            sum = sum + take!(channel)::Int
+        end
+        push!(steps, make_number_text(sum))
+        return join_texts(steps, " ")
+    end
+    function channel_of_answer(text::String)
+        answer = Channel(1)
+        timer = Timer(timer -> put!(answer, "late"), 0.05)
+        first = take!(answer)::String
+        put!(answer, nothing)
+        close(answer)
+        return join_texts([first, catch_text(() -> fetch(answer)), catch_text(() -> take!(answer)), catch_text(() -> take!(answer))], " ")
     end
     """
 
@@ -550,6 +764,44 @@ const LOCK_STOP_TEXT = LOCK_PLAY * """
     function stop_waiting(text::String)
         return wait_in_line(ReentrantLock(), true, String[])
     end
+    function stop_take(text::String)
+        steps = String[]
+        for size in 0:1
+            channel = Channel(size)
+            @async press()
+            try
+                take!(channel)
+            catch exception
+                push!(steps, describe(exception isa InterruptException))
+            end
+            other = @async put!(channel, 5)
+            push!(steps, describe(take!(channel)))
+            push!(steps, describe(fetch(other)))
+            push!(steps, describe(isready(channel)))
+        end
+        return join_texts(steps, " ")
+    end
+    function stop_put(text::String)
+        steps = String[]
+        for size in 0:1
+            channel = Channel(size)
+            if size == 1
+                put!(channel, 4)
+            end
+            @async press()
+            try
+                put!(channel, 5)
+            catch exception
+                push!(steps, describe(exception isa InterruptException))
+            end
+            push!(steps, describe(isready(channel)))
+            other = @async put!(channel, 6)
+            push!(steps, describe(take!(channel)))
+            wait(other)
+            push!(steps, describe(isready(channel)))
+        end
+        return join_texts(steps, " ")
+    end
     function stop_condition(text::String)
         condition = LockedCondition()
         steps = String[]
@@ -570,39 +822,47 @@ const LOCK_STOP_TEXT = LOCK_PLAY * """
 
 "The calls whose results in Giulia with the library differ from those of Julia with its own functions."
 function find_library_differences(text, calls; settings...)
-    results = run_calls(compile_program(TASK_LIBRARY * "\n" * text; settings...), calls)
+    program = compile_program(TASK_LIBRARY * "\n" * text; settings...)
+    # A timer whose function throws writes a line to the standard error.
+    results = redirect_stderr(() -> run_calls(program, calls), devnull)
     program_module = get!(() -> define_in_julia(JULIA_TYPES * "\n" * text), JULIA_PROGRAMS, text)
     expected = redirect_stderr(devnull) do
         answers = [run_in_julia(program_module, call...) for call in calls]
-        yield()             # Julia writes the exception of a task in a task of its own
+        yield()             # Julia writes this line in a task of its own
         return answers
     end
     return [(call, first, second) for (call, first, second) in zip(calls, expected, results) if !is_same(first, second)]
 end
 
-make_play_calls(numbers) = ["run_locks" => string(number) for number in numbers]
+make_play_calls(name, numbers) = [name => string(number) for number in numbers]
+find_calls(text, start) = [String(m.captures[1]) => "" for m in eachmatch(Regex("^function ($start\\w+)\\(text::String\\)", "m"), text)]
 
 @testset "the library of the tasks" begin
-    timer_calls = [String(m.captures[1]) => "" for m in eachmatch(r"^function (time_\w+)\(text::String\)"m, TIMER_TEXT)]
     each_check = ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1")
 
     @testset "the programs use each function that Julia has" begin
-        names = unique(String(m.captures[1]) for m in eachmatch(r"^(?:mutable )?(?:function|struct) (?:Base\.)?(\w+)"m, TASK_LIBRARY))
+        names = unique(String(m.captures[1]) for m in eachmatch(r"^(?:mutable )?(?:function|struct) (?:Base\.)?([\w!]+)"m, TASK_LIBRARY))
         names = filter(name -> isdefined(Base, Symbol(name)), names)
-        @test length(names) == 17
-        @test filter(name -> !occursin(Regex("\\b$name\\b"), LOCK_PLAY * TIMER_TEXT), names) == []
+        @test length(names) == 25
+        @test filter(name -> !occursin(Regex("\\b$name(?!\\w)"), LOCK_PLAY * CHANNEL_PLAY * TIMER_TEXT), names) == []
     end
-    @testset "the locks, the conditions and the events have the order of Julia" begin
-        @test find_library_differences(LOCK_PLAY, make_play_calls(1:500)) == []
-        @test find_library_differences(LOCK_PLAY, make_play_calls(501:550); copy_limit = 0) == []
-        @test find_library_differences(LOCK_PLAY, make_play_calls(551:600); safety_level = 2) == []
-        withenv(() -> (@test find_library_differences(LOCK_PLAY, make_play_calls(601:650)) == []), each_check...)
+    @testset "$name have the order of Julia" for (name, text, run) in (("the locks, the conditions and the events", LOCK_PLAY, "run_locks"), ("the channels", CHANNEL_PLAY, "run_channels"))
+        @test find_library_differences(text, make_play_calls(run, 1:500)) == []
+        @test find_library_differences(text, make_play_calls(run, 501:550); copy_limit = 0) == []
+        @test find_library_differences(text, make_play_calls(run, 551:600); safety_level = 2) == []
+        withenv(() -> (@test find_library_differences(text, make_play_calls(run, 601:650)) == []), each_check...)
+        # The text of the library gives the same in Julia.
+        own, julia = define_in_julia(TASK_LIBRARY * "\n" * text), define_in_julia(JULIA_TYPES * "\n" * text)
+        @test [call for call in make_play_calls(run, 1:500) if run_in_julia(own, call...) != run_in_julia(julia, call...)] == []
     end
-    @testset "the text of the library runs in Julia with the same results" begin
-        own, julia = define_in_julia(TASK_LIBRARY * "\n" * LOCK_PLAY), define_in_julia(JULIA_TYPES * "\n" * LOCK_PLAY)
-        @test [call for call in make_play_calls(1:500) if run_in_julia(own, call...) != run_in_julia(julia, call...)] == []
+    @testset "programs with a channel" begin
+        calls = find_calls(CHANNEL_TEXT, "channel_")
+        @test length(calls) == 4
+        @test find_library_differences(CHANNEL_TEXT, calls) == []
+        @test find_library_differences(CHANNEL_TEXT, calls; safety_level = 2) == []
     end
     @testset "the timers" begin
+        timer_calls = find_calls(TIMER_TEXT, "time_")
         @test length(timer_calls) == 14
         @test find_library_differences(TIMER_TEXT, timer_calls) == []
     end
@@ -610,5 +870,9 @@ make_play_calls(numbers) = ["run_locks" => string(number) for number in numbers]
         program = compile_program(TASK_LIBRARY * "\n" * LOCK_STOP_TEXT)
         @test [result.text for result in run_calls(program, ["stop_woken" => "", "stop_waiting" => "", "stop_condition" => ""])] ==
               ["locked stop other false", "stop other false", "true true false"]
+    end
+    @testset "a channel goes on after a stop by a person" begin
+        program = compile_program(TASK_LIBRARY * "\n" * LOCK_STOP_TEXT)
+        @test [result.text for result in run_calls(program, ["stop_take" => "", "stop_put" => ""])] == ["true 5 5 false true 5 5 false", "true false 6 false true true 4 true"]
     end
 end

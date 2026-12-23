@@ -27,6 +27,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `Event()`, `Event(autoreset)`, `reset` | the `Base.Event` of Julia, with `wait` and `notify` |
 | | `Timer(delay; interval)`, `Timer(callback, delay; interval)`, `isopen`, `close` | a timer, with `wait` |
 | | `timedwait(test, timeout; pollint)` | a wait for a function that gives `true` |
+| [library/channel.gl](../../../library/library/channel.gl) | `Channel(size)`, `Channel()` | a line of values from task to task, the `Channel{Any}` of Julia, with `wait` and `fetch` |
+| | `put!`, `take!`, `isready`, `isempty`, `isopen`, `close`, `bind` | a `Channel` |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
@@ -45,7 +47,7 @@ constants of `library/character.gl`, which are texts of 18 KB together. [make-ch
 
 ## The tasks
 
-The group `library/task.gl` has what tasks use to wait for each other. Each part is ordinary code on `Base.Condition`, the list of tasks that [the language](../compiler/language.md#tasks) has:
+The groups `library/task.gl` and `library/channel.gl` have what tasks use to wait for each other. Each part is ordinary code on `Base.Condition`, the list of tasks that [the language](../compiler/language.md#tasks) has:
 
 ```julia
 function add_all(names::Vector{String}, owned::ReentrantLock, added::Event)
@@ -65,7 +67,10 @@ end
   A stop by a person does the same, and a lock that `lock(owned) do` took always goes back.
 - **A timer has a task of its own,** which sleeps until its time. So a run with an open timer is no run in which each task waits. `close(timer)` ends the waits for it with an `EOFError`, and lets the other tasks run, as in Julia.
   The function of a timer runs in one more task, and an exception in it is one line on the standard error.
-- **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, and `lock` of a timer.
+- **A channel holds values of each type.** So `take!(channel)` has the type `Any`, and a program writes `take!(channel)::Int`. `Channel{T}` comes with the type parameters. A channel has no lock, because its functions stop
+  only where they wait.
+- **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
+  and `empty!` of a channel.
 
 ## A program takes the library
 
@@ -114,7 +119,7 @@ Each kind of call of a text or of a number gets the same random arguments in thr
 [LibraryFunctionTest.jl](../../../test/LibraryFunctionTest.jl) makes 100 calls of each kind in the three ways, without the random programs. It compares each character with Julia. It also loads the folder into a new store, writes it
 again and compares the files, and merges the library into a program that has a `max` of its own.
 
-[TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares the group of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events. Each task takes its next action from one list, so a task that
+[TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
 runs too early changes each action after it. The three ways of the table above must give one log. The programs with timers have times that lie 60 ms apart.
 
 ## Limits of today

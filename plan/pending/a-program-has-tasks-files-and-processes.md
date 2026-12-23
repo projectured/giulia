@@ -837,7 +837,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
   programs is that of stock Julia, also with a search at each check, and a task that nobody reaches gives its stack back.
 - [x] **Part 2.3: the stop.** **Done on 2026-12-23** ([below](#facts-of-part-23)). *Done when* a loop without calls stops at Ctrl-C with an `InterruptException` that a `catch` takes, and each rule of "The stop" has a test.
 - [x] **Part 2.4: the time.** **Done on 2026-12-23** ([below](#facts-of-part-24)). `sleep`, `time`, `time_ns`, and the limit of a run that sleeps. *Done when* each one has a test against stock Julia that does not depend on the load of the machine.
-- [ ] **Part 2.5: the library.** The locks, the conditions, the events, the timers and the channels. **All but the channels: done on 2026-12-23** ([below](#facts-of-part-25)). *Done when* each function gives the result, the exception and the order of stock Julia.
+- [x] **Part 2.5: the library.** **Done on 2026-12-23** ([below](#facts-of-part-25)). The locks, the conditions, the events, the timers and the channels. *Done when* each function gives the result, the exception and the order of stock Julia.
 - [ ] **Part 2.6: the reports, the comparison and the measures.** The report of a failed test with tasks, the rule for an instance, the comparison `tasks`, and measures 1 and 2 of section 14. *Done when* 1,000
   random programs with tasks, locks, channels and stops have the result and the order of stock Julia, and this section has the numbers.
 
@@ -891,7 +891,10 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 - **A struct can now have the name of a function or of a type of Julia, also when it has methods inside.** `ReentrantLock`, `Event` and `Timer` need this. Before, only a struct without own methods could.
 - **The comparison:** random programs with up to 12 tasks, two locks, two conditions and two events. The library in stock Julia had 0 differences from Julia in 40,000 programs, and in Giulia 0 in 3,000. The tests run
   650 programs in Giulia: at the default settings, without copies of small functions, at the safety level 2, and with a search at each check. 14 programs with timers give what Julia gives.
-- **Not in the library:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, and `lock` of a timer. The editor uses none of them.
+- **The channel holds values of each type,** because part 2 of the type parameters is not on `main` yet ([below](#how-a-channel-gets-the-type-of-its-values)). `Channel{T}` replaces it later. It is code of its own
+  group `library/channel.gl`, on three `Base.Condition`s and without a lock. In stock Julia, 40,000 random programs with four channels gave the log of the channel of Julia, and so did 23,000 in Giulia.
+- **Not in the library:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)`, `for value in channel`, `isfull`, and `push!`, `popfirst!` and `empty!` of a channel.
+  The editor has one loop over a channel and one read of its number of values (`Base.n_avail`), both in the web backend, and uses none of the others.
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.
