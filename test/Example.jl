@@ -92,6 +92,25 @@ const WEAK_REFERENCE_TESTS = """
     end
     """
 
+# The method that makes the state declares that it makes no value. A call that selects its method makes an array, so the compiler can not say it before the run.
+const BROKEN_DECLARATION_EXAMPLE = replace(EXAMPLE, "function make_state()\n    return State(0, 2)\n" => """
+    function count_parts(value::Int)
+        return length([value, value])
+    end
+
+    function count_parts(value::String)
+        return ncodeunits(value)
+    end
+
+    function count_all(value::Any)
+        declares(makes_nothing)
+        return count_parts(value)
+    end
+
+    function make_state()
+        return State(0, count_all(3))
+    """)
+
 # The example with a `make_state` that calls a function with values of an open type, which two methods fit, and none of them accepts fewer types.
 const STOPPED_SELECTION_EXAMPLE = replace(EXAMPLE, "    return State(0, 2)\n" =>
                                           "    shapes = Shape[]\n    push!(shapes, Box(1))\n    return State(combine(shapes[1], shapes[1]), 2)\n") * """

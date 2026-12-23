@@ -1,0 +1,272 @@
+# The random comparison of small and full merges of programs with all kinds of definitions, in the server in the language. After each merge, the second
+# description of the rules in `MergeComparison.jl` says which versions each part of each thing can have, with the programs from which the merge of this thing
+# starts. A slow search through the whole history finds these programs, also those that a `collect` deleted from the store.
+
+using Giulia: CheckedProgram, PartChange, apply_changes, make_content
+
+load_helpers("InstanceUse", "MergeComparison", "NewServerUse")
+
+"""
+A program of the store, and the programs that it was made from. The name `:all` in an origin stands for all things, and the number of a thing for this thing
+alone.
+"""
+struct StoredProgram
+    checked::CheckedProgram
+    origins::Vector{Tuple{Int,Symbol}}
+end
+
+"The programs behind a program in the graph of a thing, with the program itself."
+function find_graph_ancestors(programs, number, thing)
+    found, waiting = Set{Int}(), [number]
+    while !isempty(waiting)
+        next = pop!(waiting)
+        next in found && continue
+        push!(found, next)
+        append!(waiting, (origin for (origin, name) in programs[next].origins if name in (:all, thing)))
+    end
+    return found
+end
+
+"""
+The programs from which the merge of a thing starts. Each origin of a program behind both sides is behind both sides too. So the nearest ones are those that are the
+origin of no other one.
+"""
+function find_thing_starts(programs, source, target, thing)
+    shared = intersect(find_graph_ancestors(programs, source, thing), find_graph_ancestors(programs, target, thing))
+    return sort!(collect(setdiff(shared, (origin for number in shared for (origin, name) in programs[number].origins if name in (:all, thing)))))
+end
+
+"Read the programs that the store got after the known ones."
+function read_new_programs!(programs, folder)
+    last_number = maximum(keys(programs); init = 0)
+    for (number, parent) in run_store_query(folder, "SELECT number, parent FROM programs WHERE number > ? ORDER BY number", last_number)
+        known = parent == 0 ? Giulia.EMPTY_PROGRAM : programs[parent].checked
+        changes = [PartChange(thing, part, version) for (thing, part, version) in read_new_parts(folder, number)]
+        program = apply_changes(change -> make_content(change.version), known.program, changes)
+        origins = [(origin, name === nothing ? :all : Symbol(name)) for (origin, name) in
+                   run_store_query(folder, "SELECT origin, (SELECT text FROM texts WHERE number = definition) FROM origins WHERE program = ?", number)]
+        programs[number] = StoredProgram(make_checked_program(program, known), origins)
+    end
+end
+
+"The name of a thing of a program with its small number, as an agent writes it."
+show_reference(checked, thing) = only(show_names(checked, [replace(Giulia.get_thing_slot(checked.program, thing), "~" => "~~")]))
+
+"Stop when a thing that a small merge did not look at has another version than the target."
+function check_other_things(target, merged, noted)
+    for thing in setdiff(list_things(target, merged), noted), part in (PART_NAME, PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
+        into, new = (get_part(program, thing, part) for program in (target, merged))
+        # A used thing that did not come has only its name, and a name that nothing uses can go away.
+        part == PART_NAME && (into === nothing || new === nothing) && !haskey(merged.contents, thing) && continue
+        is_version(merged, new, into) || error("the small merge changed the part $part of $thing: $(describe_versions(["into" => into, "merged" => new]))")
+    end
+end
+
+"""
+Make random edits, small merges, full merges and collects in three branches of a server, and check each merge. Return how many steps of each kind there were.
+"""
+function compare_program_merges(random, step_count)
+    counts = Dict(name => 0 for name in (:different, :edits, :refused, :small, :known, :used, :replaced, :full, :unchanged, :conflicts, :decisions, :unclear, :same_types, :rules, :collects))
+    mktempdir() do folder
+        with_new_server(folder; seed = rand(random, 1:1_000_000)) do send
+            programs, branches = Dict{Int,StoredProgram}(), Dict{String,Int}()
+            read_new_programs!(programs, folder)
+            for branch in ("main", "a", "b")
+                branch == "main" || send("branch", branch, "main")
+                branches[branch] = maximum(keys(programs))
+            end
+            for _ in 1:step_count
+                run_random_step!(counts, random, programs, branches, folder, send)
+            end
+        end
+    end
+    return counts
+end
+
+function run_random_step!(counts, random, programs, branches, folder, send)
+    target, source = first(shuffle(random, sort!(collect(keys(branches)))), 2)
+    choice = rand(random)
+    if choice < 0.5
+        checked = programs[branches[target]].checked
+        arguments, input = choose_random_edit(random, checked)
+        code, answer = send(arguments[1], target, arguments[2:end]...; input)
+        counts[code == 0 ? :edits : :refused] += 1
+        code == 0 && take_program!(programs, branches, folder, target, answer)
+    elseif choice < 0.55
+        counts[:collects] += 1
+        code, answer = send("collect")
+        code == 0 || error("a collect gives $answer")
+    elseif choice < 0.8
+        counts[:small] += 1
+        named = choose_things(random, programs[branches[source]].checked.program, programs[branches[target]].checked.program)
+        options = [option for (option, share) in ("--with-used" => 0.3, "--replace" => 0.3) if rand(random) < share]
+        counts[:used] += "--with-used" in options
+        counts[:replaced] += "--replace" in options
+        isempty(named) || merge_and_check!(counts, random, programs, branches, folder, send, source, target, named, options)
+    elseif choice < 0.85
+        counts[:known] += 1
+        merge_and_check!(counts, random, programs, branches, folder, send, source, target, nothing, rand(random) < 0.3 ? ["--known", "--with-used"] : ["--known"])
+    elseif choice < 0.95
+        counts[:full] += 1
+        merge_and_check!(counts, random, programs, branches, folder, send, source, target, nothing, String[])
+    else
+        counts[:rules] += 1
+        check_order!(counts, random, programs, branches, folder, send, source, target)
+    end
+end
+
+"Read the program that a command gave a branch, and return its number."
+function take_program!(programs, branches, folder, branch, answer)
+    read_new_programs!(programs, folder)
+    return branches[branch] = parse(Int, match(r"^\{\"program\": (\d+)", answer)[1])
+end
+
+"One to three things that a small merge can name: definitions, functions, structs and groups of the source, and seldom one that only the target has."
+function choose_things(random, source, target)
+    things = sort!(collect(keys(rand(random) < 0.1 ? target.contents : source.contents)))
+    return isempty(things) ? things : unique(rand(random, things, rand(random, 1:3)))
+end
+
+"""
+Merge a branch into another one, and check the program. `named` are the things that a small merge names. When the merge has conflicts, an agent sometimes decides
+them. Return whether the target has the merged program.
+"""
+function merge_and_check!(counts, random, programs, branches, folder, send, source, target, named, options; can_decide = true)
+    from, into = branches[source], branches[target]
+    is_small = named !== nothing || !isempty(options)
+    references = named === nothing ? String[] : map(named) do thing
+        side = haskey(programs[from].checked.program.contents, thing) ? from : into
+        return show_reference(programs[side].checked, thing)
+    end
+    words = [isempty(references) ? String[] : ["--only"; references]; options]
+    command = "merge $source $from into $target $into $(join(words, ' '))"
+    code, answer = send("merge", source, target, words...)
+    is_decided = false
+    if contains(answer, "\"conflicts\": ")
+        counts[:conflicts] += 1
+        can_decide && rand(random) < 0.7 || return false
+        conflicts = [(; slot = found["slot"], part = found["part"], source = found["from"], target = found["into"]) for found in first(read_json_value(answer))["conflicts"]]
+        resolutions, _ = choose_resolutions(random, conflicts)
+        code, answer = send("merge", source, target, resolutions.removed..., words..., "-"; input = resolutions.text)
+        if code != 0 || contains(answer, "\"conflicts\": ")
+            counts[:unclear] += 1
+            return false
+        end
+        is_decided = true
+        counts[:decisions] += 1
+    elseif code != 0
+        # A new name can give two methods the same types. A function that only the target has can come from no start of the merge. And a type without a definition has no
+        # number, so no command can name one of two methods such as `isless(C, C)`.
+        contains(answer, r"has another method| has no |more than one thing has the name") || error("$command gives $answer")
+        counts[:same_types] += 1
+        return false
+    end
+    number = take_program!(programs, branches, folder, target, answer)
+    if !is_small && from in find_graph_ancestors(programs, into, :all) || !is_small && into in find_graph_ancestors(programs, from, :all)
+        expected = from in find_graph_ancestors(programs, into, :all) ? into : from
+        number == expected || error("$command gives the program $number, and not $expected")
+        return true
+    elseif number == into
+        is_small || error("$command gives the old program")
+        counts[:unchanged] += 1
+        return true
+    end
+    try
+        check_program!(programs, from, into, number, named, is_small; is_decided, is_replaced = "--replace" in options, is_used = "--with-used" in options)
+    catch
+        println("$command gives the program $number:\n$answer")
+        rethrow()
+    end
+    return true
+end
+
+"Check the parts and the origins of the program of a merge."
+function check_program!(programs, from, into, number, named, is_small; is_decided, options...)
+    source, target, merged = (programs[side].checked.program for side in (from, into, number))
+    texts = [[content.text for content in values(merged.contents)]; [text for text in (get_part(merged, thing, part) for thing in keys(merged.contents), part in SIDE_PARTS) if text !== nothing]]
+    nameless = setdiff((used.match for text in texts for used in eachmatch(r"~\w+", text)), keys(merged.names))
+    isempty(nameless) || error("the program $number uses the things $(collect(nameless)), which have no name")
+    origins = programs[number].origins
+    noted = Set(String(name) for (origin, name) in origins if origin == from && name != :all)
+    (into, :all) in origins && ((from, :all) in origins) == !is_small && length(origins) == length(noted) + 2 - is_small ||
+        error("the program $number has the wrong origins $origins")
+    if is_small
+        # A name means a definition of the source first, so the name of a definition of the target can bring a method of the source with the same types. And a method that has
+        # the types of another one only since the merge does not come.
+        is_noted(thing) = thing in noted || !haskey(source.contents, thing) || !haskey(merged.contents, thing) && has_twin(merged, thing, source.contents[thing])
+        named === nothing || all(is_noted, named) || error("the program $number has no origin for $(filter(!is_noted, named))")
+        # The text of a decision can make a new thing.
+        is_new(thing) = is_decided && !any(program -> haskey(program.contents, thing) || haskey(program.names, thing), (source, target))
+        check_other_things(target, merged, union(noted, filter(is_new, list_things(merged))))
+    end
+    things_by_starts = Dict{Vector{Int},Vector{String}}()
+    for thing in (is_small ? noted : list_things(source, target, merged))
+        push!(get!(() -> String[], things_by_starts, find_thing_starts(programs, from, into, Symbol(thing))), thing)
+    end
+    for (starts, things) in things_by_starts
+        check_merged_parts([programs[start].checked.program for start in starts], source, target, merged; things, is_decided, skips_left_names = true, options...)
+    end
+end
+
+"""
+Whether two versions differ only in names that are open in one of them. An open name gets its thing when there is exactly one with this name, and this can be so only
+after the first of two merges.
+"""
+function is_same_but_open(version, other)
+    get_hash(version) == get_hash(other) && return true
+    version isa Giulia.Content && other isa Giulia.Content || version isa String && other isa String || return false
+    texts = [value isa String ? value : value.text for value in (version, other)]
+    names = find_content_names.(texts)
+    return allequal(hide_names.(texts)) && allequal(length.(names)) && all(((name, other_name),) -> name == other_name || contains(name, '~') != contains(other_name, '~'), zip(names...))
+end
+
+"Whether a part of a definition says the same in two programs, except that a name can be open in one of them. A slot of an answer has a small number only when it needs one."
+function have_same_text(checked, other, slot, part)
+    normalize(name) = sort_union_members(Dict{String,String}(), replace(name, r"[₀-₉]+| " => ""))
+    sides = map((checked, other)) do side
+        things = filter(thing -> normalize(show_reference(side, thing)) == normalize(slot), collect(keys(side.program.contents)))
+        versions = filter(!isnothing, [get_part(side.program, thing, part) for thing in things])
+        return [sort_union_members(side.program.names, version isa String ? version : version.text) for version in versions]
+    end
+    show_name(side, name) = (number = match(r"~\w+", name); number === nothing ? lstrip(name, '.') : get(side.program.names, number.match, ""))
+    has_same_names(from, into) = all(((name, other_name),) -> name == other_name || show_name(checked, name) == show_name(other, other_name), zip(find_content_names(from), find_content_names(into)))
+    return any(is_same_but_open(from, into) && has_same_names(from, into) for from in sides[1], into in sides[2])
+end
+
+"""
+Check that small merges without a conflict and then a full merge give the same program as one full merge. The two merges can also have the same conflicts.
+"""
+function check_order!(counts, random, programs, branches, folder, send, source, target)
+    for branch in ("x", "y")
+        send("branch", branch, target)
+        branches[branch] = branches[target]
+    end
+    for _ in 1:rand(random, 1:3)
+        named = choose_things(random, programs[branches[source]].checked.program, programs[branches[source]].checked.program)
+        isempty(named) || merge_and_check!(counts, random, programs, branches, folder, send, source, "x", named, String[]; can_decide = false)
+    end
+    results = [merge_and_check!(counts, random, programs, branches, folder, send, source, branch, nothing, String[]; can_decide = false) for branch in ("x", "y")]
+    if !allequal(results)
+        branch = first(results) ? "y" : "x"
+        conflicts = first(read_json_value(last(send("merge", source, branch))))["conflicts"]
+        sides = [programs[branches[name]].checked for name in (source, branch)]
+        # An open name can get a thing of the source with a small merge, and another one in the source. Then only a later merge asks which one the use means.
+        is_about_names(conflict) = conflict["from"] !== nothing && conflict["into"] !== nothing && hide_names(conflict["from"]) == hide_names(conflict["into"])
+        # Both sides can write one text, where a name is open on one side. After a small merge brought its thing, the two versions are the same.
+        is_answered(conflict) = have_same_text(sides..., conflict["slot"], findfirst(==(conflict["part"]), ("name", "place", "content", "number", "requires", "provides", "declares", "keeps")))
+        all(first(results) ? is_answered : is_about_names, conflicts) || error("only one of the two ways to merge $source into $target has a conflict: $results")
+    end
+    first_program, second_program = (programs[branches[branch]].checked.program for branch in ("x", "y"))
+    if all(results)
+        for thing in list_things(first_program, second_program), part in (PART_PLACE, PART_CONTENT, PART_REQUIRES, PART_PROVIDES, PART_DECLARES, PART_KEEPS)
+            versions = [get_part(program, thing, part) for program in (first_program, second_program)]
+            part == PART_PLACE && !all(program -> haskey(program.contents, thing), (first_program, second_program)) && continue
+            is_same_but_open(versions...) ||
+                error("two ways to merge $source into $target give other versions of the part $part of $thing: $(describe_versions(["small" => versions[1], "full" => versions[2]]))")
+        end
+    end
+    for branch in ("x", "y")
+        send("delete-branch", branch)
+        delete!(branches, branch)
+    end
+end

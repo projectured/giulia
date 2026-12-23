@@ -502,17 +502,19 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
     count = length(get_slot_types(names, call))
+    # Only a method of a struct gets the called value, which is the first pointer.
+    skipped = 1 - count_called_values(names, call)
     write_slot_mark!(writer)
     if result == 0
         write_wrong_methods!(writer, methods)
-        return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + 1), String[], is_traced)
+        return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + skipped), String[], is_traced)
     end
     block = add_slot!(checker, make_selection_slot(names, METHODS_SLOT_START, call))
     keys = add_value!(writer, ["alloca [", make_number_text(count), " x i64]"])
     pointers = UInt8[]
     append_text!(pointers, "(ptr %table")
     for index in 1:count
-        argument = combine_texts(["%a", make_number_text(index + 1)])
+        argument = combine_texts(["%a", make_number_text(index + skipped)])
         append_text!(pointers, combine_texts([", ptr ", argument]))
         key = add_value!(writer, ["getelementptr i64, ptr ", keys, ", i64 ", make_number_text(index - 1)])
         add_line!(writer, ["store i64 ", write_value_type_number!(writer, argument), ", ptr ", key])
@@ -531,7 +533,7 @@ function compute_called_code(program::Program, slot::Int, is_traced::Bool)
         value = add_value!(writer, ["call ", result_type, " ", entry_call])
         add_line!(writer, ["ret ptr ", write_box!(writer, value, result)])
     end
-    return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + 1), String[], is_traced)
+    return write_slot_module(program, slot, checker, writer, "ptr", make_pointer_types(count + skipped), String[], is_traced)
 end
 
 function make_pointer_types(count::Int)
@@ -560,7 +562,8 @@ function write_call_stop!(writer::LlvmWriter, count::Int)
         make_number_text(count), ")"])
 end
 
-# The code of `called …` for the code of a closure or for one method. The called value is the first pointer, and only a closure gets it.
+# The code of `called …` for the code of a closure or for one method. The called value is the first pointer. A closure and a method of a struct get it. The type of a
+# closure is not in its slot, and the type of a struct is the first one in the slot of its method.
 function compute_tested_code(program::Program, slot::Int, method::Int, is_traced::Bool)
     names = program.names
     result = find_known_result_type(program, method)
@@ -570,7 +573,8 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
     checker = make_slot_checker(program, slot)
     writer = make_slot_writer(checker, false)
     written = get_slot_types(names, method)
-    count = length(written)
+    called_count = count_called_values(names, method)
+    count = length(written) - called_count
     pointers = make_pointer_types(count + 1)
     write_slot_mark!(writer)
     if result == 0
@@ -587,8 +591,9 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
     number = make_label_number!(writer)
     is_good = "true"
     for index in 1:count
-        if written[index] != NAME_ANY
-            test = write_type_test!(writer, combine_texts(["%a", make_number_text(index + 1)]), written[index])
+        type = written[index + called_count]
+        if type != NAME_ANY
+            test = write_type_test!(writer, combine_texts(["%a", make_number_text(index + 1)]), type)
             is_good = add_value!(writer, ["and i1 ", is_good, ", ", test])
         end
     end
@@ -602,7 +607,7 @@ function compute_tested_code(program::Program, slot::Int, method::Int, is_traced
     llvm_types = String[]
     arguments = UInt8[]
     append_text!(arguments, "(ptr %table")
-    # A method gets the arguments without the called value.
+    # A method of a function with a name gets the arguments without the called value.
     skipped = count + 1 - length(types)
     for index in 1:length(types)
         llvm_type = get_llvm_type!(checker, types[index])

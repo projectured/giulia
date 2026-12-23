@@ -21,6 +21,14 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `clamp`, `abs`, `sign`, `mod` | `Int`, or `Float64` |
 | | `floor`, `ceil` | `Float64` |
 | | `fld`, `cld`, `mod1`, `isodd`, `iseven` | `Int` |
+| [library/task.gl](../../../library/library/task.gl) | `istaskdone`, `istaskfailed` | a `Task` |
+| | `ReentrantLock()`, `lock`, `unlock`, `trylock`, `islocked` | a lock; `lock(action, owned)` calls a function while the task has the lock |
+| | `LockedCondition()`, `LockedCondition(owned)` | the `Threads.Condition` of Julia, with the functions of a lock, `wait` and `notify` |
+| | `Event()`, `Event(autoreset)`, `reset` | the `Base.Event` of Julia, with `wait` and `notify` |
+| | `Timer(delay; interval)`, `Timer(callback, delay; interval)`, `isopen`, `close` | a timer, with `wait` |
+| | `timedwait(test, timeout; pollint)` | a wait for a function that gives `true` |
+| [library/channel.gl](../../../library/library/channel.gl) | `Channel(size)`, `Channel()` | a line of values from task to task, the `Channel{Any}` of Julia, with `wait` and `fetch` |
+| | `put!`, `take!`, `isready`, `isempty`, `isopen`, `close`, `bind` | a `Channel` |
 
 The other functions of the files, such as `append_bytes!` and `throw_bounds_error`, are parts of these. Julia has no function with their names.
 
@@ -36,6 +44,33 @@ constants of `library/character.gl`, which are texts of 18 KB together. [make-ch
 - **The form:** a table is a list of ranges in their order, and each number has five digits. So `find_table_entry` halves the table until one entry is left, and it reads the text in its place. ASCII needs no table.
 - **The test** compares each number up to 2,097,151 with Julia. The last code point of Unicode is 1,114,111, and Julia answers for the numbers above it too. When a new version of Julia knows more characters, the
   test fails, and the script writes the tables again.
+
+## The tasks
+
+The groups `library/task.gl` and `library/channel.gl` have what tasks use to wait for each other. Each part is ordinary code on `Base.Condition`, the list of tasks that [the language](../compiler/language.md#tasks) has:
+
+```julia
+function add_all(names::Vector{String}, owned::ReentrantLock, added::Event)
+    for name in names
+        lock(owned) do
+            write_name(name)                     # no other task that takes the lock is here
+        end
+    end
+    notify(added)                                # each `wait(added)` goes on
+end
+```
+
+- **The order is that of Julia with one thread.** A task that wants a lock first lets the other tasks run 40 times, and then it waits in the list. So the task that gets the lock is the same one as in Julia, and a
+  comparison of random programs shows it.
+- **Two names differ,** because a definition has no module: `LockedCondition` is `Threads.Condition`, and `Event` is `Base.Event`. A program that has a struct `Event` of its own keeps it beside the one of the library.
+- **An exception from outside** (`schedule(task, exception; error = true)`) ends the wait for a lock, for an event or for a timer. A task that waits for a condition takes its lock again before it gets the exception.
+  A stop by a person does the same, and a lock that `lock(owned) do` took always goes back.
+- **A timer has a task of its own,** which sleeps until its time. So a run with an open timer is no run in which each task waits. `close(timer)` ends the waits for it with an `EOFError`, and lets the other tasks run, as in Julia.
+  The function of a timer runs in one more task, and an exception in it is one line on the standard error.
+- **A channel holds values of each type.** So `take!(channel)` has the type `Any`, and a program writes `take!(channel)::Int`. `Channel{T}` comes with the type parameters. A channel has no lock, because its functions stop
+  only where they wait.
+- **What is missing:** the keyword `first` of `wait(condition)`, `trylock(action, owned)`, `lock` of a timer or of a channel, `Channel(f)` with the function of a task, `for value in channel`, `isfull`, and `push!`, `popfirst!`
+  and `empty!` of a channel.
 
 ## A program takes the library
 
@@ -68,7 +103,7 @@ giulia merge library main --only min         # one function
 
 ## What shows that a function is right
 
-Each kind of call gets the same random arguments in three ways, and the three results must be equal:
+Each kind of call of a text or of a number gets the same random arguments in three ways, and the three results must be equal:
 
 | Way | A difference means |
 | --- | --- |
@@ -83,6 +118,9 @@ Each kind of call gets the same random arguments in three ways, and the three re
 
 [LibraryFunctionTest.jl](../../../test/LibraryFunctionTest.jl) makes 100 calls of each kind in the three ways, without the random programs. It compares each character with Julia. It also loads the folder into a new store, writes it
 again and compares the files, and merges the library into a program that has a `max` of its own.
+
+[TaskLibraryTest.jl](../../../test/TaskLibraryTest.jl) compares both groups of the tasks. A random program has up to 12 tasks with two locks, two conditions and two events, or with four channels. Each task takes its next action from one list, so a task that
+runs too early changes each action after it. The three ways of the table above must give one log. The programs with timers have times that lie 60 ms apart.
 
 ## Limits of today
 
