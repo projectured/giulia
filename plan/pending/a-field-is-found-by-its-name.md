@@ -467,7 +467,8 @@ The proposal is A. The value is the same as after part 6.2, so no program change
 
 ### The parts
 
-Their number is fixed. Each part ends with its test files green and one commit.
+Their number is fixed. Each part ends with its test files green and one commit. The node `NODE_FIELD_NAME` has the number 58, and the entries of the run process have the numbers 159 to
+162. The code starts after the branches `function-restrictions` and `struct-conditions` are on `main`, because they change the same files.
 
 - [ ] **Part 1: the text.** The six new names, the node for a symbol beside its struct, its number in the database, `show`, `uses` and `rename`.
 - [ ] **Part 2: what the compiler knows.** The check, the facts and the code for each function with a known struct and a symbol in the text.
