@@ -198,6 +198,15 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_errors_of_body("Int", "g = ncodeunits\nadd = +\nreturn add(g(\"a\"), 1)") == []
         @test find_errors_of_body("Int", "g = ncodeunits\nreturn g([1])") == find_errors_of_body("Int", "\nreturn ncodeunits([1])")
         @test find_errors_of_body("Int", "add = +\nreturn add(1, 2, 3)") == [(3, "the operator `+` as a value takes no 3 values in the language yet")]
+        # A comparison with one value and the opposite of a function need a method of the program.
+        no_test(name, type) = "there is no method $name($type); the language compares two values, and `$name(value)` needs a method of the program, such as `function Base.:($name)(value)`, or a closure `x -> x $name value`"
+        for name in ("==", "!=", "<", "<=", ">", ">=")
+            @test find_errors_of_body("Int", "test = $name(k)\nreturn 1") == [(2, no_test(name, "Int"))]
+        end
+        @test find_errors_of_body("Int", "compare = ==\ntest = compare(\"a\")\nreturn 1") == [(3, no_test("==", "String"))]
+        no_opposite(type) = "there is no method !($type); the opposite of a function needs a method of the program, such as `function Base.:!(test::Function)`, or a closure `x -> !test(x)`"
+        @test find_errors_of_body("Int", "test = !ncodeunits\nreturn 1") == [(2, no_opposite("Typeof {ncodeunits}"))]
+        @test find_errors_of_body("Int", "test = !(x -> true)\nreturn 1") == [(2, no_opposite("Closure {1, f(Int)}"))]
     end
 
     @testset "a closure whose method has an error blocks nothing else than its callers" begin

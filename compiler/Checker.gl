@@ -2291,11 +2291,11 @@ end
 
 # Find the method for a call of the function `name` of the language with values of the types `types`: one of the program, or one that the language has as a
 # tree. The node then calls it, and the result is the type of the call. When only the types of the language are in the call, no method of the
-# program can win, so the compiler asks no question about them.
+# program can win, so the compiler asks no question about them. A comparison with one value, such as `==(x)`, is always a call of a method of the program.
 function find_method_type!(checker::FunctionChecker, node::Node, name::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    is_own = has_own_type(names, types)
+    is_own = has_own_type(names, types) || length(types) == 1 && is_comparison_name(name)
     if has_number(types, 0) && is_own
         return 0
     elseif has_number(types, 0)
@@ -2563,9 +2563,19 @@ end
 # The type of an operation that the language computes itself, on values of the types `types`.
 function find_language_operation_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
     left = types[1]
-    if node.name == NAME_NOT
+    if node.name == NAME_NOT && left != 0 && (left == NAME_FUNCTION_TYPE || is_function_type(checker.program.names, left))
+        add_check_error!(checker, node, combine_texts(["there is no method ", get_text(checker.program.names, get_slot!(checker.program.names, NAME_NOT, types)),
+            "; the opposite of a function needs a method of the program, such as `function Base.:!(test::Function)`, or a closure `x -> !test(x)`"]))
+        return NAME_BOOL
+    elseif node.name == NAME_NOT
         check_found_type!(checker, node.children[1], left, NAME_BOOL, describe_operator(checker, node))
         return NAME_BOOL
+    elseif length(types) == 1 && is_comparison_name(node.name)
+        name = get_text(checker.program.names, node.name)
+        add_check_error!(checker, node, combine_texts(["there is no method ", get_text(checker.program.names, get_slot!(checker.program.names, node.name, types)),
+            "; the language compares two values, and `", name, "(value)` needs a method of the program, such as `function Base.:(", name, ")(value)`, or a closure `x -> x ",
+            name, " value`"]))
+        return 0
     elseif length(types) == 1
         return find_negation_type!(checker, node, left)
     end
