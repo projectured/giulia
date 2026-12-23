@@ -355,6 +355,9 @@ The run process is a part of each executable and of `giulia`, so these files gro
 | An ordinary executable that only gives a number | 159,835 | 168,027, 5.1 % more | 172,123, 2.4 % more |
 | `giulia` | 409,656 | 422,528, 3.1 % more | 435,736, 3.1 % more |
 
+The executables of `GrownArray` and `Shapes` grow by 8,192 bytes with each step, to 181,537 and 183,329 bytes. The compiler needs up to 415,700 kB for its own source, 2.4 % over the
+record on `main`, of which 0.7 % comes from these steps. The owner accepted these three values too.
+
 With step 3, a new instance has 184 kB of memory alone, one page of 4 kB more than before. The owner accepted this on 2026-12-23. The limit of the table is 512 kB.
 
 ## 8. Not in this plan
