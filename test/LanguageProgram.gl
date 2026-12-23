@@ -2475,6 +2475,22 @@ function fail_fault_again(text::String)
     return "no fault"
 end
 
+# The calls that waited at a throw are a value, which a program can keep and pass on. Each call of `catch_backtrace()` gives another object.
+function run_kept_calls(text::String)
+    kept = Any[]
+    try
+        cause_fault(text)
+    catch exception
+        push!(kept, catch_backtrace())
+        push!(kept, catch_backtrace())
+        if kept[1] isa Exception || kept[1] === nothing || kept[1] === kept[2] || kept[2] !== kept[2]
+            return "wrong calls"
+        end
+        return describe_exception(exception)
+    end
+    return "no fault"
+end
+
 # The print of an exception, for the types that a program can not name.
 function fail_caught(text::String)
     try
