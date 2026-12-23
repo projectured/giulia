@@ -120,7 +120,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         program = make_program(text)
         @test find_check_errors(program) == Dict()
         types = filter(((slot, _),) -> !Giulia.is_made_slot(slot), find_result_types(program))
-        @test types == Dict("drop(Int)" => "nothing", "double(Int)" => "Int", "f(Int)" => "Int", "make(Int)" => "Closure{1, make(Int)}", "g(Int)" => "Int", "h()" => "Int",
+        @test types == Dict("drop(Int)" => "nothing", "double(Int)" => "Int", "f(Int)" => "Int", "make(Int)" => "Closure {1, make(Int)}", "g(Int)" => "Int", "h()" => "Int",
                             "call(Function)" => "Any", "read(Function)" => "Int", "choose(Int)" => "Function", "mix(Any)" => "Any", "effect(Int)" => "nothing",
                             "narrow(Any)" => "Union{Int,String}")
     end
@@ -132,8 +132,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_errors_of_body("Int", "k(1)") == [(2, "a call needs a function, k gives Int")]
         @test find_errors_of_body("Box", "return k.size(1)") == [(2, "a call needs a function, the value gives Int")]
         @test find_errors_of_body("Int", "g = Box\nreturn g(1)") == [(3, "a call needs a function, g gives DataType")]
-        @test find_errors_of_body("Int", "g = (x, y) -> x\nreturn g(1)") == [(3, "Closure{1, f(Int)} takes 2 values, the call gives 1")]
-        @test find_errors_of_body("Int", "g = (x::String) -> x\nreturn g(k)") == [(3, "the value 1 of Closure{1, f(Int)} is String, k gives Int")]
+        @test find_errors_of_body("Int", "g = (x, y) -> x\nreturn g(1)") == [(3, "Closure {1, f(Int)} takes 2 values, the call gives 1")]
+        @test find_errors_of_body("Int", "g = (x::String) -> x\nreturn g(k)") == [(3, "the value 1 of Closure {1, f(Int)} is String, k gives Int")]
         @test find_errors_of_body("Int", "g = drop\nreturn g(\"a\")") == [(3, "there is no drop(String); drop exists as drop(Int)")]
         # The type of an argument without one is `Any`. An error in a closure is an error of the method.
         @test find_errors_of_body("Int", "g = x -> x + k\nreturn g(1)") == [(2, open_value("`+`", "x"))]
@@ -141,7 +141,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_errors_of_body("Function", "return k(1) + 1") == [(2, open_value("`+`", "the value"))]
         @test find_errors_of_body("Function", "if k(1)\n return 1\nend\nreturn 2") == [(2, open_value("`if`", "the value"))]
         # A function that gives no value.
-        @test find_errors_of_body("Int", "g = () -> drop(k)\ny = g()\nreturn y") == [(3, "Closure{1, f(Int)}() gives no value")]
+        @test find_errors_of_body("Int", "g = () -> drop(k)\ny = g()\nreturn y") == [(3, "Closure {1, f(Int)}() gives no value")]
         @test find_errors_of_body("Int", "g = drop\ny = g(k)\nreturn y") == [(3, "drop(Int) gives no value")]
         # The type of a value.
         @test find_errors_of_body("Int", "return k::String") == [(2, "k gives Int, which is never a String")]
@@ -161,7 +161,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         step(result, value) = "function g(n::Int)$result\n if n > 1\n return g($value)\n end\n return 1\nend\nreturn g(k)"
         @test find_errors_of_body("Int", "add(x) = k\nreturn add(1)") == find_errors_of_body("Int", step("::Int", "n - 1")) == []
         @test find_errors_of_body("Int", step("", "n - 1")) == [(4, "g calls itself and has no written result type")]
-        @test find_errors_of_body("Int", step("::Int", "true")) == [(4, "the value 1 of Closure{1, f(Int)} is Int, the value gives Bool")]
+        @test find_errors_of_body("Int", step("::Int", "true")) == [(4, "the value 1 of Closure {1, f(Int)} is Int, the value gives Bool")]
         # What stays outside of the language.
         @test find_errors_of_body("Int", "g = length\nreturn g(\"a\")") ==
               [(2, "length is a function of the language, which is no value; write a closure that calls it, such as `value -> length(value)`")]
@@ -171,11 +171,81 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         broken = "function broken(x::Int)\n return x + \"a\"\nend\n"
         sum_error = [(2, "`+` needs two numbers of one type, it gets Int and String")]
         @test find_check_errors(broken * "function f(k::Int)\n g = (x::Int) -> broken(x)\n return g(k)\nend") ==
-              Dict("broken(Int)" => sum_error, "f(Int)" => "broken(Int)", "Closure{1, f(Int)}(Int)" => "f(Int)")
+              Dict("broken(Int)" => sum_error, "f(Int)" => "broken(Int)", "Closure {1, f(Int)}(Int)" => "f(Int)")
         # A function as a value reaches all its methods.
         errors = find_check_errors(broken * "function f(k::Int)\n return broken\nend\nfunction g()\n return 1\nend")
         @test errors["broken(Int)"] == sum_error
         @test !haskey(errors, "g()")
+    end
+
+    @testset "each form of a type parameter is refused, with one error where it stands" begin
+        not_yet = " is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"
+        box = "struct Box\n size::Int\nend\n"
+        definition_errors(text) = Dict(slot => errors isa Vector{Tuple{Int,String}} ? [(line, replace(message, not_yet => "")) for (line, message) in errors] : errors for (slot, errors) in find_check_errors(text))
+        # The lines are those of the definition. A definition with type parameters, and a name for a type. Each one that uses it is blocked by it.
+        @test definition_errors("function f(x::T) where {T}\n return x\nend\nfunction g()\n return f(1)\nend") == Dict("f(Any)" => [(1, "a method with type parameters")], "g()" => "f(Any)")
+        @test definition_errors("struct Box{T}\n x::T\nend\nfunction f(b::Box)\n return b.x\nend\nfunction g()\n return Box(1)\nend") ==
+              Dict("Box" => [(1, "a struct with type parameters")], "f(Box)" => "Box", "g()" => "Box")
+        @test definition_errors("abstract type Base{T} end\nstruct Box <: Base\n x::Int\nend\nstruct Bag <: Base{Int}\nend\nfunction f(b::Base)\n return 1\nend") ==
+              Dict("Base" => [(1, "an abstract type with type parameters")], "Box" => "Base", "Bag" => [(1, "the type Base{Int}")], "f(Base)" => "Base")
+        uses = "function f(c::Cell)\n return c.size\nend\nfunction g()\n return Cell(1)\nend\nfunction h(x)\n return x isa Cell\nend\nfunction k()\n return Cell\nend\nfunction m()\n return Cell[]\nend\nstruct Bag\n c::Cell\nend\n" *
+               "struct Bug <: Cell\nend\nfunction n()\n return f(Box(1))\nend"
+        @test definition_errors(box * "const Cell = Box\n" * uses) ==
+              Dict("Cell" => [(1, "a name for a type")], "n()" => "f(Cell)", (slot => "Cell" for slot in ("f(Cell)", "g()", "h(Any)", "k()", "m()", "Bag", "Bug"))...)
+        # A type in the arguments, the result, a keyword, a field and an expression.
+        for (type, refused) in ("Vector{<:Box}" => "Vector{<:Box}", "Vector" => "Vector", "Type{Box}" => "Type{Box}", "Val{:a}" => "Val{:a}", "Box{Int}" => "Box{Int}", "Vector{Box{Int}}" => "Box{Int}", "Union{Nothing,Type}" => "Type", "Gone{Int}" => "Gone{Int}", "Ptr{Box{Int}}" => "Box{Int}", "Tuple{Int,Vector{<:Box}}" => "Vector{<:Box}", "NTuple{2,Box{Int}}" => "Box{Int}")
+            error = "the type $refused"
+            slot = "f($(replace(type, "NTuple{2,Box{Int}}" => "Tuple{Box{Int},Box{Int}}")))"
+            @test definition_errors(box * "function f(x::$type)\n return 1\nend") == Dict(slot => [(1, error)])
+            @test definition_errors(box * "function f(x::Int; y::$type = x)\n return 1\nend") == Dict("f(Int)" => [(1, error)])
+            @test definition_errors(box * "function f()::$type\n return 1\nend") == Dict("f()" => [(1, error)])
+            @test definition_errors(box * "struct Bag\n x::$type\nend") == Dict("Bag" => [(2, error)])
+            for value in ("x isa $type", "x::$type", "(y::$type) -> 1", "$type[]", "hasmethod(f, Tuple{$type})", "invoke(f, Tuple{$type}, x)", "(1, x::$type)", (type == "Union{Nothing,Type}" || startswith(type, "Ptr") ? () : (type,))...)
+                @test definition_errors(box * "function f(x)\n return $value\nend") == Dict("f(Any)" => [(2, error)])
+            end
+        end
+        @test definition_errors(box * "function f(x)\n function g(y)::Box{Int}\n  return y\n end\n return g(x)\nend")["f(Any)"] == [(2, "the type Box{Int}")]
+        for (value, type) in ("Val(:a)" => "Val", "Val{:a}()" => "Val{:a}", "Box{Int}(3)" => "Box{Int}", "Box{Int}.size" => "Box{Int}", "typeof(x) === Box{Int}" => "Box{Int}", "new{Int}(1)" => "new{Int}", "f(Val(:a))" => "Val")
+            @test definition_errors(box * "function f(x)\n return $value\nend") == Dict("f(Any)" => [(2, "the type $type")])
+        end
+        # A call does not run another method when a refused one can be the method that Julia selects.
+        methods = "function f(x::Vector{T}) where {T}\n return 1\nend\nfunction f(x)\n return 2\nend\nfunction f(x::Int)\n return 3\nend\n"
+        for (call, blocked) in ("f([1])" => true, "f(x)" => true, "hasmethod(f, Tuple{Bool})" => true, "hasmethod(f, Tuple{typeof(x)})" => true, "f(1)" => false,
+                                "invoke(f, Tuple{Bool}, true)" => true, "invoke(f, Tuple{typeof(x)}, x)" => true, "invoke(f, Tuple{Any}, x)" => false)
+            @test definition_errors(methods * "function g(x)\n return $call\nend") == Dict("f(Vector)" => [(1, "a method with type parameters")], (blocked ? ("g(Any)" => "f(Vector)",) : ())...)
+        end
+        # The slot has a limit before the use of its number, and the name of the limit can have one letter.
+        for name in ("T", "Item"), (type, value) in ("A" => "x", "Vector{A}" => "$name[]")
+            errors = definition_errors("abstract type $name end\nfunction f(x::A, y::$type) where {A<:$name}\n return 1\nend\nfunction g(x::$name)\n return f(x, $value)\nend")
+            slot = "f(#1<:$name, $(replace(type, "A" => "#1")))"
+            @test errors == Dict(slot => [(1, "a method with type parameters")], "g($name)" => slot)
+        end
+        # Only a method with a keyword takes a call with keywords, so a refused method without one does not block the call.
+        for (keyword, is_blocked) in ("; k = 1" => true, "" => false), call in ("f(true; k = 2)", "f(x; k = 2)")
+            errors = definition_errors("function f(x::Vector{T}$keyword) where {T}\n return 1\nend\nfunction f(x; k = 1)\n return k\nend\nfunction g(x)\n return $call\nend")
+            @test errors["f(Vector)"] == [(1, "a method with type parameters")] && haskey(errors, "g(Any)") == is_blocked && all(==("f(Vector)"), [errors[slot] for slot in keys(errors) if slot != "f(Vector)"])
+        end
+        # The same for a method of a function of the language. A call with only types of the language never runs it.
+        methods = box * "function Base.length(x::T) where {T<:Box}\n return 1\nend\nfunction Base.:(==)(x::Box, y::Vector{T}) where {T}\n return true\nend\n"
+        for (call, slot) in ("length(b)" => "length(Box)", "b == [1]" => "==(Box, Vector)", "b != [1]" => "==(Box, Vector)", "length([1])" => "", "[1] == [2]" => "")
+            errors = definition_errors(methods * "function g(b::Box)\n return $call\nend")
+            @test errors["length(Box)"] == errors["==(Box, Vector)"] == [(1, "a method with type parameters")] && get(errors, "g(Box)", "") == slot
+        end
+        # A closure in a refused method has no error of its own, and a closure that calls a refused method blocks the method around it.
+        @test definition_errors("function f(x::T) where {T}\n g = (y::T) -> y + z\n return g(x)\nend") == Dict("f(Any)" => [(1, "a method with type parameters")])
+        @test definition_errors("function f(x::T) where {T}\n return x\nend\nfunction g()\n h = x -> f(x)\n return h(1)\nend")["g()"] == "f(Any)"
+        # The compiler has types of its own for a closure, for a function as a value and for the box of a shared variable. No struct of a program is one of them.
+        for name in ("Closure", "Typeof", "Shared")
+            @test definition_errors("struct $name{T}\n value::T\nend\nfunction f(x::$name{Int})\n return x.value\nend\nfunction g()\n return $name{Int}(1)\nend") ==
+                  Dict(name => [(1, "a struct with type parameters")], "f($name{Int})" => [(1, "the type $name{Int}")], "g()" => [(2, "the type $name{Int}")])
+        end
+        # The slots that the compiler makes for default values and for keywords have the method as their obstacle too.
+        for (signature, slot, call) in ("f(x::T, y::T = x; z::T) where {T}" => "f(#1, #1)" => "f(1; z = 2)", "f(x::Int; z::T = 1) where {T}" => "f(Int)" => "f(1; z = 2)", "f(x::Int; z::T = 1) where {T}" => "f(Int)" => "f(1)") .|> ((signature, rest),) -> (signature, rest...)
+            errors = definition_errors("function $signature\n return 1\nend\nfunction g()\n return $call\nend")
+            @test errors[slot] == [(1, "a method with type parameters")] && all(==(slot), [errors[other] for other in keys(errors) if other != slot]) && haskey(errors, "g()")
+        end
+        @test definition_errors("function f(x::Int, y::Int; z = 2)\n return 1\nend\nfunction f(x::T, y::T) where {T}\n return 1\nend\nfunction g()\n return f(1, 2; z = 3)\nend") == Dict("f(#1, #1)" => [(1, "a method with type parameters")])
+        @test definition_errors("function f(x::Int; z::T = 1) where {T}\n return 1\nend\nfunction g()\n return f(1; q = 2)\nend")["g()"] == [(2, "f(Int) has no keyword q")]
     end
 
     @testset "a default value gives a method of default values" begin
@@ -228,10 +298,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(draw * "function g()\n return draw(\"a\")\nend") == Dict("g()" => [(2, "draw(String) needs the keyword size")])
         @test find_check_errors(draw * "function g()\n return draw(1; size = 1)\nend") == Dict("g()" => [(2, "there is no draw(Int); draw exists as draw(String)")])
         @test find_check_errors("function f(a::Int; b::Float64 = a)\n return b\nend") == Dict("f(Int)" => [(1, "the keyword b needs Float64, a gives Int")])
-        # The limits: the values before the `;` select the method in the compiler, a method with keywords has no conditions, and it is no test.
-        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction area(shape::Box; scale::Int = 1)\n return scale\nend\n"
-        @test find_check_errors(shapes * "function g(shape::Shape)\n return area(shape; scale = 2)\nend") ==
-              Dict("g(Shape)" => [(2, "a call with keywords needs a value of an exact type, shape gives Shape; test it with `isa` first")])
+        # The limits: a method with keywords has no conditions, and it is no test.
         @test find_check_errors("function f(a::Int; b::Int = 1)\n requires(a > 0)\n return b\nend") ==
               Dict("f(Int)" => [(2, "a condition of a method with keywords is not in the language yet")])
         @test find_check_errors("function f(a::Int; b::Int = 1)\n declares(no_outside_effect)\n return b\nend") ==
@@ -243,6 +310,68 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_check_errors(replace(down, "down(n - 1; total = total + n)" => "down(n - 1)")) ==
               Dict("down(Int)" => [(5, "down(Int) calls itself and has no written result type")])
         @test find_check_errors(replace(down, "total::Int = 0)" => "total::Int = 0)::Int")) == Dict()
+    end
+
+    @testset "a call with keywords can select its method when the program runs" begin
+        shapes = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            struct Text <: Shape
+            end
+            function area(shape::Box; scale::Int = 1)
+                return scale
+            end
+            function area(shape::Circle; scale::Float64, mark::Any = 1)
+                return scale
+            end
+            """
+        make_call(call) = shapes * "function g(shape::Shape, value::Any)\n return $call\nend"
+        find_errors(call) = find_check_errors(make_call(call))
+        find_type(call) = find_result_types(make_program(make_call(call)))["g(Shape, Any)"]
+        # A value of an open type selects among the methods that can fit. A method that always throws for the keywords adds no type.
+        @test find_type("area(shape; scale = value)") == "Any"
+        @test find_type("area(shape; scale = 2)") == "Int"
+        @test find_type("area(shape; scale = 2.0)") == "Float64"
+        @test find_type("area(shape; scale = 2.0, mark = 1)") == "Float64"
+        @test find_type("area(shape)") == "Int"
+        # An open value of a keyword gets a test when the program runs.
+        @test find_type("area(Box(1); scale = value)") == "Int"
+        # The compiler refuses a call that throws for each method.
+        obstacles(texts...) = Dict("g(Shape, Any)" => [(2, join(texts, "; "))])
+        @test find_errors("area(shape; weight = 1)") in
+              [obstacles(texts...) for texts in (("area(Box) has no keyword weight", "area(Circle) has no keyword weight"),
+                                                 ("area(Circle) has no keyword weight", "area(Box) has no keyword weight"))]
+        box, circle = "the keyword scale of area(Box) needs Int, the call gives String", "the keyword scale of area(Circle) needs Float64, the call gives String"
+        @test find_errors("area(shape; scale = \"a\")") in [obstacles(box, circle), obstacles(circle, box)]
+        @test find_errors("area(1; scale = value)") in
+              [obstacles("there is no area(Int); area exists as $texts") for texts in ("area(Box), area(Circle)", "area(Circle), area(Box)")]
+        # As in Julia, a call with keywords selects only among the methods that have a keyword, when one has.
+        plain = "function wide(value::Any; size::Int = 1)\n return size\nend\nfunction wide(value::String)\n return value\nend\n"
+        call(text) = plain * "function g(value::Any)\n return $text\nend"
+        @test find_result_types(make_program(call("wide(\"a\"; size = 2)")))["g(Any)"] == "Int"
+        @test find_result_types(make_program(call("wide(value; size = 2)")))["g(Any)"] == "Int"
+        @test find_result_types(make_program(call("wide(\"a\")")))["g(Any)"] == "String"
+        @test find_result_types(make_program(call("wide(value)")))["g(Any)"] == "Any"
+        # Two methods with a keyword and no winner are an error, and a method without a keyword does not decide between them.
+        pair = """
+            function meet(a::Int, b::Any; size::Int = 1)
+                return 1
+            end
+            function meet(a::Any, b::Int; size::Int = 1)
+                return 2
+            end
+            function meet(a::Int, b::Int)
+                return 3
+            end
+            """
+        @test find_check_errors(pair * "function g()\n return meet(1, 2)\nend") == Dict()
+        messages = find_check_errors(pair * "function g()\n return meet(1, 2; size = 1)\nend")["g()"]
+        @test only(messages)[1] == 2 && occursin("meet(Int, Any)", only(messages)[2]) && occursin("meet(Any, Int)", only(messages)[2])
     end
 
     @testset "a call with exact types calls the method that accepts the fewest types" begin
@@ -768,7 +897,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
     end
 
     @testset "a declaration is about the functions that a method calls as values, and its error is at the call" begin
-        slot, closure = "f(Vector{Int}, Function)", "Closure{2, f(Vector{Int}, Function)}()"
+        slot, closure = "f(Vector{Int}, Function)", "Closure {2, f(Vector{Int}, Function)}()"
         # The method also has a shared variable, whose box the first closure changes.
         make(declaration, line) = "const LIBC = \"libc.so.6\"\nfunction f(values::Vector{Int}, action::Function)\n declares($declaration)\n count = 1\n step = () -> begin\n" *
                                   "  count = count + 1\n  return count\n end\n step()\n $line\n return count\nend"
@@ -800,7 +929,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
               error(9, "`objectid` of a value that can change can give another result each time, and the method declares `same_result`")
         # A test declares `no_outside_effect` without a statement.
         @test find_check_messages("const LIBC = \"libc.so.6\"\nfunction test_f()\n ask = () -> ccall((:getppid, LIBC), Int32, ())\n return ask() == ask()\nend", "test_f()").errors ==
-              [(3, "Closure{1, test_f()}() can have an effect outside of the program, and a test has none unless it declares `outside_effect`")]
+              [(3, "Closure {1, test_f()}() can have an effect outside of the program, and a test has none unless it declares `outside_effect`")]
     end
 
     @testset "a method declares that it gives the same result each time" begin
@@ -865,6 +994,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                                     ("throws, Any", "return values[1]"))
             @test find_messages(declare(declaration, line), "f(Vector{Int})") == not_needed
         end
+        # An `invoke` throws a `TypeError` for a value that has not its written type. No other value of it gets a test.
+        invoke_twice(declaration, type) = "function twice(a::Int)\n return a * 2\nend\nfunction f(item::$type)\n declares($declaration)\n" *
+                                          " return invoke(twice, Tuple{Int}, item)\nend"
+        @test find_messages(invoke_twice("throws_nothing", "Any"), "f(Any)") == none
+        @test find_messages(invoke_twice("throws, TypeError", "Any"), "f(Any)") == not_needed
+        @test find_messages(invoke_twice("throws_nothing", "Int"), "f(Int)") == not_needed
     end
 
     @testset "a method declares what it changes" begin
@@ -909,6 +1044,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 ("reads_only", "counter.total = 1", "this assignment changes counter" * reads),
                 ("reads_only", "push!(values, 1)", "`push!` changes values" * reads),
                 ("reads_only", "add_zero!(values)", "add_zero!(Vector{Int}) can change values" * reads),
+                ("reads_only", "invoke(add_zero!, Tuple{Vector{Int}}, values)", "add_zero!(Vector{Int}) can change values" * reads),
                 ("reads_only", "GC.gc()", "`GC.gc` changes the memory of the run" * reads),
                 ("reads_only", "clean()", "clean() can change the memory of the run" * reads),
                 ("writes, counter", "values[1] = 2", "this assignment changes values" * other),
@@ -925,7 +1061,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @testset "declares($declaration), $line" for (declaration, line) in [
                 ("writes, counter", "counter.count = 1"), ("writes, counter", "set_total!(counter)"), ("writes, values", "push!(values, 1)"),
                 ("writes, values", "add_zero!(values)"), ("writes, Counter.total", "counter.total = 1"), ("writes, Counter.total", "set_total!(counter)"),
-                ("writes, Counter.total, values", "add_zero!(values)"), ("reads_only", "add_zero!(copy(values))"), ("reads_only", "set_total!(Counter(1, 2))")]
+                ("writes, Counter.total, values", "add_zero!(values)"), ("reads_only", "add_zero!(copy(values))"),
+                ("reads_only", "invoke(add_zero!, Tuple{Vector{Int}}, copy(values))"), ("reads_only", "set_total!(Counter(1, 2))")]
             @test find_messages([declaration], [unknown, line]; methods) == NO_MESSAGES
         end
         # A method that declares is known to a caller that gives it values of exact types: the caller has its declared changes.
@@ -1362,6 +1499,48 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test "has g(Shape, Box)" in check_program(program)["f(Shape)"].called_slots
         @test !any(slot -> startswith(slot, "has "), check_program(program)["e(Box)"].called_slots)
         @test find_result_types(program)["f(Shape)"] == "Bool"
+    end
+
+    @testset "invoke calls the method that the written types select" begin
+        shapes = "abstract type Shape end\nstruct Box <: Shape\n size::Int\nend\nfunction g(a::Box, b::Shape)\n return 1\nend\nfunction g(a::Shape, b::Box)\n return 2\nend\n" *
+                 "function h(a::Shape)\n return 1\nend\nfunction h(a::Box)\n return \"box\"\nend\nfunction h(a::Any)\n return 1.5\nend\n" *
+                 "function open_value(value::Any)::Any\n return value\nend\n"
+        # The method of the written types gives the result type.
+        for (types, value, result) in (("Shape", "x", "Int"), ("Box", "x", "String"), ("Any", "x", "Float64"), ("typeof(x)", "x", "String"), ("Union{Box,Shape}", "x", "Int"),
+                                       ("Any", "1", "Float64"), ("Box", "open_value(x)", "String"), ("Shape", "open_value(x)", "Int"))
+            program = make_program(shapes * "function f(x::Box)\n return invoke(h, Tuple{$types}, $value)\nend")
+            @test find_result_types(program)["f(Box)"] == result
+        end
+        # The call is direct, and `typeof` of a value of an open type selects when the program runs, with a written type beside it that selects itself.
+        slots(text, name) = check_program(make_program(shapes * text))[name].called_slots
+        @test "h(Shape)" in slots("function f(x::Shape)\n return invoke(h, Tuple{Shape}, x)\nend", "f(Shape)")
+        @test "select h(Shape)" in slots("function f(x::Shape)\n return invoke(h, Tuple{typeof(x)}, x)\nend", "f(Shape)")
+        @test "select g(Shape, ::Shape)" in slots("function f(x::Shape)\n return invoke(g, Tuple{typeof(x), Shape}, x, x)\nend", "f(Shape)")
+        @test "select g(Shape, Box)" in slots("function f(x::Shape)\n return invoke(g, Tuple{typeof(x), Box}, x, Box(1))\nend", "f(Shape)")
+        # A method that calls the next one with `typeof` of its own argument beside a written type is no circle.
+        @test isempty(find_check_errors(shapes * "function k(a::Shape, b::Any)\n return 1\nend\nfunction k(a::Shape, b::Int)\n return invoke(k, Tuple{typeof(a), Any}, a, b)\nend"))
+        errors(text) = find_check_errors(shapes * "function f(x::Shape)\n return $text\nend")
+        expect(message) = Dict("f(Shape)" => [(2, message)])
+        @test errors("invoke(m, Tuple{Shape}, x)") == expect("there is no function or struct m")
+        @test errors("invoke(Box, Tuple{Int}, 1)") == expect("invoke of a struct with the default constructor is not in the language, because Julia converts each value " *
+                                                             "for it; invoke a function that makes a Box")
+        @test errors("invoke(h, Tuple{Shape, Int}, x)") == expect("the `Tuple` of `invoke` has 2 types, and the call has another number of values: 1")
+        @test errors("invoke(h, Tuple{Box}, 1)") == expect("the `invoke` needs Box here, the value gives Int")
+        @test errors("invoke(h, Tuple{typeof(x)}, Box(1))") ==
+              expect("the value for `typeof(x)` of a value of an open type is `x` itself in an `invoke`")
+        # Another variable with the same open type can hold a value of another type.
+        @test find_check_errors(shapes * "function f(x::Shape, y::Shape)\n return invoke(h, Tuple{typeof(x)}, y)\nend") ==
+              Dict("f(Shape, Shape)" => [(2, "the value for `typeof(x)` of a value of an open type is `x` itself in an `invoke`")])
+        @test errors("invoke(g, Tuple{typeof(x), Union{Nothing,Box}}, x, nothing)") ==
+              expect("an invoke with typeof of a value of an open type takes no union at another place; write one member of Union{Nothing,Box}")
+        @test errors("invoke(g, Tuple{Box, Int}, Box(1), 1)") == expect("there is no g(Box, Int); g exists as g(Box, Shape), g(Shape, Box)")
+        # The written types can fit two methods without a winner, where the values fit one.
+        @test errors("invoke(g, Tuple{Box, Box}, Box(1), Box(2))") ==
+              expect("the call g(Box, Box) fits g(Box, Shape) and g(Shape, Box), and none of them accepts fewer types; write a method for g(Box, Box), or make one of them narrower")
+        # The keywords go to the method that the types select.
+        keywords = "function m(a::Shape; by::Int = 1)\n return by\nend\nfunction m(a::Box; more::Int = 1)\n return more\nend\n"
+        @test isempty(find_check_errors(shapes * keywords * "function f()\n return invoke(m, Tuple{Shape}, Box(1); by = 2)\nend"))
+        @test find_check_errors(shapes * keywords * "function f()\n return invoke(m, Tuple{Shape}, Box(1); more = 2)\nend") == Dict("f()" => [(2, "m(Shape) has no keyword more")])
     end
 
     @testset "a warning names the types for which a call with open values fits two methods without a winner" begin

@@ -392,8 +392,8 @@ end
           Dict("count_items" => ([], []), "count_down" => ([], []), "add_to_new" => ([], []), "add_to_taken" => ([1], []), "add_in_closure" => ([1], []),
                "add_after" => ([1], []), "add_in_loop" => ([2], []), "give_reader" => ([], []), "get_values" => ([], []), "add_to_result" => ([1], []))
     # The summary of a closure names the box that it changes.
-    closure = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "Closure{1, count_items(Vector{Int})}()"))
-    @test (closure.changed, closure.fields, closure.values[Compiler.FACT_READS_ONLY]) == (0, ["Shared{Int}.value"], Compiler.FACT_NO)
+    closure = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "Closure {1, count_items(Vector{Int})}()"))
+    @test (closure.changed, closure.fields, closure.values[Compiler.FACT_READS_ONLY]) == (0, ["Shared {Int}.value"], Compiler.FACT_NO)
 end
 
 @testset "the facts of a method with a closure are those of the code that its calls run" begin
@@ -626,8 +626,8 @@ end
         node = Compiler.find_node(Compiler.ask_tree(program, cause.definition), cause.node)
         return (cause.kind, program.names.texts[cause.definition], node.kind)
     end
-    @test read_cause("Closure{1, use_measure(Int)}()", Compiler.FACT_ENDS) == (Compiler.STEP_WHILE, "use_measure(Int)", Compiler.NODE_WHILE)
-    @test read_cause("Closure{1, use_division(Int)}(Int)", Compiler.FACT_THROWS_NOTHING) == (Compiler.STEP_THROW, "use_division(Int)", Compiler.NODE_CALL)
+    @test read_cause("Closure {1, use_measure(Int)}()", Compiler.FACT_ENDS) == (Compiler.STEP_WHILE, "use_measure(Int)", Compiler.NODE_WHILE)
+    @test read_cause("Closure {1, use_division(Int)}(Int)", Compiler.FACT_THROWS_NOTHING) == (Compiler.STEP_THROW, "use_division(Int)", Compiler.NODE_CALL)
 end
 
 @testset "each form of a write gives its argument or its field" begin
@@ -1840,4 +1840,30 @@ end
     @test Compiler.read_function_answer(program, Compiler.compute_function(program, slot)) isa Compiler.FunctionAnswer
     program.needed = 0
     program.circle = Int[]
+end
+
+@testset "the kind and the supertype of a definition are the ones of its whole tree" begin
+    program = ask_about("""
+        const LIMIT = 10
+        abstract type Shape end
+        abstract type Round <: Shape end
+        struct Circle <: Round
+            size::Int
+        end
+        mutable struct Counter
+            count::Int
+        end
+        struct Empty end
+        function count_up!(counter::Counter)
+            counter.count = counter.count + LIMIT
+            return Circle(counter.count)
+        end
+        """)
+    slots = Compiler.get_number!.(Ref(program.names), ["LIMIT", "Shape", "Round", "Circle", "Counter", "Empty", "count_up!(Counter)", "Missing"])
+    trees = Compiler.ask_tree.(Ref(program), slots)
+    @test Compiler.ask_tree_kind.(Ref(program), slots) == [tree.kind for tree in trees]
+    @test Compiler.ask_supertype.(Ref(program), slots) == Compiler.get_supertype.(trees)
+    @test allunique(Compiler.ask_tree_kind.(Ref(program), slots[[1, 2, 4, 5, 7, 8]]))
+    @test program.names.texts[Compiler.ask_supertype.(Ref(program), slots[2:5])] == ["Any", "Shape", "Round", "Any"]
+    @test Compiler.has_layout.(Ref(program), slots) == [false, false, false, true, true, true, false, false]
 end

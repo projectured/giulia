@@ -37,7 +37,8 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia stop <name>` | ends an instance |
 | `giulia instances` | gives the state of each instance: its branch, program, memory and variables, and for a copy its origin and its own memory |
 | `giulia merge <from> <into> [<thing>...] [-]` | brings the edits of one branch into another one |
-| `giulia merge <from> <into> [<thing>...] --only <definition>... [-]` | brings only the edits of the named definitions; only the server in the language |
+| `giulia merge <from> <into> [<thing>...] --only <definition>... [--with-used] [--replace] [-]` | brings only the edits of the named definitions; with `--with-used` also what they use, and with `--replace` also over an edit of the other branch; only the server in the language |
+| `giulia merge <from> <into> [<thing>...] --known [--with-used] [-]` | brings only the edits of the definitions that both branches have; only the server in the language |
 | `giulia save <branch> <folder>` | writes the program as files into a folder of a git repository |
 | `giulia load <folder> <branch> [<commit>]` | lets a branch have the program of a commit, which is `HEAD` when the command names none |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
@@ -137,7 +138,7 @@ giulia compare main agent-a
 - **`uses`** gives a call with all its lines. The name of a function means all its methods. `wrap(Int)` means one method, and then only the calls of this method count. A
   call with an error counts for each method, because the checker does not know which one it means. A call in code that never runs calls no method, so the name of the function finds
   it. When the function has only one method, both names mean the same. A method of a struct, such as `Row(String)`, counts only the calls that
-  select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
+  select it: the name `Row` as a type and a call of the default constructor use the struct. The name of a function in `hasmethod` uses the function, and no method of it. An `invoke` uses the method that its types select, as a call does. When a name means more than one thing, the answer has an entry for each one. Under `unbound` are
   the definitions where the same name has no thing yet.
 - **`list`** with a text searches the definitions with their comments, and the comments of the groups. The text is a part of one line.
 - **`compare`** says for each thing one of these: `added` and `removed`, with the whole text; `changed`, with the lines; `bound`, when the text is equal and a name in it means another thing;
@@ -225,7 +226,7 @@ of an agent.
 | `run` | [runtime.md](../package/runtime/runtime.md#a-program-that-runs) |
 | `start`, `evaluate`, `update`, `forget`, `stop`, `instances` | [instance.md](../package/runtime/instance.md) |
 | `merge` | [program.md](../package/compiler/program.md#a-merge-and-an-edit-of-an-older-program) |
-| `merge --only` | [program.md](../package/compiler/program.md#a-merge-of-single-definitions) |
+| `merge --only`, `merge --known` | [program.md](../package/compiler/program.md#a-merge-of-single-definitions) |
 | `save`, `load` | [git.md](../package/server/git.md) |
 | `collect` | [store.md](../package/server/store.md#what-collect-deletes) |
 | `write-seed` | [seed.md](../package/server/seed.md) |

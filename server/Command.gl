@@ -3,6 +3,9 @@
 
 const SAFETY_OPTION = "--safety"
 const ONLY_OPTION = "--only"                 # the names of the definitions of a small merge come after it
+const KNOWN_OPTION = "--known"               # a merge brings the definitions that both branches have
+const USED_OPTION = "--with-used"            # a small merge also brings what its definitions use
+const REPLACE_OPTION = "--replace"           # a small merge takes the version of the source in each case
 const PROCESS_LEVEL = -1                     # a request without `--safety` runs at the safety level of its process
 const WRONG_LEVEL = -2
 const AGAIN_OPTION = "--again"               # `test` also runs the tests that have a kept result
@@ -104,13 +107,21 @@ function answer_command(store::Store, holder::Holder, arguments::Vector{String},
         text = ""
         if has_text(words, "-")
             text = input
-            words = remove_text(words, "-")
+        end
+        is_known = has_text(words, KNOWN_OPTION)
+        has_used = has_text(words, USED_OPTION)
+        is_replaced = has_text(words, REPLACE_OPTION)
+        for option in ["-", KNOWN_OPTION, USED_OPTION, REPLACE_OPTION]
+            words = remove_text(words, option)
         end
         place = find_text_place(words, ONLY_OPTION)
-        if place == 0
+        if place == 0 && !is_known && !has_used && !is_replaced
             return answer_merge(store, holder, parameters[1], parameters[2], text, words)
-        elseif place < length(words)
-            return answer_small_merge(store, holder, parameters[1], parameters[2], text, get_texts_before(words, place), get_texts_behind(words, place))
+        elseif place == 0 && is_known && !is_replaced
+            return answer_small_merge(store, holder, parameters[1], parameters[2], text, words, MergeOptions(String[], has_used, false))
+        elseif place != 0 && place < length(words) && !is_known
+            options = MergeOptions(get_texts_behind(words, place), has_used, is_replaced)
+            return answer_small_merge(store, holder, parameters[1], parameters[2], text, get_texts_before(words, place), options)
         end
     elseif count >= 3 && parameters[2] == "--from"
         words = get_texts_behind(parameters, 3)

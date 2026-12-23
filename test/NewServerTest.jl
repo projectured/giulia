@@ -368,7 +368,8 @@ end
     end
 
     # Both tests call `area` through `measure` with a value of the open type `Shape`. The new method changes the selection only for a `Box`.
-    @testset "a new method runs again only the tests whose selection it changes" begin
+    # The call selects in the same way with a keyword.
+    @testset "a new method runs again only the tests whose selection it changes$given" for (keyword, given) in (("", ""), ("; scale::Int = 1", "; scale = 2"))
         program = """
             abstract type Shape end
             struct Box <: Shape
@@ -377,13 +378,13 @@ end
             struct Circle <: Shape
                 size::Int
             end
-            function area(shape::Shape)
+            function area(shape::Shape$keyword)
                 return 0
             end
             function measure(shapes::Vector{Shape})
                 total = 0
                 for shape in shapes
-                    total = total + area(shape)
+                    total = total + area(shape$given)
                 end
                 return total
             end
@@ -401,10 +402,10 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 @test first(send("set", "main"; input = program)) == 0
-                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 4\nend\n")
+                code, answer = send("set", "main"; input = "function area(box::Box$keyword)\n    return 4\nend\n")
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
-                code, answer = send("set", "main"; input = "function area(box::Box)\n    return 0\nend\n")
+                code, answer = send("set", "main"; input = "function area(box::Box$keyword)\n    return 0\nend\n")
                 @test code == 0 && contains(answer, "\"passed\": 2, ") && endswith(answer, "\"ran_count\": 1}}\n")
             end
             # A new server finds the selections of the kept results in the store.
@@ -469,6 +470,59 @@ end
                 code, answer = send("set", "main"; input = program)
                 @test code == 0 && contains(answer, "\"passed\": 2, ")
                 code, answer = send("set", "main"; input = "function corner(box::Box)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
+                @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
+            end
+            with_new_server(folder) do send
+                code, answer = send("test", "main")
+                @test contains(answer, "\"passed\": 1, ") && endswith(answer, "\"ran\": []}\n")
+            end
+        end
+    end
+
+    # The run process selects the method of the `invoke` of both tests for the type of the shape and for `Any`. A new method for a `Box` and an `Int`
+    # changes nothing, and one for a `Box` and `Any` changes one test.
+    @testset "a new method runs again only the tests whose invoke it changes" begin
+        program = """
+            abstract type Shape end
+            struct Box <: Shape
+                size::Int
+            end
+            struct Circle <: Shape
+                size::Int
+            end
+            function corner(circle::Shape, scale::Any)
+                return 0
+            end
+            function corner(circle::Circle, scale::Any)
+                return 1
+            end
+            function count_corners(shapes::Vector{Shape})
+                count = 0
+                for shape in shapes
+                    count = count + invoke(corner, Tuple{typeof(shape), Any}, shape, 2)
+                end
+                return count
+            end
+            function test_boxes()
+                shapes = Shape[]
+                push!(shapes, Box(2))
+                return count_corners(shapes) == 0
+            end
+            function test_circles()
+                shapes = Shape[]
+                push!(shapes, Circle(3))
+                return count_corners(shapes) == 1
+            end
+            """
+        mktempdir() do folder
+            with_new_server(folder) do send
+                code, answer = send("set", "main"; input = program)
+                @test code == 0 && contains(answer, "\"passed\": 2, ")
+                # The call selects for `Any` at the second place, so a method for an `Int` there does not take part.
+                code, answer = send("set", "main"; input = "function corner(box::Box, scale::Int)\n    return 4\nend\n")
+                @test code == 0 && endswith(answer, "\"ran_count\": 0}}\n")
+                code, answer = send("set", "main"; input = "function corner(box::Box, scale::Any)\n    return 4\nend\n")
                 @test code == 0 && endswith(answer, "\"ran_count\": 1}}\n")
                 @test contains(answer, "\"test\": \"test_boxes()\", \"outcome\": \"failed\"")
             end
@@ -573,6 +627,45 @@ end
                     code, answer = send("set", "main"; input = program)
                     @test code == 0 && chomp(answer) == chomp(julia_answer)
                 end
+            end
+        end
+    end
+
+    @testset "a definition with a type parameter, and a name for a type, have one error each, as in the server in Julia" begin
+        program = """
+            abstract type Item end
+            struct Box{T<:Item}
+                value::T
+            end
+            const Cell = Box{Item}
+            function is_same(a::T, b::T) where {T<:Item}
+                return a === b
+            end
+            function read(box::Cell)
+                return box.value
+            end
+            function count()
+                return 1
+            end
+            function test_count()
+                return count() == 1
+            end
+            """
+        requests = [("set", "main") => program, ("show", "main", "Cell") => "", ("show", "main", "is_same(#1<:Item, #1)") => "", ("uses", "main", "Box") => "", ("uses", "main", "Item") => "",
+                    ("test", "main") => "", ("rename", "main", "Box", "Case") => "", ("show", "main", "Cell") => ""]
+        ask_all(ask) = [chomp(ask(arguments...; input)) for (arguments, input) in requests]
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        make_error(slot, line, start) = """{"slot": "$slot", "line": $line, "message": "$start is not in the language yet: step 4 of plan/pending/a-call-selects-its-method-when-the-program-runs.md gives it"}"""
+        errors = [make_error("Box", 1, "a struct with type parameters"), make_error("Cell", 1, "a name for a type"), make_error("is_same(#1<:Item, #1)", 1, "a method with type parameters")]
+        @test all(error -> contains(julia_answers[1], error), errors) && count("\"message\"", julia_answers[1]) == 3
+        @test contains(julia_answers[2], "\"text\": \"const Cell = Box{Item}\"") && contains(julia_answers[3], "where {T<:Item}")
+        @test all(contains(julia_answers[4], "\"$slot\"") for slot in ("Cell",)) && all(contains(julia_answers[5], "\"$slot\"") for slot in ("Box", "Cell", "is_same(#1<:Item, #1)"))
+        @test contains(julia_answers[6], "\"passed\": 1, \"problems\": []") && contains(julia_answers[8], "\"text\": \"const Cell = Case{Item}\"")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                answers = ask_all((arguments...; input = "") -> last(send(arguments...; input)))
+                @test answers[[1:5; 7:8]] == julia_answers[[1:5; 7:8]]
+                @test contains(answers[6], "\"passed\": 1, \"problems\": []")
             end
         end
     end
@@ -1328,7 +1421,8 @@ end
             end
         end
         with_server() do server
-            for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")))
+            for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")),
+                                      (option => ("merge", "main", "main", option) for option in ("--known", "--with-used", "--replace"))...)
                 @test chomp(ask_server(server, command...).text) == "{\"error\": \"only the server in the language takes $option\"}"
             end
         end
@@ -1357,6 +1451,14 @@ end
             function test_default()
                 return d(1) == 1
             end
+            function f(a::Any; k::Int = 1)
+                return k
+            end
+            function test_selected()
+                items = Any[]
+                push!(items, "a")
+                return f(items[1]; k = 3) == 3
+            end
             """
         row = """
             struct Row
@@ -1372,7 +1474,8 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 explain(test) = last(send("explain", "main", test))
-                @test contains(last(send("set", "main"; input = program)), "\"blocked_count\": 4, ")
+                @test contains(last(send("set", "main"; input = program)), "\"blocked_count\": 5, ")
+                @test explain("test_selected()") == "{\"error\": \"test_selected() can not run, because bad() has an error\"}\n"
                 @test explain("test_keyword()") == "{\"error\": \"test_keyword() can not run, because bad() has an error\"}\n"
                 @test explain("test_written()") == "{\"error\": \"test_written() can not run, because h(Int) has an error\"}\n"
                 @test explain("test_default()") == "{\"error\": \"test_default() can not run, because d(Int, Int) has an error\"}\n"
@@ -1382,7 +1485,7 @@ end
                     struct_error = "{\"slot\": \"Row\", \"line\": 2, \"message\": \"there is no type Missing\"}"
                     for text in (row, "function other()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
-                        @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 5, ")
+                        @test code == 0 && contains(answer, struct_error) && contains(answer, "\"blocked_count\": 6, ")
                     end
                     @test endswith(last(send("show", "main", "use")), "\"errors\": [], \"blocked_by\": \"Row\"}\n")
                     # `Holder` has no error, because its field can hold a `Good`. So the type with the error blocks its constructor.
@@ -1390,7 +1493,7 @@ end
                              "function hold(part)\n    return Holder(part)\nend\n"
                     for text in (holder, "function third()\n    return 1\nend\n")
                         code, answer = send("set", "main"; input = text)
-                        @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 6, ")
+                        @test code == 0 && contains(answer, "{\"slot\": \"Loop\", \"line\": 1, \"message\": \"Loop holds itself\"}") && contains(answer, "\"blocked_count\": 7, ")
                     end
                     @test endswith(last(send("show", "main", "hold")), "\"errors\": [], \"blocked_by\": \"Loop\"}\n")
                 end

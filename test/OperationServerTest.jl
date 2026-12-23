@@ -38,21 +38,6 @@ const OPERATION_PROGRAM = """
     end
     """
 
-"Call a function with a function that sends a command for the branch `main` to both servers, checks that the answers are equal, and returns the answer."
-function with_both_servers(action)
-    with_server(; draw_seed = () -> UInt64(7)) do server
-        with_new_server(mktempdir(); seed = 7) do send
-            function ask(command, arguments...; input = "")
-                expected = ask_server(server, command, "main", arguments...; input)
-                code, text = send(command, "main", arguments...; input)
-                @test (code == 0, hide_numbers(text)) == (expected.is_good, hide_numbers(expected.text))
-                return text
-            end
-            action(ask)
-        end
-    end
-end
-
 "How many functions an edit compiled and how many tests it ran."
 find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), \"ran_count\": (\d+)", answer).captures))
 

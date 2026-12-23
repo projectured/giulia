@@ -20,8 +20,9 @@ const STEP_SIDE_CALL = 12                    # a call of a method in a condition
 const STEP_THROW = 13                        # an operation that can throw an exception, whose type is the field; the source is as that of a `STEP_SIDE_CALL`
 const STEP_TRY = 14                          # a `try` with a `catch`; the target is the last step of its block
 const STEP_RETHROW = 15                      # `rethrow()`; the source is the step of the `try` of its `catch`
-const STEP_RUN_READ = 16                     # a read of a value that the run can change without a write of the program; the source is the name of the
-                                             # type that holds it, `WeakRef`
+const STEP_RUN_READ = 16                     # a read of a value that can differ between two equal calls without a write of the program; the slot is that
+                                             # of a scoped value, or 0 with `WeakRef`, the type that holds the value, as the source; the target, which
+                                             # can be 0, is an object from outside of the method that is no argument
 
 # An object of the solution is an argument, the parts of an argument, or the objects that the method made. The object `n` is the bit `n - 1` of a
 # number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the objects that the method made are the last
@@ -99,7 +100,7 @@ mutable struct Summary
     changed::Int                             # the objects of the arguments that the method can change
     array_changed::Int                       # those of them that a write of an array can change; an assignment to a field changes the other ones
     fields::Vector{String}                   # the fields that the method can change in an object of an argument, as `Counter.total`, in order; for a closure,
-                                             # `Shared{Int}.value` says that it can change a box, which counts in no other field of the summary
+                                             # `Shared {Int}.value` says that it can change a box, which counts in no other field of the summary
     given::Int                               # the objects of the arguments that the result can be
     held::Int                                # the objects of the arguments that a new result can hold
     changes_run::Bool                        # the method can change the memory of the run
@@ -187,9 +188,10 @@ function find_declared_value(names::TextTable, body::Node, fact::Int)
 end
 
 # Whether the method of a tree in a slot is a test: it has no argument and no keyword, its name is that of a test, and the slot is not one of
-# default values.
+# default values or of the first value of a scoped value.
 function is_test_method(program::Program, slot::Int, tree::Node)
     return tree.kind == NODE_FUNCTION && length(tree.children[1].children) == 0 && !has_slot_start(program.names, slot, DEFAULT_SLOT_START) &&
+           !has_slot_start(program.names, slot, FIRST_SLOT_START) &&
            ask(program, ASK_NAME_ROLE, tree.name) == ROLE_TEST && !has_keywords(ask_tree(program, slot))
 end
 
@@ -791,7 +793,14 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         value = make_value!(facts)
         add_step!(facts, STEP_LOAD, value, box, node)
         return value
-    elseif calls_method(node)
+    elseif kind == NODE_EMPTY_ARRAY && node.target != 0
+        value = 0
+        if can_hold_object(program, node.type)
+            value = make_value!(facts)
+        end
+        start_step!(facts, STEP_RUN_READ, value, 0, checker.called_slots[node.target], node.number)
+        return value
+    elseif calls_method(node) && !is_block_slot(program.names, checker.called_slots[node.target])
         arguments = Int[]
         for child in node.children
             push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
@@ -851,6 +860,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return 0
     elseif kind == NODE_CALL
         return add_call_steps!(facts, checker, node)
+    elseif kind == NODE_INVOKE
+        return add_invoke_steps!(facts, checker, node)
     elseif kind == NODE_CLOSURE
         return add_closure_steps!(facts, checker, node)
     elseif kind == NODE_VALUE_CALL
@@ -866,6 +877,18 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         return value
     end
     return 0
+end
+
+# An `invoke` throws a `TypeError` for a value that has not its written type, before it calls the method.
+function add_invoke_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    call = node.children[1]
+    written_types = list_question_types(node)
+    for index in 1:length(written_types)
+        if !is_subtype(checker.program, call.children[index].type, written_types[index])
+            add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+        end
+    end
+    return add_value_steps!(facts, checker, call)
 end
 
 # A closure is a new value that holds the values of the variables that it uses. Its code does nothing here.
@@ -946,7 +969,7 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         end
         return value
     end
-    # No method answers the call, because the code has an error.
+    # No method answers the call: the code has an error, or the node is the exception of a call that no method fits.
     for child in node.children
         add_value_steps!(facts, checker, get_argument(child))
     end
@@ -996,6 +1019,12 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
             add_step!(facts, STEP_HOLD, 0, element, node)
         end
         return value
+    elseif name == NAME_WITH
+        # The call runs after the values of the pairs. Each method that reads such a value says so in its own facts.
+        for index in 2:length(node.children)
+            add_value_steps!(facts, checker, node.children[index].children[2])
+        end
+        return add_value_steps!(facts, checker, node.children[1])
     end
     if name == NAME_CATCH_BACKTRACE
         value = make_value!(facts)
@@ -1213,7 +1242,7 @@ function list_changed_fields(solution::FactSolution, is_closure::Bool)
     return fields
 end
 
-# Whether a changed field is the value of a box, as in `Shared{Int}.value`.
+# Whether a changed field is the value of a box, as in `Shared {Int}.value`.
 function is_box_field(field::String)
     return starts_with(field, SHARED_TYPE_START)
 end
@@ -1452,7 +1481,8 @@ function read_last_texts!(reader::TextReader)
 end
 
 # The step of a method that is the cause of a fact: its kind, its node, and a name: the called method of a call, the C function or the
-# function of the language of a `STEP_EFFECT`, the type of a `STEP_RUN_READ`, the type of the exception of a `STEP_THROW`, and of a `STEP_STORE` the function that writes, or 0 for
+# function of the language of a `STEP_EFFECT`, the slot of a scoped value or the type of a `STEP_RUN_READ`, the type of the exception of a `STEP_THROW`, and
+# of a `STEP_STORE` the function that writes, or 0 for
 # an assignment.
 struct CauseStep
     kind::Int                                # 0 when the method has no such step
@@ -1474,7 +1504,7 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
     name = 0
     if is_call_step(kind)
         name = facts.slots[step]
-    elseif kind == STEP_EFFECT && facts.slots[step] != 0
+    elseif (kind == STEP_EFFECT || kind == STEP_RUN_READ) && facts.slots[step] != 0
         name = facts.slots[step]
     elseif kind == STEP_EFFECT || kind == STEP_RUN_READ
         name = facts.sources[step]
@@ -1657,7 +1687,7 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     elseif kind == STEP_EFFECT
         return apply_effect!(solution, step, source)
     elseif kind == STEP_RUN_READ
-        return keep_no_cause!(solution, FACT_SAME_RESULT, step)
+        return apply_run_read!(solution, step, target)
     elseif !solution.is_known || kind >= STEP_FOR
         return false                         # the kinds from `STEP_FOR` on give no value an object
     elseif kind == STEP_COPY
@@ -1710,6 +1740,18 @@ function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
     keep_change_cause!(solution, step)
     if name == NAME_OBJECTID
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
+    end
+    return is_changed
+end
+
+# A read of a value that can differ between two equal calls. When the value can be an object, it is one that no argument reaches, and the solution knows no
+# such object. So nothing is known about the objects that the method changes.
+function apply_run_read!(solution::FactSolution, step::Int, target::Int)::Bool
+    is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step)
+    if target != 0 && solution.is_known
+        solution.is_known = false
+        solution.unknown_causes[FACT_READS_ONLY] = step
+        return true
     end
     return is_changed
 end
@@ -2372,7 +2414,9 @@ end
 # What a function of the language, a C function or a read does against a fact, for a person.
 function describe_no_step(names::TextTable, name::Int, fact::Int)
     subject = combine_texts(["`", get_text(names, name), "`"])
-    if name == NAME_OBJECTID
+    if has_slot_start(names, name, FIRST_SLOT_START)
+        subject = combine_texts(["`", get_text(names, get_shown_method(names, name)), "`"])
+    elseif name == NAME_OBJECTID
         subject = combine_texts([subject, " of a value that can change"])
     elseif name == NAME_WEAK_REFERENCE
         subject = combine_texts(["the value of a ", subject])

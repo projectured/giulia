@@ -104,7 +104,7 @@ function list_inner_methods(bound::BoundProgram, index::Int)
     end
     for member in list_thing_methods(bound, index)
         method = load_thing!(bound, member)
-        if method.kind == NODE_FUNCTION && method.group == thing.group && calls_new(ask_tree(bound.program, method.slot))
+        if method.kind == NODE_FUNCTION && method.group == thing.group && calls_new(bound.program.names, ask_tree(bound.program, method.slot))
             push!(methods, member)
         end
     end
@@ -212,7 +212,8 @@ function read_shown_tree(bound::BoundProgram, text::String)
 end
 
 # The name of the function that a call of a slot means for an agent. A slot that the compiler makes, such as `select f(T)`, `default f(Int)` and
-# `language ==(Color, Color)`, stands for a call of the function behind it. The name of a closure is its type.
+# `language ==(Color, Color)`, stands for a call of the function behind it. The name of a closure is its type, and `first DEPTH` gives the first value
+# of the scoped value `DEPTH`.
 function get_called_name(slot::String)
     name = get_text_part(slot, 1, find_slot_byte(slot, 40) - 1)
     for start in [SELECT_SLOT_START, DEFAULT_SLOT_START, LANGUAGE_SLOT_START]
@@ -240,8 +241,8 @@ function find_slot_thing(bound::BoundProgram, slot::Int)
     return 0
 end
 
-# The thing whose text has the code of a slot, or 0 when the compiler makes the code. The slot that names each keyword of a method has the code of
-# its body.
+# The thing whose text has the expressions of the code of a slot, or 0 when the compiler makes this code. The code of the body of a function with
+# keywords has the expressions of its method.
 function find_code_thing(bound::BoundProgram, slot::Int)
     definition = find_code_definition(bound.program, slot)
     if definition == 0

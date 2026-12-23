@@ -1605,6 +1605,479 @@ function run_keywords(text::String)
     return join_texts([describe(numbers), join_texts(texts, ",")], " / ")
 end
 
+# The values before the `;` select the method also when the program runs, among the methods that have a keyword. Then the selected method looks at its
+# keywords in the order of the definition: a value with another type throws a `TypeError`, a keyword without a value gets its default value or
+# throws an `UndefKeywordError`, and a keyword that the method does not have throws a `MethodError` after them.
+function show_row(item; indent::Int = 2)
+    return combine_texts(["any ", describe(indent)])
+end
+
+function show_row(item::Box; indent::Int = 3, name::String = "box")
+    return combine_texts([name, " ", describe(indent)])
+end
+
+function show_row(item::Symbol)
+    return "symbol"
+end
+
+function show_row(item::Circle; indent::Union{String,Nothing} = nothing)
+    if indent === nothing
+        return "circle"
+    end
+    return combine_texts(["circle ", indent])
+end
+
+function show_row(item::Tag; depth::Int)
+    return combine_texts(["tag ", describe(depth)])
+end
+
+function make_items()
+    items = Any[]
+    push!(items, 1)
+    push!(items, "text")
+    push!(items, :name)
+    push!(items, Box(1, 2))
+    push!(items, Circle(2))
+    push!(items, Tag("t", Int[]))
+    return items
+end
+
+function run_keyword_selection(text::String)
+    texts = [show_row(:name; indent = 7)]
+    for item in make_items()
+        try
+            push!(texts, show_row(item))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(item; indent = 4))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(item; depth = 4))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(item; name = "x", indent = 4))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# A keyword gets a value of an open type, for a method that the compiler selects and for one that the run process selects.
+function run_open_keyword(text::String)
+    texts = String[]
+    for value in make_items()
+        for item in make_items()
+            try
+                push!(texts, show_row(item; indent = value))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+        try
+            push!(texts, show_row(Box(1, 2); indent = value))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        try
+            push!(texts, show_row(Circle(1); indent = value))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# Each default value adds a mark, so the result shows which ones ran before the exception, and in which order.
+function add_step(steps::Vector{String}, step::String)
+    push!(steps, step)
+    return 1
+end
+
+function sum_steps(steps::Vector{String}, item; first::Int = add_step(steps, "a"), second::Int = add_step(steps, "b"), third::String = "c")
+    return first + second
+end
+
+function sum_steps(steps::Vector{String}, item::Box; first::Int = add_step(steps, "c"), third::Int, second::Int = add_step(steps, "d"))
+    return first + second + third
+end
+
+function sum_steps(steps::Vector{String}, item::Circle; first::Int = add_step(steps, "e"), fourth::Int = 1)
+    return first + fourth
+end
+
+function run_keyword_order(text::String)
+    steps = String[]
+    for item in make_items()
+        for value in make_items()
+            try
+                push!(steps, describe(sum_steps(steps, item; second = value)))
+            catch exception
+                push!(steps, describe_exception(exception))
+            end
+            try
+                push!(steps, describe(sum_steps(steps, item; third = value)))
+            catch exception
+                push!(steps, describe_exception(exception))
+            end
+            try
+                push!(steps, describe(sum_steps(steps, item; fourth = value, first = 3)))
+            catch exception
+                push!(steps, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(steps, "; ")
+end
+
+# A method of default values calls the function again with all values and with the keywords, and this call selects its method again. An exact call can
+# then reach a method that always throws.
+function stretch(item, size::Int = 5; scale::Int = 1)
+    return size + scale
+end
+
+function stretch(item::Box, size::Int; scale::Int = 1, more::Int = 100)
+    return size + 10 * scale + more
+end
+
+function stretch(item::Circle, size::Int)
+    return 7
+end
+
+function stretch(item::Tag, size::Int; factor::Int)
+    return factor
+end
+
+function run_keyword_defaults(text::String)
+    texts = [describe(stretch(1)), describe(stretch(Box(1, 2); more = 1)), describe(stretch(Tag("t", Int[]); factor = 9)), describe(stretch(Circle(1)))]
+    for item in make_items()
+        try
+            push!(texts, describe(stretch(item)))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        for value in make_items()
+            try
+                push!(texts, describe(stretch(item; scale = value)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, describe(stretch(item; more = value)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, describe(stretch(item; factor = value)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# The argument is the place of the value of the keyword. The run ends when it does not fit.
+function fail_open_keyword(text::String)
+    return show_row(Box(1, 2); indent = make_items()[find_digit(text)])
+end
+
+function fail_selected_keyword(text::String)
+    return show_row(make_items()[find_digit(text)]; indent = make_items()[1])
+end
+
+function fail_missing_keyword(text::String)
+    return show_row(make_items()[find_digit(text)])
+end
+
+function fail_unknown_keyword(text::String)
+    return show_row(make_items()[find_digit(text)]; depth = 3)
+end
+
+function find_digit(text::String)
+    return Int(codeunit(text, 1)) - 48
+end
+
+# `invoke(f, Tuple{T...}, values...)` runs the method that the types `T` select, and not the one that wins for the values. The compiler selects for
+# written types and for `typeof` of a value of an exact type, and the run process for `typeof` of a value of an open type.
+function get_weight(shape::Shape, scale::Any)
+    return 1
+end
+
+function get_weight(round::Round, scale::Int)
+    return 10 + scale
+end
+
+function get_weight(circle::Circle, scale::Int)
+    return 100 * scale + invoke(get_weight, Tuple{Round, Int}, circle, scale + 1)
+end
+
+function get_weight(box::Box, scale::Any)
+    return 1000 + invoke(get_weight, Tuple{Shape, Any}, box, scale)
+end
+
+function get_weight(box::Box, scale::String)
+    return 2000 + invoke(get_weight, Tuple{typeof(box), Any}, box, scale)
+end
+
+function get_weight(shape::Shape, scale::Any, more::Int; times::Int = 1, plus::Int = times)
+    return more * times + plus
+end
+
+function get_weight(circle::Circle, scale::Any, more::Int; times::Int = 1)
+    return 7 * times
+end
+
+# A method that gives no value, one with an open result, and one of a union.
+function add_label!(texts::Vector{String}, item::Any)
+    push!(texts, "any")
+end
+
+function add_label!(texts::Vector{String}, item::String)
+    push!(texts, item)
+    invoke(add_label!, Tuple{Vector{String}, Any}, texts, item)
+end
+
+function add_label!(texts::Vector{String}, item::Union{Int,Symbol})
+    push!(texts, "number or symbol")
+    invoke(add_label!, Tuple{Vector{String}, Any}, texts, item)
+end
+
+function pass_item(item::Any)::Any
+    return item
+end
+
+function pass_item(item::Int)
+    return "a number"
+end
+
+function pass_item(item::Union{Int,String})
+    return "one of two"
+end
+
+function find_shape(index::Int)::Shape
+    shapes = Shape[]
+    push!(shapes, Box(3, 4))
+    push!(shapes, Circle(5))
+    push!(shapes, Label("a"))
+    return shapes[index]
+end
+
+function run_invoke(text::String)
+    box = Box(1, 2)
+    circle = Circle(2)
+    numbers = [get_weight(box, 1), get_weight(box, "a"), get_weight(circle, 3), get_weight(circle, "a"), invoke(get_weight, Tuple{Shape, Int}, circle, 3),
+               invoke(get_weight, Tuple{Round, Int}, circle, 4), invoke(get_weight, Tuple{typeof(circle), Int}, circle, 5),
+               invoke(get_weight, Tuple{Shape, Any, Int}, circle, 1, 6), invoke(get_weight, Tuple{Shape, Any, Int}, circle, 1, 6; times = 2),
+               invoke(get_weight, Tuple{Circle, Any, Int}, circle, 1, 6; times = 2), invoke(get_weight, Tuple{Shape, Any, Int}, circle, 1, 6; plus = 5, times = 2),
+               invoke(paint, Tuple{Circle}, circle), invoke(paint, Tuple{Circle, Int}, circle, 4), invoke(scale_value, Tuple{Int}, 3)]
+    texts = [describe(numbers)]
+    add_label!(texts, text)
+    add_label!(texts, 1)
+    push!(texts, pass_item(1))
+    push!(texts, describe_open(invoke(pass_item, Tuple{Any}, 1)))
+    push!(texts, invoke(pass_item, Tuple{Union{Int,String}}, 1))
+    push!(texts, invoke(pass_item, Tuple{Int}, 1))
+    push!(texts, invoke(pass_item, Tuple{Union{Int,String}}, "a"))
+    push!(texts, describe_open(invoke(pass_item, Tuple{Any}, "a")))
+    push!(texts, invoke(Count, Tuple{String}, "abc").text)
+    return join_texts(texts, " / ")
+end
+
+# The values have open types: the compiler selects for the written types, and each value gets a test.
+function run_open_invoke(text::String)
+    texts = String[]
+    for item in make_items()
+        for scale in make_items()
+            try
+                push!(texts, describe(invoke(get_weight, Tuple{Shape, Any}, item, scale)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, describe(invoke(get_weight, Tuple{Round, Int}, item, scale)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, describe(invoke(get_weight, Tuple{Shape, Any, Int}, item, 1, scale; times = scale)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# The type of a value of an open type selects, and the written types beside it.
+function run_selecting_invoke(text::String)
+    texts = String[]
+    for index in 1:3
+        shape = find_shape(index)
+        push!(texts, describe(invoke(get_weight, Tuple{typeof(shape), Any}, shape, 7)))
+        for scale in make_items()
+            push!(texts, describe(invoke(get_weight, Tuple{typeof(shape), Any}, shape, scale)))
+            try
+                push!(texts, describe(invoke(get_weight, Tuple{typeof(shape), Int}, shape, scale)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            push!(texts, describe(invoke(get_weight, Tuple{typeof(shape), typeof(scale)}, shape, scale)))
+            push!(texts, describe(invoke(get_weight, Tuple{Shape, typeof(scale)}, shape, scale)))
+            try
+                push!(texts, describe(invoke(get_weight, Tuple{typeof(shape), Any, Int}, shape, scale, 3; times = scale)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    for item in make_items()
+        try
+            push!(texts, describe(invoke(paint, Tuple{typeof(item)}, item)))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        push!(texts, describe_open(invoke(pass_item, Tuple{typeof(item)}, item)))
+    end
+    return join_texts(texts, "; ")
+end
+
+# The values run from left to right, and all of them before the first test.
+function run_invoke_order(text::String)
+    steps = String[]
+    for item in make_items()
+        try
+            push!(steps, describe(invoke(get_weight, Tuple{Shape, Any, Int}, item, add_step(steps, "a"), add_step(steps, "b"); times = add_step(steps, "c"))))
+        catch exception
+            push!(steps, describe_exception(exception))
+        end
+    end
+    return join_texts(steps, "; ")
+end
+
+# A function as a value and a closure beside keywords. A call of a value gives no keyword, so each keyword gets its default value, or the method throws an
+# `UndefKeywordError`.
+function mark_item(item::Box; mark::String)
+    return mark
+end
+
+function count_marks(item::Box; factor::Int)
+    return factor
+end
+
+function count_marks(item::Circle; factor::Int = item.radius)
+    return factor
+end
+
+function count_marks(item::Symbol)
+    return 0
+end
+
+function apply_change(change, item; extra::Int = 2)
+    return combine_texts(["any ", describe(extra)])
+end
+
+function apply_change(change::Function, item::Circle; extra::Int = 1)
+    return describe(change(item.radius)::Int + extra)
+end
+
+function apply_change(change::Function, item::Box; second::Function = (size::Int) -> size - 1, extra = nothing)
+    text = describe(second(change(item.width)::Int)::Int)
+    if extra === nothing
+        return text
+    end
+    return combine_texts([text, " with extra"])
+end
+
+function list_changes(change::Function)
+    changes = Any[]
+    push!(changes, change)
+    push!(changes, 1)
+    push!(changes, paint)
+    return changes
+end
+
+# The type of each closure has the slot of this method with its keywords in its name.
+function apply_each(items::Vector{Any}; offset::Int = 5, extra::Int)
+    texts = String[]
+    move = (size::Int) -> size + offset
+    for item in items
+        for change in list_changes(move)
+            try
+                push!(texts, apply_change(change, item))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+            try
+                push!(texts, apply_change(change, item; second = change, extra = extra))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+        push!(texts, apply_change(move, item; extra = extra))
+        push!(texts, apply_change((size::Int) -> size * extra, item))
+        push!(texts, invoke(apply_change, Tuple{Any, typeof(item)}, move, item; extra = 3))
+        push!(texts, invoke(apply_change, Tuple{Any, Any}, move, item))
+        try
+            push!(texts, invoke(apply_change, Tuple{Function, Circle}, move, item))
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+    end
+    call_all = () -> begin
+        for item in items
+            try
+                push!(texts, apply_change(move, item; extra = offset))
+                push!(texts, describe(invoke(get_weight, Tuple{Shape, Any}, item, offset)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    call_all()
+    return texts
+end
+
+function run_called_keywords(text::String)
+    texts = apply_each(make_items(); extra = 4)
+    functions = Any[]
+    push!(functions, mark_item)
+    push!(functions, count_marks)
+    push!(functions, show_row)
+    push!(functions, stretch)
+    for called in functions
+        for item in make_items()
+            try
+                result = called(item)
+                if result isa Int
+                    push!(texts, describe(result))
+                elseif result isa String
+                    push!(texts, result)
+                end
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(texts, "; ")
+end
+
+# The run ends when a value has not the written type, and when no method takes the type of a value.
+function fail_invoke(text::String)
+    return describe(invoke(get_weight, Tuple{Shape, Any}, make_items()[find_digit(text)], 1))
+end
+
+function fail_selecting_invoke(text::String)
+    item = make_items()[find_digit(text)]
+    return describe(invoke(paint, Tuple{typeof(item)}, item))
+end
+
 # ---------------------------------------------------------------------------------------------------------------------- operations
 # `a + b`, `grid[1, 2]` and `length(grid)` are calls of functions, and a program writes methods of them for its structs. A method can have default
 # values and keywords. The operators without a method use the others, as in Julia: `a != b` is `!(a == b)`, and `a >= b` is `b <= a`.
@@ -1757,6 +2230,29 @@ end
 
 function Base.:*(a::Color, factor::Int)
     return factor * a
+end
+
+# An own method of a function of the language can have keywords. Then a call with a value of an open type selects it when the program runs.
+function Base.length(box::Box; extra::Int = 0)
+    return 2 + extra
+end
+
+function Base.length(circle::Circle; extra::Int)
+    return 1 + extra
+end
+
+function run_own_keywords(text::String)
+    texts = [describe(length(Box(1, 2))), describe(length(Circle(3); extra = 2))]
+    for item in make_items()
+        for index in 1:3
+            try
+                push!(texts, describe(length(find_shape(index); extra = item)))
+            catch exception
+                push!(texts, describe_exception(exception))
+            end
+        end
+    end
+    return join_texts(texts, "; ")
 end
 
 # A type without `==` compares its values with `===`, also with those of another type. Two arrays are equal when each two elements are.
@@ -2472,6 +2968,23 @@ function describe_exception(exception::Any)
     elseif exception isa UndefKeywordError
         push!(texts, "UndefKeywordError")
         exception.var === :factor && push!(texts, "factor")
+        exception.var === :depth && push!(texts, "depth")
+        exception.var === :third && push!(texts, "third")
+        exception.var === :mark && push!(texts, "mark")
+    elseif exception isa TypeError
+        push!(texts, "TypeError")
+        exception.func === Symbol("keyword argument") && push!(texts, "keyword")
+        exception.func === Symbol("invoke: argument type error") && push!(texts, "invoke")
+        context = exception.context
+        context === :times && push!(texts, "times")
+        context isa String && push!(texts, "a text")
+        context === :indent && push!(texts, "indent")
+        context === :second && push!(texts, "second")
+        context === :third && push!(texts, "third")
+        context === :fourth && push!(texts, "fourth")
+        context === :scale && push!(texts, "scale")
+        context === :factor && push!(texts, "factor")
+        context === :more && push!(texts, "more")
     elseif exception isa ErrorException
         push!(texts, "ErrorException")
         push!(texts, exception.msg)

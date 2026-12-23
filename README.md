@@ -101,6 +101,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ⬜ | Tuples of each length, named tuples, `f(items...)` and `f(text; options...)`. The named tuples need no other step, and the others wait for the type parameters | [the values](plan/pending/the-language-gets-the-values-of-julia.md), steps 2 and 3 |
 | ✅ | Abstract types, `Any`, unions, `nothing`, `isa`, `===` and `typeof` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | A call with values of open types selects its method when the program runs. A method has one machine code for all types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
+| ✅ | A call with keywords selects its method when the program runs, and `invoke` calls the method that the written types select, both as in Julia | [the operations](plan/pending/an-operation-is-a-call-of-a-function.md), step 3 |
 | ✅ | Methods of a type and `new`, also inside the struct, `hasmethod`, and a warning for two methods without a winner | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | An instance with values of open types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
 | ✅ | The report of a fault with values of open types | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 2 |
@@ -108,7 +109,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | A closure in a request of an instance, and an update of an instance whose variables hold closures | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), step 3, part 4 |
 | ⬜ | Type parameters: one general code for each method, and exact codes where an agent asks for them, with the command `codes` | [the selection of a method](plan/pending/a-call-selects-its-method-when-the-program-runs.md), steps 4 and 5 |
 | ⬜ | A field that is found by its name when the program runs, `getfield`, `hasfield`, `fieldnames` and an own `getproperty`. `rename` lists each use that can mean the field | [fields by name](plan/pending/a-field-is-found-by-its-name.md) |
-| ⬜ | Brackets and operations of a struct, such as `c[]` and an own `==`; operations with values of open types; two kinds of numbers in one operation, as in Julia; a call with keywords that selects its method when the program runs; `invoke`; and questions about types, such as `nameof` and `subtypes` | [the operations](plan/pending/an-operation-is-a-call-of-a-function.md) |
+| ✅ | Brackets and operations of a struct, such as `c[]` and an own `==` | [the operations](plan/pending/an-operation-is-a-call-of-a-function.md), step 2 |
+| ⬜ | Operations with values of open types; two kinds of numbers in one operation, as in Julia; and questions about types, such as `nameof` and `subtypes` | [the operations](plan/pending/an-operation-is-a-call-of-a-function.md) |
 | 🔶 | `"$name: $(count + 1)"`, `string`, `print`, `println`, `parse` and `tryparse` for numbers, texts, characters and symbols. A test that writes to the standard output does not break the answer | [the print of plain values](plan/pending/a-program-prints-values-and-reads-numbers.md) |
 | ⬜ | Texts, lists from a rule, regular expressions, and the print of each value as in Julia | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 4 |
 | ⬜ | A library of our own code, small enough for an agent to read, with a test against stock Julia for each function | [the values](plan/pending/the-language-gets-the-values-of-julia.md), step 5 |
@@ -118,7 +120,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | The list of the calls that waited at a throw, each with its method and its expression, in the answers of `test`, `explain` and `evaluate`, and `catch_backtrace()` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 4 |
 | ⬜ | The report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 5 and 6 |
 | ✅ | `@noinline`, for a function whose code no caller copies | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 1 |
-| ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 2 to 5 |
+| ✅ | Scoped values: `const DEPTH = ScopedValue(0)`, `DEPTH[]` and `with(DEPTH => 1) do` … `end` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 2 |
+| ⬜ | Dictionaries and sets | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 3 to 5 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
 | 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. It uses the forms of Julia for an address, which are `Ptr{T}` and `C_NULL`, and the names of the types of C, such as `Cint`. Open: `unsafe_load`, `unsafe_store!`, `unsafe_string` and `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
 
@@ -141,6 +144,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | `WeakRef`, a reference that does not keep its value: a search for free memory empties it when nothing else holds the value | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 1 |
 | ⬜ | `WeakKeyDict` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 5 |
 | ⬜ | The check of the live values before the update of a running program | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 5 |
+| ⬜ | Values become free at the end of a call, and a program needs less memory without a new word in it | [without a search](plan/pending/a-part-of-a-program-runs-without-a-search.md), steps 1 and 2 |
+| ⬜ | A part of a program that no search stops: an arena, which one task at a time enters, `Owned` and `Counted` values with a known end, and the restrictions `never_searches` and `never_waits` | [without a search](plan/pending/a-part-of-a-program-runs-without-a-search.md), steps 3 to 6 |
 | 🔶 | Tasks on one thread: `@async`, locks, channels, timers and the stop of a task. The first part, the places where a task can stop, is done | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 2 |
 | ⬜ | Deterministic tests: the order of the tasks, the clock, random numbers and files as inputs | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 3 |
 | ⬜ | Processes, sockets, watched files, and C code that calls Giulia | [tasks and files](plan/pending/a-program-has-tasks-files-and-processes.md), step 4 |
@@ -165,8 +170,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | 🔶 | One table of the measures, and one command that runs them: the time, the memory, the size and the use of the processor, for the compiler, the server and ten programs that stock Julia runs too | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 1 to 4. Step 1 is in work |
 | ⬜ | A guard before each land and a guard of each day keep each gain, with a record of the measures in git and a history of each run | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), steps 5 and 6 |
 | ⬜ | Rounds that remove one cost each, until each program needs at most the time and the memory of stock Julia | [the measures](plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md), step 7 |
-| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 13 % of it for one file. So an agent waits for at most 90 s of test work before a land | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. The budget works, and its runs on a quiet machine are open |
-| ✅ | GitHub runs all test files on a clean machine after each push of code, with the official Julia and only what this README names | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 3 and 4 |
+| 🔶 | A budget bounds the work of all test files: 60 s with 8 free cores, and at most 13 % of it for one file. A job of each day checks it | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 1 and 2. The budget works, and all files need 69 s, so the way to 60 s is open |
+| ✅ | GitHub runs all test files for each land on a clean machine, with the official Julia and only what this README names, and `main` takes only a commit that passed there | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 3 and 4 |
 | ✅ | Each night, GitHub runs each random comparison with many rounds and new seeds, and the runs with planted faults. A difference opens an issue | [the short tests](plan/done/the-tests-stay-short-and-github-does-the-heavy-work.md), steps 5 and 6 |
 
 ### Development from within
@@ -183,7 +188,7 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | --- | --- | --- |
 | ⬜ | Two stores copy the versions of a program directly. A version has a name that is equal in each store, and a copy changes nothing that it copies | [a store copies the versions of another store](plan/pending/a-store-copies-the-versions-of-another-store.md) |
 | ⬜ | A team has a common program: a member asks its store for a move, and the store makes the merge, runs the tests and moves the branch. A branch is hidden until it is shared | [the common program](plan/pending/a-team-has-a-common-program.md), steps 4 and 5 |
-| 🔶 | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from. Built: `giulia merge alice main --only wrap`. Open: the answer names what is missing, the way back into a library, git, and another store | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
+| 🔶 | A small merge brings one function or one library from another program, without the rest of that program. The program notes where each definition came from. Built: `giulia merge alice main --only wrap`, an answer that names what is missing, and the way back into a library with `--known`. Open: git, and another store | [the small merge](plan/pending/a-merge-brings-single-definitions.md) |
 | ⬜ | The results of tests go with a version, from a store that the person names, so nobody waits for a test that already ran | [the test results](plan/pending/the-test-results-go-with-a-version.md), steps 4 and 5 |
 
 No plan covers these yet:
