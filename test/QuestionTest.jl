@@ -1019,6 +1019,13 @@ end
         function call_and_select(ring::Ring, count::Int, shape::Shape)
             return call_declared(ring, count) + width(shape)
         end
+        # What only an exception needs is no part of the fact, so no promise is in it.
+        function refuse_declared(ring::Ring, count::Int)
+            if count > 0
+                return count
+            end
+            throw(call_declared(ring, count))
+        end
         function check_declared(ring::Ring, count::Int)
             requires(call_declared(ring, count) == 1)
             return count
@@ -1055,7 +1062,7 @@ end
         return value, cause.kind, Compiler.get_text(program.names, cause.name)
     end
     # A struct that can not change is a part of its place. A written text is a part of the program. An exception ends the call.
-    for name in ("sum_items", "call_sum", "get_text", "check_count", "refuse_new", "refuse_each", "refuse_in_finally", "sum_down", "give_ring", "return_array", "store_nothing!", "pair_array", "get_parent")
+    for name in ("sum_items", "call_sum", "get_text", "check_count", "refuse_new", "refuse_each", "refuse_declared", "refuse_in_finally", "sum_down", "give_ring", "return_array", "store_nothing!", "pair_array", "get_parent")
         @test read_make(name) == yes
     end
     make, box, call, side_call = Compiler.STEP_MAKE, Compiler.STEP_MAKE_BOX, Compiler.STEP_CALL, Compiler.STEP_SIDE_CALL
@@ -1237,6 +1244,8 @@ const FRESH_RESULTS = """
         items::Vector{Int}
         name::String
     end
+    struct Nobody
+    end
     abstract type Action end
     struct Push <: Action
         list::List
@@ -1393,6 +1402,15 @@ const FRESH_RESULTS = """
         push!(values, cell)
         return cell
     end
+    # A value without data has no box of its own, so nothing is shared here.
+    function share_nobody!(values::Vector{Any}, count::Int)::Any
+        cell = nothing
+        if count > 0
+            cell = Nobody()
+        end
+        push!(values, cell)
+        return cell
+    end
     function choose_part!(values::Vector{Any}, index::Int)::Any
         pair = (1, 2.5)
         value = pair[index]
@@ -1526,7 +1544,8 @@ const FRESH_RESULTS = """
         return value, cause.kind, cause.kind == Compiler.STEP_CALL ? first(split(program.names.texts[cause.name], '(')) : ""
     end
     for name in ("make_array", "copy_items", "make_item", "call_make", "make_text", "count_items", "make_or_nothing", "make_and_drop", "take_part", "take_last", "make_box",
-                 "make_tuple", "make_empty", "make_deep", "call_tuple", "pass_tuple", "make_both", "make_again", "choose_new", "make_reader", "make_exact_reader", "make_lists")
+                 "make_tuple", "make_empty", "make_deep", "call_tuple", "pass_tuple", "make_both", "make_again", "choose_new", "make_reader", "make_exact_reader", "make_lists",
+                 "share_nobody!")
         @test (name, read_fresh(name)) == (name, yes)
     end
     # A change of the array in the tuple is one of the argument.
