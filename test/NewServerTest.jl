@@ -1725,6 +1725,89 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         end
     end
 
+    @testset "explain gives the condition of a struct, with each step that can break it" begin
+        program = """
+            mutable struct List
+                items::Vector{Int}
+                count::Int
+                name::String
+            end
+            maintains(List, list -> list.count <= length(list.items))
+            function List(name::String)
+                return List(Int[], 0, name)
+            end
+            function add!(list::List, item::Int)
+                push!(list.items, item)
+                list.count = list.count + 1
+            end
+            function clear!(items::Vector{Int})
+                pop!(items)
+            end
+            function clear_list!(list::List)
+                items = list.items
+                clear!(items)
+            end
+            function set_count!(list::List; count::Int = 0)
+                list.count = count
+            end
+            function add_later(list::List)
+                add = (item::Int) -> push!(list.items, item)
+                add(1)
+            end
+            function read_list(list::List)
+                return length(list.items) + list.count
+            end
+            function rename!(list::List)
+                list.name = "a"
+            end
+            struct Range
+                low::Int
+                high::Int
+                function Range(low::Int)
+                    return new(low, low)
+                end
+            end
+            maintains(Range, range -> range.low <= range.high)
+            function use_range()
+                return Range(1).low
+            end
+            struct Point
+                x::Int
+            end
+            """
+        write_steps(key, steps) = join(("{\"$key\": \"$name\", \"line\": $line, \"step\": \"$step\"}" for (name, line, step) in steps), ", ")
+        assign, add = "an assignment changes a value of the type List", "`push!` changes an array of List"
+        steps = [("List(String)", 2, "makes a value of the type List"), ("add!(List, Int)", 2, add), ("add!(List, Int)", 3, assign),
+                 ("clear_list!(List)", 3, "gives an array of List to clear!(Vector{Int})"), ("set_count!(List)", 2, assign), ("add_later(List)", 2, add)]
+        mktempdir() do folder
+            with_new_server(folder) do send
+                explain(name) = send("explain", "main", name, "--facts")
+                "The part of an answer about a method that says what the method can break, or nothing."
+                find_breaks(name) = (found = match(r"\"can_break\": \[([^\[\]]*)\]\}\]\}\n$", last(explain(name))); found === nothing ? nothing : only(found))
+                @test contains(last(send("set", "main"; input = program)), "\"errors\": []")
+                # A struct with a condition gives it with the steps of all methods, in the order of the text, and then the methods that make the struct.
+                code, answer = explain("List")
+                @test code == 0 && startswith(answer, "{\"conditions\": [{\"condition\": \"maintains(List)\", \"can_break\": [$(write_steps("method", steps))]}], " *
+                                                      "\"methods\": [{\"method\": \"List(String)\", \"facts\": {")
+                @test startswith(last(explain("Range")), "{\"conditions\": [{\"condition\": \"maintains(Range)\", \"can_break\": [" *
+                                                         "$(write_steps("method", [("Range(Int)", 2, "makes a value of the type Range")]))]}], \"methods\": [{\"method\": \"Range(Int)\", ")
+                # A method gives its own steps, those of its closures and those of its body with keywords.
+                for method in unique(first.(steps))
+                    @test (method, find_breaks(method)) == (method, write_steps("condition", [("maintains(List)", line, step) for (name, line, step) in steps if name == method]))
+                end
+                @test all(name -> find_breaks(name) === nothing, ("read_list", "rename!", "clear!", "use_range", "maintains(List)"))
+                # The exception of a broken condition can leave the method, and the way of a caller ends at the step that can break the condition.
+                @test contains(last(explain("use_range")), "\"throws_nothing\": {\"value\": \"unknown\", \"types\": [\"ConditionError\"], \"cause\": [" *
+                      "{\"method\": \"use_range()\", \"line\": 2, \"step\": \"calls Range(Int)\"}, " *
+                      "{\"method\": \"Range(Int)\", \"line\": 2, \"step\": \"can break maintains(Range)\"}]}")
+                # A struct without a condition and without a method that makes it has no answer.
+                @test explain("Point") == (1, "{\"error\": \"the branch main has no method Point\"}\n")
+                send("delete", "main", "maintains(List)")
+                @test find_breaks("add!") === nothing && startswith(last(explain("List")), "{\"methods\": [{\"method\": \"List(String)\"")
+            end
+        end
+    end
+
     @testset "a test that calls a slot with keywords or of default values is blocked by the definition of its method" begin
         program = """
             function bad()
@@ -1899,6 +1982,52 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
             with_new_server(folder) do send
                 @test chomp(last(send("show", "main", "Algorithm"))) == julia_answers[10]
                 @test chomp(last(send("show", "main", "get_share"))) == julia_answers[11]
+            end
+        end
+    end
+
+    @testset "the store keeps the set of a function and the errors of its line, and the answers are those of the server in Julia" begin
+        method = "function area(size::Int)\n    return size * size\nend"
+        broken = "function area(size::Float64)\n    GC.gc()\n    return size\nend"
+        ask_all(ask) = chomp.([ask("set", "main"; input = "const Algorithm = restrictions(reads_only)\n\n# The size.\nkeeps(area, Algorithm, ends)\n\n$method"), ask("show", "main", "area"),
+                               ask("set", "main"; input = broken), ask("show", "main", "area"), ask("show", "main", "area(Float64)"), ask("set", "main"; input = "keeps(area, Missing)"),
+                               ask("show", "main", "area"), ask("show", "main", "area(Int)"), ask("show", "main"), ask("uses", "main", "Algorithm"),
+                               ask("set", "main"; input = "keeps(area, Algorithm)"), ask("uses", "main", "Algorithm"), ask("rename", "main", "Algorithm", "Query"), ask("show", "main"),
+                               ask("set", "main"; input = "function area end"), ask("set", "main"; input = "keeps(area, Query)"), ask("delete", "main", "Query"), ask("show", "main", "area")])
+        julia_answers = with_server(server -> ask_all((arguments...; input = "") -> ask_server(server, arguments...; input).text))
+        added, shown, new_method, two, wrong, line, missing_set, blocked, _, unused, _, used, _, renamed, without, again, deleted, last_shown = julia_answers
+        @test contains(added, "{\"slot\": \"area\", \"change\": \"added\"}") && contains(shown, "\"text\": \"# The size.\\nkeeps(area, Algorithm, ends)\"")
+        @test contains(shown, "\"methods\": [\"area(Int)\"], \"errors\": [], \"blocked_by\": null")
+        @test contains(new_method, "\"slot\": \"area(Float64)\", \"line\": 2, \"message\": \"`area(Float64)` keeps `reads_only` of `Algorithm`, which the function `area` keeps, and")
+        @test contains(two, "\"methods\": [\"area(Float64)\", \"area(Int)\"], \"errors\": []") && contains(wrong, "`GC.gc` changes the memory of the run")
+        # The line has the error, and each method waits for it.
+        @test contains(line, "{\"slot\": \"area\", \"line\": 1, \"message\": \"there is no restriction and no set Missing\"}") && contains(missing_set, "no set Missing")
+        @test contains(blocked, "\"errors\": [], \"blocked_by\": \"area\"")
+        @test !contains(unused, "keeps(") && contains(used, "keeps(area, Algorithm)") && contains(renamed, "keeps(area, Query)")
+        @test contains(without, "{\"slot\": \"area\", \"change\": \"changed\"}") && contains(again, "{\"slot\": \"area\", \"change\": \"changed\"}")
+        @test contains(deleted, "was deleted") && contains(last_shown, "was deleted")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test ask_all((arguments...; input = "") -> last(send(arguments...; input))) == julia_answers
+            end
+            # Another server reads the part from the store, and the error again.
+            with_new_server(folder) do send
+                @test chomp(last(send("show", "main", "area"))) == last_shown
+            end
+        end
+    end
+
+    @testset "a call that selects its method has the facts of the set of the function" begin
+        program = "abstract type Shape end\n\nstruct Box <: Shape\n    size::Int\nend\n\nstruct Circle <: Shape\n    size::Int\nend\n\n" *
+                  join(("function $name(shape::$type)\n    return shape.size\nend\n\n" for name in ("area", "width") for type in ("Box", "Circle"))) *
+                  join(("function find_$name(shape::Shape)\n    return $name(shape)\nend\n\n" for name in ("area", "width")))
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test first(send("set", "main"; input = "keeps(area, no_outside_effect, ends)\n\n$program")) == 0
+                area, width = (last(send("explain", "main", name, "--facts")) for name in ("find_area", "find_width"))
+                @test contains(area, "\"no_outside_effect\": {\"value\": \"yes\"}, \"ends\": {\"value\": \"yes\"}, \"same_result\": {\"value\": \"unknown\"")
+                @test contains(area, "\"reads_only\": {\"value\": \"unknown\", \"cause\": [{\"method\": \"find_area(Shape)\", \"line\": 2, \"step\": \"calls select area(Shape)\"}")
+                @test all(name -> contains(width, "\"$name\": {\"value\": \"unknown\""), ("no_outside_effect", "ends"))
             end
         end
     end

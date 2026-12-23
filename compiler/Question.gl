@@ -22,7 +22,8 @@ const ASK_CALLER = 15                        # the text for LLVM of the code tha
 const ASK_TRACED_CODE = 16                   # as `ASK_CODE`, for a traced run; it copies no function
 const ASK_NAME_ROLE = 17                     # what the name of a thing says to an answer: "", `ROLE_TEST` or `ROLE_OTHER`
 const ASK_REQUEST = 18                       # the answer about the code of a request, whose text `make_request_text` gives
-const ASK_SELECTION = 19                     # the methods that fit the slot of a call best, one in each line: one wins, and none says that no method fits
+const ASK_SELECTION = 19                     # the methods that fit the slot of a call best, one in each line: one wins, and none says that no method fits;
+                                             # for a call with open values, the first list of types without a winner
 const ASK_LOCAL_FACTS = 20                   # what the body of a method does with the values that can hold an object, without the methods that it calls
 const ASK_SUMMARY = 21                       # which arguments a method can change, which ones its result can hold, and whether it has an effect outside
 const ASK_BODY = 22                          # the types, the calls, the errors and the text for LLVM of the function in a slot, from the check of its body
@@ -47,7 +48,10 @@ const ASK_DIRECT_CODE = 40                   # as `ASK_CODE` of a slot `select f
 const ASK_MAKES_NOTHING = 41                 # the fact that a call of the method in a slot makes no value in the memory of the program
 const ASK_KEEPS_NOTHING = 42                 # the fact that nothing keeps an object of an argument after a call, and who keeps what
 const ASK_FRESH_RESULT = 43                  # the fact that the result of a call of the method in a slot is new, and that nothing else holds it
-const KIND_COUNT = 43
+const ASK_TYPE_NAMES = 44                    # an input without a question yet: the constants that are names for types
+const ASK_SIGNATURE = 45                     # without a question yet: the types of the arguments of a method and its type parameters
+const ASK_CHANGED_READS = 46                 # for each array of a struct that the function in a slot gives to a method: whether this method can change it
+const KIND_COUNT = 46
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -132,7 +136,7 @@ end
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
-           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT
+           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES || kind >= ASK_MAKES_NOTHING && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS
 end
 
 function is_input(kind::Int)
@@ -830,7 +834,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES || kind >= ASK_DIRECT_CODE && kind <= ASK_FRESH_RESULT
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES || kind >= ASK_DIRECT_CODE && kind <= ASK_FRESH_RESULT || kind == ASK_CHANGED_READS
         return 3
     end
     return 1
@@ -958,6 +962,8 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_summary(program, name)
     elseif kind == ASK_CLOSURE
         return compute_closure(program, name)
+    elseif kind == ASK_CHANGED_READS
+        return compute_changed_reads(program, name)
     elseif kind == ASK_FIELD
         return compute_field(program, name)
     end

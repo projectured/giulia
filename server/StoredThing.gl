@@ -63,6 +63,11 @@ function read_side_text(store::Store, versions::Vector{Int}, part::Int)
     return read_text(store, version)
 end
 
+# Whether the stored line of a function says more than its name, as `has_function_text` says it of a thing.
+function has_stored_text(stored::StoredThing)
+    return stored.keeps != "" || find_byte(stored.content, 35) != 0
+end
+
 # What the store has about a thing, with an entry for each thing in the memory.
 function get_stored_thing!(bound::BoundProgram, index::Int)
     link = bound.program.store

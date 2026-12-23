@@ -347,7 +347,7 @@ function evaluate_in_instance(store::Store, holder::Holder, instance::TakenInsta
     if outcome != OUTCOME_PASSED
         fault = RunFault(kind, 0, 0, text)
         if has_fault_slot(kind)
-            fault = RunFault(kind, find_slot_of_number(program, rem(first, CONDITION_PLACE_UNIT)), div(first, CONDITION_PLACE_UNIT), text)
+            fault = read_instance_fault(program, kind, first, text)
         end
         write_shown_fault!(writer, bound, fault)
         write_waiting_calls!(writer, bound, calls)
@@ -762,6 +762,19 @@ function list_closure_texts(program::Program, method::Int)
         push!(texts, make_text(bytes))
     end
     return texts
+end
+
+# The fault of a request, whose first number holds numbers of slots of the store. The slot of a request itself is 0.
+function read_instance_fault(program::Program, kind::Int, first::Int, text::String)
+    slot = 0
+    place = div(first, CONDITION_PLACE_UNIT)
+    if rem(first, CONDITION_PLACE_UNIT) != 0
+        slot = find_slot_of_number(program, rem(first, CONDITION_PLACE_UNIT))
+    end
+    if kind == FAULT_MAINTAINS
+        place = find_slot_of_number(program, place)
+    end
+    return RunFault(kind, slot, place, text)
 end
 
 # Whether a program has the function of a type, such as `Typeof {width}` or `Closure {1, f(Int)}`.

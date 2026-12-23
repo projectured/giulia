@@ -1,0 +1,167 @@
+# The condition of a struct, as `maintains(List, list -> list.count <= length(list.items))`: what each value of the struct keeps. It is a method of the
+# function `maintains` of the language, whose argument is the value and whose result is the condition.
+
+# The condition names a struct of the program, and it gives a `Bool`.
+function check_maintained_condition!(checker::FunctionChecker)
+    program = checker.program
+    tree = checker.tree
+    type = tree.children[1].children[1].children[1]
+    if checker.argument_types[1] != 0 && !has_layout(program, type.name)
+        add_check_error!(checker, type, combine_texts(["a `maintains` names a struct, ", get_text(program.names, type.name), " is an abstract type"]))
+        return
+    end
+    checker.result_type = NAME_BOOL
+    check_type_of!(checker, tree.children[3].children[1].children[1], NAME_BOOL, MAINTAINS_TEXT)
+end
+
+const MAINTAINS_TEXT = "`maintains`"
+
+# ------------------------------------------------------------------------------------------------------------------- what the condition reads
+
+# What a part of the condition gives.
+const HELD_NOTHING = 1                       # a number, a text, or another value that holds nothing that a method can change
+const HELD_VALUE = 2                         # the value of the condition itself
+const HELD_PART = 3                          # an array of the value, or a struct or a tuple in it that can not change and that holds an array
+const HELD_NEW = 4                           # a value that a call in the condition gives: each part of it can be read
+const HELD_OTHER = 5                         # another object: a struct that can change, or a value of an open type
+
+# The condition of a struct only reads, and it ends, as each condition. It also gives the same result each time, and it reads only the value: its fields
+# and its arrays, with the arrays and the structs that can not change in them. A struct that can change is another object, which a method can change without
+# the value. So a step that makes the condition false changes the value, and the compiler finds this step. A condition with an error has no check of these
+# rules, and neither has one whose argument has an error.
+function check_maintained_reads!(checker::FunctionChecker)
+    if length(checker.argument_types) == 0 || length(checker.error_nodes) > 0
+        return
+    end
+    returned = checker.tree.children[3].children[1]
+    check_condition_reads!(checker, returned, returned.children[1], MAINTAINS_TEXT, list_argument_names(checker), checker.argument_types)
+    if checker.program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+        check_held_reads!(checker, returned.children[1])
+    end
+end
+
+# Check what an expression of the condition reads, and return what it gives.
+function check_held_reads!(checker::FunctionChecker, node::Node)::Int
+    program = checker.program
+    if node.kind == NODE_NAME && node.target != 0
+        return HELD_VALUE
+    elseif node.kind == NODE_FIELD || node.kind == NODE_INDEX && !calls_method(node)
+        return check_part_read!(checker, node)
+    elseif node.kind == NODE_TYPED_VALUE
+        held = check_held_reads!(checker, node.children[1])
+        if !can_change(program, node.type)
+            return HELD_NOTHING
+        end
+        return held
+    end
+    for child in node.children
+        argument = get_argument(child)
+        held = check_held_reads!(checker, argument)
+        if !compares_identity(node)
+            check_given_value!(checker, node, argument, held)
+        end
+    end
+    if !can_change(program, node.type)
+        return HELD_NOTHING
+    elseif is_language_call(node)
+        # The copy of an array holds the same objects.
+        return HELD_PART
+    end
+    return HELD_NEW
+end
+
+# Whether a call only compares or tests a value and does not read it: `===`, `!==`, `isa` and `typeof`.
+function compares_identity(node::Node)
+    return node.kind == NODE_CALL && (node.name == NAME_IDENTICAL || node.name == NAME_NOT_IDENTICAL || node.name == NAME_ISA || node.name == NAME_TYPEOF)
+end
+
+# Whether a node calls a function of the language, and no method of the program for it.
+function is_language_call(node::Node)
+    return node.kind == NODE_CALL && !calls_method(node) && is_language_name(node.name)
+end
+
+# Check the read of a field, of an item or of a part of a tuple, and return what it gives.
+function check_part_read!(checker::FunctionChecker, node::Node)::Int
+    program = checker.program
+    held = check_held_reads!(checker, node.children[1])
+    if node.kind == NODE_INDEX
+        check_held_reads!(checker, node.children[2])
+    end
+    if held == HELD_OTHER
+        add_other_object_error!(checker, node, "this reads", node.children[1].type)
+        return HELD_NEW
+    elseif !can_change(program, node.type)
+        return HELD_NOTHING
+    elseif held == HELD_NEW
+        return HELD_NEW
+    elseif is_other_object(program, node.type)
+        return HELD_OTHER
+    end
+    return HELD_PART
+end
+
+# Whether a value of a type that can change is no part of what holds it: it is no array, no struct that can not change, and no tuple.
+function is_other_object(program::Program, type::Int)
+    if is_vector_type(program.names, type)
+        return false
+    end
+    return is_open_type(program, type) || !is_layout_known(program, type) || ask_layout(program, type).is_mutable
+end
+
+# The type of an object that is no part of a value of a type, and that the value can hold, or 0. `known` has the types that the search is in or was in.
+function find_other_type!(program::Program, type::Int, known::Vector{Int})::Int
+    if !can_change(program, type) || has_number(known, type)
+        return 0
+    elseif is_other_object(program, type)
+        return type
+    end
+    push!(known, type)
+    if is_vector_type(program.names, type)
+        return find_other_type!(program, get_element_type(program.names, type), known)
+    end
+    for part in ask_layout(program, type).field_types
+        found = find_other_type!(program, part, known)
+        if found != 0
+            return found
+        end
+    end
+    return 0
+end
+
+# Check a value that goes to a call or into a new value. A function of the language reads an array and not what its items hold, and a method can read all.
+function check_given_value!(checker::FunctionChecker, node::Node, argument::Node, held::Int)
+    names = checker.program.names
+    user = "a new value"
+    reading = "a new value can hold"
+    if calls_method(node)
+        user = get_text(names, get_shown_method(names, checker.called_slots[node.target]))
+        reading = combine_texts([user, " can read"])
+    elseif is_language_call(node)
+        user = combine_texts(["`", get_text(names, node.name), "`"])
+        reading = combine_texts([user, " can read"])
+    end
+    if held == HELD_VALUE
+        add_held_error!(checker, node, combine_texts([get_condition_argument(checker), " itself can not go to ", user]))
+    elseif held == HELD_OTHER
+        add_other_object_error!(checker, node, reading, argument.type)
+    elseif held == HELD_PART && !is_language_call(node)
+        other = find_other_type!(checker.program, argument.type, Int[])
+        if other != 0
+            add_other_object_error!(checker, node, reading, other)
+        end
+    end
+end
+
+# The name of the value in the condition of a struct.
+function get_condition_argument(checker::FunctionChecker)
+    return get_text(checker.program.names, checker.tree.children[1].children[1].name)
+end
+
+function add_other_object_error!(checker::FunctionChecker, node::Node, reading::String, type::Int)
+    add_held_error!(checker, node, combine_texts([reading, " a value of the type ", get_text(checker.program.names, type), ", which can change without ",
+        get_condition_argument(checker)]))
+end
+
+function add_held_error!(checker::FunctionChecker, node::Node, reason::String)
+    insert_check_error!(checker, node, combine_texts(["a `maintains` reads only the fields and the arrays of ", get_condition_argument(checker), ", and ", reason]))
+end

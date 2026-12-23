@@ -942,8 +942,14 @@ end
     end
 end
 
+@testset "stock Julia runs a program without the conditions of its structs" begin
+    text = "mutable struct List\n    items::Vector{Int}\n    count::Int\nend\n\nmaintains(List, list -> 0 <= list.count && list.count <= length(list.items))\n\n" *
+           "function run_count(text::String)\n    list = List([1, 2, 3], ncodeunits(text))\n    if list.count == 2\n        return \"two\"\n    end\n    return text\nend\n"
+    @test find_differences(text, ["run_count" => "ab", "run_count" => ""]) == []
+end
+
 @testset "stock Julia runs a program without its restrictions" begin
-    text = "const Algorithm = restrictions(no_outside_effect, ends)\n\nconst LIMIT = 8\n\nfunction run_half(text::String)\n    requires(LIMIT > 0)\n" *
+    text = "const Algorithm = restrictions(no_outside_effect, ends)\n\nconst LIMIT = 8\n\nkeeps(run_half, Algorithm)\n\nfunction run_half(text::String)\n    requires(LIMIT > 0)\n" *
            "    keeps(Algorithm, reads_only)\n    if div(LIMIT, ncodeunits(text)) == 4\n        return \"half\"\n    end\n    return text\nend\n"
     @test find_differences(text, ["run_half" => "ab", "run_half" => ""]) == []
 end

@@ -341,10 +341,19 @@ end
     kept = "# the smaller language\nconst Algorithm = restrictions(no_outside_effect, ends) # of a sort\nconst Query = restrictions(Algorithm, reads_only)\n\n" *
            "function f(a::Int)\n    declares(pure)\n    # why\n    keeps(Query, ends)                       # both\n    return a\nend\n"
     @test print_text(kept) == kept
+    line = "# The size of a shape.\nkeeps(area, Algorithm, ends)                 # both\n\nfunction area(a::Int)\n    return a\nend\n"
+    @test print_text(line) == line && print_text("keeps( area,A,\n ends ) # both") == "keeps(area, A, ends)                         # both\n"
     @test print_text("const A=restrictions( ends,reads_only ); function f(a::Int) keeps( A,ends ) ; return a end") ==
           "const A = restrictions(ends, reads_only)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
     long = join(("SetOfRestrictions$index" for index in 1:9), ", ")
     @test all(line -> length(line) <= 160, split(print_text("const A = restrictions($long)\nfunction f()\n keeps($long)\n return 1\nend"), '\n'))
+
+    # The condition of a struct is a definition of its own, with its comments.
+    @test print_text(MAINTAINED_PROGRAM) == MAINTAINED_PROGRAM
+    @test print_text("maintains( List,(list,)->list.count<=length( list.items ) );struct List;count::Int;end") ==
+          "maintains(List, list -> list.count <= length(list.items))\n\nstruct List\n    count::Int\nend\n"
+    long = join(("list.count > $index" for index in 1:7), " && ")
+    @test print_text("maintains(List, list -> $long)") == "maintains(List, list -> $(replace(long, "&& list.count > 5 " => "&&\n                        list.count > 5 ")))\n"
 
     # A text keeps its form, and the lines of a long one get the spaces of their place. A letter that can not stand in quotes gets its number.
     @test print_text(WRITTEN_FORMS) == PRINTED_FORMS
@@ -397,7 +406,7 @@ end
     end
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; TASK_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 9, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; NAMED_TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; TASK_PROGRAM; MAINTAINED_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 10, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000
