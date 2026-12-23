@@ -2526,6 +2526,17 @@ What the language has for open values then does the work: a field by its name, a
   - *A fault of part 2 that this work found:* a stop of an exact code inside a value in a text, such as the text `"$(helper(values[1] + 1))"` with a `String` in the array, stopped the compiler. It is corrected in part 2,
     with a test of a stop inside each form of the language.
 - [ ] **Step 3.3: `T` as a type in a general code,** and the types that only the run makes. *Done when* the layouts of 10,000 random types are equal in the compiler and in the run process.
+  - *The types of a selection:* the match keeps a list with the type number of each type parameter, or a 0 for one without a type. A row of the table of selections has the address of its list, and a list stays until the
+    process ends. `select_method` writes the address into a word of the machine, and the general code reads this word as its first instruction, before a call or a check can change it. So no signature of a function changes.
+  - *A form in a general code:* `Vector{T}` is a constant with the form of the type, as in a block of methods. The run process gives the type number of this form for the list of the call. It looks in a table of all types first:
+    the types of the program, and those that it made.
+  - *A made type has a number above the numbers of all slots* (`SLOT_LIMIT`), so a slot that an update of an instance adds never gets the number of a made type. The table, the marks and the names have a second range for
+    65,536 made types. The memory of this range costs nothing before its first use. A run that makes more types ends with the reason.
+  - *The block `forms Box`* has the forms of the limits, of the supertypes and of the fields of a struct or of an abstract type. Only a general code that makes such a type reaches this block, so a program without general code
+    gets no block more, and an edit of a struct makes no block more. *Rejected:* these forms at the end of the description of `Box`, because each program with a `Box{Int}` would have them.
+  - *The run process computes the layout* from the descriptions of the types of the fields, with the rule of C for the places. A test makes each type of a program again and compares the words with those of the compiler.
+  - *A test that makes a type* is not kept until part 5, so it runs at each request. The record of a run can hold only the slots of the program. This replaces the text of the type in the record, which "What part 3 does not do"
+    names. The branch `own-show` writes a row for the name of a type that a test prints, and this row has no slot for a made type either.
 - [ ] **Step 3.4: the forms of the language on open values,** which a general code needs where the exact code has exact types: `for value in values`, a tuple with an open part, a text with a value in it, and `[value]`.
   It also adds `maintains(Box, …)` for each type of a struct with type parameters, and `maintains(Box{Int}, …)` for one type.
   - *The first half stands before step 3.3,* because the run process already had these operations for a value of the type `Any`. `length`, an index, `push!`, `pop!`, `copy`, the comparisons and `for` take an array
@@ -2537,8 +2548,8 @@ What the language has for open values then does the work: a field by its name, a
 - [ ] **Step 3.6: the ends.** A call that selects in the run takes the exact code when the test reaches this code by its text. The random comparisons run each program with exact codes and with only general codes, and the
   measures and the documents follow.
 
-**What part 3 does not do:** the record of a test with a type that only the run made, an instance and its update, and an executable are part 5. Until then, the record of such a test holds the text of the type, and the test
-runs again after each edit of a definition that it names.
+**What part 3 does not do:** the record of a test with a type that only the run made, an instance and its update, and an executable are part 5. Until then, a test that makes
+a type is not kept, and it runs again at each request.
 
 ### Not in step 4
 
