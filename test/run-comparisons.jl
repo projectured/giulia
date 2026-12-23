@@ -96,8 +96,11 @@ const START_OF_PROCESS = "--rounds"
 const IS_PROCESS = first(ARGS, 1) == [START_OF_PROCESS]
 # Julia never frees the modules that a round makes, so a process ends after at most this many rounds.
 const ROUNDS_OF_A_PROCESS = 5
-# A round of these kinds has a server with the whole compiler, and it tests changed compilers. Its process takes up to 5.2 GB.
-find_process_count(kind::String) = find_process_count(kind in ("reports", "harmless") ? 5 * MEMORY_OF_A_PROCESS : MEMORY_OF_A_PROCESS)
+# The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
+# the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, and the memory of the program that a round
+# edits grows with each edit. With this number, a runner of GitHub has three processes.
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5, "questions" => 3.75)
+find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws found a difference."
 function run_round(compare, seed)
