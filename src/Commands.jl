@@ -107,8 +107,8 @@ const USAGE = """
     lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
     also when the name before the number is a new one.
     In the input of set, a line such as `# group motion.gl` says the group of the definitions below it.
-    An answer of a query, of an edit and of test has at most 10,000 characters of entries, and says how many entries
-    it left out. With --all, it has each one.
+    An answer of a query, of an edit, of merge and of test has at most 10,000 characters of entries, and says how
+    many entries it left out. With --all, it has each one.
     """
 
 """

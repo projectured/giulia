@@ -421,7 +421,7 @@ the old rule, the load accepts such a text.
 
 **Decision 10.** The probe tried the new rule for 6,864 of these texts: no name changed its meaning, and no text was refused. Code
 of an agent in a request needs no number of a program, because [a request works with one
-program](../pending/the-tools-of-an-agent-are-functions.md#5-a-request-takes-effect-completely-or-not-at-all).
+program](the-tools-of-an-agent-are-functions.md#5-a-request-takes-effect-completely-or-not-at-all).
 
 ### Smaller corrections
 

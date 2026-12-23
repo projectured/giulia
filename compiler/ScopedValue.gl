@@ -140,7 +140,7 @@ function find_with_type!(checker::FunctionChecker, node::Node)::Int
         pair.target = 0
         if is_scoped_name(program, name)
             pair.type = find_method_result_type!(checker, pair, get_first_slot(names, name))
-            check_found_fits!(checker, value, found, pair.type, combine_texts(["the scoped value ", get_text(names, name)]))
+            check_placed_value!(checker, value, found, pair.type, combine_texts(["the scoped value ", get_text(names, name)]))
         else
             add_check_error!(checker, pair, describe_missing_thing(program, name, "there is no scoped value ", "scoped value"))
         end
@@ -193,17 +193,21 @@ function write_scoped_read_check!(writer::LlvmWriter, node::Node)
         declaration, ", i64 ", name, ")"])
 end
 
-# `with(f, DEPTH => 2)`: the function and the values, in the order of the text, then the new values of the scoped values, the call, and the values
-# before. An exception that leaves the call takes the values back in the run process. Return the value of the call, or a null address when a function that
-# the run finds gives none.
+# `with(f, DEPTH => 2)`: the function and the values, in the order of the text, then the change of each number into the type of its scoped value, the new
+# values of the scoped values, the call, and the values before. An exception that leaves the call takes the values back in the run process. Return the
+# value of the call, or a null address when a function that the run finds gives none.
 function write_with!(writer::LlvmWriter, node::Node)
     checker = writer.checker
     call = node.children[1]
     called = write_value!(writer, call.children[1])
     values = String[]
     for index in 2:length(node.children)
-        value = node.children[index].children[2]
-        push!(values, write_converted!(writer, write_value!(writer, value), value.type, NAME_ANY))
+        push!(values, write_value!(writer, node.children[index].children[2]))
+    end
+    for index in 1:length(values)
+        pair = node.children[index + 1]
+        placed = write_placed!(writer, node, values[index], pair.children[2].type, pair.type)
+        values[index] = write_converted!(writer, placed, pair.type, NAME_ANY)
     end
     note_node!(writer, node)
     for index in 1:length(values)

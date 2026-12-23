@@ -1637,13 +1637,14 @@ const OPEN_SHAPES = """
     causes = Dict(
         "function select(shape::Shape)\n return describe(shape)\nend" => (Compiler.STEP_SELECT, "describe(Shape)"),
         # A call with a value of an open type selects its method, also when only one method fits.
-        "function make_place(value::Any)\n return Place(value)\nend" => (Compiler.STEP_SELECT, "Place(Any)"),
+        "function call_double(value::Any)\n return double(value)\nend" => (Compiler.STEP_SELECT, "double(Any)"),
         # A value of an exact type goes into a place of an open type: an argument, a field, a variable, a result, and an element.
         "function call_open(box::Box)\n return take(box)\nend" => (Compiler.STEP_BOX, "Box"),
         "function make_holder(count::Int)\n return Holder(count)\nend" => (Compiler.STEP_BOX, "Int"),
         "function set_field(place::Place)\n place.value = 1.5\nend" => (Compiler.STEP_BOX, "Float64"),
         "function set_element(items::Vector{Any})\n items[1] = true\nend" => (Compiler.STEP_BOX, "Bool"),
         "function add_element(items::Vector{Any})\n push!(items, 'a')\nend" => (Compiler.STEP_BOX, "Char"),
+        "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
         "function set_variable(count::Int)\n found = nothing\n if count > 1\n  found = count\n end\n return found === nothing\nend" => (Compiler.STEP_BOX, "Int"),
         "function set_argument(count::Int)\n if count > 1\n  count = nothing\n end\n return count === nothing\nend" => (Compiler.STEP_BOX, "Int"),
         "function give_open(count::Int)::Any\n return count\nend" => (Compiler.STEP_BOX, "Int"),
@@ -1694,6 +1695,8 @@ const OPEN_SHAPES = """
         # After a test with `isa`, the type is known, and a value of an open type goes on as it is.
         "function measure(shape::Shape)\n if shape isa Box\n  return describe(shape)\n end\n return 0\nend",
         "function pass_open(value::Any)::Any\n other = value\n return other\nend",
+        # A struct without a method of its own takes the value in the code of the caller.
+        "function make_place(value::Any)\n return Place(value)\nend",
         "function compare_exact(value::Any)\n return value === 1 || value === nothing || typeof(value) === Int\nend",
         # The compiler knows the code of a closure in a variable. A shared variable of an exact type lies in a box that is no box of a value.
         "function add_twice(count::Int)\n add = (value::Int) -> value + count\n return add(add(1))\nend",
@@ -1718,7 +1721,7 @@ const OPEN_SHAPES = """
         "function throw_text(count::Int)\n if count == 0\n  error(\"none\")\n end\n throw(ErrorException(\"some\"))\nend"]
     helpers = "function take(value::Any)\n return 1\nend\nfunction is_open(value::Any)\n return true\nend\nstruct Marker\nend\n" *
               "const LEVEL = ScopedValue(0)\nconst OPEN_LEVEL = ScopedValue{Union{Int, Nothing}}(nothing)\nfunction read_level()\n return LEVEL[]\nend\n" *
-              "function scale(count::Int; by::Any = nothing)\n return count\nend\n"
+              "function scale(count::Int; by::Any = nothing)\n return count\nend\nfunction double(count::Int)\n return count * 2\nend\n"
     program = ask_about(OPEN_SHAPES * helpers * join([collect(keys(causes)); exact], '\n'))
     get_value(slot) = Compiler.read_fact_value(get_answer(program, Compiler.ASK_EXACT_TYPES, slot))
     find_slot(text) = only(filter(startswith(match(r"function (\w+\()", text)[1]), filter(endswith(')'), get_slots(program))))

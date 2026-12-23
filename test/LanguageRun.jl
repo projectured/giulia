@@ -266,9 +266,33 @@ end
 # them, so it compiles the program one time and runs each call each time.
 const JULIA_PROGRAMS = Dict{String,Module}()
 
+"""
+A text with the types of each `Union{…}` in the order of their names. The print of a `TypeError` can name them in another order than Julia, because the order
+of Julia depends on the fields of each type.
+"""
+function sort_unions(text::String)
+    place = findlast("Union{", text)
+    while place !== nothing
+        parts, start, depth, index = String[], last(place) + 1, 0, last(place) + 1
+        while index <= ncodeunits(text) && depth >= 0
+            byte = codeunit(text, index)
+            depth += (byte in (UInt8('{'), UInt8('('))) - (byte in (UInt8('}'), UInt8(')')))
+            if depth < 0 || depth == 0 && byte == UInt8(',')
+                push!(parts, strip(text[start:prevind(text, index)]))
+                start = index + 1
+            end
+            index += 1
+        end
+        depth < 0 && (text = text[1:last(place)] * join(sort!(parts), ", ") * text[index - 1:end])
+        place = findprev("Union{", text, first(place))
+    end
+    return text
+end
+
 "Whether a call gives the same as in stock Julia."
 is_same((outcome, text, exception), result::CallResult) =
-    outcome == result.outcome && exception == result.exception && (outcome == Giulia.passed ? text == result.text : startswith(result.text, text))
+    outcome == result.outcome && exception == result.exception &&
+    (outcome == Giulia.passed ? text == result.text : startswith(result.text, text) || exception == "TypeError" && startswith(sort_unions(result.text), sort_unions(text)))
 
 """
 Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`,

@@ -307,6 +307,7 @@ what it printed, and each other one names the file with what it printed. The sec
 | `reader` | 11,000 texts: the reader agrees with the parser of Julia | the reader |
 | `printer` | 60 programs and 1,260 other layouts: the printed text gives the same tree again | the printer |
 | `language` | 20 programs give the results of stock Julia, and the compiler selects for the functions with more than one method the method that `which` of stock Julia gives. A call that stops for two methods without a winner where Julia finds one counts as a `no_winner`, not as a difference | the checker, the machine code, the selection of a method |
+| `numbers` | 60 operations and places with two types of numbers, of 3,887: each one gives the bits and the type of stock Julia, or throws the type of its exception, for 10,000 random pairs with the limits of each type among them; and the compiler knows each type that a function throws | the operations on numbers in the checker, the summary and the machine code |
 | `scopes` | 20 programs with scoped values, exceptions and closures give the results of stock Julia, at the safety levels 1 and 2, with and without copies of small functions, and with a frequent or a rare search | a `with`, the read of a scoped value, the end of a `with` by an exception, `runtime/Machine.c` |
 | `library` | 1,250 calls of each function of the library give the same results in Giulia, in stock Julia with the same code, and with the function of stock Julia; and 10 programs as `language` call them too | `library/`, the calls of C functions |
 | `memory` | 20 programs as `language`: each call gives the same with no search, with the settings of the tests, with a search after each value, with a search at each check of the code, and with the normal start, and the result of stock Julia | the search, the moves, the checks, the run process |
@@ -422,7 +423,7 @@ compiler, the server, the run process or the library.
 5. A merge of `main` into the branch needs no second run. But a conflict in `measure/record.tsv` says that two branches moved one number,
    so measure the merged code again and write the record of the merged code.
 
-The group `instances` measures the limits of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures):
+The group `instances` measures the limits of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md#11-the-proof-and-the-measures):
 a request in an instance with 100 MB and with 1,000 MB, the memory of a new instance, and an edit of 100 definitions by code against `set`. The group
 `queries` measures its queries.
 

@@ -187,6 +187,9 @@ static const char *get_exception_name(int64_t kind) {
     }
 }
 
+// Marks a type whose description a function of the machine read for the program, so a kept result of a test goes when the type gets another description.
+static void mark_type(char **table, int64_t type) { *((char *)table - type) = 1; }
+
 _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t second);
 static bool is_accepted(char **table, int64_t type, const int64_t *accepted, int64_t count);
 
@@ -201,6 +204,7 @@ static void leave_throws(char **table, int64_t kind, const char *exception) {
         const char *name = get_exception_name(kind);
         if (exception) {
             int64_t type = *(const int32_t *)(exception - HEADER_SIZE);
+            mark_type(table, type);
             if (is_accepted(table, type, declaration->types, declaration->count)) continue;
             name = machine->names[type] ? machine->names[type]->bytes : "";
         }
@@ -571,6 +575,11 @@ static double raise_float(char **table, double x, int64_t n) {
 static float raise_single(char **table, float x, int64_t n) {
     if (n != 0 && !is_squared_exponent(n)) stop(table, FAULT_FLOAT_EXPONENT, n, 0);
     return compute_single_power(x, n);
+}
+
+static double compute_float_rest(char **table, double x, double y) {
+    (void)table;
+    return compute_remainder(x, y);
 }
 
 // A whole number with `bits` bits. Julia gives 1 and -1 to a negative exponent too, and ends the run for each other number.
@@ -1805,6 +1814,7 @@ MAKE_ENTRY(rethrow, "");
 MAKE_ENTRY(make_backtrace, "");
 MAKE_ENTRY(set_scoped_value, "");
 MAKE_ENTRY(leave_scoped_values, "");
+MAKE_ENTRY(compute_float_rest, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -1823,6 +1833,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
                      .move_bytes = memmove,
                      .make_undefined_array = enter_make_undefined_array,
+                     .compute_float_rest = enter_compute_float_rest,
                      .region = region, .leave = leave};
 }
 

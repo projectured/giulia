@@ -363,7 +363,7 @@ between two calls of `advance`.
   the programs.
 - **Cost:** the program stops when the server stops, because nobody then protects its code.
 - **No requests:** a program that runs follows its branch alone, so `giulia run` gets no command that runs code in it. The instances of
-  [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
+  [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
 ## 24. A program refuses an edit that changes a struct in its state
@@ -529,7 +529,7 @@ empty array, a broken condition, too much memory, and a missing C function end t
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
 
-**Built in the server in the language**, by steps 4 and 5 of [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+**Built in the server in the language**, by steps 4 and 5 of [the-tools-of-an-agent-are-functions.md](../../plan/done/the-tools-of-an-agent-are-functions.md)
 ([instance.md](../package/runtime/instance.md)). **The rule:
 the owner. The way: a proposal, after an idea of the owner.** An instance is a process in which an agent runs code, as in a
 REPL. A request takes effect completely, or not at all. The process makes a copy of itself before each request. The copy
@@ -1113,7 +1113,7 @@ the file `hash` has the hash of all others.
 language. The server only writes their answers as JSON.
 
 - **Why:** of 10,492 steps in which agents read something, 31 % asked where a thing is used or defined. The compiler knows each use of each thing. So `uses` finds no comment, no other thing
-  with the same name, and no part of a longer word, which a search in files gives too. [The plan](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the counts.
+  with the same name, and no part of a longer word, which a search in files gives too. [The plan](../../plan/done/the-tools-of-an-agent-are-functions.md) has the counts.
 - **Why in the compiler:** the code of an agent will call the same functions. With the server in Giulia, only the lines that write JSON change.
 - **The whole lines of a use,** and not only its place: an agent sees the arguments of a call, and needs no other request for them.
 - **The limit of 10,000 characters** is for the memory of the agent. The answer says how many entries it left out, so an agent never takes a part for the whole.
@@ -1301,7 +1301,7 @@ its part.
 
 ## 86. A request of an instance is a function
 
-**Built in the server in the language**, by steps 4 and 5 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+**Built in the server in the language**, by steps 4 and 5 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md)
 ([Request.gl](../../compiler/Request.gl), [instance.md](../package/runtime/instance.md)). **That an instance is like a REPL: the owner. The form: a
 proposal.** The arguments of the function are the variables of the instance. Its result is the value of the last expression, with each new variable.
 
@@ -1312,7 +1312,7 @@ proposal.** The arguments of the function are the variables of the instance. Its
 
 ## 87. The tools are a program of their own
 
-**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in
+**Built** in step 6 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in
 code, and the merge into the program of an instance: the owner. The form: a proposal.** The functions of the tools are a program of Giulia in the
 folder `tools/`, which a store keeps as the branch `tools`. An instance runs a stored merge of the program of its branch with this program. Each tool
 sends the words of its command to the server, which answers it with the code of the command.
@@ -1327,7 +1327,7 @@ sends the words of its command to the server, which answers it with the code of 
 
 ## 88. An edit by code waits for the end of the code
 
-**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or
+**Built** in step 6 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or
 not at all, and that an edit by code is merged as `set` merges it: the owner. The form: a proposal.** The copy of the holder holds the program that
 the code of a request changes in memory. When the code ends well, it stores one program and moves the branch, and then tells the instance to keep its
 new variables.
@@ -1892,6 +1892,21 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
 - **Shown by:** the test "a new method runs again only the tests whose selection it changes" of [ServerTest.jl](../../test/ServerTest.jl) and of
   [NewServerTest.jl](../../test/NewServerTest.jl). Of two tests that call `area` through one function, only the one with a `Box` runs again after
   `area(box::Box)`, and a new server finds both results in the store.
+
+**A type whose abstract types the run read is such a name too,** as `type Box`. **A proposal** of 2026-12-23.
+
+- **What reads them:** `value isa Shape` for a value of an open type, and the check that a declaration such as `declares(throws, Shape)` names the type of an exception.
+  Both find the abstract types above the type of the value in its description, and write the mark of the slot of the type. The servers put a marked type beside the
+  names `selected f(M)`, because it is no function that ran: `used` in an answer does not have it.
+- **The key of such a name** is the code of the slot `type Box`, which is the description.
+- **Why:** the code of no function has the abstract types above `Box`. The code of `value isa Shape` is the same after `struct Box <: Shape` became `struct Box`, and so is
+  the code that makes the `Box`. Without the name, a kept result of the old program stayed valid.
+- **What needs no mark:** a call that selects its method has the key of its row. `===` and `objectid` read only parts of the description that also change the code
+  that makes the value.
+- **Rejected:** a row in the table of selections for each `isa`. An `isa` then costs a search in this table, in place of the write of one byte.
+- **Cost:** a test also runs again when another part of the description changes, such as a new field of `Box`. The test made a value of this type, so mostly its code changed too.
+- **Shown by:** the test "a new supertype runs again only the tests that read the supertypes of the struct" of [ServerTest.jl](../../test/ServerTest.jl) and of
+  [NewServerTest.jl](../../test/NewServerTest.jl), and the comparison `proof`, whose random edits change the abstract type above a struct.
 
 ## 108. `===` with two values of open types compares them by the descriptions of their types
 
@@ -2640,7 +2655,7 @@ end
 
 ## 124. The answer of a request shows at most 10,000 bytes of the print of its value
 
-**Built** in step 7 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
+**Built** in step 7 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
 [instance.md](../package/runtime/instance.md)). **The owner, on proposals of the assistant**, on 2026-12-20: the bound, and then the cut in the
 server, so that the names of decision 114 stay as they are. The print of a value stays the print of `repr` in Julia. The answer of `evaluate` shows the whole print when it has at most 10,000 bytes. A longer print shows its first 5,000 bytes, ` ⋯ n bytes ⋯ `
 and its last 4,950 bytes, with whole UTF-8 characters.
@@ -3602,6 +3617,34 @@ new bytes. It then changes no value, and the next one starts when the run took 2
   the build then needed 3.5 % more instructions.
 - **Cost:** the marks of at most 2 MB of live values, one time for each run that takes more than 64 MB. The searches with a setting of the tests, `GC.gc()` and the search without a free page never give up.
 - **Shown by:** "the limit of a search follows the values that live" in [BuildTest.jl](../../test/BuildTest.jl), which counts the searches of three runs and checks their values.
+
+## 165. The compiler changes a number where Julia does, and a comparison compares exact values
+
+**Built** in step 4 of [the plan of the operations](../../plan/pending/an-operation-is-a-call-of-a-function.md#5-two-kinds-of-numbers) ([Type.gl](../../compiler/Type.gl),
+[Subtype.gl](../../compiler/Subtype.gl), [Checker.gl](../../compiler/Checker.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [LlvmText.gl](../../compiler/LlvmText.gl)).
+**The owner**, on 2026-12-22: Giulia converts two kinds of numbers as Julia does, and a number also converts when it goes into a place with a type, such as a field or an element. A `Bool` and a
+`Char` convert too, which the owner approved with the correction C5 of the plan. The other points are proposals of the assistant in the work on the step.
+[language.md](../package/compiler/language.md#two-kinds-of-numbers) has the rules.
+
+- **The tree has no node for a change.** The checker gives each node its type, and the writer of the code and the summary compare the type of a value with the type of its place. `find_placed_type`
+  is the one rule for all places, and `find_common_number_type` and `find_division_type` are the rules for two numbers. So the tree of a content stays equal to its text.
+- **A comparison changes no number.** Two whole numbers become two numbers of 64 bits, or of 65 bits for a `UInt64` and a type with a sign. A whole number of up to 32 bits is exact in a `Float64`. For one of 64 bits, the nearest
+  float decides, and when it is equal to the other float, the code changes it back and compares two whole numbers.
+- **`rem` of two floats** calls the run process, as `^` does, because the instruction `frem` of LLVM is a call of the C library, and the code can hold no address.
+- **A constructor changes a number last.** In Julia, the default constructor is a method for the types of the fields and another one for values of all types, and only the second one changes
+  numbers. So the compiler asks for the change only when no method takes the values. A struct without a method of its own asks nothing: the code of the caller makes the value in place, also when a value
+  has an open type that its field takes.
+- **A call of a constructor that Julia finds ambiguous is an error at the edit.** Julia makes a value of a type below `AbstractChar` from one number or character, and one below `Number` from one character
+  or a value of the type itself. The compiler has no such methods, so it refuses the call where no method of the struct wins against them, and it gives no other result than Julia.
+- **`T[a, b]`** has the same rule for its values as each other place, so `Union{Nothing,Int}[1.0]` holds the `Int` 1. Only there, an address also becomes one of another type.
+- **Rejected:** a conversion as a call of a function `convert`. The editor has ten methods of it, and [the plan](../../plan/pending/an-operation-is-a-call-of-a-function.md#14-not-in-this-plan) leaves
+  them to a later decision. With a call, each write of a field would have a second method that an edit can change.
+- **Rejected:** an error for an `Int` that meets a `UInt64`. It finds a mistake that Julia hides, and it refuses a program that Julia runs. The owner decided for Julia with this cost in view.
+- **Cost:** a wrong type gives a wrong number and no error.
+- **Shown by:** the comparison `numbers` of [run-comparisons.jl](../../test/run-comparisons.jl) with [NumberComparison.jl](../../test/NumberComparison.jl). It has 3,887 cases: each operation with each pair of
+  types, and each place with each pair of types. On 2026-12-23, each case gave the bits, the type and the exception of stock Julia for 10,000 random pairs. Eight faults that were put into the
+  compiler were all found. The random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) mix the types of numbers in operations and places, and the rules that refuse a program are
+  in [CheckerTest.jl](../../test/CheckerTest.jl).
 
 ## 166. A profile is a walk over the calls that wait, after each millisecond
 

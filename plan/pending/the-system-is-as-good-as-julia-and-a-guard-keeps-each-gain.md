@@ -824,7 +824,7 @@ record by more than the step, and one that is better: `save` needs 9.7 % fewer i
   run of the code before the facts (2bb1785) with the least of runs, so a row compares two numbers of one measure.
 - **The land of the branch waits:** a worse number stops a land without the word of the owner (decision 3).
 
-**The third merge,** with `main` at 114ce67, brought the proof of [the tools of an agent](the-tools-of-an-agent-are-functions.md), with measures of
+**The third merge,** with `main` at 114ce67, brought the proof of [the tools of an agent](../done/the-tools-of-an-agent-are-functions.md), with measures of
 its own under the option `--tools` of `run-measures.jl`. They are now the group `instances`, with 10 rows, and the queries are in the group `queries`.
 An exact run of the group takes 6 s. Its five exact rows get their first records after the correction of the facts, because their values contain
 the same losses.
