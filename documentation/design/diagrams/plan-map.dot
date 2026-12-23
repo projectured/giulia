@@ -7,9 +7,9 @@ digraph plan_map {
 
   // in work on a branch
   node [style="rounded,filled", fillcolor="#cfe0ff", color="#2f5fb3", penwidth=1.6];
+  CP [label="The check on all processors\n0 of 5 steps\n(in work)"];
   R [label="Restrictions of a function\n2 of 4 steps\n(in work)"];
   D [label="D · fields by name\n2 of 6 steps\n(in work)"];
-  S8 [label="Stage 8 · the common\nprogram of a team\n2 of 6 steps\n(in work)"];
   E [label="E · tasks and files\n2 of 7 steps\n(in work)"];
   S9 [label="Stage 9 · a merge brings\nsingle definitions\n4 of 6 steps\n(in work)"];
   Y [label="Tests of a land run on GitHub\n4 of 5 steps\n(in work)"];
@@ -33,6 +33,7 @@ digraph plan_map {
 
   // waits for the steps that its arrows come from
   node [style="rounded,filled", fillcolor="#eeeeee", color="#777777", penwidth=1];
+  S8 [label="Stage 8 · the common\nprogram of a team\n3 of 6 steps"];
   H [label="A struct as a function,\nfirst item of a list\n2 of 3 steps"];
   W [label="Window, C libraries\n3 of 4 steps"];
   S1 [label="Stage 1 · one server, no Julia\ncompiler 6 of 8,\nno Julia 3 of 6 steps"];
@@ -80,4 +81,5 @@ digraph plan_map {
   B -> N [label="step 2"];
   F -> G [style=invis];
   G -> PF [style=invis];
+  PF -> CP [style=invis];
 }
