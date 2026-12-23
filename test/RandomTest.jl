@@ -166,3 +166,19 @@ end
     @test occursin("rand needs an array, ", find_message("x = rand(text)"))
     @test occursin("rand needs an array, ", find_message("x = rand(n, 2)"))
 end
+
+@testset "the compiler knows what a random number can do" begin
+    find_messages(body) = map(last, find_errors(ask_about("function f(n::Int, values::Vector{Int})\n $body\n return n\nend")))
+    changes(name) = "`$name` changes the memory of the run"
+    can_differ(name) = "`$name` can give another result each time"
+    for (word, body, reason) in (
+        ("no_outside_effect", "x = rand()", nothing), ("no_outside_effect", "Random.seed!(n)", nothing), ("ends", "x = rand(values, n)", nothing),
+        ("reads_only", "x = rand()", changes("rand")), ("reads_only", "Random.seed!(n)", changes("Random.seed!")), ("same_result", "x = rand(1:6)", can_differ("rand")),
+        ("throws_nothing", "x = rand()", nothing), ("throws_nothing", "Random.seed!(n)", nothing), ("throws_nothing", "x = rand(1:n)", "this can throw `ArgumentError`"),
+        ("throws_nothing", "x = rand(values)", "this can throw `ArgumentError`"), ("throws_nothing", "x = rand(n)", "this can throw `ArgumentError`"),
+        ("makes_nothing", "x = rand()", nothing), ("makes_nothing", "x = rand(values)", nothing), ("makes_nothing", "x = rand(n)", "this makes a value of the type `Vector{Float64}`"),
+        ("makes_nothing", "x = rand(1:6, n)", "this makes a value of the type `Vector{Int}`"))
+        @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int, Vector{Int})` keeps `$word`, and $reason"])
+    end
+    @test find_messages("requires(rand() > 0.5)\n") == ["a `requires` only reads, `rand` changes the memory of the run"]
+end

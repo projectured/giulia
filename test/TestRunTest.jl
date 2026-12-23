@@ -278,6 +278,29 @@ end
         @test outcomes == Dict([["test_$name()" => Giulia.passed for name in ("steps", "long_sleep", "loop", "order", "yields", "system")]; "test_no_end()" => Giulia.time_over])
     end
 
+    @testset "each test starts with the random numbers of the seed 0" begin
+        text = """
+            function test_first()
+             return rand() == 0.4056994708920292
+            end
+            function test_second()
+             return rand() == 0.4056994708920292
+            end
+            function test_tasks()
+             first = rand()
+             second = fetch(@async rand())::Float64
+             Random.seed!(0)
+             return rand() == first && fetch(@async rand())::Float64 == second
+            end
+            function test_system()
+             declares(outside_effect)
+             return rand() != 0.4056994708920292
+            end
+            """
+        outcomes = get_outcomes(with_store(store -> run_branch_tests(store, text)))
+        @test outcomes == Dict("test_$name()" => Giulia.passed for name in ("first", "second", "tasks", "system"))
+    end
+
     @testset "a wrong request is an error, and not a result" begin
         with_store() do store
             run_branch_tests(store, EXAMPLE)
