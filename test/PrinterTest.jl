@@ -366,6 +366,12 @@ end
         @test find_printer_fault("function f($arguments)::Vector{Type1} where {$parameters}\n return 1\nend") === nothing
     end
 
+    # The first place for a new line can be far behind the `:` of a range.
+    for size in 1:60, range in ("find(name, VALUE):3", "find(name, VALUE):find_last(name)", "-3:find(name, VALUE):3", "find(name, VALUE):size:find_last(name, 1)", "1:find(name, VALUE)",
+                               "find(name, VALUE):(size + 1)")
+        @test find_printer_fault("function f()\n while true\n for index in $(replace(range, "VALUE" => "v"^size))\n g(index)\n end\n end\nend") === nothing
+    end
+
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
     @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 7, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)

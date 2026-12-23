@@ -315,11 +315,29 @@ function get_julia_type_name(program::Program, type::Int)::String
     return show_function_types(get_text(names, type))
 end
 
-# Julia sorts the types of a union: those with one value, those without a pointer, and then the others. In each group, the names decide.
-function get_julia_union_name(program::Program, members::Vector{Int})
+# Julia leaves out a type of a union that is below another one. It sorts the rest: the types with one value, those without a pointer, and then the others. In
+# each group, the names decide. An array that is the only one in the union comes last.
+function get_julia_union_name(program::Program, types::Vector{Int})
+    members = Int[]
+    array_count = 0
+    for type in types
+        if !is_below_other(program, types, type)
+            push!(members, type)
+            if is_vector_type(program.names, type)
+                array_count = array_count + 1
+            end
+        end
+    end
+    if length(members) == 1
+        return get_julia_type_name(program, members[1])
+    end
     keys = String[]
     for member in members
-        push!(keys, combine_texts([find_union_group(program, member), get_sort_key(program, member)]))
+        group = find_union_group(program, member)
+        if array_count == 1 && is_vector_type(program.names, member)
+            group = "4 "
+        end
+        push!(keys, combine_texts([group, get_sort_key(program, member)]))
     end
     sorted_keys = copy(keys)
     sort_texts!(sorted_keys)
@@ -332,6 +350,15 @@ function get_julia_union_name(program::Program, members::Vector{Int})
         end
     end
     return combine_texts(["Union{", join_texts(texts, ", "), "}"])
+end
+
+function is_below_other(program::Program, types::Vector{Int}, type::Int)
+    for other in types
+        if other != type && is_subtype(program, type, other)
+            return true
+        end
+    end
+    return false
 end
 
 function find_union_group(program::Program, type::Int)

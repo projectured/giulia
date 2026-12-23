@@ -779,11 +779,12 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         makers = "struct Sign <: AbstractChar\n code::Any\nend\nstruct Maybe <: AbstractChar\n code::Union{Nothing,Float64}\nend\nstruct Wide <: AbstractString\n size::Any\nend\n" *
                  "struct Copy <: Number\n value::Any\nend\n"
         find_maker_errors(value) = check_program(make_program(kinds * makers * "function f(x, i::Integer, c::Copy)\n return $value\nend"))["f(Any, Integer, Copy)"].errors
-        for value in ("Letter(1)", "Money(Int8(1))", "Money(1.0)", "Maybe(1.5)", "Maybe(nothing)", "Sign(\"a\")", "Sign(nothing)", "Wide(1)", "Wide('a')", "Wide(x)", "Copy(1)", "Copy(\"a\")", "Copy(i)")
+        # A call that selects its method when it runs throws a `MethodError` for a value that no method wins for, as in Julia.
+        for value in ("Letter(1)", "Letter(i)", "Money(Int8(1))", "Money(1.0)", "Maybe(1.5)", "Maybe(nothing)", "Sign(\"a\")", "Sign(nothing)", "Wide(1)", "Wide('a')", "Wide(x)", "Copy(1)", "Copy(\"a\")", "Copy(i)")
             @test isempty(find_maker_errors(value))
         end
         for (value, name, type, supertype) in (("Letter(Int8(1))", "Letter", "Int8", "AbstractChar"), ("Letter('a')", "Letter", "Char", "AbstractChar"), ("Letter(true)", "Letter", "Bool", "AbstractChar"),
-                                               ("Letter(i)", "Letter", "Integer", "AbstractChar"), ("Sign(1)", "Sign", "Int", "AbstractChar"), ("Sign(x)", "Sign", "Any", "AbstractChar"),
+                                               ("Sign(1)", "Sign", "Int", "AbstractChar"), ("Sign(x)", "Sign", "Any", "AbstractChar"),
                                                ("Maybe(1)", "Maybe", "Int", "AbstractChar"), ("Money('a')", "Money", "Char", "Number"), ("Copy('a')", "Copy", "Char", "Number"),
                                                ("Copy(c)", "Copy", "Copy", "Number"), ("Copy(x)", "Copy", "Any", "Number"))
             @test [error.message for error in find_maker_errors(value)] ==

@@ -1734,12 +1734,13 @@ function fail_unknown_keyword(text::String)
     return show_row(make_items()[find_digit(text)]; depth = 3)
 end
 
-# The text of the exception names the types of a union in the order of Julia: types with one value, then types without a pointer, then the others.
-function take_kinds(item::Int; part::Union{Tag,Counter,Vector{Tag},Vector{Color},Vector{Int},AbstractChar,Nothing_In_It,Nothing,Mark,Color,Tuple{Int,Color},Tuple{Color},UInt8,Int8,Shape})
+# The text of the exception names the types of a union in the order of Julia: types with one value, then types without a pointer, then the others. `Tag` is
+# below `Shape`, so Julia leaves it out, and the only array of a union comes last.
+function take_kinds(item::Int; part::Union{Tag,Counter,Vector{Tag},Vector{Mixed},Vector{Int},AbstractChar,Nothing_In_It,Nothing,Mark,Mixed,Tuple{Int,Mixed},Tuple{Mixed},UInt8,Int8,Shape})
     return "taken"
 end
 
-function take_kinds(item::String; part::Union{Color,Symbol,Nested,String,Float64,Bool,Vector{Vector{Int}},Tuple{String,Int},Nothing_In_It})
+function take_kinds(item::String; part::Union{Mixed,Symbol,Nested,String,Float64,Bool,Vector{Vector{Int}},Tuple{String,Int},Nothing_In_It})
     return "taken"
 end
 
