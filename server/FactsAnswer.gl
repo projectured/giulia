@@ -27,11 +27,35 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     write_key!(writer, "methods")
     open_list!(writer)
     for slot in slots
-        write_method_facts!(writer, bound, slot)
+        for code_slot in list_fact_slots(bound, slot)
+            write_method_facts!(writer, bound, code_slot)
+        end
     end
     close_list!(writer)
     close_object!(writer)
     return make_shown_answer(show_names(bound, make_text(writer.bytes)))
+end
+
+# The slots whose facts are those of a method: its own slot, or each exact code of a method with type parameters that a call reaches now, in the order of the texts.
+function list_fact_slots(bound::BoundProgram, slot::Int)
+    program = bound.program
+    if ask(program, ASK_SIGNATURE, slot) == ""
+        return [slot]
+    end
+    texts = String[]
+    for code_slot in list_code_slots(program, slot)
+        if is_exact_slot(program.names, code_slot) && find_code_definition(program, code_slot) != 0 && length(list_exact_ways(bound, code_slot)) > 0
+            push!(texts, get_text(program.names, code_slot))
+        end
+    end
+    if length(texts) == 0
+        return [slot]
+    end
+    slots = Int[]
+    for index in compute_text_order(texts)
+        push!(slots, get_number!(program.names, texts[index]))
+    end
+    return slots
 end
 
 # The summary of the method in a slot.
@@ -181,6 +205,8 @@ function describe_own_cause(bound::BoundProgram, slot::Int)
         return "selects its method when the program runs"
     elseif text == ""
         return "has no definition"
+    elseif ask(program, ASK_SIGNATURE, slot) != "" && is_function_valid(read_function_answer(program, text))
+        return "has type parameters, and no call gives them types"
     elseif is_function_valid(read_function_answer(program, text))
         return "the questions about it wait for each other"
     end

@@ -121,7 +121,9 @@ function compute_method_result_type(program::Program, slot::Int, tree::Node)
             return ""
         end
         result = read_field!(TextReader(answer, 1))
-        if result == get_text(program.names, NAME_NOTHING)
+        if is_exact_slot(program.names, slot) && stops_by_own_error(program, slot, answer)
+            return ""
+        elseif result == get_text(program.names, NAME_NOTHING)
             if is_closure_slot(program.names, slot) && !is_closure_without_end(program, slot)
                 return result                # a short closure with the call of a function without a value
             end

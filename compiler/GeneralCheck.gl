@@ -70,6 +70,22 @@ function write_blocked_code(program::Program, slot::Int)
     return write_function_answer(program, FunctionAnswer(0, Int[], String[], definition, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[]))
 end
 
+# Whether an exact code stops, and its method has an error of its own. Then the error can be the reason of the stop, so a call of the exact code has no result type, as
+# the call of each other method with an error. `text` is the answer about the body of the exact code.
+function stops_by_own_error(program::Program, slot::Int, text::String)
+    answer = read_function_answer(program, text)
+    if length(answer.warning_nodes) == 0
+        return false
+    end
+    definition = get_general_slot(program.names, get_positional_slot(program.names, slot))
+    text = ask(program, ASK_BODY, definition)
+    if program.needed != 0
+        # When the method waits for this result type, the exact code gives the type that it has.
+        return length(program.circle) == 0
+    end
+    return text != "" && !is_function_valid(read_function_answer(program, text))
+end
+
 function list_node_names(nodes::Vector{Node})
     found = Int[]
     for node in nodes
