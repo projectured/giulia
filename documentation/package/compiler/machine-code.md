@@ -76,6 +76,18 @@ machine. So a block has the same bytes in each process, and its key can be the h
   ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
   `hasmethod(width, Tuple{typeof(item)})` gives the run process the type at each place in memory at the start of the function, and the block
   `has width(Item)`. This block has the form of `methods width(Item)`, with the place of each method in place of its entry ([decision 111](../../design/architecture-decisions.md#111-hasmethod-asks-the-selection-of-the-compiler-or-the-run-process-with-the-block-has-ft)).
+- **Operations with open types.** `a + b` with `a::Any` and `b::Int` calls the slot `select +(Any, Int)`. Its code goes through these ways in order:
+  1. Two values of the type `Int` have their instructions in the slot.
+  2. The run process computes the operation with `compute_operation` or `test_operation`, when no value has a type of the program. It gives a value of an open type, or a `Bool`.
+  3. The table of selections gives the entry of the own method that wins. When no method wins, it gives a null address, because a bit in the number of the methods of the block
+     `methods +(Any, Int)` says that the language has the operation too.
+  4. The run process gets the values again with the mark that no method takes them. It computes the operation, or it ends the run with the exception of Julia.
+  5. For a comparison of two arrays, two tuples or two values without an own method, the slot calls a tree of the language, such as `language ==(Any, Any)`.
+
+  A slot has only the ways that its types can reach. An operation with a written exponent has the slot `select ^(Any, ::Int)`, because Julia computes `x ^ 2` in another way than `x ^ n`
+  ([decision 172](../../design/architecture-decisions.md#172-the-run-process-computes-an-operation-with-open-types)).
+- **A place that changes a number.** A value of an open type that goes to a field, an element, a variable or a result of the type `Float64` gets a test of its type. A value of another type
+  goes to `convert_value` of the run process, which gives the changed value or the exception of `convert` in Julia.
 - **`invoke`.** `invoke(width, Tuple{Item}, label)` calls the slot `width(Item)`, as a direct call. The code computes all values, and then it tests each value of an
   open type that can have another type than the written one. `invoke(width, Tuple{typeof(item), Any}, item, 1)` calls `select width(Item, ::Any)`. The code of this
   slot gives the run process the type of the first value and the type `Any` ([decision 145](../../design/architecture-decisions.md#145-invoke-calls-the-method-that-the-written-types-select)).
@@ -89,7 +101,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   calls at its end: for each number of arguments that a call can give, this number and the slot of an entry. A type that is no function has no list.
   The entry gets the called value and each argument as a pointer to a value of an open type. It gives the result in the same form, and the address 0 when the function gives no value.
   The entry of a closure is `called Closure {1, f(Int)}(Any)`, which tests the types that the closure writes, and calls its code. The entry of a function is
-  `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. A new
+  `called width(Any)`. With one method for this number of arguments it tests the types and calls the method, and else it selects as `select width(Any)` does. The entry
+  `called length(Any)` of a function of the language calls `select length(Any)`. A new
   closure adds a description, and no list of all closures changes ([decision 142](../../design/architecture-decisions.md#142-the-call-of-a-value-finds-its-code-in-the-description-of-the-type-of-the-value)).
 - **The default constructor.** The slot `new Row(String, Int)` has the code of `function Row(text::String, count::Int) return new(text, count) end`,
   which the compiler makes from the fields of `Row`. When the compiler selects it for a call, the code of the caller makes the value in place
@@ -582,9 +595,10 @@ A test that needs the exact calls of a program sets the limit to 0. [testing-gui
 | [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) | the functions in LLVM that the code of a function can call: the stop, the throw, the checks of a condition and the checks of the run process, the memory of a new value, the powers, `llvm.sqrt` and the characters |
 | [LlvmText.gl](../../../compiler/LlvmText.gl) | the code of statements and calls, and the code for a traced run |
 | [LlvmOperation.gl](../../../compiler/LlvmOperation.gl) | the code of the operators and of the functions of the language |
+| [OpenOperation.gl](../../../compiler/OpenOperation.gl) | the operations with open types: the types that a value can have, the type of the result, and the ways of the slot |
 | [LlvmTuple.gl](../../../compiler/LlvmTuple.gl) | the code of tuples: their parts, the open tuple, `isa` and `===`, a loop over the parts, and a value that is taken apart |
 | [CFunction.gl](../../../compiler/CFunction.gl) | the slot and the block of a C function, and the code of a `ccall` |
 | [Description.gl](../../../compiler/Description.gl) | the description of a type as a constant for LLVM |
 | [SelectionCode.gl](../../../compiler/SelectionCode.gl) | the code of the slots behind a call with values of open types, and the block of their methods |
 | [CodeText.gl](../../../compiler/CodeText.gl) | the whole text of a function with its copies, and the text of each slot without a definition |
-| [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c) | the same layout of a value and the same machine, as the run process sees them |
+| [Runtime.h](../../../runtime/Runtime.h), [Machine.c](../../../runtime/Machine.c), [OpenOperation.h](../../../runtime/OpenOperation.h) | the same layout of a value and the same machine, as the run process sees them |

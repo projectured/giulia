@@ -381,10 +381,10 @@ const KNOWN_LIBRARY_MODULE = define_in_julia(KNOWN_LIBRARY_TEXT)
 
 """
 Run `count` random programs of the whole language that call the functions of the library, and compare each call with stock Julia. A call that stops
-for two methods without a winner where Julia finds one counts apart, as in the comparison `language`.
+for two methods without a winner where Julia finds one, or for an operation that only Julia has, counts apart, as in the comparison `language`.
 """
 function compare_library_programs(random, count)
-    calls = different = no_winner = 0
+    calls = different = no_winner = limited = 0
     for _ in 1:count
         text, runs = make_language_program(random; functions = LIBRARY_FUNCTIONS)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
@@ -394,17 +394,19 @@ function compare_library_programs(random, count)
             program_module = define_in_julia(text; known = KNOWN_LIBRARY_MODULE, is_interpreted = true)
             limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
             no_winner += length(limits)
-            differences = setdiff(differences, limits)
+            missing_operations = filter(((_, _, result),) -> is_missing_operation(program_module, result), differences)
+            limited += length(missing_operations)
+            differences = setdiff(differences, limits, missing_operations)
         end
         different += length(differences)
         isempty(differences) || println("These calls differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
     end
-    return (; calls, different, no_winner)
+    return (; calls, different, no_winner, limited)
 end
 
 "A round of the comparison `library`."
 function compare_library(random, call_count, program_count)
     direct, programs = compare_library_calls(random, call_count), compare_library_programs(random, program_count)
-    return (; direct.calls, direct.thrown, direct.other_nan_bits, program_calls = programs.calls, programs.no_winner,
+    return (; direct.calls, direct.thrown, direct.other_nan_bits, program_calls = programs.calls, programs.no_winner, programs.limited,
             different = direct.different + programs.different)
 end

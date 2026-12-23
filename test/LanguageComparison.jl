@@ -188,10 +188,10 @@ const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
 
 """
 Run `count` random programs of the whole language, and compare each call with stock Julia. Also compare the selections of the methods of the
-families of each program with stock Julia.
+families of each program with stock Julia. A call that stops because the language does not have an operation of Julia counts as `limited`.
 """
 function compare_language_programs(random, count)
-    calls = different = no_winner = selections = 0
+    calls = different = no_winner = limited = selections = 0
     for _ in 1:count
         text, runs = make_language_program(random)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
@@ -200,7 +200,9 @@ function compare_language_programs(random, count)
         program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
         limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
         no_winner += length(limits)
-        differences = setdiff(differences, limits)
+        missing_operations = filter(((_, _, result),) -> is_missing_operation(program_module, result), differences)
+        limited += length(missing_operations)
+        differences = setdiff(differences, limits, missing_operations)
         different += length(differences)
         isempty(differences) || println("These calls differ: ", join(differences, '\n'), "\nin the program:\n$text\n")
         counts = compare_selections(random, text, program_module)
@@ -208,7 +210,7 @@ function compare_language_programs(random, count)
         no_winner += counts.no_winner
         different += counts.different
     end
-    return (; calls, different, no_winner, selections)
+    return (; calls, different, no_winner, limited, selections)
 end
 
 """
@@ -242,6 +244,27 @@ function is_no_winner(program_module, reason::AbstractString)
         end
         return false
     end
+end
+
+"""
+Whether a call stops because the language does not have an operation of Julia for the types of its values, and stock Julia has a method for these types, as the
+reason says. Julia then continues its run, so its outcome tells nothing.
+"""
+is_missing_operation(program_module, result::CallResult) = result.outcome == Giulia.stopped && is_missing_operation(program_module, result.text)
+
+function is_missing_operation(program_module, reason::AbstractString)
+    get_type(text) = Core.eval(program_module, Meta.parse(text))
+    has_method(function_value, types...) = Base.invokelatest(hasmethod, function_value, Tuple{types...})
+    found = match(r"^Giulia does not change a value of `(.+)` into `(.+)` yet, and Julia does$", reason)
+    found === nothing || return has_method(convert, Type{get_type(found[2])}, get_type(found[1]))
+    found = match(r"^Giulia has no call of typeof\((.+)\) with (\d+) values? yet, and Julia has one$", reason)
+    found === nothing || return has_method(getglobal(Base, Symbol(found[1])), fill(Any, parse(Int, found[2]))...)
+    found = match(r"^Giulia has no `([^`]+)` of `([^`]+)`(?: and `([^`]+)`)?( with \d+ values)? yet, and Julia has one$", reason)
+    found === nothing && return false
+    function_value = get_type(found[1] == "Symbol" ? "Symbol" : "Base.:($(found[1]))")
+    # The text names only the first one of more than two values.
+    found[4] === nothing || return any(method -> length(fieldtypes(method.sig)) > 2 || method.isva, methods(function_value))
+    return has_method(function_value, (get_type(type) for type in found.captures[2:3] if type !== nothing)...)
 end
 
 "The exact types of the values of a program of the generator: its structs, and the types of the language that a value of an open type can have."
@@ -355,7 +378,7 @@ function compare_memory_settings(random, count)
             end
             expected = run_in_julia(program_module, call...)
             is_equal = all(result -> (result.outcome, result.text) == (results_of_call[1].outcome, results_of_call[1].text), results_of_call)
-            is_equal && (is_same(expected, results_of_call[1]) || is_no_winner(program_module, results_of_call[1])) && continue
+            is_equal && (is_same(expected, results_of_call[1]) || is_no_winner(program_module, results_of_call[1]) || is_missing_operation(program_module, results_of_call[1])) && continue
             different += 1
             given = join(("$name: $(result.outcome) $(repr(result.text))" for ((name, _), result) in zip(MEMORY_SETTINGS, results_of_call)), ", ")
             println("The call $call gives $given, and stock Julia $expected, in the program:\n$text\n")

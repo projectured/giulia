@@ -411,7 +411,7 @@ function compare_instances(random, count)
     julia_text = program_text * tests
     counts = Dict(name => 0 for name in ("requests", "passed", "stopped", "crashed", "edits", "agent_edits", "updates", "kills", "killed_instances",
                                           "killed_backups", "killed_others", "gone", "forgotten", "nothing_values", "unchecked_values", "scope_differences",
-                                          "long_prints", "no_winner", "different"))
+                                          "long_prints", "no_winner", "limited", "different"))
     mktempdir() do folder
         server = start_new_server(folder; seed = rand(random, 1:2^30))
         try
@@ -527,6 +527,9 @@ function compare_instances(random, count)
                     elseif outcome == "stopped" && is_no_winner(model.program, get(answer, "reason", ""))
                         # Only Julia finds a winner for the call, so its request can go on.
                         counts["no_winner"] += 1
+                        is_before || push!(problems, "the request stopped, and the variables or the program are not those from before it")
+                    elseif outcome == "stopped" && is_missing_operation(model.program, get(answer, "reason", ""))
+                        counts["limited"] += 1
                         is_before || push!(problems, "the request stopped, and the variables or the program are not those from before it")
                     elseif outcome != expected.outcome
                         push!(problems, "the outcome is $outcome, and Julia gives $(expected.outcome)")
