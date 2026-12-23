@@ -1109,6 +1109,24 @@ function test_checker_gives_no_other_error_after_a_recursion_without_a_result_ty
         make_error_case(combine_texts([shapes, first_method, again]), slot, 2, message)]) == ""
 end
 
+# A call that closes the circle and whose method the run can not select has both errors, whatever questions the compiler asked before.
+function test_checker_gives_both_errors_of_a_recursion_that_the_run_can_not_select()
+    refused = combine_texts(["function f(value::Any)\n again = f(value)\n return value == value\nend\n",
+                             "function f(values::Vector{T}) where {T}\n return 1\nend\n"])
+    asked = "function a(value::Any)\n return value == value\nend\n"
+    for text in [refused, combine_texts([asked, refused])]
+        errors = get_slot_check(check_text(text), "f(Any)").errors
+        if length(errors) != 2 || errors[1].line != 2 || errors[2].line != 2
+            return false
+        end
+        message = "f(Any) calls itself and has no written result type"
+        if errors[1].message != message && errors[2].message != message
+            return false
+        end
+    end
+    return true
+end
+
 # A call with keywords can select its method when the program runs
 
 function make_keyword_shapes_text()::String
