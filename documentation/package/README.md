@@ -26,6 +26,7 @@ and why it is built so. Read the document of a part before you change the part.
 | [runtime/memory.md](runtime/memory.md) | the pages of a run, and the search for free memory |
 | [runtime/tasks.md](runtime/tasks.md) | the line of the tasks, the switch, the stacks, and what keeps a task alive |
 | [runtime/fault-report.md](runtime/fault-report.md) | how `explain` finds the first call that gives something else |
+| [runtime/profile.md](runtime/profile.md) | how `giulia profile` finds the functions that need the time |
 | [runtime/instance.md](runtime/instance.md) | a process that keeps the variables of an agent, and its backup |
 | [runtime/executable.md](runtime/executable.md) | the file that `giulia build` writes, and how its run starts and ends |
 | [server/server.md](server/server.md) | the processes of the server in the language, the holders, and the way of a request |

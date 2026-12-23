@@ -3,9 +3,10 @@
 #
 #   sh runtime/compile.sh <path of giulia> [<options of cc>]
 #
-# Both come from one set of object files. The small run process is `ExecutableMain.c` and each other file but `Main.c`, and the linker keeps only
-# the code that `run_executable` reaches. It needs no exported names. `giulia` is `Main.c` and each other file but `ExecutableMain.c`, and
-# `ExecutableBytes.S` puts the small run process into it. The server calls functions of `giulia` by name, so `giulia` exports its names.
+# Both come from one set of object files. The small run process is `ExecutableMain.c` and each other file but `Main.c` and the two files of a
+# profile, and the linker keeps only the code that `run_executable` reaches. It needs no exported names. `giulia` is `Main.c` and each other file
+# but `ExecutableMain.c`, and `ExecutableBytes.S` puts the small run process into it. The server calls functions of `giulia` by name, so `giulia`
+# exports its names.
 #
 # The C compiler joins no two operations on floats into one, so a float has the same bits on each processor, as in Julia. The code has no marks for the
 # shadow stack of the processor, because `Task.c` goes from the stack of one task to that of another one.
@@ -34,7 +35,7 @@ for process in $processes; do
 done
 objects=$(ls "$work"/*.o | grep -v -e '/Main\.o$' -e '/ExecutableMain\.o$')
 
-cc $options "$@" -Wl,--gc-sections -o "$work/executable" "$work/ExecutableMain.o" $objects
+cc $options "$@" -Wl,--gc-sections -o "$work/executable" "$work/ExecutableMain.o" $(echo "$objects" | grep -v -e '/ProfileRun\.o$' -e '/Samples\.o$')
 cc "$@" -DEXECUTABLE_PATH="\"$work/executable\"" -c "$folder/ExecutableBytes.S" -o "$work/ExecutableBytes.o"
 cc $options "$@" -rdynamic -o "$path.new" "$work/Main.o" $objects "$work/ExecutableBytes.o"
 mv -f "$path.new" "$path"

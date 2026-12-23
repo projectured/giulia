@@ -940,11 +940,14 @@ Facts of the merge with the fields of a value of an open type and the tuples wit
 - **A write into a field of such a task ends the run,** as the compiler refuses it for a known task.
 - **The result of a task whose function gave no value** has the same check here as `task.result`: each use of it ends the run, and a `return` passes it on.
 
-For the merge with `giulia profile`, agreed with its session on 2026-12-23
+Facts of the merge with `giulia profile`, 2026-12-23:
 
 - A sample that comes while `is_switching` is true returns before it changes the start time in `runtime/Samples.c`. The next sample then gets the time of this one, so the shares stay right.
-- `get_entry_stack` must be right between a switch and the next call of the machine. The entries in `runtime/Samples.c` write the word of the process directly, and they need the same change as `MAKE_ENTRY`.
-- `test/ProfileTest.jl` gets a program with some switches, because it checks the list of the calls after each instruction. A sleep needs nothing: the timer counts processor time.
+- `entry_stack` is one word of the process, and a switch keeps it for each task. So the entries in `runtime/Samples.c` need no change. When the function of a task ended, the word points at the base of the stack of
+  the task, where no walk finds code. Without this, a sample could read the calls of a function that ended.
+- The list of a sample in a task ends at the function of the task, because the machine calls this function. The time of the start and of the end of a task has no list, so it counts as `unknown`.
+- `sleep_in_run` sets the timer of the limit again, but not the limit of the run. The other function starts the samples, so a sleep would start them a second time.
+- `test/ProfileTest.jl` has a program with switches, a sleep and a task that fails, and checks the list of the calls after each of its instructions. `StepSamples.c` keeps the calls of each task apart.
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.

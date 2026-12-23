@@ -103,9 +103,9 @@ function order_by_origins(rows::OriginRows)
     return order
 end
 
-# Add an entry to the table: a program was made from another one, for one definition, or with the definition 0 for all of them.
+# Add an entry to the table, when it does not have it: a program was made from another one, for one definition, or with the definition 0 for all of them.
 function add_origin!(store::Store, program::Int, origin::Int, definition::Int)
-    statement = prepare_query!(store, QUERY_ADD_ORIGIN, "INSERT INTO origins VALUES (?, ?, ?)")
+    statement = prepare_query!(store, QUERY_ADD_ORIGIN, "INSERT OR IGNORE INTO origins VALUES (?, ?, ?)")
     bind_number!(statement, 1, program)
     bind_number!(statement, 2, origin)
     bind_number!(statement, 3, definition)

@@ -532,6 +532,8 @@ void take_interrupts(void);
 void end_at_interrupt(void);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 bool was_stack_full(void);
+// Each run after this one calls the function before its code starts, and at each way out of the run.
+void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
 int64_t read_steady_time(void);
 void sleep_in_run(int64_t end);
@@ -578,7 +580,6 @@ void monitor_task(char **table, Task *task);
 
 // What the tasks need from `Machine.c`.
 void set_stack(const CallStack *stack, const char *const *entry_stack);
-const char *const *get_entry_stack(void);
 _Noreturn void stop_in_run(char **table, int64_t kind, int64_t first, int64_t second);
 _Noreturn void throw_in_run(char **table, char *exception);
 _Noreturn void throw_error(char **table, const char *message);
@@ -600,9 +601,23 @@ void hold_task_words(char **table, const char *const *words, int64_t count, cons
 int64_t get_held_count(void);
 bool is_marked(const char *value);
 
+// The stack pointer at the start of the last function of the machine that the code called, where the return address lies.
+extern const char *const *entry_stack;
+bool is_searching(void);
+typedef void *FindCFunction(char **table, int64_t slot, const char *library, const char *name);
+__attribute__((visibility("hidden"))) FindCFunction find_c_function;
+// After this, the code asks `find` for the address of a C function, and calls `compare` in place of `memcmp` and `move` in place of `memmove`.
+void replace_c_functions(FindCFunction *find, int (*compare)(const void *bytes, const void *other, size_t count),
+                         void *(*move)(void *target, const void *source, size_t count));
 void start_run(Program *program, const CallStack *stack);
 void prepare_walk(const Program *program, const char *start_code);
 AddWaitingCalls add_waiting_calls;
+// The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
+// the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
+enum { SAMPLED_CALL_LIMIT = 1000, LAST_SAMPLED_CALLS = 100 };
+typedef struct { int32_t slot, call; } SampledCall;
+typedef struct { int64_t count; SampledCall calls[SAMPLED_CALL_LIMIT]; } SampledCalls;
+bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_waiting, const char *const *stack);
 void forget_frames(void);
 void keep_region(void);
 void search_kept_region(Program *program);

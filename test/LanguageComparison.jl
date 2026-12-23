@@ -189,15 +189,16 @@ end
 const TEXT_MODULE = define_in_julia(TEXT_FUNCTIONS)
 
 """
-Run `count` random programs of the whole language, and compare each call with stock Julia. Also compare the selections of the methods of the
-families of each program with stock Julia.
+Run `count` random programs of the whole language, each one with or without direct code, and compare each call with stock Julia. Also compare the
+selections of the methods of the families of each program with stock Julia.
 """
 function compare_language_programs(random, count)
     calls = different = no_winner = selections = 0
     for _ in 1:count
         text, runs = make_language_program(random)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
-        differences = find_differences(text, program_calls; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE, is_interpreted = true, time_limit = 0.02)
+        differences = find_differences(text, program_calls; known_text = TEXT_FUNCTIONS, known = TEXT_MODULE, is_interpreted = true, time_limit = 0.02,
+                                       is_direct = rand(random, Bool))
         calls += length(program_calls)
         program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
         limits = filter(((_, _, result),) -> is_no_winner(program_module, result), differences)
@@ -337,15 +338,15 @@ const MEMORY_SETTINGS = (
     ("normal start", ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_SEARCH_EACH_CHECKS" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing)))
 
 """
-Run `count` random programs of the whole language in each setting of `MEMORY_SETTINGS`. Each call must give the same in each setting, and the
-result of stock Julia. A call that reaches a limit of its run in one setting is not compared.
+Run `count` random programs of the whole language, each one with or without direct code, in each setting of `MEMORY_SETTINGS`. Each call must give the
+same in each setting, and the result of stock Julia. A call that reaches a limit of its run in one setting is not compared.
 """
 function compare_memory_settings(random, count)
     calls = different = limited = 0
     for _ in 1:count
         text, runs = make_language_program(random)
         program_calls = [run => argument for run in runs for argument in ("", "héllo")]
-        program = compile_program(TEXT_FUNCTIONS * text)
+        program = compile_program(TEXT_FUNCTIONS * text; is_direct = rand(random, Bool))
         results = [withenv(() -> run_calls(program, program_calls; time_limit = 0.02), settings...) for (_, settings) in MEMORY_SETTINGS]
         program_module = define_in_julia(text; known = TEXT_MODULE, is_interpreted = true)
         for (index, call) in enumerate(program_calls)

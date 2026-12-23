@@ -100,7 +100,7 @@ static bool is_alone;
 static void leave_side(Side *side, enum Event event, Call *call) {
     side->event = event;
     side->call = call;
-    side->entry_stack = get_entry_stack();
+    side->entry_stack = entry_stack;
     if (!_setjmp(side->place)) _longjmp(main_place, 1);
 }
 

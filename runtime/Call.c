@@ -29,9 +29,19 @@ static struct {
     volatile enum Outcome outcome;
 } call;
 
-static void set_time_limit(int64_t microseconds) {
+static void (*follow_run)(const Program *program, bool is_start);
+
+void follow_runs(void (*follow)(const Program *program, bool is_start)) { follow_run = follow; }
+
+static void set_timer(int64_t microseconds) {
     struct itimerval limit = {.it_value = {microseconds / 1000000, microseconds % 1000000}};
     if (setitimer(ITIMER_PROF, &limit, NULL) < 0) fail("cannot set the time limit");
+}
+
+// Each run sets its limit at its start, and takes it away at its end, whichever way it ends.
+static void set_time_limit(int64_t microseconds) {
+    if (follow_run) follow_run(call.program, microseconds > 0);
+    set_timer(microseconds);
 }
 
 // Runs on the stack of the call. The limit ends here, so no signal can come after the return.
@@ -176,7 +186,7 @@ void sleep_in_run(int64_t end) {
     if (!is_limited) return;
     rest -= (read_steady_time() - start) / 1000;
     if (rest <= 0) end_run(TIME_OVER);
-    set_time_limit(rest);
+    set_timer(rest);
 }
 
 // Calls the function in a slot with the code for its signature. `time_limit` is in microseconds.

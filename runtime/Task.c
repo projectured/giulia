@@ -101,7 +101,7 @@ void switch_task(char **table, TaskRecord *next) {
     take_scopes_out(machine->scoped_values, record);
     save_task_words(machine, &record->words);
     record->table = table;
-    record->entry_stack = get_entry_stack();
+    record->entry_stack = entry_stack;
     put_scopes_in(machine->scoped_values, next);
     load_task_words(get_machine(next->table), &next->words);
     set_stack(&next->stack, next->entry_stack);
@@ -135,13 +135,16 @@ static TaskRecord *make_record(void) {
     return record;
 }
 
+// The place of the return address of the first code of a task. It is `NULL`, so a walk over the calls finds no code of the program there.
+static const char **get_base(TaskRecord *record) { return (const char **)record - 1; }
+
 // Writes the first frame of a task, as `switch_stack` reads it: six registers, the place of the code, and the return address of nobody.
 static void prepare_start(TaskRecord *record) {
-    const char **frame = (const char **)record - 1;
+    const char **frame = get_base(record);
     *frame = NULL;
     record->base = (Handler){.registers = {NULL, (void *)begin_failure, frame}};
     record->words.handler = &record->base;
-    record->entry_stack = frame;        // the walk of the calls finds no code of the program there
+    record->entry_stack = frame;
     *--frame = begin_task;
     for (int number = 0; number < 6; number++) *--frame = NULL;
     record->place = (char *)frame;
@@ -578,6 +581,7 @@ __attribute__((used, visibility("hidden"))) _Noreturn void start_task(TaskRecord
     }
     task->given = NULL;
     task->result = call_function_value(table, task->code);
+    entry_stack = get_base(record);     // the function left its part of the stack
     task->state = get_named_symbol(table, "done");
     end_task(table, task);
 }
@@ -587,6 +591,7 @@ __attribute__((used, visibility("hidden"))) _Noreturn void fail_task(TaskRecord 
     char **table = record->table;
     Task *task = record->task;
     note_task_failure(table, task);
+    entry_stack = get_base(record);
     task->state = get_named_symbol(table, "failed");
     task->has_failed = true;
     if (task->is_monitored) write_task_failure(table, task);
