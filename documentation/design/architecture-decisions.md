@@ -600,7 +600,8 @@ which the owner approved.** The printer makes each line end and each space. The 
 
 - **A line has at most 100 characters.** A statement that is longer goes on below the place where its list or its operation starts. When
   this place is right of column 51, the next line starts 8 spaces after the statement. A first value without a place for a new line, such as `a.b` or
-  `Int[]`, stays in the line of its bracket, so the value before the bracket is broken when both do not fit.
+  `Int[]`, stays in the line of its bracket, so the value before the bracket is broken when both do not fit. The names in `a, b = value` stay together, so a value whose
+  first line is too long there starts a new line behind the `=`.
 - **Longer lines stay** for a comment, whose lines belong to its writer, and for a name or a text that is too long. A long text with line ends
   in it keeps them as line ends.
 - **A comment behind code starts in column 46.** It does not depend on the lines around it, so a change of one line changes no other one.
@@ -3698,7 +3699,7 @@ end
   `fix_address!`. A struct that can not change is a part of its place, and a written text is a part of the program. Neither of them needs memory.
 - **A use of a field by its name makes a value only when the run needs a box for it:** the run process gives the value of the field as a value of an open type, so a number in the field gets a
   box, and an array does not. A new value for such a field gets its box too. A part of a tuple with names that the run finds by its name always counts, because the tuple goes to the run process
-  as a value of an open type.
+  as a value of an open type. A field with a tuple type such as `Tuple{Any,Int}` always counts too, because the code takes the parts out of a value of an open type.
 - **A closure needs no memory, but each variable that it shares with its method does:** the variable lies in a box ([decision 20](#20-a-closure-is-named-by-its-place)). A closure
   is a struct that can not change, so it only needs a box in a place of the type `Function`. A closure that puts an argument into a shared variable lets the box
   keep it, and nothing more when the box goes away with the call. For the call of a value whose code the run finds, both facts are unknown.
@@ -3986,7 +3987,6 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
 - **Cost:** `gdb` shows `?? ()` in the place of each C function of the run process, such as `enter_function ()`.
 - **Shown by:** "a build with --small leaves out the names for a debugger, and its file runs as the one without it" in [BuildTest.jl](../../test/BuildTest.jl), and the
   row "the size of a file that only gives a number, with `--small`" of [record.tsv](../../measure/record.tsv).
-
 
 ## Open decisions
 

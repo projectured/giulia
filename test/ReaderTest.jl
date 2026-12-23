@@ -308,6 +308,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors(in_function("return f(a; b) + f(a, b = 1) + f(a; b = a, c = 2) + f(; b = 1)")))
         @test isempty(find_read_errors("function g(a::Int, b = 2, c::Int = b; d::Int = c, e, f = d)\n return a\nend"))
         @test is_rejected("function g(a::Int = 1, b::Int)\n return a\nend", 1, "write the arguments with a default value after the others")
+        @test is_rejected("function g(a, b = 1, ::String)\n return a\nend", 1, "`::String`: write the arguments with a default value after the others")
         @test is_rejected("function g(a::Int; a::Int = 1)\n return a\nend", 1, "two arguments with the name a")
         @test is_rejected(in_function("Inf = 1.0\nreturn 1"), 2, "`Inf` is a value of the language")
         @test isempty(find_read_errors(in_function("GC.gc()\nGC.gc(false)\nreturn 1")))
@@ -598,6 +599,9 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("declares(terminates)\nprovides(r -> r > 0)\nreturn a"), 3, "each condition stands before each `declares`")
         @test is_rejected(in_function("declares()\nreturn a"), 2, "a `declares` starts with the name of a fact, as in `declares(terminates)`")
         @test is_rejected(in_function("declares(1)\nreturn a"), 2, "a `declares` starts with the name of a fact")
+        for value in ("is_positive(a)", "a > 0", "a.b", "f() do\n return 1\n end")
+            @test is_rejected(in_function("declares($value)\nreturn a"), 2, "a `declares` starts with the name of a fact")
+        end
         # A value without a name stands before each value with a name.
         @test isempty(find_read_errors(in_function("declares(writes, a, b)\nreturn a")))
         @test isempty(find_read_errors(in_function("declares(terminates, a + 1, decreases = a)\nreturn a")))

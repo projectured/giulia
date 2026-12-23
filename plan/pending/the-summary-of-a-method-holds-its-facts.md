@@ -1833,6 +1833,9 @@ shows `fresh_result` with its cause. The statement `declares(fresh_result)` is a
 
 - **The objects of a call are made only when its summary needs them.** Three objects for each call gave 19 methods of the compiler more than 63 objects, which is the limit of a summary. Now 6 methods
   have more, and the median is 8. All values after the limit share one object, and the answer stays careful: with one object for all values of each method, 82 rounds of random programs found no wrong yes.
+- **Which values share the last object depends on the order of the solution.** So in a cycle of calls, the answer for one of these methods can be less exact in one order than in another one, and never wrong. The
+  compiler solves a cycle in the order of the texts of its methods, so a kept answer and a new one are the same. The probe `fact-costs.jl` compares three orders for each method of the compiler: 1 of 2,108
+  methods differs, `compute_description(Program, Int)`, for this reason. The probe checks the reason, and it stops at each other difference.
 - **Each possible result is checked alone.** A call gives one of them, so one possible result does not hold another one: `return inner` on one path and `return outer[1]` on the other path is fresh.
 - **A circle of objects gives an unknown, and not a no,** because the object stands for more than one value there.
 - **A called method whose objects come from its declaration makes each new value that the call reaches unknown.** Without this rule a wrong `declares(reads_only)` in a called method led to a wrong yes.
@@ -1877,3 +1880,7 @@ shows `fresh_result` with its cause. The statement `declares(fresh_result)` is a
   an open type of its nodes makes nothing.
 - **A part of a tuple with names that the run finds by its name always counts,** because the tuple goes to the run process as a value of an open type.
 - **`exact types` and the memory facts still share `place_value!`,** so the checks of `measures` for a value that changes its type of number stand beside it.
+- **The merge with 0f0b83c8 changed one rule:** the code now reads a field with a tuple type such as `Tuple{Any,Int}`, which the run finds by its name, as a value of an open type. So this read always makes
+  a box, and the fact says so. Before the correction, `makes_nothing` was a wrong yes there. `QuestionTest` has a method for it.
+- **A fault of this merge, corrected:** the compiler had a new number for `makes_nothing`, and `runtime/Runtime.h` kept the old one, so `giulia run` gave the wrong reason for a broken `makes_nothing`.
+  `NamesTest` now compares each constant that `Runtime.h` and the compiler share, and `ProgramRunTest` runs such a program.

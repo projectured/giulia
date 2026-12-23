@@ -2184,10 +2184,11 @@ function write_given_value!(writer::LlvmWriter, variable::Int, value::String, ty
     end
 end
 
-# The value of a field that the run process finds by its name. When all fields that it can find have one type, the code reads the value itself.
+# The value of a field that the run process finds by its name. When all fields that it can find have one type, the code reads the value itself. Each other
+# value lies in memory as its own field says, also when a use gives the tuple type `Tuple{Any, Int}` for fields of this type and of `Tuple{Int, Int}`.
 function write_open_field!(writer::LlvmWriter, node::Node, object::String)
-    if is_open_type(writer.checker.program, node.type)
-        return write_field_search!(writer, HELPER_READ_FIELD, node, object)
+    if !is_exact_type(writer.checker.program, node.type)
+        return write_converted!(writer, write_field_search!(writer, HELPER_READ_FIELD, node, object), NAME_ANY, node.type)
     end
     address = write_field_search!(writer, HELPER_FIND_FIELD, node, object)
     return add_value!(writer, ["load ", get_value_type(writer, node), ", ptr ", address])

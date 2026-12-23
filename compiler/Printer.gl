@@ -349,7 +349,18 @@ function print_assignment!(printer::Printer, node::Node, is_enclosed::Bool)
         print_value!(printer, places, false, 2)
         print_assigned_value!(printer, value)
     elseif value.kind != NODE_TUPLE || !print_open_tuple!(printer, value, " = ", 0)
+        count = length(printer.bytes)
+        line_start = printer.line_start
         print_assigned_value!(printer, value)
+        if !printer.is_flat && is_line_too_long(printer, line_start)
+            # The names stay together, so the place for a new line is behind the `=`.
+            remove_bytes!(printer, count)
+            printer.line_start = line_start
+            print!(printer, " =")
+            end_line!(printer)
+            print_spaces!(printer, printer.indent + 8)
+            print_value!(printer, value, false, 0)
+        end
     end
 end
 
@@ -379,7 +390,7 @@ function print_assigned_value!(printer::Printer, value::Node)
     if column > LAST_ALIGNED_COLUMN
         column = get_next_column(printer)
     end
-    print_next_value!(printer, value, false, 0, " ", column)
+    print_first_value!(printer, value, 0, " ", column)
 end
 
 # Print a local function as `name(x) = value`.
@@ -609,7 +620,7 @@ end
 function print_next_value!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int, space::String, column::Int)
     count = length(printer.bytes)
     print!(printer, space)
-    if printer.is_flat || get_width(printer) == column
+    if printer.is_flat
         print_value!(printer, node, is_enclosed, rest)
     elseif has_long_part(printer, node)
         line_start = printer.line_start
@@ -626,6 +637,16 @@ function print_next_value!(printer::Printer, node::Node, is_enclosed::Bool, rest
         end_line!(printer)
         print_spaces!(printer, column)
         print_value!(printer, node, is_enclosed, rest)
+    end
+end
+
+# Print the first value after a bracket or an `=`. When it stands at the column of the next lines, a new line has no use.
+function print_first_value!(printer::Printer, node::Node, rest::Int, space::String, column::Int)
+    if get_width(printer) + ncodeunits(space) == column
+        print!(printer, space)
+        print_value!(printer, node, false, rest)
+    else
+        print_next_value!(printer, node, false, rest, space, column)
     end
 end
 
@@ -728,7 +749,7 @@ function print_list!(printer::Printer, nodes::Vector{Node}, first::Int, rest::In
             print!(printer, ";")
             print_next_value!(printer, nodes[index], false, size, " ", column)
         elseif index == first
-            print_next_value!(printer, nodes[index], false, size, "", column)
+            print_first_value!(printer, nodes[index], size, "", column)
         else
             print!(printer, ",")
             print_next_value!(printer, nodes[index], false, size, " ", column)
