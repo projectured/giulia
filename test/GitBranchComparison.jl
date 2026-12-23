@@ -57,6 +57,8 @@ function merge!(round)
     rand(round.random) < 0.5 && edit!(round)
     message = "merge $(round.count += 1)"
     options = rand(round.random) < 0.3 ? ["--only", last(split(agent, "agent")) |> number -> "OWN_$number"] : []
+    # The commit of a small merge names its source in the file `origins` when git has the program of the source.
+    isempty(options) || mktempdir(folder -> ask(round, "save", agent, folder))
     code, answer = send(round, "merge", agent, "main", options..., "--message", message)
     code == 0 ? note_move!(round, "main", answer, message) : note_lost_answer!(round, answer)
     ask(round, "delete-branch", agent)
@@ -193,7 +195,8 @@ function finish_round!(round)
     bring_in!(round)
     answer = edit!(round; is_sure = true)
     contains(answer, "waiting_commits") && error("commits wait at the end: $answer")
-    for table in ("waiting_commits", "kept")
+    # A program with the file `origins` keeps its row in `kept`.
+    for table in ("waiting_commits", "kept WHERE reason != 'origins'")
         isempty(run_store_query(round.followed.folder, "SELECT * FROM $table")) || error("the table $table has rows at the end")
     end
 end
@@ -215,7 +218,9 @@ function check_history(round)
         message = get(round.messages, entry.program, nothing)
         message === nothing || first(split(entry.message, '\n')) == message || error("the commit $(entry.commit) has the text $(repr(entry.message)) and not $message")
         read_program(ask(round, "load", joinpath(clone, "program"), "check", entry.commit)) == entry.program || error("`load` gives another program for $(entry.commit)")
-        read_saved_files((arguments...) -> send(round, arguments...), "check") == read_commit_files(followed, entry.commit) || error("the commit $(entry.commit) has other files")
+        files = read_commit_files(followed, entry.commit)
+        read_saved_files((arguments...) -> send(round, arguments...), "check") == files || error("the commit $(entry.commit) has other files")
+        haskey(files, "origins") && count_step!(round, :origins)
         ask(round, "delete-branch", "check")
     end
     contains(git(followed.repository, "fsck", "--strict", "--full"), r"error|missing|broken") && error("the repository has a fault")

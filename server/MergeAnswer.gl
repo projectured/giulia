@@ -53,8 +53,8 @@ struct MergeOptions
     limit::Int                               # the largest number of characters of the entries in the answer together
 end
 
-# The same for single definitions. The rest of the source stays away. The new program gets an entry for each of these things, so a later merge of one of them
-# starts from the source of this one.
+# The same for single definitions. The rest of the source stays away. The new program gets an entry for each thing of `list_noted_things`, so a later merge of
+# one of them starts from the source of this one.
 function answer_small_merge(store::Store, holder::Holder, source::String, target::String, text::String, removed::Vector{String}, options::MergeOptions)
     room = get_change_room(options.limit, true)
     start_move!(store, target, combine_texts(["merge ", source]))
@@ -70,11 +70,12 @@ function answer_small_merge(store::Store, holder::Holder, source::String, target
         end
         merged = compare_things(bound, merge.source_bound, merge.bases, merge.things.numbers, merge.taken)
         add_used_names!(merged, bound, merge.source_bound, merge.things)
+        noted = list_noted_things(merge, bound)
         last_number = find_last_short_number(store)
         merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed)
         # The report can need much more time than the store, so it comes before the transaction, which lets no other agent write.
         report = make_merge_report(merge, bound, list_numbers(bound, bound.given_things), room)
-        answer = store_merge!(holder, target, bound, merged, last_number, report, merge.source_number, merge.things.numbers, room)
+        answer = store_merge!(holder, target, bound, merged, last_number, report, merge.source_number, noted, room)
         if answer.text != ""
             return answer
         end
@@ -425,6 +426,38 @@ function add_owners!(merge::SmallMerge, bound::BoundProgram)
     end
 end
 
+# The things that get an entry: those of the merge, and the function, the struct and the group of each one when both programs have the same version of it. Without
+# its entry, a later merge can start from an older program for the function than for its method, and bring an edit that both programs have.
+function list_noted_things(merge::SmallMerge, bound::BoundProgram)
+    noted = make_distinct_numbers()
+    for number in merge.things.numbers
+        add_number!(noted, number)
+    end
+    for side in [merge.source_bound, bound]
+        for number in merge.things.numbers
+            thing = load_thing!(side, find_stored_thing!(side, number))
+            for other in [thing.owner, thing.group]
+                if other != 0 && !is_language_thing(load_thing!(side, other)) && has_same_parts(merge, bound, get_stored_number!(side, other))
+                    add_number!(noted, get_stored_number!(side, other))
+                end
+            end
+        end
+    end
+    return noted.numbers
+end
+
+# Whether both programs have the same version of a thing. A short number is no part of a version.
+function has_same_parts(merge::SmallMerge, bound::BoundProgram, number::Int)
+    from = list_versions(merge.source_bound, find_stored_thing!(merge.source_bound, number), false)
+    into = list_versions(bound, find_stored_thing!(bound, number), false)
+    for part in 1:PART_COUNT
+        if part != PART_SHORT_NUMBER && from[part] != into[part]
+            return false
+        end
+    end
+    return true
+end
+
 # The thing that a name after `--only` means in the source. When the source deleted it, the name means the thing of the target, and the merge deletes it there.
 function find_named_thing(bound::BoundProgram, source_bound::BoundProgram, bases::MergeBases, source::String, reference::String)
     index = find_live_definition(source_bound, reference)
@@ -433,7 +466,7 @@ function find_named_thing(bound::BoundProgram, source_bound::BoundProgram, bases
     end
     index = find_live_definition(bound, reference)
     if index != 0
-        # A small merge notes a method and not its function, so the function can start from other programs than its methods.
+        # A small merge notes the function of a method only when both programs have the same version of it. So it can start from other programs than its methods.
         things = [index]
         if load_thing!(bound, index).kind == NODE_FUNCTION_NAME
             for method in load_members!(bound, index)

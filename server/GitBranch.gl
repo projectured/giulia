@@ -134,6 +134,7 @@ function list_new_commits(setting::GitSetting, old::String, commit::String, is_p
         # As `is_program_file` and `read_folder` say. A folder whose name starts with `.` has no program files.
         push!(arguments, combine_texts([":(top,glob)", setting.prefix, "**/*.gl"]))
         push!(arguments, combine_texts([":(top,glob)", setting.prefix, NUMBERS_FILE]))
+        push!(arguments, combine_texts([":(top,glob)", setting.prefix, ORIGINS_FILE]))
         push!(arguments, combine_texts([":(top,glob)", setting.prefix, HASH_FILE]))
         push!(arguments, combine_texts([":(top,exclude,glob)", setting.prefix, "**/.*/**"]))
     end
@@ -336,7 +337,7 @@ function make_commits!(store::Store, setting::GitSetting, branch::Int, entries::
     end
     entries = get_first_commits(entries, limit)
     files = write_commit_texts(store, setting, start, entries, number, bounds)
-    write_start!(store, entries, files.hashes, tip.commit)
+    write_start!(store, entries, files, tip.commit)
     ended = run_lasting_program(make_git_command(setting, ["-c", "core.fsync=all", "fast-import", "--quiet"]), files.input)
     if ended.code == 0
         sync_git_branch(setting)
@@ -484,10 +485,11 @@ end
 
 # --------------------------------------------------------------------------------------------------------------------------- the text for git
 
-# The text for git with the commits of some entries, and the hash of the files of each program.
+# The text for git with the commits of some entries. For each program, `hashes` has the hash of its files, and `origins` its lines with the long numbers.
 struct CommitTexts
     input::Vector{UInt8}
     hashes::Vector{String}
+    origins::Vector{String}
 end
 
 # The first commit goes on from `start.parent`, and each other one from the one before. With `feature done`, git makes no commit from a text that ends before `done`. For
@@ -495,6 +497,7 @@ end
 function write_commit_texts(store::Store, setting::GitSetting, start::CommitStart, entries::Vector{WaitingCommit}, number::Int, bounds::Vector{BoundProgram})
     input = UInt8[]
     hashes = String[]
+    origins = String[]
     append_text!(input, "feature done\n")
     files = list_git_files(setting, start.parent)
     id_size = ncodeunits(start.parent)
@@ -513,6 +516,7 @@ function write_commit_texts(store::Store, setting::GitSetting, start::CommitStar
         end
         printed = print_commit_files(store, entry.program, number, bounds)
         push!(hashes, printed.hash)
+        push!(origins, printed.origins)
         new_files = GitFiles(printed.names, String[])
         for saved in printed.texts
             push!(new_files.ids, get_file_git_id!(saved, id_size))
@@ -522,14 +526,15 @@ function write_commit_texts(store::Store, setting::GitSetting, start::CommitStar
         files = new_files
     end
     append_text!(input, "done\n")
-    return CommitTexts(input, hashes)
+    return CommitTexts(input, hashes, origins)
 end
 
-# The files of a program as `giulia save` writes them, with the file `hash`.
+# The files of a program as `giulia save` writes them, with the file `hash`. `origins` has the lines of the program with the long numbers.
 struct PrintedCommit
     names::Vector{String}
     texts::Vector{SavedText}
     hash::String
+    origins::String
 end
 
 function print_commit_files(store::Store, program::Int, number::Int, bounds::Vector{BoundProgram})
@@ -547,11 +552,19 @@ function print_commit_files(store::Store, program::Int, number::Int, bounds::Vec
         push!(texts, file.saved)
         push!(hashes, get_file_sha256!(file.saved))
     end
+    origins = get_origins_text(store, program)
+    if origins != ""
+        text = make_saved_text()
+        text.text = make_origins_file(origins, texts[find_text_place(names, NUMBERS_FILE)].text)
+        push!(names, ORIGINS_FILE)
+        push!(texts, text)
+        push!(hashes, get_file_sha256!(text))
+    end
     hash = compute_list_hash(names, hashes)
     push!(names, HASH_FILE)
     push!(texts, make_saved_text())
     texts[length(texts)].text = combine_texts([hash, "\n"])
-    return PrintedCommit(names, texts, hash)
+    return PrintedCommit(names, texts, hash, origins)
 end
 
 function append_git_data!(input::Vector{UInt8}, text::String)
@@ -606,14 +619,14 @@ end
 
 # Say in the store that a try starts from the newest commit of the git branch, and which files the programs have. The log of the store is on the disk at the end, with
 # each move before it, so git never has a commit that the store lost.
-function write_start!(store::Store, entries::Vector{WaitingCommit}, hashes::Vector{String}, tip::String)
+function write_start!(store::Store, entries::Vector{WaitingCommit}, files::CommitTexts, tip::String)
     run_commands!(store.database, "COMMIT; PRAGMA synchronous = FULL; BEGIN IMMEDIATE")
     for index in 1:length(entries)
         statement = prepare_query!(store, QUERY_SET_WAITING_START, "UPDATE waiting_commits SET start = ? WHERE number = ?")
         bind_text!(statement, 1, tip)
         bind_number!(statement, 2, entries[index].number)
         run_statement!(statement)
-        add_save!(store, hashes[index], entries[index].program)
+        add_save!(store, files.hashes[index], entries[index].program, files.origins[index])
     end
     run_commands!(store.database, "COMMIT; PRAGMA synchronous = NORMAL; BEGIN")
 end

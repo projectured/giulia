@@ -83,7 +83,8 @@ const USAGE = """
       giulia merge <from> <into> [<thing>...] --known [--with-used] [-]
                                                 bring only the edits of the definitions that both branches have
       giulia save <branch> <folder>             write the program into a folder of a git repository: a file for each
-                                                group, and the files `numbers` and `hash`
+                                                group, the files `numbers` and `hash`, and the file `origins`
+                                                when a merge brought single definitions
       giulia load <folder> <branch> [<commit>]  let a branch have the program of a commit of git, which is HEAD when the
                                                 command names none; the folder is the one that `save` wrote into
       giulia branches                           give the state of each branch: its program, its settings, the kept results

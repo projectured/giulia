@@ -2927,13 +2927,15 @@ them that it was made from the program of the source. A later merge of this defi
   entries for all definitions.
 - **Why:** without the note, the next full merge sees two changes of one definition, although one came from the other. In a model with 10,000 histories,
   28 % of the conflicts were then no question for an agent, and 5.5 % with the note.
+- **The function, the struct and the group** of such a definition get the note too, when both programs have the same version of it. Otherwise a later merge can start from
+  an older program for the function than for its method. It then makes a program that changes nothing, or it sees two changes when an agent gives the function another name.
 - **`collect`** keeps each program from which the merge of a definition can start, and moves an entry to the nearest programs that stay. A `collect` changes no
   answer.
 - **Rejected:** a command `take` that always gives the version of the source, because it deletes a change of the target without a word. Also
   rejected: a second table for these notes, because two tables then say the same thing. Also rejected: `collect` keeps the programs that an entry
   names. A merge could then start from a version that is too old.
 - **Cost:** a merge looks at the graph of each definition that an entry behind one of the two branches names. One loop does this for 64 definitions at the
-  same time. A small merge writes a row for each of its definitions.
+  same time. A small merge writes a row for each of its definitions, and for each function, struct and group that they are in.
 - **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, where a plain model with a slow search says what
   each merge gives, and a second server collects between the commands.
 
@@ -3632,6 +3634,41 @@ end
 - **What differs from stock Julia:** `ScopedValue{Float64}(1)`, two pairs with one name, and a `with` without a pair are errors.
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
+
+## 163. The file `origins` in git says where a definition came from
+
+**Built** in step 4 of [the plan of the small merge](../../plan/pending/a-merge-brings-single-definitions.md) ([SavedOrigins.gl](../../server/SavedOrigins.gl),
+[git.md](../package/server/git.md#where-a-definition-came-from)). **The owner** approved the file with the plan on 2026-12-22. The form of a line and the rules below are
+choices of the assistant. A program that has entries for single definitions ([decision 134](#134-a-small-merge-notes-an-origin-for-each-definition)) has one more file in
+git. Each line names a definition and the hash of the files of a program that it came from:
+
+```
+412(Int) 9c1e40d2…7b
+```
+
+- **Why a hash of the files:** it is the name that a program has in each store, and `hash` has it already. A number of a program means something only in one store.
+- **Only programs that git has:** a line names the nearest programs that a `save` wrote, a `load` read or a commit of the server has, in the graph of its definition. Another store can never get
+  a program that git does not have. When the nearest one is older than the program of the entry, a later merge in another clone starts from there.
+- **A program always has the same files.** The store keeps the lines in the table `saved_origins`, when it writes or reads the program for the first time. **Rejected:** a new
+  computation in each `save`. The file then changes when git gets a nearer program, although nobody edited the program.
+- **An entry can wait.** When a store reads a line about a program that it does not have, the entry waits in the table `waiting_origins`. The load or the save
+  that brings this program gives the entry its place. **Rejected:** a refusal of the load, because the other branch can come later. The start of a server
+  also looks for these programs, because an older version of Giulia brings one without a look at this table.
+- **Both tables are new, and no table got a column** ([decision 148](#148-the-form-of-the-data-that-somebody-made-only-grows)). So a store that does not have them needs only two
+  empty tables. Each program that they name has a row in `kept` with the reason `origins`, as that decision asks. A program without a row in `saved_origins`
+  has no file `origins` in git, which is right for each program that a server without this file saved. Both tables hold texts and no numbers of texts, because a text goes
+  away when only a table that `collect` does not know names it.
+- **The order in the store is not the order of the origins,** because a program that comes later can be the origin of an older one. So each loop over the graph takes its order from
+  the entries, and not from the numbers of the programs.
+- **A place comes with its definition.** The files have no keys of places. So a load takes the key of a definition from the program of its line. A definition that comes
+  back without a line gets the key that it had in the newest program behind the commit. Otherwise, the next merge sees a definition that moved.
+- **The parents of a commit come first.** One load reads the commit of a line before the commit that has this line. But when a child of a commit has the files that a line of this
+  commit names, the parent still comes first, and the entry waits.
+- **Two programs with equal files are one program for git,** such as those before and after a change that went back. An entry can then name the other one of the two. It has the
+  same texts, but it can have other origins, so the next merge can start from another program.
+- **Only the server in the language** has the file. The server in Julia refuses such a commit, as the plan says in its proposal 12.
+- **Shown by:** [SavedOriginsTest.jl](../../test/SavedOriginsTest.jl), and the random comparison `git-merges`, where two servers that exchange four branches
+  through git give the same answer to each merge as one server that has all four.
 
 ## 164. A tuple with names has the type of Julia
 

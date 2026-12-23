@@ -64,7 +64,7 @@ function answer_load(store::Store, folder::String, branch::String, name::String)
     if !files.has_hash
         refuse_request(store, combine_texts(["the commit ", name, " has no program in ", folder, ": the file `", HASH_FILE, "` is missing"]))
     end
-    commits = list_commits(store, git, id, list_known_commits(store, git.prefix))
+    commits = order_commits(store, git, list_commits(store, git, id, list_known_commits(store, git.prefix)))
     skipped = String[]
     faults = String[]
     for commit in commits
@@ -174,6 +174,108 @@ function list_commits(store::Store, git::GitFolder, id::String, known::Vector{St
         push!(commits, GitCommit(words[1], parents))
     end
     return commits
+end
+
+# The same commits, but each one also behind those whose programs its file `origins` names, when the store does not have them. A definition gets its place from
+# such a program. The parents of a commit always come before it: when two programs have the same files, a line can name a commit that was made from its own one, and
+# this line changes no order.
+function order_commits(store::Store, git::GitFolder, commits::Vector{GitCommit})
+    hashes = make_text_table()
+    places = Vector{Int}[]                   # the commits with the files of each hash
+    is_new = Bool[]                          # whether the store does not have a program with this hash
+    unknown = Vector{Int}[]                  # for each commit, the hashes that its lines name and that the store does not have
+    is_waiting = false
+    ids = make_text_table()
+    for commit in commits
+        get_number!(ids, commit.id)
+        numbers = Int[]
+        for line in read_origin_lines(read_commit_text(store, git, commit.id, ORIGINS_FILE))
+            number = get_number!(hashes, line.hash)
+            if number > length(places)
+                push!(places, Int[])
+                push!(is_new, find_first_saved_program(store, line.hash) == 0)
+            end
+            if is_new[number] && !has_number(numbers, number)
+                push!(numbers, number)
+                is_waiting = true
+            end
+        end
+        push!(unknown, numbers)
+    end
+    if !is_waiting
+        return commits
+    end
+    origins = Vector{Int}[]
+    for index in 1:length(commits)
+        number = find_number(hashes, remove_line_end(read_commit_text(store, git, commits[index].id, HASH_FILE)))
+        if number != 0
+            push!(places[number], index)
+        end
+        parents = Int[]
+        for parent in commits[index].parents
+            place = find_number(ids, parent)
+            if place != 0
+                push!(parents, place)
+            end
+        end
+        push!(origins, parents)
+    end
+    for index in 1:length(commits)
+        parents = copy(origins[index])
+        for number in unknown[index]
+            is_open = true
+            for parent in parents
+                is_open = is_open && !has_number(unknown[parent], number)
+            end
+            for place in places[number]
+                if is_open && !leads_to(origins, place, index)
+                    push!(origins[index], place)
+                    is_open = false
+                end
+            end
+        end
+    end
+    rows = OriginRows(Int[], make_number_map(), Int[], Int[], Int[])
+    for index in 1:length(commits)
+        push!(rows.numbers, index)
+        set_value!(rows.places, index, index)
+        push!(rows.starts, length(rows.origins) + 1)
+        for place in origins[index]
+            push!(rows.origins, place)
+            push!(rows.definitions, 0)
+        end
+    end
+    push!(rows.starts, length(rows.origins) + 1)
+    ordered = GitCommit[]
+    for index in order_by_origins(rows)
+        push!(ordered, commits[index])
+    end
+    return ordered
+end
+
+# Whether a way of `origins` leads from one place to another one. `origins` has the places to which each place leads.
+function leads_to(origins::Vector{Vector{Int}}, start::Int, goal::Int)
+    seen = make_zeros(length(origins))
+    seen[start] = 1
+    waiting = [start]
+    while length(waiting) > 0
+        place = pop!(waiting)
+        if place == goal
+            return true
+        end
+        for origin in origins[place]
+            if seen[origin] == 0
+                seen[origin] = 1
+                push!(waiting, origin)
+            end
+        end
+    end
+    return false
+end
+
+# The text of a file of a commit in the folder of the program, or "".
+function read_commit_text(store::Store, git::GitFolder, commit::String, name::String)
+    return make_text(read_object(store, git, combine_texts([commit, ":", git.prefix, name])).bytes)
 end
 
 # The parts of a text between spaces.
@@ -472,7 +574,12 @@ function load_commit!(load::GitLoad, commit::GitCommit)
     origins = find_origins(store, prefix, commit)
     number = find_saved_program(store, hash, origins)
     if number == 0
-        loaded = load_program!(load, commit.id, files, origins)
+        saved_origins = read_commit_origins(load, files)
+        if saved_origins.fault != ""
+            return combine_texts(["the files of the commit ", commit.id, " are no program: ", saved_origins.fault])
+        end
+        lines = list_new_lines(store, origins, saved_origins.text)
+        loaded = load_program!(load, commit.id, files, origins, lines)
         if loaded.fault != ""
             return loaded.fault
         end
@@ -483,7 +590,8 @@ function load_commit!(load::GitLoad, commit::GitCommit)
         if number == 0
             move_short_numbers!(loaded.bound, loaded.start_number)
             number = store_program!(loaded.bound, origins, changes)
-            add_save!(store, hash, number)
+            add_saved_origins!(store, number, lines)
+            add_save!(store, hash, number, saved_origins.text)
             load.number = number
             load.files = files
             load.has_files = true
@@ -494,6 +602,31 @@ function load_commit!(load::GitLoad, commit::GitCommit)
     add_commit!(store, prefix, commit.id, number)
     end_writing!(store)
     return ""
+end
+
+# The lines of the file `origins` of a commit with the long numbers of the definitions, or `fault`, which says why the file is wrong.
+struct CommitOrigins
+    text::String
+    fault::String
+end
+
+# Read the file `origins` of a commit. A save of its program writes the file again, so it must have the text that a save gives it.
+function read_commit_origins(load::GitLoad, files::CommitFiles)
+    place = find_text_place(files.names, ORIGINS_FILE)
+    if place == 0 || find_text_place(files.names, NUMBERS_FILE) == 0
+        return CommitOrigins("", "")
+    end
+    text = read_object_text(load, files.objects[place])
+    numbers = read_object_text(load, files.objects[find_text_place(files.names, NUMBERS_FILE)])
+    lines = rename_definitions(read_origin_lines(text), numbers, false)
+    is_right = text != "" && print_origin_lines(rename_definitions(lines, numbers, true)) == text
+    for line in lines
+        is_right = is_right && is_files_hash(line.hash)
+    end
+    if !is_right
+        return CommitOrigins("", combine_texts(["the file `", ORIGINS_FILE, "` has lines that no `giulia save` writes"]))
+    end
+    return CommitOrigins(print_origin_lines(lines), "")
 end
 
 # A commit without a program of its own stands for the programs of its parents.
@@ -595,8 +728,8 @@ function open_loaded_program(store::Store, number::Int)
 end
 
 # The program of a commit, as an edit of the first one of `origins`. A name in a text that did not change can mean another thing now. So the files that
-# differ are read completely, and at last all files. A definition that was not read can also be the reason of a refusal.
-function load_program!(load::GitLoad, commit::String, files::CommitFiles, origins::Vector{Int})
+# differ are read completely, and at last all files. A definition that was not read can also be the reason of a refusal. `lines` are the new lines of its file `origins`.
+function load_program!(load::GitLoad, commit::String, files::CommitFiles, origins::Vector{Int}, lines::Vector{OriginLine})
     store = load.store
     number = 0
     if length(origins) > 0
@@ -610,7 +743,7 @@ function load_program!(load::GitLoad, commit::String, files::CommitFiles, origin
         load.files = make_printed_files(print_files!(open_loaded_program(store, number)))
         load.has_files = true
     end
-    places = find_other_places(load, origins)
+    places = find_other_places(load, origins, lines)
     seed = read_commit_seed(commit)
     start = combine_texts(["the files of the commit ", commit, " are no program: "])
     numbers_place = find_text_place(files.names, NUMBERS_FILE)
@@ -621,7 +754,7 @@ function load_program!(load::GitLoad, commit::String, files::CommitFiles, origin
     group_files = String[]
     names = String[]
     for index in 1:length(files.names)
-        if index != numbers_place
+        if index != numbers_place && files.names[index] != ORIGINS_FILE
             push!(group_files, files.names[index])
             if find_file_hash(load.files, files.names[index]) != files.hashes[index]
                 push!(names, files.names[index])
@@ -644,7 +777,8 @@ function load_program!(load::GitLoad, commit::String, files::CommitFiles, origin
         start_edit!(bound, seed, start_number)
         load_files!(bound, read_names, texts, numbers, is_complete)
         if bound.fault == ""
-            take_places!(bound, places.numbers, places.places)
+            all_places = add_former_places(bound, origins, places)
+            take_places!(bound, all_places.numbers, all_places.places)
         end
         finish_edit!(bound)
         if length(bound.error_lines) > 0
@@ -661,7 +795,7 @@ function load_program!(load::GitLoad, commit::String, files::CommitFiles, origin
             printed = make_printed_files(print_files!(bound))
             wrong_files = String[]
             for index in 1:length(files.names)
-                if find_file_hash(printed, files.names[index]) != files.hashes[index]
+                if files.names[index] != ORIGINS_FILE && find_file_hash(printed, files.names[index]) != files.hashes[index]
                     push!(wrong_files, files.names[index])
                 end
             end
@@ -699,31 +833,55 @@ function read_commit_seed(commit::String)
     return seed
 end
 
-# The places that only the origins behind the first one gave to their things. `load.number` is the first one. Without them, each thing that came with a
-# merge of git would look like one that moved.
-function find_other_places(load::GitLoad, origins::Vector{Int})
+# The places that the other origins gave to their things, and those that the programs of `lines` gave to their definitions. `load.number` is the first origin.
+# Without them, each thing that came with a merge would look like one that moved.
+function find_other_places(load::GitLoad, origins::Vector{Int}, lines::Vector{OriginLine})
     store = load.store
-    numbers = String[]
-    places = String[]
-    if length(origins) > 1
+    found = ThingPlaces(String[], String[])
+    if length(origins) > 1 || length(lines) > 0
         own = open_loaded_program(store, load.number)
-        for origin_index in 2:length(origins)
-            origin = origins[origin_index]
-            source = open_program(store, origin)
-            bases = find_merge_bases(store, origin, load.number)
-            for number in list_changed_numbers(own, source)
-                place = get_place(source, find_stored_thing!(source, number))
-                own_place = get_place(own, find_stored_thing!(own, number))
-                if place != "" && !is_old_place(bases, number, place) && (own_place == "" || is_old_place(bases, number, own_place))
-                    thing = get_text(source.program.names, load_name!(source.program, number))
-                    index = find_text_place(numbers, thing)
-                    if index == 0
-                        push!(numbers, thing)
-                        push!(places, place)
-                    else
-                        places[index] = place
+        for index in 2:length(origins)
+            source = open_program(store, origins[index])
+            add_new_places!(found, own, source, list_changed_numbers(own, source))
+        end
+        hashes = make_text_table()
+        for line in lines
+            get_number!(hashes, line.hash)
+        end
+        for hash in hashes.texts
+            origin = find_first_saved_program(store, hash)
+            if origin != 0
+                source = open_program(store, origin)
+                numbers = Int[]
+                for line in lines
+                    if line.hash == hash
+                        number = find_stored_text(store, line.definition)
+                        if number != 0
+                            push!(numbers, number)
+                        end
                     end
                 end
+                add_new_places!(found, own, source, numbers)
+            end
+        end
+    end
+    return found
+end
+
+# The same places in the order of the numbers, and those of the things that come back: the program of the first origin does not have such a thing, no other one
+# gave it a place, and an older program had it. It gets its place in the newest of these programs.
+function add_former_places(bound::BoundProgram, origins::Vector{Int}, known::ThingPlaces)
+    store = bound.program.store.store
+    numbers = copy(known.numbers)
+    places = copy(known.places)
+    for index in bound.changed_things
+        stored = get_stored_thing!(bound, index)
+        if load_thing!(bound, index).group != 0 && stored.group == 0 && stored.number != 0
+            thing = get_text(bound.program.names, load_thing!(bound, index).number)
+            place = find_former_place(store, stored.number, origins)
+            if place != "" && find_text_place(known.numbers, thing) == 0
+                push!(numbers, thing)
+                push!(places, place)
             end
         end
     end
@@ -733,6 +891,51 @@ function find_other_places(load::GitLoad, origins::Vector{Int})
         push!(sorted.places, places[index])
     end
     return sorted
+end
+
+# The place of a thing in the newest program that gave it one and that one of `origins` was made from, or "".
+function find_former_place(store::Store, thing::Int, origins::Vector{Int})
+    statement = prepare_query!(store, QUERY_FORMER_PLACES, "SELECT program, version FROM changes WHERE thing = ? AND part = ? AND version != 0 ORDER BY program DESC")
+    bind_number!(statement, 1, thing)
+    bind_number!(statement, 2, PART_PLACE)
+    programs = Int[]
+    versions = Int[]
+    while next_row!(statement)
+        push!(programs, read_number_column(statement, 1))
+        push!(versions, read_number_column(statement, 2))
+    end
+    for index in 1:length(programs)
+        for origin in origins
+            if is_behind(store, programs[index], origin)
+                return read_text(store, versions[index])
+            end
+        end
+    end
+    return ""
+end
+
+# Add the places that the program `source` gave to some things: to one that the program `own` does not have, and to one that only `source` moved. `numbers` are
+# the numbers of the things in the store.
+function add_new_places!(found::ThingPlaces, own::BoundProgram, source::BoundProgram, numbers::Vector{Int})
+    store = source.program.store.store
+    bases = make_merge_bases(store, [[0]])
+    if own.program.store.program != 0
+        bases = find_merge_bases(store, source.program.store.program, own.program.store.program)
+    end
+    for number in numbers
+        place = get_place(source, find_stored_thing!(source, number))
+        own_place = get_place(own, find_stored_thing!(own, number))
+        if place != "" && (own_place == "" || !is_old_place(bases, number, place) && is_old_place(bases, number, own_place))
+            thing = get_text(source.program.names, load_name!(source.program, number))
+            index = find_text_place(found.numbers, thing)
+            if index == 0
+                push!(found.numbers, thing)
+                push!(found.places, place)
+            else
+                found.places[index] = place
+            end
+        end
+    end
 end
 
 function is_old_place(bases::MergeBases, number::Int, place::String)
@@ -786,7 +989,7 @@ function is_made_from(store::Store, number::Int, known::Int)
         return true
     end
     statement = prepare_query!(store, QUERY_SAVED_PROGRAMS, "SELECT program FROM saves WHERE hash = ? ORDER BY program")
-    bind_text!(statement, 1, compute_files_hash(make_folder_files(print_files!(bound))))
+    bind_text!(statement, 1, compute_files_hash(make_folder_files(print_files!(bound), get_origins_text(store, known))))
     for saved in take_numbers!(statement)
         if is_ancestor(store, saved, number)
             return true

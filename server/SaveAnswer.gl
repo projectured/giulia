@@ -1,5 +1,5 @@
-# The files of a program in a folder of a git repository: one for each group, the file `numbers`, and the file `hash`, which says that the others fit together.
-# `compiler/SavedText.gl` makes their texts.
+# The files of a program in a folder of a git repository: one for each group, the file `numbers`, the file `origins` of a program that needs one, and the file
+# `hash`, which says that the others fit together. `compiler/SavedText.gl` and `SavedOrigins.gl` make their texts.
 
 const HASH_FILE = "hash"
 const UNFINISHED_HASH = "a `giulia save` did not end\n"         # the file `hash` while the others change
@@ -16,23 +16,24 @@ end
 function answer_save(store::Store, holder::Holder, branch::String, folder::String)::Answer
     number = get_branch_program(store, branch)
     bound = open_held_program(holder, store, number)
-    files = make_folder_files(print_files!(bound))
+    origins = get_origins_text(store, number)
+    files = make_folder_files(print_files!(bound), origins)
     lock = check_call(open_file(SAVE_LOCK, OPEN_READ_WRITE | OPEN_CREATE), "open the lock of the saves")
     try
         lock_file(lock, LOCK_ALONE)
-        return save_files!(store, number, folder, files)
+        return save_files!(store, number, folder, files, origins)
     finally
         close_file(lock)
     end
 end
 
-# Write the files of a program into a folder, as the only save now, and return the answer.
-function save_files!(store::Store, number::Int, folder::String, files::FolderFiles)::Answer
+# Write the files of a program into a folder, as the only save now, and return the answer. `origins` has the lines of the program with the long numbers.
+function save_files!(store::Store, number::Int, folder::String, files::FolderFiles, origins::String)::Answer
     hash = compute_files_hash(files)
     found = read_folder(folder, "", FolderFiles(String[], String[]))
     check_folder(store, folder, found)
     start_writing!(store)
-    add_save!(store, hash, number)
+    add_save!(store, hash, number, origins)
     end_writing!(store)
     push!(files.names, HASH_FILE)
     push!(files.texts, combine_texts([hash, "\n"]))
@@ -70,11 +71,17 @@ function save_files!(store::Store, number::Int, folder::String, files::FolderFil
     return make_answer(true, writer)
 end
 
-function make_folder_files(saved::Vector{SavedFile})
+# The files of a program but the file `hash`. `origins` has its lines with the long numbers.
+function make_folder_files(saved::Vector{SavedFile}, origins::String)
     files = FolderFiles(String[], String[])
     for file in saved
         push!(files.names, file.name)
         push!(files.texts, file.saved.text)
+    end
+    if origins != ""
+        numbers = files.texts[find_text_place(files.names, NUMBERS_FILE)]
+        push!(files.names, ORIGINS_FILE)
+        push!(files.texts, make_origins_file(origins, numbers))
     end
     return files
 end
@@ -119,16 +126,8 @@ function compute_list_hash(names::Vector{String}, hashes::Vector{String})
     return compute_sha256(bytes)
 end
 
-# Say that a program has the files with a hash. A program that `collect` deleted gets no row.
-function add_save!(store::Store, hash::String, number::Int)
-    statement = prepare_query!(store, QUERY_ADD_SAVE, "INSERT OR IGNORE INTO saves SELECT ?, number FROM programs WHERE number = ?")
-    bind_text!(statement, 1, hash)
-    bind_number!(statement, 2, number)
-    run_statement!(statement)
-end
-
 function is_program_file(name::String)
-    return ends_with(name, ".gl") || name == NUMBERS_FILE || name == HASH_FILE
+    return ends_with(name, ".gl") || name == NUMBERS_FILE || name == ORIGINS_FILE || name == HASH_FILE
 end
 
 # Add the files of a folder that belong to a program, with `start` before their names. A folder such as `.git` has none.
@@ -224,13 +223,11 @@ end
 
 # The files of the first program with a hash, when the store has such a program.
 function find_saved_files(store::Store, hash::String)
-    statement = prepare_query!(store, QUERY_SAVED_PROGRAM, "SELECT MIN(program) FROM saves WHERE hash = ?")
-    bind_text!(statement, 1, hash)
-    number = take_number!(statement)
+    number = find_first_saved_program(store, hash)
     if number == 0
         return FolderFiles(String[], String[])
     end
-    return make_folder_files(print_files!(open_program(store, number)))
+    return make_folder_files(print_files!(open_program(store, number)), get_origins_text(store, number))
 end
 
 function write_folder_file(store::Store, folder::String, name::String, text::String)

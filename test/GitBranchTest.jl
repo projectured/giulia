@@ -71,6 +71,27 @@ end
         end
     end
 
+    @testset "the commit of a small merge has the file `origins`" begin
+        with_followed_store() do followed
+            with_new_server(followed.folder) do send
+                ask = follow(send, followed)
+                ask("set", "main"; input = "const A = 1\nconst B = 1"), ask("branch", "agent", "main"), ask("set", "agent"; input = "const A = 2\nconst B = 2")
+                hash = read_saved_files(send, "agent")["hash"]
+                ask("merge", "agent", "main", "--only", "A")
+                files = read_commit_files(followed, "main")
+                @test files == read_saved_files(send, "main") && all(line -> endswith(line, " " * chomp(hash)), eachline(IOBuffer(files["origins"])))
+                # The next commit keeps the file, and a merge of the whole branch takes it away.
+                ask("set", "main"; input = "const C = 1")
+                @test read_commit_files(followed, "main")["origins"] == files["origins"]
+                ask("merge", "agent", "main")
+                @test read_commit_files(followed, "main") == read_saved_files(send, "main") && !haskey(read_commit_files(followed, "main"), "origins")
+                # A commit of another writer that changes only this file is a change of the program. The server does not write over it.
+                theirs = commit_other(followed, "$SETTING/origins" => files["origins"])
+                @test contains(ask("set", "main"; input = "const C = 2"), "has the commit $theirs of another writer") && read_tip(followed) == theirs
+            end
+        end
+    end
+
     @testset "16 agents edit one branch at the same time" begin
         with_followed_store() do followed
             with_new_server(followed.folder) do send

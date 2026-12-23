@@ -16,6 +16,9 @@
 #   branches   the program of each branch; no other branch ever gets its number, also when it goes away
 #   changes    the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away
 #   saves      the hash of the files of each program that `save` wrote or that `load` read
+#   saved_origins     the text of the file `origins` of such a program, with long numbers; a program without the file has no row. A program with a row also has
+#              one in `kept` with the reason `origins`. An older server writes no such file.
+#   waiting_origins   the entries of `origins` whose program the store does not have, by the hash of its files; `SavedOrigins.gl` uses both tables
 #   commits    the program of each commit of git that `load` read, for one folder of its repository
 #   kept       each program that `collect` must keep for another reason than a branch or git, with this reason
 #   branch_settings   each setting of a branch, by the number of the branch: its name and its value. An older server moves the branch without it.
@@ -49,6 +52,8 @@ CREATE TABLE IF NOT EXISTS origins (program INTEGER, origin INTEGER, definition 
 CREATE TABLE IF NOT EXISTS branches (number INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, program INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS changes (thing INTEGER, part INTEGER, program INTEGER, line INTEGER NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (thing, part, program)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS saves (hash TEXT, program INTEGER, PRIMARY KEY (hash, program)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS saved_origins (program INTEGER PRIMARY KEY, origins TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS waiting_origins (hash TEXT, program INTEGER, definition TEXT, PRIMARY KEY (hash, program, definition)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS commits (folder TEXT, id TEXT, program INTEGER, PRIMARY KEY (folder, id, program)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS kept (program INTEGER, reason TEXT, PRIMARY KEY (program, reason)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS branch_settings (branch INTEGER, name TEXT, value TEXT NOT NULL, PRIMARY KEY (branch, name)) WITHOUT ROWID;
@@ -61,6 +66,7 @@ CREATE TABLE IF NOT EXISTS waiting_commits (number INTEGER PRIMARY KEY AUTOINCRE
 const COMPUTED_TABLES = "
 CREATE INDEX texts_by_hash ON texts (hash);
 CREATE INDEX programs_by_line ON programs (line, number);
+CREATE INDEX saves_by_program ON saves (program);
 CREATE INDEX changes_by_version ON changes (part, version, thing);
 CREATE INDEX changes_by_program ON changes (program);
 CREATE TABLE slots (number INTEGER PRIMARY KEY, slot INTEGER NOT NULL UNIQUE);
@@ -204,7 +210,19 @@ const QUERY_SET_WAITING_START = 105
 const QUERY_DELETE_WAITING = 106
 const QUERY_KEEP_PROGRAM = 107
 const QUERY_KEEP_NO_PROGRAM = 108
-const QUERY_COUNT = 108
+const QUERY_SAVED_HASH = 109
+const QUERY_SAVED_ORIGINS = 110
+const QUERY_ADD_SAVED_ORIGINS = 111
+const QUERY_FILE_ORIGINS = 112
+const QUERY_HAS_ENTRIES = 113
+const QUERY_WAITING_ORIGINS = 114
+const QUERY_ADD_WAITING_ORIGIN = 115
+const QUERY_WAITING_FOR_HASH = 116
+const QUERY_DELETE_WAITING_ORIGIN = 117
+const QUERY_BEHIND = 118
+const QUERY_FORMER_PLACES = 119
+const QUERY_KEEP_SAVED_ORIGINS = 120
+const QUERY_COUNT = 120
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
