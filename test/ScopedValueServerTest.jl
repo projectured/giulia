@@ -179,12 +179,15 @@ const SCOPED_STEP_PROGRAM = """
             end
 
             send("start", "main", "a")
-            evaluate(code) = match(r"\"(?:value|message|reason)\": \"(.*?)\"[,}]", last(send("evaluate", "a", "-"; input = code)))[1]
+            evaluate(code, name = "a") = match(r"\"(?:value|message|reason)\": \"(.*?)\"[,}]", last(send("evaluate", name, "-"; input = code)))[1]
             @test evaluate("inner = with(() -> (() -> DEPTH[]), DEPTH => 7)\nwith(inner, DEPTH => 8) + inner()") == "8"
             @test evaluate("with(DEPTH => 5) do\n    return get_depth() + DEPTH[]\nend") == "10"
             @test evaluate("depth = 9\nwith(() -> error(\"no\"), DEPTH => depth)") == "no"
             @test evaluate("get_depth()") == "0"
             @test evaluate("count_names([\"a\", \"b\", \"c\"])") == "110"
+            # Without a backup, the next request runs in the process whose run a fault ended inside of a `with`.
+            send("start", "main", "b", "--no-backup")
+            @test [evaluate(code, "b") for code in ("with(() -> error(\"no\"), DEPTH => 9)", "get_depth()")] == ["no", "0"]
             @test evaluate("DEPTH") == "DEPTH is a scoped value; `DEPTH[]` is its value"
             set("const DEPTH = ScopedValue(4)")
             send("update", "a")
