@@ -1,12 +1,13 @@
 # How long do one `push!` and one `popfirst!` take in Giulia and in stock Julia, for a queue of some items? Both run the same text of a program.
 #
-# The time of a pair is the difference of a call with many pairs and of a call with none, so it has no start of a process. The least time of each
+# The time of a pair is the difference of a call with 50,000,000 pairs and of a call with 10,000,000. Both have the start of a process, the growth
+# of the queue and the first search for free memory, which need 1 ns for each pair in Julia when a call has 10,000,000 pairs. The least time of each
 # call in all rounds counts, and the two systems take turns, because other work on the machine slows both. Stock Julia runs in a plain process of
 # its own: in the process of the tests, the same text needs 3 times as long.
 #
 # Run: julia --startup-file=no --project probe/drop-first-items-times.jl
 const IS_STOCK = ARGS == ["stock"]
-const PAIRS, ROUNDS = 10_000_000, 30
+const FEW_PAIRS, MANY_PAIRS, ROUNDS = 10_000_000, 50_000_000, 10
 const COUNTS = (1, 10, 1000, 100_000)
 # Each type of an item, its definition, a value of it that a number gives, and a number that a value of it gives.
 const ITEMS = [("Int", "", "number", "item"),
@@ -59,13 +60,13 @@ else
     end
 end
 
-"The sum of the results, which is the same in both systems, and for each type and each number of items the time with no pair and with many, in ns."
+"The sum of the results, which is the same in both systems, and for each type and each number of items the time with few pairs and with many, in seconds."
 function measure_round()
     sum, times = 0, Float64[]
     for place in eachindex(ITEMS), count in COUNTS
         name = "run_queue$place"
-        sum += parse(Int, call(name, "$count 1000"))
-        push!(times, @elapsed(call(name, "$count 0")) / PAIRS * 1e9, @elapsed(call(name, "$count $PAIRS")) / PAIRS * 1e9)
+        sum += parse(Int, call(name, "$count $FEW_PAIRS"))      # it also compiles the code in Julia, and Julia then has the memory for the next calls
+        push!(times, @elapsed(call(name, "$count $FEW_PAIRS")), @elapsed(call(name, "$count $MANY_PAIRS")))
     end
     return [sum; times]
 end
@@ -80,7 +81,7 @@ else
     all(((own, stock),) -> own[1] == stock[1], rounds) || error("the two systems give other results")
     own, stock = map((first, last)) do side
         least = minimum(stack(side.(rounds)); dims = 2)
-        return least[3:2:end] - least[2:2:end]
+        return (least[3:2:end] - least[2:2:end]) / (MANY_PAIRS - FEW_PAIRS) * 1e9
     end
     println("type    items in the queue   Giulia ns   Julia ns   Giulia / Julia")
     for (index, (count, (type,))) in enumerate(Iterators.product(COUNTS, ITEMS))

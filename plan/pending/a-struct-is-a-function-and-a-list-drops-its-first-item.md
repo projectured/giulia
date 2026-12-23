@@ -211,13 +211,15 @@ push!(…, d)      | -type | room 4 |  -1  |  -2  |  c   |  d   |    items at c,
 
 | Measure | Limit | Result |
 |---|---|---|
-| 1: one `push!` and one `popfirst!`, for 10 / 100,000 items, against Julia | 1.5 times | `Int`: 1.28 / 1.32 times. 16 bytes with a pointer: 1.15 / 0.63 times. 32 bytes: 1.39 / 1.42 times |
+| 1: one `push!` and one `popfirst!`, for 10 / 100,000 items, against Julia | 1.5 times | `Int`: 1.22 / 1.34 times. 16 bytes with a pointer: 1.17 / 1.32 times. 32 bytes: 1.30 / 1.44 times. Each number is the largest of three runs |
 | 2: a program without `popfirst!` | the same code, no worse row | the language program has the same bytes, with 550 functions |
 | 3: a search with 1,000,000 small arrays, against `main` | 1.02 times | 15.09 against 15.14 ms |
 
 - **Stock Julia must run in a plain process for this measure.** In the process of the tests, the same text needs 3 times as long there, so the first numbers were too good for Giulia.
-  [drop-first-items-times.jl](../../probe/drop-first-items-times.jl) starts a process of its own for Julia, and takes the least time of 30 rounds.
-- **The first form cleared the place of each dropped item.** 32 bytes with 100,000 items then needed 1.54 times the time of Julia. `has_pointer` of [Description.gl](../../compiler/Description.gl) now says which items need the clear.
+- **The measure must compare two long calls.** The growth of the queue and the first search for free memory need 1 ns for each pair in Julia when a call has 10,000,000 pairs. A difference with a call without a pair has this time in it, or not, so the
+  ratio for 32 bytes and 100,000 items went from 1.24 to 2.20 between two runs. [drop-first-items-times.jl](../../probe/drop-first-items-times.jl) now takes the difference of 50,000,000 and 10,000,000 pairs, and three runs agree within 10 %.
+- **Two clears had no use, and they cost up to 0.4 ns for each pair.** The first form cleared the place of each dropped item, and all dropped places again when the items moved to the start of their block. Now only items with a pointer get a clear:
+  the place of the dropped item (`has_pointer` of [Description.gl](../../compiler/Description.gl)), and the old places of the live items after the move.
 
 ## 7. What an edit costs
 

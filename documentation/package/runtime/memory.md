@@ -58,8 +58,8 @@ old address there would keep a dead value alive.
    itself: its form holds the types of its parts, and the search reads the description of each one (`find_next_pointer`).
    The 8 bytes before a value tell if it is in the pages, and not its address: an array without room has a block of 16 bytes, so the address of its
    elements is the end of the block, and it can be the end of the used pages. A block of
-   elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds 0,
-   because `pop!` clears the place of an address, as Julia does. So a value that left its array can become free. After `popfirst!`, the array starts at a
+   elements counts with all its room, because the code can hold the address of the elements without the array. A place behind the last element holds no
+   address, because `pop!` clears the place of an address, as Julia does. So a value that left its array can become free. After `popfirst!`, the array starts at a
    later element of its block, and the search finds the start of the block from the number before this element
    ([An array that drops its first elements](#an-array-that-drops-its-first-elements)).
 3. It puts `nothing` into each marked weak reference whose value has no mark ([Weak references](#weak-references)).
@@ -103,7 +103,7 @@ popfirst!        | -type | room 4 |  -1  |  -2  |  c   |      |    elements at c
   start of the block from this number. The code for an index, `length`, `push!`, `pop!` and a loop does not know about it.
 - **The place of a dropped element holds no pointer,** so its value does not stay alive.
 - **A `push!` into a full array that dropped as many elements as it has** moves the elements to the start of the block and takes no memory. So a queue
-  that keeps its length keeps its block, and each element moves about once.
+  that keeps its length keeps its block, and each element moves about once. When an element has a pointer, the old places get 0.
 - **Elements whose size is no multiple of 8 bytes,** such as `Bool`, `UInt8`, `Int32` and `Char`, have no place for the number, so they move.
 - **In a traced run,** a full array always gets a new block, because both runs must ask for the same memory
   ([decision 155](../../design/architecture-decisions.md#155-popfirst-leaves-the-other-elements-at-their-places)).

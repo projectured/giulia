@@ -593,12 +593,13 @@ void move_array(char **table, Array *array, int64_t size) {
     array->room = room;
 }
 
-// Moves the elements to the start of their block, so the places of the dropped elements are room again. The places behind the last element get 0,
-// because the search reads the whole block.
-static void use_dropped(Array *array, int64_t dropped, int64_t size) {
+// Moves the elements to the start of their block, so the places of the dropped elements are room again. There are as many of them as elements, or
+// more. The search reads the whole block, so when an element has a pointer, the old places of the elements get 0. Those of the dropped ones hold
+// no pointer.
+static void use_dropped(char **table, Array *array, int64_t dropped, int64_t size) {
     char *start = array->elements - dropped * size;
-    memmove(start, array->elements, array->count * size);
-    memset(start + array->count * size, 0, dropped * size);
+    memcpy(start, array->elements, array->count * size);
+    if (((const TypeDescription *)table[get_type(array)])->place_count > 0) memset(array->elements, 0, array->count * size);
     array->elements = start;
     array->room += dropped;
 }
@@ -610,7 +611,7 @@ static void grow_array(char **table, Array *array, int64_t size) {
     Machine *machine = get_machine(table);
     int64_t dropped = get_dropped(array);
     if (dropped > 0 && dropped >= array->count) {
-        use_dropped(array, dropped, size);
+        use_dropped(table, array, dropped, size);
         return;
     }
     int64_t room = get_larger_room(array), added = round_size(room * size) - round_size(array->room * size);
