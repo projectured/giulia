@@ -42,7 +42,7 @@ value from the description of the type in its table, and from the name of the ty
 that its code reaches, with the long numbers of the things. The server shows the answer with the names of now, so a rename needs no new names
 in the instance. A value in a place of an open type has the number of its type before it, so the print reads its description there ([decision 114](../../design/architecture-decisions.md#114-the-print-reads-a-type-in-its-description-and-the-name-of-the-type-beside-the-table)).
 
-A request can find a field by its name in a value of an open type, such as `items[1].size`. So each request also gives the names of the fields of
+A request can find a field by its name in a value of an open type, such as `items[1].size`, and by a name that is a value, such as `getfield(items[1], name)`. So each request also gives the names of the fields of
 each type that its code reaches ([decision 158](../../design/architecture-decisions.md#158-a-run-gets-the-names-of-the-fields-beside-its-table)). A
 variable can hold a value whose struct the code of a later request does not name, and a rename can change the name of its field in between. So a
 request with such a use reaches the description of each struct that a run of the store had, and it gets their names of now.

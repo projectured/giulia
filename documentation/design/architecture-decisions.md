@@ -845,12 +845,20 @@ mean it.
 
 ## 54. A field as a value is its name
 
-**Planned** in the same plan. **The owner.** `getfield(x, name)`, `hasfield` and `fieldnames` work as in Julia. A name that stands beside its struct in the program holds the number, and
-the compiler puts the name of now into the code. The answer to a new name lists each text and each symbol that is equal to the old one.
+**Built in [FieldName.gl](../../compiler/FieldName.gl) and [Machine.c](../../runtime/Machine.c)** by step 3 of [the same plan](../../plan/pending/a-field-is-found-by-its-name.md#16-the-design-of-step-3); the answer to a new name is step 5.
+**The owner.** `getfield(x, name)`, `hasfield` and `fieldnames` work as in Julia. A name that stands beside its struct in the program holds the number. The answer to a new name lists each text and each symbol that is equal to the old one.
 
 - **Why:** most names of fields in the paths of projectured stand there without a struct, and code compares them by name.
 - **Rejected:** the number of the field as the value. It belongs to one struct.
 - **Limit:** a name that code makes from parts is in no list. A running program keeps the old names in its data.
+- **The run gets the names, and no code has them.** `fieldnames(Label)` asks the run process too. So a new name of a field compiles nothing, and repeats the tests that looked for the name or asked for all names. **Rejected: the names of now in
+  the code of `fieldnames(Label)`.** Each function with such a call then compiles after a new name.
+- **`hasfield(Label, :depth)` is `false`, and a deleted field is an error there.** The first one asks for a name that `Label` never had. The second one holds the number of a field that is gone, so the program means something that does not exist.
+- **`fieldnames(typeof(x))` has the type `Any` when only the run knows the type of `x`. The owner, 2026-12-23.** The value is the tuple of Julia, and a `for` over the call gets symbols. **Rejected: an array of symbols.** It is not equal to the
+  tuple of Julia. **Rejected: no such call.** Most loops of the editor over the fields of a value have this form.
+- **`setfield!` changes no number,** as in Julia. **Rejected: the change of `x.size = 1.0`.** The program would then get another result than in Julia.
+- **Where Julia has other fields than the language, the functions refuse the type:** a `Task`, a `Base.Condition`, and for `fieldtype` an exception of the language.
+- **Shown by:** [FieldNameTest.jl](../../test/FieldNameTest.jl) with stock Julia, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl) for the store and each kind of run, and the random comparisons `language` and `proof`.
 
 ## 55. A struct can say what its fields give
 

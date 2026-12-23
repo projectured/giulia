@@ -183,6 +183,7 @@ and the 123rd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `compute_object_number` | for `objectid` of a value that can change |
 | `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
 | `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
+| `take_called_field`, `write_called_field`, `ask_fields`, `list_field_names` | for `getfield`, for `setfield!`, for `hasfield`, `isdefined`, `fieldtype` and `fieldcount`, and for `fieldnames` ([A name that is a value](#a-name-that-is-a-value)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
 | `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
@@ -225,6 +226,21 @@ meaning. The run process keeps the name of the field for it ([runtime.md](../run
 
 For a use that holds the number of a field, with an object of `Union{Nothing,Label}`, the code tests the type of the value itself. It calls `find_field` only for a value of
 another type, with the slot `field ~k3f9a2m7qd`, and the machine then throws the `FieldError`.
+
+### A name that is a value
+
+The functions of [FieldName.gl](../../../compiler/FieldName.gl) find a field by a name. With a known struct and a symbol in the text, the code needs no entry: `getfield(label, :size)` is the read of a field, and `hasfield(Label, :size)` is a
+constant. Else the code calls an entry with the number of a slot and with the symbol:
+
+| Entry | What it gives |
+| --- | --- |
+| `take_called_field` | the address of the field when all fields that the run can find have one exact type, and else the field as a value of an open type |
+| `write_called_field` | nothing after a write, or the type of the field when the new value does not fit. The code then throws the `TypeError`. |
+| `ask_fields` | the answer to the question that a number names: whether a type or a value has the field, the description of the type of the field, or the count of the fields |
+| `list_field_names` | the open tuple with a symbol for each field |
+
+A symbol in the text without a known struct has the slot `field size`, as `item.size` has it, and the entry gets no symbol. A name that is a value has the slot `field ()`, which names no field. It says that the run needs the names of the fields.
+A `for` over `fieldnames(typeof(value))` reads the symbols of the open tuple one after the other, so they need no box.
 
 ## The entries of the machine
 

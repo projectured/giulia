@@ -159,6 +159,11 @@ The same is so for a write into a struct that can not change, for a value that d
 The variables that a closure uses are names of fields with this mark, because Julia keeps them so. A read of the value of a `WeakRef` ends the run when a method declares
 `same_result`, as the code of a method does when it knows the type.
 
+`getfield`, `setfield!`, `hasfield` and the other functions that take a name read the same names, in `find_called_entry` and `read_field_names`. For a name that is a value, the key of the row has the symbol, and the slot is `field ()`. The
+record of a test then holds the type and the bytes of the name, because a symbol is an address of this process: `found size(Label)`. A name that the struct does not have is in the record too, so a field with this name repeats the test.
+`fieldnames` and `fieldcount` put the type alone into the record: `found (Label)`, whose key is the list of all names. A mark before each name says that a type of the language, such as `ArgumentError`, can have other types of its fields in Julia,
+so `fieldtype` ends the run there.
+
 Each kind of run gets the names in the same way: a test, a traced run, `giulia run`, an instance, a seed, and an executable, which has them in its file. The names
 of an executable do not change.
 

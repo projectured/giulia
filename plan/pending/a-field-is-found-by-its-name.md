@@ -3,7 +3,7 @@
 > **Status (2026-12-17):** approved by the owner, who decided its main points in a discussion on the same day. Step 1, the probe, is done: measures 1 to 3
 > hold. Measure 4 needs 0.1 ns more than its limit, and the owner accepted this. It is the fourth of five language plans for the port of the projectured editor. The other steps start after the steps of other plans that section 10 names.
 > Step 2, the open uses, is done since 2026-12-22. [Section 15](#15-the-design-of-step-2) has its design.
-> Step 3, the names as values, is in work since 2026-12-23. [Section 16](#16-the-design-of-step-3) has its design.
+> Step 3, the names as values, is built on the branch `names-as-values` since 2026-12-23, and its cost is open. [Section 16](#16-the-design-of-step-3) has its design.
 > They come after the tests of the cells: [the order of the language plans](a-call-selects-its-method-when-the-program-runs.md#16-the-order-of-the-language-plans).
 
 ## 1. The goal
@@ -201,7 +201,7 @@ The table says what must occur. 100 functions use the field by its number, 100 b
 | Edit | Functions that compile | Tests that run |
 |---|---|---|
 | the field gets another name | 0 | 100, those with the open uses |
-| the same, and 10 functions hold the name as a value | 10 | 100, and those of the 10 functions |
+| the same, and 10 functions go through the fields with `fieldnames` and `getfield(x, name)` | 0 | 100, and those of the 10 functions |
 | a new field at the end of the struct | those that make a value of the struct | their tests, and those that asked for `fieldnames` |
 | a new field before the others | those that use the struct by numbers | their tests |
 | a new struct with a field of the same name and the same type | 0 | 0 |
@@ -224,6 +224,9 @@ slots also counts the 200 tests, because each one holds a copy of the function t
 
 No function with an open use compiled after a new name, a new field or a new struct with the same type. A function that takes a value of the struct also compiles for a new field at the end,
 because the value lies in its arguments and has another size then.
+
+**A name as a value** *(2026-12-23, both servers, [FieldNameServerTest.jl](../../test/FieldNameServerTest.jl))*. No code holds a name, so a new name of a field compiles nothing also in a function with `fieldnames(Label)`. The first
+form of this table said 10 functions. The tests that went through the fields of the struct run again, and the tests that went through the fields of another struct do not.
 
 ## 10. The steps
 
@@ -433,6 +436,9 @@ The rules follow stock Julia 1.14, from a run of 120 calls on this day.
   `fieldtype` of a missing field throws its `FieldError`.
 - **The run ends without a `catch`** where the language has less than Julia, as for `item.size`: for a field that only Julia has, for a struct that can not change, for a tuple as `x`, and for a `Task` and a `Base.Condition`. A `Task` has other
   fields in Julia: `task.state` is no field there, so `getfield(task, :state)` throws in Julia.
+- **`setfield!` of a value that can not change ends the run,** also for `nothing` with `x::Union{Nothing,Sheet}`. Julia throws an `ErrorException` there, and a `catch` of the program must not take another exception.
+- **`Task` and `Base.Condition` are refused in the text** when the compiler knows the type.
+- **The condition of a struct refuses `getfield(list, :count)`** in this step, because the check of a `maintains` finds what it reads by `list.count`.
 - **`fieldtype` gives no union.** A union is no value in the language, so the use has an error, or the run ends. It also takes no exception of the language, because some of their fields have another type in Julia: `msg` is an
   `AbstractString` there.
 - **A number in place of the name** is refused with a message, as in `getfield(x, 1)`.
@@ -442,7 +448,10 @@ The rules follow stock Julia 1.14, from a run of 120 calls on this day.
 - **The names come beside the program table,** as [section 15](#15-the-design-of-step-2) says. A code that looks for a name that is a value has the slot `field ()`, which names no field. So both servers send the names for it without a new rule.
 - **A row of the table of selections** has the symbol in its key. A process has one address for each symbol and keeps it until its end.
 - **The record of a test** gets `found size(Label)` for a name that was looked for, also when the struct does not have it, and `found (Label)` for `fieldnames` and `fieldcount`. The key of the second one is the list of all names in their
-  order. Both keys are answers of the question `ASK_FIELD`, so no new question comes.
+  order. Both keys are answers of the question `ASK_FIELD`, so no new question comes. A `fieldcount` of a type that only the run knows also repeats its test after a new name, although the count is the same.
+- **The run writes the bytes of the name into the record,** because a symbol is an address of one process. The row of a use with a name that is a value has the slot `field ()`, the type, the count of the bytes and the bytes.
+- **A mark `:` before the names of a type of the language** says that Julia can have other types there, so `fieldtype` ends the run. The marks `.` and `-` are from step 2.
+- **Two fields of one name end the run** in each of these functions but `fieldcount`, as for `item.size`. The random comparison `proof` needs the same rule for stock Julia, where each of the two names has its number.
 - **A name that no field can have,** such as `Symbol("a b")`, leaves no row in the record, because no edit can make such a field.
 - **`fieldnames(Label)` asks the run too,** as section 6 says. So a new name compiles nothing, and repeats the tests that went through the fields.
 - **The report of a failed test** compares what `found (Label)` gives in the two programs for each type, as it does for each use by a name.
@@ -468,11 +477,12 @@ The value is the same as after part 6.2, so no program changes then: only its ty
 ### The parts
 
 Their number is fixed. Each part ends with its test files green and one commit. The node `NODE_FIELD_NAME` has the number 58, and the entries of the run process have the numbers 159 to
-162. The code starts after the branches `function-restrictions` and `struct-conditions` are on `main`, because they change the same files.
+162. The four functions in the machine code that call them have the numbers 93 to 96 in [LlvmHelper.gl](../../compiler/LlvmHelper.gl), because this list can have no gap. The code starts after the branches `function-restrictions` and `struct-conditions` are on `main`, because they change the same files.
 
-- [ ] **Part 1: the text.** The six new names, the node for a symbol beside its struct, its number in the database, `show`, `uses` and `rename`.
-- [ ] **Part 2: what the compiler knows.** The check, the facts and the code for each function with a known struct and a symbol in the text.
-- [ ] **Part 3: the run.** The four entries of the run process, and the record of a test in both servers.
-- [ ] **Part 4: each other run.** The report of a failed test, an instance with its updates, `giulia run`, an executable and a seed.
-- [ ] **Part 5: the proof of the step.** Each function has a test that compares with stock Julia. The random programs use all functions, and the random edits of the comparison `proof` give fields new names. The documents are up to date.
+- [x] **Part 1: the text.** *(done 2026-12-23)* The six new names, the node for a symbol beside its struct, its number in the database, `show`, `uses` and `rename`.
+- [x] **Part 2: what the compiler knows.** *(done 2026-12-23)* The check, the facts and the code for each function with a known struct and a symbol in the text. `FieldName.gl` has the check and the code.
+- [x] **Part 3: the run.** *(done 2026-12-23)* The four entries of the run process, and the record of a test in both servers.
+- [x] **Part 4: each other run.** *(done 2026-12-23)* The report of a failed test, an instance with its updates, `giulia run` and an executable. A seed gets the names as an executable does; the seed of the merged branch shows it in part 6.
+- [x] **Part 5: the proof of the step.** *(done 2026-12-23)* Each function has a test that compares with stock Julia. The random programs use all functions, and the random edits of the comparison `proof` give fields new names. The documents are up to date.
+  The random programs found that a list in the check of the memory did not have the new entries. They found no wrong result.
 - [ ] **Part 6: the cost.** The seed and the exact measures of the merged branch.

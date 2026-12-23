@@ -88,7 +88,7 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
   is a changed call: one with an `isa`, or one with a `declares(throws)`. A call that selects its method and a function that asks `hasmethod` are changed when
   one of their methods names `Shape`. The report then names, for example, `read_shape(Box(2))`.
 - **A function that finds a field by its name** is a changed call when the name finds another field in one of the types that both runs can have, although its
-  code is the same. Each of the two programs has names of its own for its types and fields, because a field can have another name in each.
+  code is the same. For a name that is a value, as in `getfield(item, name)`, each other list of the names of a type makes it a changed call. Each of the two programs has names of its own for its types and fields, because a field can have another name in each.
 - **The callers** list a call that selects only once: its record and the record of the method that it selected are one call of the program.
 - **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(4)`. A place in the variables of the closure is the name of the variable, such
   as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a
