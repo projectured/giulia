@@ -183,8 +183,8 @@ find_server(file, project) = project == PROJECT && loads_helper(get_test_path(fi
 
 const GIULIA_TESTS = "TestProgramTest"
 
-# The most memory that the server of a branch and the processes of its tests use for one fault.
-const MEMORY_OF_A_GIULIA_FAULT = 2^30
+# The memory of the server of a branch and of the processes of its tests for one fault. Some faults need two times as much for a short time.
+const MEMORY_OF_A_GIULIA_FAULT = 2^29
 
 "Whether the tests in Giulia get a fault as an edit. A fault of a list is in a copy of the project, and there `TestProgramTest` builds the server with it."
 takes_edit(file, fault) = file == GIULIA_TESTS && !isempty(fault.text)
@@ -210,7 +210,9 @@ end
 function change_function(send, branch, from, fault)
     code, answer = send("branch", branch, from)
     code == 0 || error("the store makes no branch $branch")
-    code, answer = send("set", branch, "--from", read_program_number(answer); input = fault.text)
+    # The text of the first function of a file has the comment of the file, which an edit reads as the comment of a group.
+    function_text = replace(fault.text, r"\A(#[^\n]*\n|\n)*" => "")
+    code, answer = send("set", branch, "--from", read_program_number(answer); input = function_text)
     code == 0 && occursin("\"errors\": []", answer) || error("the store does not take the fault $(fault.number): $answer")
     return answer
 end
@@ -415,9 +417,11 @@ function test_faults(faults, files)
     return missed_count
 end
 
+build_package()
+# A build of the server needs as much memory as the helpers, so it ends before they load.
+any(file -> find_server(file, PROJECT) !== nothing, KIND == "report" ? reduce(union, last(files) for (_, files) in COMPILER_PARTS) : FILES)
 # These helpers read the whole compiler, which costs more than all checks of the command. So a wrong command ends before them.
 load_helpers("CompilerFaults", "QuestionComparison", "TestPrograms")
-build_package()
 if KIND == "report"
     for (part, (source_files, test_files)) in COMPILER_PARTS
         println("## The faults in ", part, "\n\n```")
