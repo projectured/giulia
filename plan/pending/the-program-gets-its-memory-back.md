@@ -1277,6 +1277,7 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
       reader changed. Now no code holds a copy. This costs about 0.6 ns for each read of a first value.
     - **Measure 7 holds:** a read in a `with` takes 0.24 to 0.66 ns, a read of the first value 0.85 to 1.19 ns, and a `with` with one value about 6 ns. Stock Julia needs about 18 to 22 ns, 7 ns and 16 to 22 ns
       ([scoped-value-measures.jl](../../probe/scoped-value-measures.jl)).
+    - **What it costs the compiler:** 23 functions and 1.1 % of the seed. The same source needs 0.3 % more instructions, the source of the compiler 1.9 %, and three small executables are one page larger.
     - **The comparison `scopes`** has random programs with nested `with`s, exceptions and closures, at two safety levels, with a frequent and a rare search.
       134 rounds with 2,680 programs and 8,040 calls gave no difference from stock Julia. The random edits of the comparison `questions` have scoped values too.
     - **Five lines of the run process were broken by hand,** one at a time: the list goes back at a handler, at the end of a run in an instance, before the next run of an instance without a backup, and by each
