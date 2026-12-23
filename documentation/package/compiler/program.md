@@ -68,6 +68,9 @@ function var"~k3f9a2m7qd"(position::Int)            # the content of the method 
   edit can change it. So two branches that write different methods of `length` have no conflict
   ([decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
   A content does not name such a method, because `a + b` has only the operator. So `uses` finds its callers in the answers of the checker.
+- **The condition of a struct,** `maintains(List, list -> …)`, is a method of the function `maintains` of the language, with one argument of the type of the struct. So it is a thing of its own beside the
+  struct: it has its own place and comment, `move` and `delete` take it alone, and a new condition is no edit of the struct. Two branches that write a condition for one struct have a conflict.
+  The methods that can break the condition are its callers, so `show` names them, and `uses` gives the lines of their steps.
 - **A merge keeps a struct** that one side deleted while the other side gives it a method, as it keeps such a function.
 - **A key** is a text of letters and digits, and the order of the keys is the order of the things. Between two keys there is always another
   one, so a thing that moves changes no other thing. The keys of new things have two digits by chance. When a thing of the group has such a key

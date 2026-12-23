@@ -115,29 +115,30 @@ end
         end
     end
 
-    @testset "a result stays only when each C function that ran is declared to depend on its arguments" begin
+    @testset "a test that reaches C keeps its result, and has no error, only when the C function is declared to depend on its arguments" begin
         with_server() do server
             ask(arguments...; input = "") = ask_server(server, arguments...; input).text
-            # Without the pure declaration, the C function of `test_absolute` is an effect outside of the program, so the test declares it.
-            @test set_without_tests(server, "main", replace(C_PROGRAM, "function test_absolute()\n" => "function test_absolute()\n    declares(outside_effect)\n"))
+            # `test_parent` declares an effect outside of the program, so it runs each time.
+            @test set_without_tests(server, "main", C_PROGRAM)
             answer = read_tests(ask("test", "main"))
             @test (answer.problems, answer.ran) == ("[]", Set(["test_absolute()", "test_parent()"]))
             answer = read_tests(ask("test", "main"))
             @test (answer.compiled, answer.ran) == (Set(), Set(["test_parent()"]))
-            # The declaration is a part of the program. Without it, the result of the test is not kept.
-            set_without_tests(server, "main", "const LIBC_abs_is_pure = false")
-            ask("test", "main")
-            @test read_tests(ask("test", "main")).ran == Set(["test_absolute()", "test_parent()"])
-            # It counts again when it comes back, and not when its constant is deleted or gets another name.
+            # The declaration is a part of the program. Without it, the C function is an effect that the test does not declare, so the test can not run.
             is_kept() = (ask("test", "main"); read_tests(ask("test", "main")).ran == Set(["test_parent()"]))
+            has_error() = contains(ask("test", "main"), "\"blocked\": [{\"test\": \"test_absolute()\", \"error_in\": \"test_absolute()\"}]")
+            @test is_kept() && !has_error()
+            set_without_tests(server, "main", "const LIBC_abs_is_pure = false")
+            @test has_error()
+            # It counts again when it comes back, and not when its constant is deleted or gets another name.
             set_without_tests(server, "main", "const LIBC_abs_is_pure = true")
-            @test is_kept()
+            @test is_kept() && !has_error()
             ask("rename", "main", "LIBC_abs_is_pure", "abs_is_pure")
-            @test !is_kept()
+            @test has_error()
             ask("rename", "main", "abs_is_pure", "LIBC_abs_is_pure")
-            @test is_kept()
+            @test is_kept() && !has_error()
             ask("delete", "main", "LIBC_abs_is_pure")
-            @test !is_kept()
+            @test has_error()
         end
     end
 

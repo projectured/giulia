@@ -393,8 +393,8 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
             @test ask("show", "main", "wrap(Int)") == (false, """{"error": "the program has no wrap(Int)"}""")
 
             @test ask("set", "main"; input = "x = 1\ny = 2") ==
-                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `function`, `const` and `keeps`"}, """ *
-                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `function`, `const` and `keeps`"}]}""")
+                (false, """{"errors": [{"line": 1, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}, """ *
+                        """{"line": 2, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}]}""")
             # An edit gives a function another type, and it adds a caller.
             caller = "function use_number()\n return number() + 1\nend\n"
             @test first(ask("set", "main"; input = "function number()\n return 1\nend"))
@@ -435,7 +435,7 @@ load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgr
     @testset "a test that uses the memory of C runs each time" begin
         with_server() do server
             set_without_tests(server, "main", C_MEMORY_PROGRAM)
-            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"problems\": [], ")
+            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"outside_count\": 1, \"problems\": [], ")
             @test ask_server(server, "test", "main").text == C_MEMORY_ANSWER
         end
     end

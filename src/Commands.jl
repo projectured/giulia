@@ -96,6 +96,10 @@ const USAGE = """
       giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]
                                                 show the settings of a branch, or let a git branch follow it: each move of
                                                 the branch then gives one commit; `git=` takes the setting away
+      giulia branch-settings <branch> tests=no-worse|all-pass
+                                                run the tests before each move of the branch, and refuse the move when a
+                                                test that passed before does not pass, or with all-pass when any test does
+                                                not; the same holds for errors; `tests=` takes the setting away
       giulia collect                            delete each old definition, code and result that no branch and no
                                                 program that runs needs
       giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,
@@ -307,7 +311,7 @@ function describe_edit_tests!(server::Server, state::BranchState, limit::Int)
     try
         report = run_state_tests!(server, state)
         shown, left_out = share_room(list_test_faults(report), limit)
-        return (; passed = count_passed(report), shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
+        return (; passed = count_passed(report), describe_outside_tests(report)..., shown..., compiled_count = length(report.compiled), ran_count = length(report.ran), describe_left_out(left_out)...)
     catch exception
         exception isa InterruptException && rethrow()
         report_fault!(server, "the tests after an edit gave a fault in the server", exception)
@@ -549,10 +553,16 @@ function answer_tests!(server::Server, branch::String, limit::Int)
     compiled, room = describe_names_or_count(:compiled, show(report.compiled), limit - sum(measure_entries, shown))
     ran, _ = describe_names_or_count(:ran, show(report.ran), room)
     is_good = isempty(report.obstacles) && passed_count == length(report.results)
-    return make_answer(is_good, (; passed = passed_count, shown..., compiled..., ran..., describe_left_out(left_out)...))
+    return make_answer(is_good, (; passed = passed_count, describe_outside_tests(report)..., shown..., compiled..., ran..., describe_left_out(left_out)...))
 end
 
 count_passed(report::TestReport) = count(result -> result.outcome == passed, report.results)
+
+"How many tests of a report declare an effect outside of the program. The store keeps no result of them, so each one ran. An answer has the number when it is not 0."
+function describe_outside_tests(report::TestReport)
+    outside_count = count(test -> declares_outside_effect(report.checked, test), report.ran)
+    return outside_count == 0 ? (;) : (; outside_count)
+end
 
 "The tests that did not pass, and the tests that can not run, in the order of the names."
 function list_test_faults(report::TestReport)
@@ -568,14 +578,15 @@ end
 
 function describe_problem(checked::CheckedProgram, result::TestResult)
     outcome, used = string(result.outcome), sort_by_names!(checked, collect(result.used_slots))
-    calls = describe_waiting_calls(checked, result.calls)
-    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., calls..., used)
+    calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
+    result.outcome == stopped && return (; result.test, outcome, describe_stop(checked, result.fault)..., calls..., tasks..., used)
     return (; result.test, outcome, result.signal, calls..., used)
 end
 
-"The short form of a problem. It has the numbers of the functions that the test used and of the calls that waited, and not their names."
+"The short form of a problem. It has the numbers of the functions that the test used, of the calls that waited and of the tasks, and not their names."
 function shorten_problem(problem::NamedTuple)
     call_count = length(get(problem, :calls, [])) + get(problem, :more_calls, 0)
-    counts = call_count == 0 ? (;) : (; call_count)
-    return (; Base.structdiff(problem, NamedTuple{(:calls, :more_calls, :used)})..., counts..., used_count = length(problem.used))
+    task_count = length(get(problem, :tasks, [])) + get(problem, :more_tasks, 0)
+    counts = (; (call_count == 0 ? (;) : (; call_count))..., (task_count == 0 ? (;) : (; task_count))...)
+    return (; Base.structdiff(problem, NamedTuple{(:calls, :more_calls, :tasks, :more_tasks, :used)})..., counts..., used_count = length(problem.used))
 end

@@ -52,6 +52,8 @@ function Base.length(a::Color)
     return a.red
 end
 
+maintains(Color, color -> color.red > 0)
+
 # group shape.gl
 
 function side(x::Int)
@@ -75,6 +77,7 @@ const EDITS = [
     ("guard", value -> make_function("guard", "x"; first_line = "    keeps($(value == 2 ? "ends" : "throws_nothing"))\n"), "guard(Int)"),
     ("==(Color, Color)", value -> "function Base.:(==)(a::Color, b::Color)\n    return a.red == b.red + $value\nend", "==(Color, Color)"),
     ("length", value -> "function Base.length(a::Color)\n    return a.red + $value\nend", "length(Color)"),
+    ("maintains", value -> "maintains(Color, color -> color.red > $value)", "maintains(Color)"),
     ("shape.gl", value -> make_function("side", "x + $value") * "\n" * make_function("corner$value", "x"), "side(Int)"),
 ]
 

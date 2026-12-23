@@ -178,7 +178,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
 end
 
 # The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the
-# number of each slot in the table of the executable, which the first number of a broken condition and of a broken declaration holds. The reason
+# number of each slot in the table of the executable, which the first number of a broken condition, also of a struct, and of a broken declaration holds. The reason
 # of a declaration that a call of a function or an exception breaks ends before the name of this function or of this type, which the run gives.
 # A method that declares what it changes has one reason more for each of its arguments, for a run that changed this argument.
 function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numbers::Vector{Int})
@@ -222,6 +222,9 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
                 end
                 append_text!(bytes, reason)
             end
+        end
+        if (tree.kind == NODE_FUNCTION || tree.kind == NODE_CLOSURE) && level == 2
+            append_struct_conditions!(bytes, bound, slots, slot_numbers, index)
         end
         # The place 0 is the measure of the method, and each other place is that of a loop.
         first_loop = 1
@@ -274,6 +277,29 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         end
     end
     return bytes
+end
+
+# Add the reason for each condition of a struct that the function in the slot with a place can break, and the name that the condition gives the value.
+function append_struct_conditions!(bytes::Vector{UInt8}, bound::BoundProgram, slots::Vector{Int}, slot_numbers::Vector{Int}, index::Int)
+    program = bound.program
+    names = program.names
+    if ask(program, ASK_METHODS, NAME_MAINTAINS) == ""
+        return
+    end
+    answer = read_function_answer(program, ask(program, ASK_FUNCTION, slots[index]))
+    for condition in answer.called_slots
+        place = find_number_place(slots, condition)
+        if place != 0 && has_slot_start(names, condition, MAINTAINS_SLOT_START)
+            definition = show_definition(bound, find_code_thing(bound, condition))
+            reason = show_names(bound, describe_broken_struct(program, definition, get_text(names, get_positional_slot(names, slots[index])), ""))
+            value = get_text(names, read_source(program, definition).children[1].children[1].name)
+            for word in [FAULT_MAINTAINS, slot_numbers[index] + slot_numbers[place] * CONDITION_PLACE_UNIT, ncodeunits(reason), ncodeunits(value)]
+                append_word!(bytes, word)
+            end
+            append_text!(bytes, reason)
+            append_text!(bytes, value)
+        end
+    end
 end
 
 # The tree of the method whose text has the code of a slot, or a `NODE_NONE` for a slot whose code the compiler makes. The slot that names each

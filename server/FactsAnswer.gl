@@ -9,8 +9,12 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
     number = get_branch_program(store, branch)
     bound = open_held_program(holder, store, number)
     slots = Int[]
+    structs = Int[]                          # the structs with a condition
     for index in find_things(bound, reference)
         thing = load_thing!(bound, index)
+        if is_struct_thing(thing) && find_slot_thing(bound, get_condition_slot(bound.program.names, thing.slot)) != 0
+            push!(structs, index)
+        end
         if thing.kind == NODE_FUNCTION
             push!(slots, thing.slot)
         elseif thing.kind == NODE_FUNCTION_NAME || is_struct_thing(thing)
@@ -19,11 +23,19 @@ function answer_facts(store::Store, holder::Holder, branch::String, reference::S
             end
         end
     end
-    if length(slots) == 0
+    if length(slots) == 0 && length(structs) == 0
         refuse_request(store, combine_texts(["the branch ", branch, " has no method ", reference]))
     end
     writer = make_json_writer()
     open_object!(writer)
+    if length(structs) > 0
+        write_key!(writer, "conditions")
+        open_list!(writer)
+        for index in structs
+            write_struct_condition!(writer, bound, index)
+        end
+        close_list!(writer)
+    end
     write_key!(writer, "methods")
     open_list!(writer)
     for slot in slots
@@ -85,7 +97,80 @@ function write_method_facts!(writer::JsonWriter, bound::BoundProgram, slot::Int)
         close_object!(writer)
     end
     close_object!(writer)
+    parts = find_break_parts!(program, slot)
+    if length(parts) > 0
+        write_key!(writer, "can_break")
+        open_list!(writer)
+        for part in parts
+            write_part!(writer, bound, "condition", part)
+        end
+        close_list!(writer)
+    end
     close_object!(writer)
+end
+
+# Write the condition of a struct, and each step of a method that can break it.
+function write_struct_condition!(writer::JsonWriter, bound::BoundProgram, index::Int)
+    program = bound.program
+    condition = get_condition_slot(program.names, load_thing!(bound, index).slot)
+    start_value!(writer)
+    open_object!(writer)
+    write_text_field!(writer, "condition", get_text(program.names, condition))
+    write_key!(writer, "can_break")
+    open_list!(writer)
+    for method in list_struct_users(bound, index)
+        for part in find_break_parts!(program, load_thing!(bound, method).slot)
+            if part.method == condition
+                write_part!(writer, bound, "method", CausePart(load_thing!(bound, method).slot, part.step, part.text, part.is_about_method))
+            end
+        end
+    end
+    close_list!(writer)
+    close_object!(writer)
+end
+
+# The methods that name a struct or one of its fields, and those that make its values, in the order of the text.
+function list_struct_users(bound::BoundProgram, index::Int)
+    found = Int[]
+    for member in load_members!(bound, index)
+        if is_field(load_thing!(bound, member))
+            for user in load_users!(bound, member)
+                add_number!(found, user)
+            end
+        else
+            add_number!(found, member)
+        end
+    end
+    for user in load_users!(bound, index)
+        add_number!(found, user)
+    end
+    methods = Int[]
+    for user in found
+        if load_thing!(bound, user).kind == NODE_FUNCTION
+            push!(methods, user)
+        end
+    end
+    return sort_things(bound, methods)
+end
+
+# The steps of a method and of its closures that can break the condition of a struct, with the answer to each question that they need.
+function find_break_parts!(program::Program, slot::Int)
+    parts = CausePart[]
+    body = get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot)))
+    find_answer!(program, get_question!(program, ASK_FUNCTION, body))
+    slots = [body]
+    for text in read_function_answer(program, ask(program, ASK_FUNCTION, body)).closures
+        if text != ""
+            push!(slots, read_name_field!(TextReader(text, 1), program))
+        end
+    end
+    for code in slots
+        find_answer!(program, get_question!(program, ASK_SUMMARY, code))
+        for part in list_break_parts(program, code)
+            push!(parts, part)
+        end
+    end
+    return parts
 end
 
 function get_fact_value_name(value::Int)
@@ -163,25 +248,29 @@ end
 
 # Write the way from a method to the cause of a value of a fact, each part with its method, its line and what its step does.
 function write_cause!(writer::JsonWriter, bound::BoundProgram, slot::Int, fact::Int)
-    names = bound.program.names
     write_key!(writer, "cause")
     open_list!(writer)
     for part in find_cause_parts!(bound.program, slot, fact)
-        start_value!(writer)
-        open_object!(writer)
-        write_text_field!(writer, "method", get_text(names, part.method))
-        line = find_cause_line(bound, part.step)
-        if line != 0
-            write_number_field!(writer, "line", line)
-        end
-        if part.text == ""
-            write_text_field!(writer, "step", describe_own_cause(bound, part.method))
-        else
-            write_text_field!(writer, "step", part.text)
-        end
-        close_object!(writer)
+        write_part!(writer, bound, "method", part)
     end
     close_list!(writer)
+end
+
+# Write a part of a way: the name of its method under a key, its line and what its step does.
+function write_part!(writer::JsonWriter, bound::BoundProgram, key::String, part::CausePart)
+    start_value!(writer)
+    open_object!(writer)
+    write_text_field!(writer, key, get_text(bound.program.names, part.method))
+    line = find_cause_line(bound, part.step)
+    if line != 0
+        write_number_field!(writer, "line", line)
+    end
+    if part.text == ""
+        write_text_field!(writer, "step", describe_own_cause(bound, part.method))
+    else
+        write_text_field!(writer, "step", part.text)
+    end
+    close_object!(writer)
 end
 
 # The way to the cause, with the answer to each question that it needs.

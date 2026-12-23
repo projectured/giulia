@@ -113,9 +113,10 @@ const COMPILER_PARTS = [
     "the closures" => (["Closure", "ClosureCheck"], ["ClosureTest", "CheckerTest"]),
     "the scoped values" => (["ScopedValue"], ["ScopedValueTest", "CheckerTest"]),
     "the tasks" => (["Task"], ["TaskTest", "ReaderTest"]),
+    "the random numbers" => (["Random"], ["RandomTest", "TestRunTest", "CheckerTest"]),
     "the tuples" => (["Tuple", "NamedTuple", "TupleCheck", "LlvmTuple"], ["TupleTest", "NamedTupleTest", "ReaderTest", "CheckerTest"]),
-    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
-    "the machine code" => (["Layout", "SelectionCode", "OpenOperation", "LlvmText", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "TestRunTest", "LanguageTest"])]
+    "the questions and the facts" => (["Question", "Summary", "Cause", "Restriction", "StructCondition", "StructStep", "Cycle", "Description", "EmptyStore", "NoStore"], ["CheckedProgramTest", "KeptAnswerTest", "QuestionTest", "MergeTest"]),
+    "the machine code" => (["Layout", "SelectionCode", "OpenOperation", "LlvmText", "StructCheck", "LlvmHelper", "LlvmOperation", "CodeText"], ["CodeTest", "StructCheckTest", "TestRunTest", "LanguageTest"])]
 
 "The functions in some files of the compiler."
 function find_names(files)

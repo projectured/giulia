@@ -976,7 +976,8 @@ this. The system gives each test a fixed order of its tasks, a clock of its own 
 - **Limit:** a fault that needs two threads at the same moment needs `giulia test --threads`, which keeps no result.
 - **The form of the declaration, built:** the statement `declares(outside_effect)` at the start of the test, with the reason in a comment
   ([decision 122](#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement)). It is built for
-  the C functions. The fixed order of the tasks, the clock and the random numbers are planned.
+  the C functions, the fixed order of the tasks ([decision 169](#169-the-tasks-of-a-program-share-one-thread-and-have-the-order-of-julia)) and the clock ([decision 180](#180-a-test-has-a-clock-of-its-own)). The random numbers are
+  planned.
 - **Shown by:** [count-outside.jl](../../probe/count-outside.jl) for the need. [task-system.c](../../probe/task-system.c) for the order: 1,000 random programs with tasks, locks,
   channels and timers ran 10 times each, half of the runs while other work took the processors, and no run differed from the first one.
 
@@ -2486,11 +2487,10 @@ that reaches C: the owner, 2026-12-19 and [decision 61](#61-each-test-is-determi
 test, and the word of the machine: a proposal.** The fact "no effect outside of the program" is a no when the method reaches a C function
 without the pure declaration of [decision 9](#9-a-library-is-a-definition). Files, processes, sockets and output all go through C.
 
-**What the system records or replaces is no effect outside (the owner, 2026-12-22). Planned,** with step 3 of
-[plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md): a file that the library reads, the clock of the test, and its random numbers. They
+**What the system records or replaces is no effect outside (the owner, 2026-12-22):** a file that the library reads, the clock of the test, and its random numbers. They
 are inputs of the result ([decision 62](#62-a-file-that-a-test-reads-is-an-input-of-its-result)). A process, the network, an environment variable, a write outside
-of the temporary folder, and each other C function without the pure declaration stay outside. Today the language has no function for a file or a clock, so the rule
-below is exact. When these functions come, each of them says that it is an input, and the form of this word is a part of the same step.
+of the temporary folder, and each other C function without the pure declaration stay outside. **Built** for the clock and the random numbers ([decision 180](#180-a-test-has-a-clock-of-its-own)),
+**planned** for the files, with step 3 of [plan E](../../plan/pending/a-program-has-tasks-files-and-processes.md).
 
 ```julia
 function show_shape(shape::Shape)                    # unknown by the compiler: the call selects its method when the program runs
@@ -4032,6 +4032,8 @@ push!(log, "b")                      # with `wait(first)` after it, the log is a
   the value away is known.
 - **The report of a failed test compares a call also where it gives way to another task,** because that task sees what the call did until then. The tasks that can run, with the values that they get, are a part of
   this comparison. **Rejected: only the end of a call counts,** because a value that another task took out in the meantime is no longer there at the end, and the report would then name no function.
+- **When each task waits, the answer of a test has the calls of each task,** at most of 20 tasks. The reason alone does not say who waits for whom. **Rejected: the same list for `giulia run`, an instance and an
+  executable,** because an agent finds such a fault with a test.
 - **What differs from stock Julia:** `$` in an `@async`, `@lock`, `@sync` and `@spawn` are errors with a message, and a block without `return` gives no value.
 - **Shown by:** [TaskTest.jl](../../test/TaskTest.jl) and [TaskLibraryTest.jl](../../test/TaskLibraryTest.jl), with random programs in the order of stock Julia, also with a search at each check, and the comparison
   `tasks` ([TaskComparison.jl](../../test/TaskComparison.jl)) with random texts of programs and with the reports of random edits.
@@ -4150,6 +4152,49 @@ corrections. The other points are proposals of the assistant in the work on the 
 - **Shown by:** [PrintTest.jl](../../test/PrintTest.jl), which has a test for each place of the text and each kind of method, and compares an executable with stock Julia. The random programs of
   [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) print: the comparison `executables` compares the output of a file with that of stock Julia, and `instances` the field `output`.
 
+## 175. A run at level 2 checks the condition of a struct where a method ends or calls
+
+**The owner** decided the form and the word on 2026-12-23: `maintains(List, list -> list.count <= length(list.items))` is a definition of its own beside the struct. The owner also decided that a run stops
+when a method gives a value with a broken condition to another method. All other points below are choices of the assistant inside [the plan of the facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md), step 9.
+
+```julia
+function add!(list::List, item::Int)
+    list.count = list.count + 1          # the condition is broken here, and only this method can see it
+    push!(list.items, item)              # and it is true again
+    return list.count                    # the check runs here
+end
+```
+
+- **The end of a method checks each value that a step of the method can break,** and a call that makes a value checks it at once. The fault names the method, the condition and the value:
+  `` `drop!(List)` broke `list.count <= length(list.items)` of `List`, with list = List([1], 2) ``. **Rejected: a check after each step,** because `push!` and the new count are two steps.
+- **A method gives no value with a broken condition to another method.** So a method can rely on the condition of each value that it gets, and a later proof can use it. The run checks the values that the
+  method can have broken before each call whose arguments can hold one. A value that lies inside an argument counts too, as the list in `show(program)`. **Rejected: only a value that is the argument itself.**
+  Then the called method could reach a broken list through its program.
+- **The method that broke the value gets the fault, and only when it gives this value.** It can call a method with another list while the condition is broken, or with the array `list.items` alone.
+- **A `ConditionError` can hold a broken value,** because it names it. So a `catch` can give the exception to a method that describes it, and the check does not look into this exception.
+- **The condition is the method `maintains(List)`** of a function of the language, as `length(Stack)` is for `length(stack)`. So the store, the merge and the names need no new form, and an edit of the
+  condition does not change the struct. **Rejected: a part of the struct.** Then each reader of a struct reads again after an edit of the condition.
+- **The condition reads only what its value holds:** its fields and the arrays in them. A condition about another object is an error, because a method can change this object without the list.
+- **The values wait in a list of the run,** which has the address of the frame of the method for each one. A loop can touch many lists, one after another, and all of them must keep the condition only at
+  the end. **Rejected: a hidden variable for each step,** which holds one value.
+- **A step through a field that the run finds counts too,** as `value.count = 5` with `value::Any`: the code asks for each struct with a condition about `count` whether the value is one. **Rejected: no check for
+  such a use.** Then a method with `Any` could break the condition, and a later proof could not use it.
+- **An operation of the language on a value of an open type counts as the same operation on a typed value.** So `push!(value.items, 1)` with `value::Any` is a step that changes the array, and `push!(lists, list)` with
+  `lists::Any` gives the list to no method, unless the program has a method of `push!` that can take the values. A comparison such as `a < b` counts as a call each time, because it can call a method of `isless`.
+- **A call that gets an array and only reads it causes no check.** The facts of the called method say so. **Rejected: a check after each such call.** It costs a run of the condition for each read, and
+  it gives the fault to a method that changed nothing. About a call whose method the run selects, the facts say nothing, so
+  there each call that gets an array of the value causes a check, unless the set of the called function has `reads_only`, as in `keeps(measure, reads_only)`.
+- **A `catch` checks what the methods that the exception left have touched,** because the program can still use these values. So a `catch` around such a call can throw a `ConditionError`, and the facts of the
+  method say so. An exception that leaves the program needs no check.
+- **Each task has its own list of these values.** When an exception leaves the function of a task, the run checks the list as a `catch` does, because another task can still use the values. So the `ConditionError` stands in the
+  place of the exception of the task.
+- **A wait checks nothing, and the start of a task neither.** So another task can read a value while its condition is false. **Rejected: a check at each wait.** The run does not know which values another task has, so it would
+  stop a correct program that waits with a value of its own. **Rejected: a check at `@async`.** The task runs later, and the condition can be true again then. A later proof must treat each wait as a place where another task can read the value.
+- **A check is a test and no proof.** The compiler does not follow an array that another method gives as its result, nor one that a tuple in a variable, a closure or another struct holds.
+- **Stock Julia does not check it,** and at the levels 1 and 0 there is no check. The code of a program is then the same as without the `maintains`.
+- **Shown by:** [StructCheckTest.jl](../../test/StructCheckTest.jl), with a search for free memory at each value and at each check of the code, and with tasks that wait between two steps, and "the steps that can break the condition of a struct" in
+  [NewServerTest.jl](../../test/NewServerTest.jl).
+
 ## 176. The run process reads a number from a text as Julia does
 
 **Built** in step 4 of [a program prints values and reads numbers](../../plan/done/a-program-prints-values-and-reads-numbers.md) ([NumberText.c](../../runtime/NumberText.c),
@@ -4196,6 +4241,55 @@ of a method of the library, and the rule for the own methods of an operation get
 - **Shown by:** [ShortFormTest.jl](../../test/ShortFormTest.jl), which compares the methods of the library, as text without type parameters, with those of stock Julia; the texts in
   [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
   which have own comparisons with one value and own operations on functions.
+
+## 178. A branch says what its tests must show, and a program is a candidate until then
+
+**Built in [server/BranchRule.gl](../../server/BranchRule.gl). That a branch can have the setting `tests` with the values `no-worse` and `all-pass`: the owner, with the approval of
+[the plan](../../plan/pending/a-team-has-a-common-program.md), 2026-12-22. All that follows here: choices of the assistant.** With the setting, a request writes its new program,
+runs the tests, and only then moves the branch ([server.md](../package/server/server.md#a-branch-whose-tests-must-pass)).
+
+- **Why:** a common program with a broken test stops each member who merges it. Without the setting, the answer names the broken test, but the branch has the program already.
+- **A candidate is a program with a row in `kept`,** and no branch has it. So `collect` needs no new rule, and an older server keeps the program too. The row names the branch, so the next
+  request with the lock of this branch deletes what a crash left. **Rejected:** a table of its own, which would say the same as the row.
+- **The tests run with the lock of the branch, and without the lock of the store.** So all other branches go on, and each request that moves this branch waits. **Rejected:** tests without the
+  lock, and a second look at the branch after them. Then a long run of tests loses against many short edits, and never ends.
+- **`no-worse` compares two runs of now.** A test that does not pass runs again in the program before, also when it has a kept result there. A test near its limit of time can pass at a quiet moment, and
+  it would then refuse a good edit beside other work.
+- **A test is the same one when its function is the same thing,** so a rename makes no new test. A new test must pass. A test that goes away stops nothing, but the answer and the text of the commit
+  name it, because it is the way to come around the setting.
+- **Each command that moves the branch runs the tests,** also `rename` and `move`, whose answers have no results without the setting. A rename can make a function a test.
+- **A fault in the process of the tests refuses the move,** because nobody knows then whether the setting holds.
+- **Cost:** a request that is refused leaves its program in the store until the next `collect`. A branch without the setting pays nothing.
+- **Shown by:** [BranchRuleTest.jl](../../test/BranchRuleTest.jl), and the kind `git-moves` of [run-comparisons.jl](../../test/run-comparisons.jl), whose model knows for each move whether the
+  setting holds.
+
+## 180. A test has a clock of its own
+
+> **Status:** built; the owner approved the design on 2026-12-23 · **Read more:** [language.md](../package/compiler/language.md#the-clock), [tasks.md](../package/runtime/tasks.md#the-line)
+
+```julia
+function test_retry()
+    start = time()                   # 1.7672256e9, which is 2026-01-01 00:00:00 UTC
+    sleep(3600)                      # takes no time
+    return time() - start >= 3600    # true, in each run and on each machine
+end
+```
+
+- **The clock jumps.** It starts at a fixed time, each read moves it by 1 µs, and it jumps to the time of the next task that sleeps when no task can run. So the result of a test with a `sleep` holds as each other one, and
+  1,000 tests with a `sleep(10)` need less than 1 s in all.
+- **Why each read moves it:** a loop that waits with `while time() < limit` must end. **Rejected: a clock that stands still between two sleeps.** Such a loop then ends only at the time limit of the test.
+- **One clock for `time`, `time_ns`, `sleep` and `Timer`.** On a machine, two clocks show these times, and one of them can go back. A test does not see this.
+- **`time`, `time_ns` and `sleep` are no effect outside of the program,** also in a program that has the clock of the machine. They have the facts of `objectid` of a value that can change: a method with one of them
+  can keep neither `reads_only` nor `same_result`. **Rejected: a word of its own for an input.** Each rule about facts then needs a case for it.
+- **A test that declares `outside_effect` has the clocks of the system, and it runs each time.** Its result can depend on what the store does not see, also when it calls no C function. The answer has the number of these
+  tests in `outside_count`, so an agent sees when it grows. The machine code of a test can be equal with and without the declaration, so its text has a line that says it: a kept result of the test without the
+  declaration then does not hold. This line is a proposal of the assistant.
+- **`giulia run`, an instance and an executable** have the clocks of the system. The report and the profile of a test have the clock of the test.
+- **The random numbers follow the same rule.** A test starts as after `Random.seed!(0)`, and each task gets its numbers from its maker, as in Julia. So the numbers do not depend on the order of the tasks. They are those of Julia
+  for the same seed, because [Random.c](../../runtime/Random.c) follows its code. **Rejected: numbers of our own.** Then no test can compare a program with stock Julia, and a seed in a ported test gives other values.
+- **Shown by:** "a test has a clock of its own, which jumps when no task can run" in [TestRunTest.jl](../../test/TestRunTest.jl), and "a test has a clock of its own and keeps its result, and one that declares the
+  effect has the clocks of the system and runs each time" in [NewServerTest.jl](../../test/NewServerTest.jl), for both servers.
+  For the numbers: [RandomTest.jl](../../test/RandomTest.jl), and the random programs of the comparison `tasks`.
 
 ## 182. An executable keeps its output in the buffer of the C library
 

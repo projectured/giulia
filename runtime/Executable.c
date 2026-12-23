@@ -226,11 +226,11 @@ static void prepare_output(void) {
 }
 
 // The reason of a broken condition or of a broken declaration with the names of the program of the build, from the conditions of the file: as
-// the server writes it, for a `provides` with a value, with the name of the result and this value, and for a declaration that a call of a
+// the server writes it, for a `provides` or the condition of a struct with a value, with the name of this value, and for a declaration that a call of a
 // function broke, with the name of this function. NULL when the fault is none of these that the file has.
 static char *describe_method_fault(int file, int64_t place, int64_t size, int64_t *reason_size) {
     const Fault *fault = get_fault();
-    if (fault->kind != FAULT_REQUIRES && fault->kind != FAULT_PROVIDES && fault->kind != FAULT_DECLARES) return NULL;
+    if (fault->kind != FAULT_REQUIRES && fault->kind != FAULT_PROVIDES && fault->kind != FAULT_MAINTAINS && fault->kind != FAULT_DECLARES) return NULL;
     char *conditions = allocate(size + 1, 1);
     read_at(file, conditions, size, place);
     for (int64_t offset = 0; offset + (int64_t)sizeof(ConditionEntry) <= size;) {
@@ -244,7 +244,7 @@ static char *describe_method_fault(int file, int64_t place, int64_t size, int64_
             *reason_size = snprintf(text, entry.reason_size + fault->size + 4, "%.*s `%.*s`", (int)entry.reason_size, reason, (int)fault->size, fault->text);
             return text;
         }
-        if (entry.kind != FAULT_PROVIDES || entry.name_size == 0 || fault->size == 0) {
+        if ((entry.kind != FAULT_PROVIDES && entry.kind != FAULT_MAINTAINS) || entry.name_size == 0 || fault->size == 0) {
             *reason_size = entry.reason_size;
             return (char *)reason;
         }

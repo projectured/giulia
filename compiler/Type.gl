@@ -282,8 +282,8 @@ end
 # The tree of a type that the compiler defines, as `Core` of Julia does: `abstract type Function end`, `abstract type Exception end`, an abstract type above
 # the types of the language, such as `abstract type Real <: Number end`, and a struct for each exception type with the fields of Julia, such as
 # `struct ErrorException <: Exception msg::String end`, which `error(text)` throws. A broken condition throws a
-# `ConditionError`: `kind` is `:requires` when the caller is wrong and `:provides` when the method is wrong, and `value` is what the method gave, or
-# `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
+# `ConditionError`: `kind` is `:requires` when the caller is wrong, `:provides` when the method is wrong and `:maintains` when a method leaves a value that breaks the condition of
+# its struct. `value` is this value, or what the method gave, or `nothing` when the condition does not name it. `take_exception` of `runtime/Machine.c` makes the exception of a fault, so it has the same fields.
 # `mutable struct WeakRef value::Any end` is no exception. The search for free memory puts `nothing` into its field when nothing else holds the value.
 # The value of `catch_backtrace()` is no exception. `make_backtrace` of `runtime/Machine.c` makes it, with the numbers of the calls that waited.
 # A `Task` and a `Base.Condition` are no exceptions. `runtime/Task.c` makes them, and the fields of a `Task` are those of the struct `Task` of
@@ -303,7 +303,8 @@ function make_defined_type_tree(names::TextTable, name::Int)
         for field in ["result", "exception", "backtrace", "code", "first", "last", "next", "holder", "given"]
             add_field!(fields, names, field, NAME_ANY)
         end
-        for field in ["wait", "is_exception", "is_ended", "has_failed", "is_monitored", "active_declaration", "active_writes_declaration", "record"]
+        for field in ["wait", "is_exception", "is_ended", "has_failed", "is_monitored", "active_declaration", "active_writes_declaration", "record",
+                      "random1", "random2", "random3", "random4", "random5"]
             add_field!(fields, names, field, NAME_INT)
         end
         return make_node(NODE_MUTABLE_STRUCT, name, fields)

@@ -188,10 +188,12 @@ function describe_fault(program::CompiledProgram, slots, kind, first, text)
     kind == Compiler.FAULT_METHOD && return Compiler.show_function_types(text)
     Compiler.has_fault_method(kind) || return text
     slot = slots[mod(first, Compiler.CONDITION_PLACE_UNIT)]
+    place = div(first, Compiler.CONDITION_PLACE_UNIT)
+    text_slot = kind == Compiler.FAULT_MAINTAINS ? slots[place] : slot
     # The text of a closure is a part of the text of its method.
-    method = Compiler.find_code_definition(program.questions, Compiler.get_number!(program.questions.names, slot))
+    method = Compiler.find_code_definition(program.questions, Compiler.get_number!(program.questions.names, text_slot))
     definition = get_answer(program.questions, Compiler.ASK_SOURCE, program.questions.names.texts[method])
-    return Compiler.describe_method_fault(program.questions, definition, slot, kind, div(first, Compiler.CONDITION_PLACE_UNIT), text)
+    return Compiler.describe_method_fault(program.questions, definition, slot, kind, place, text)
 end
 
 """

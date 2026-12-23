@@ -98,8 +98,8 @@ function answer_explanation!(server::Server, branch::String, reference::String)
 end
 
 function describe_outcome(checked::CheckedProgram, result::TestResult)
-    calls = describe_waiting_calls(checked, result.calls)
-    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)..., calls...)
+    calls, tasks = describe_waiting_calls(checked, result.calls), describe_waiting_tasks(checked, result.tasks)
+    result.outcome == stopped && return (; outcome = string(stopped), describe_stop(checked, result.fault)..., calls..., tasks...)
     result.outcome == crashed && return (; outcome = string(crashed), result.signal)
     return (; outcome = string(result.outcome), calls...)
 end
@@ -354,8 +354,10 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     other_slots = setdiff(common_slots, normal_slots)
     foreach(program -> add_traced_keys!(program, other_slots), programs)
     changed_slots = setdiff(other_slots, filter_same_work(programs, other_slots, Compiler.ASK_TRACED_CODE, changed_data))
-    # A run that gives no result can end in each function. A call that selects needs its traced code only when it changed.
-    traced_slots = [filter(slot -> !is_select_slot(slot) || slot in changed_slots,
+    # A run that gives no result can end in each function. A call that selects needs its traced code only when both programs have it and its normal code
+    # is another one. One that only one program has keeps its normal code there.
+    own_slots = [filter(is_select_slot, setdiff(program.slots, common_slots)) for program in programs]
+    traced_slots = [filter(slot -> !is_select_slot(slot) || slot in other_slots,
                            result.outcome == failed ? find_traced_slots(program, changed_slots, test) : program.slots) for program in programs]
     foreach(add_traced_keys!, programs, traced_slots)
     select_signatures = [Dict(slot => find_select_signature(program.checked, slot) for slot in slots if is_select_slot(slot))
@@ -367,7 +369,7 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
     uses = CodeUse[]
     try
         for (index, program) in enumerate(programs)
-            push!(uses, use_code!(store, program.checked, [normal_slots; data_slots[index]], [TEST_SIGNATURE]))
+            push!(uses, use_code!(store, program.checked, [normal_slots; own_slots[index]; data_slots[index]], [TEST_SIGNATURE]))
             push!(uses, use_sources!(store, program.checked, Pair{String,Any}[program.keys[slot] => TracedSlot(slot) for slot in traced_slots[index]]))
         end
         request, names = @lock store.lock begin
@@ -383,7 +385,8 @@ function compare_runs(server::Server, test::String, result::TestResult, new_prog
             get_time(seconds) = round(Int, seconds * 1_000_000)
             slow_time, new_time = SLOWNESS * server.time_limit, result.outcome == time_over ? server.time_limit : SLOWNESS * server.time_limit
             write(header, maximum(values(store.slot_numbers)), length(programs), first(uses[1].callers), test_number, get_time(slow_time), get_time(new_time),
-                  Int(result.outcome != failed), Int(can_print(new_program.checked, test)))
+                  Int(result.outcome != failed), Int(can_print(new_program.checked, test)),
+                  Int(declares_outside_effect(first(programs).checked, test)), Int(declares_outside_effect(new_program.checked, test)))
             write(header, take!(inputs))
             take!(header), Dict(number => slot for (slot, number) in store.slot_numbers)
         end
@@ -546,7 +549,7 @@ describe_new_value(report::RunReport) = isempty(report.new_value) ? describe_run
 "The reason of the end of a run at a call. A fault in a condition names this condition."
 function describe_end_of_run(program::TracedProgram, fault::RunFault, call::TracedCall)
     reason = describe_run_fault(program.checked, fault)
-    (Compiler.is_condition_fault(fault.kind) || call.node <= 0) && return reason
+    (Compiler.is_condition_fault(fault.kind) || fault.kind == Compiler.FAULT_MAINTAINS || call.node <= 0) && return reason
     return @lock COMPILER_LOCK begin
         questions = use_questions!(program.checked)
         (; bound) = questions
