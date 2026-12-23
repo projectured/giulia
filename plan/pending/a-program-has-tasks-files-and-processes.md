@@ -933,6 +933,13 @@ Facts of the merge with `main` 98a46cec, on 2026-12-23
 - **Three faults of `main` that the comparisons found are repaired here:** the report of a failed test crashed when only one of two runs wrote a text into an array; a keyword behind a `.`, as in `Base.module` or
   `range.end`, counted as the start or the end of a block in a function that the reader refuses; and the tests could not print an exception below `Signed` in stock Julia.
 
+Facts of the merge with the fields of a value of an open type and the tuples with names, on 2026-12-23
+
+- **A field of a task that only the run knows,** such as `value.state` with `value::Any`, uses the search of the run for a field by its name. The search knows `state`, `result` and `exception`, and the fields that
+  only Julia has. The other fields of the run process have no name there, so a use of them throws a `FieldError`, as in Julia.
+- **A write into a field of such a task ends the run,** as the compiler refuses it for a known task.
+- **The result of a task whose function gave no value** has the same check here as `task.result`: each use of it ends the run, and a `return` passes it on.
+
 For the merge with `giulia profile`, agreed with its session on 2026-12-23
 
 - A sample that comes while `is_switching` is true returns before it changes the start time in `runtime/Samples.c`. The next sample then gets the time of this one, so the shares stay right.

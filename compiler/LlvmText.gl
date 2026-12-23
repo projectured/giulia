@@ -1933,7 +1933,7 @@ end
 # Write the instructions of an expression whose value the code uses. Return the name of its value, or its constant.
 function write_value!(writer::LlvmWriter, node::Node)::String
     value = write_passed_value!(writer, node)
-    if can_miss_value(node)
+    if can_miss_value(writer.checker.program, node)
         write_value_check!(writer, node, value)
     end
     return value
@@ -2458,12 +2458,14 @@ function write_typed_value!(writer::LlvmWriter, node::Node)
 end
 
 # Whether an expression is a call that can give no value. A function gives none when it has the result type `Any` and passes on the value of a call that gave
-# none. A null address then stands for the value, so only a value of an open type can be missing. A task whose function gives no value has no result.
-function can_miss_value(node::Node)
+# none. A null address then stands for the value, so only a value of an open type can be missing. A task whose function gives no value has no result, and the
+# object of an open use of the field `result` can be a task.
+function can_miss_value(program::Program, node::Node)
     if node.type != NAME_ANY
         return false
     elseif node.kind == NODE_FIELD
-        return node.children[1].type == NAME_TASK
+        struct_type = find_field_struct(program, node.children[1].type)
+        return struct_type == NAME_TASK || struct_type == 0 && get_text(program.names, node.name) == "result"
     end
     return calls_method(node) || node.kind == NODE_CALL && node.name == NAME_FETCH || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE ||
            node.kind == NODE_CALL && calls_first_value(node.name)

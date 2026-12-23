@@ -1682,6 +1682,10 @@ const CLOCK_TEXT = DECLARED_TEXT * """
 
 # The texts with values, the arrays without values, `end` in an index, the loops with a step and two kinds of numbers, in tasks and with tasks.
 const FORM_TEXT = """
+    struct Shelf
+        first::Int
+        holder::Int
+    end
     struct Measure
         value::Float64
         kind::UInt8
@@ -1761,6 +1765,66 @@ const FORM_TEXT = """
         measure = fetch(task)::Measure
         return "\$count \$(measure.value + measure.kind) \$(rem(measure.value + 7, 2.5))"
     end
+    function describe_task(value)
+        state = "runnable"
+        if value.state === :done
+            state = "done"
+        elseif value.state === :failed
+            state = "failed"
+        end
+        return "\$state \$(value.result === nothing) \$(value.exception isa Exception)"
+    end
+    function run_open_fields(text::String)
+        other = @async throw(ErrorException(text))
+        task = @async return ncodeunits(text)
+        before = describe_task(task)
+        try
+            wait(other)
+        catch exception
+            before = string(before, "; ", describe_task(exception.task), "; ", exception.task.exception.msg::String)
+        end
+        return string(before, "; ", describe_task(task), "; ", (Any[task][1]).result::Int)
+    end
+    function run_field_names(text::String)
+        values = Any[@async(1), Base.Condition()]
+        value = values[rem(ncodeunits(text), 2) + 1]
+        try
+            if ncodeunits(text) == 3
+                return string(value.holder)
+            end
+            return string(value.first)
+        catch exception
+            exception isa FieldError || rethrow()
+            return string(exception.type === Task, " ", exception.type === Base.Condition, " ", exception.field === :first)
+        end
+    end
+    function run_named_parts(text::String)
+        task = @async return (count = ncodeunits(text), text = text, half = ncodeunits(text) / 2)
+        named = fetch(task)
+        exact = fetch(@async return (; text))::@NamedTuple{text::String}
+        return string(named.count::Int, " ", named.text::String, " ", (named::NamedTuple).half::Float64, " ", exact.text)
+    end
+    """
+
+const TASK_FIELD_TEXT = """
+    function give_result(value)
+        return value.result
+    end
+    function run_field(text::String)
+        task = @async yield()
+        wait(task)
+        object = Any[task][1]
+        if text == "write"
+            object.result = 5
+        elseif text == "missing"
+            number = object.result
+            return string(number isa Int)
+        elseif text == "code"
+            return string(object.code isa Int)
+        end
+        give_result(object)
+        return "passed"
+    end
     """
 
 "The messages about the method `f(Int)` with a body, or those of the reader."
@@ -1786,10 +1850,16 @@ end
 
     @testset "the other forms of the language in a task" begin
         calls = [String(m.captures[1]) => argument for m in eachmatch(r"^function (run_\w+)\(text::String\)"m, FORM_TEXT) for argument in ("", "a", "abc")]
-        @test length(calls) == 21
+        @test length(calls) == 30
         for safety_level in (1, 2)
             @test find_differences(FORM_TEXT, calls; safety_level) == []
         end
+        # The rules of the language for the fields of a task that only the run knows.
+        program = compile_program(TASK_FIELD_TEXT)
+        @test [(result.outcome, result.text) for result in run_calls(program, ["run_field" => name for name in ("write", "missing", "passed", "code")])] ==
+              [(Giulia.stopped, "a program can only read the field result of a Task; `schedule(task, exception; error = true)` ends its wait with an exception"),
+               (Giulia.stopped, "the called function gives no value, and the place of its call needs one"), (Giulia.passed, "passed"),
+               (Giulia.stopped, "the language does not have the field code of Task")]
     end
 
     @testset "a task that nobody can wake goes away with its stack" begin

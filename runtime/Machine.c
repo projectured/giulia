@@ -1954,6 +1954,8 @@ static void write_field(char **table, int64_t slot, char *value, char *new_value
     const JuliaPart *part = find_julia_part((const TypeDescription *)table[type]);
     const char *field_name = get_machine(table)->names[slot]->bytes;
     mark_type(table, type);
+    if (((const TypeDescription *)table[type])->kind == DESCRIPTION_TASK)
+        stop_field(table, "a program can only read the field %s of a Task; `schedule(task, exception; error = true)` ends its wait with an exception", field_name);
     if (part->kind != VALUE_MUTABLE_STRUCT)
         stop_field(table, "%s is no `mutable struct`, so its field %s can not change", name_type(table, type), field_name);
     if (!can_hold_value(table, field[1], new_value))
