@@ -2307,7 +2307,8 @@ Julia, and the three programs below are among them. Both servers give the same a
 
 **The checks of step 2.5 so far, on 2026-12-23:** 40,000 random methods with a small set of types, of which 711 have an equal method, and 13 rounds of random subtypes and selections with the types above the
 numbers have no difference to stock Julia. 120 random programs with 720 calls and 888 selections
-gave the results of stock Julia. The second group of the test files and the other random comparisons did not run on this state yet.
+gave the results of stock Julia. The test files that the change reaches pass:
+14 of them, with the programs, the merges, the instances and both servers. The other random comparisons did not run on this state yet.
 
 **What a call without exact types does until part 3:** a call that can reach a method with type parameters by a value of an open type has this method as its obstacle, with a message that names part 3.
 
