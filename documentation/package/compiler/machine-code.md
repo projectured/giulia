@@ -124,9 +124,9 @@ Texts and other constants lie in the block, after the code.
 The machine of a process holds 111 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
-measures ([The measure of a method](#the-measure-of-a-method)), and the 99th is the record of the newest declaration of exceptions
-([The exceptions that leave a method](#the-exceptions-that-leave-a-method)). The 103rd is the list of the calls that waited at the last throw, and the 106th is the list of the scoped values
-([Scoped values](#scoped-values)). The others are functions of
+measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
+([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
+and the 106th is the list of the scoped values ([Scoped values](#scoped-values)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -152,6 +152,7 @@ measures ([The measure of a method](#the-measure-of-a-method)), and the 99th is 
 | `compute_content` | gives a number of the content of an argument, for a method that declares what it changes ([The content of an argument](#the-content-of-an-argument)) |
 | `make_tuple`, `find_part`, `take_part` | make an open tuple from values of open types; give the place of a part in it; give a part as a value of an open type |
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
+| `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same

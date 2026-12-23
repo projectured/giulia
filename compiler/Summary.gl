@@ -23,6 +23,11 @@ const STEP_RETHROW = 15                      # `rethrow()`; the source is the st
 const STEP_RUN_READ = 16                     # a read of a value that can differ between two equal calls without a write of the program; the slot is that
                                              # of a scoped value, or 0 with `WeakRef`, the type that holds the value, as the source; the target, which
                                              # can be 0, is an object from outside of the method that is no argument
+# The kinds from here on are the steps whose cost depends on a type that only the run knows. A method has one such step at most, the first one.
+const STEP_SELECT = 17                       # a call that selects its method when the program runs; the slot is that of the call
+const STEP_BOX = 18                          # a value gets a box in a place of an open type; the slot is the type of the value
+const STEP_OPEN_USE = 19                     # the run process says something about a type or finds the parts of a tuple; the slot is the function of the
+                                             # language that asks, or the type of the tuple
 
 # An object of the solution is an argument, the parts of an argument, or the objects that the method made. The object `n` is the bit `n - 1` of a
 # number: the argument `n` is the object `n`, its parts are the object `n + ARGUMENT_LIMIT`, and the objects that the method made are the last
@@ -53,6 +58,7 @@ mutable struct LocalFacts
     declared_objects::Int                    # the objects of the arguments that a `writes` of the method names, each with its parts
     declared_fields::Vector{String}          # the fields that a `writes` of the method names, in order
     declared_types::Vector{String}           # the types that a `throws` of the method names, in order
+    kept::Int                                # the facts that the `keeps` of the method names, each as a bit
     # While the steps come together; an answer does not hold them.
     open_types::Vector{Int}                  # the types of the exceptions that have a step in the block of the last open `try` with a `catch`, or outside
                                              # of each one
@@ -67,7 +73,9 @@ const FACT_SAME_RESULT = 4                   # the result and what the method ch
                                              # without the pure declaration, no `objectid` of a value that can change, and no value of a `WeakRef`
 const FACT_THROWS_NOTHING = 5                # no exception leaves a call of the method that keeps its `requires`; an unknown has the types of those that
                                              # can. A full stack and full memory are no part of it, because they do not come from the method
-const FACT_COUNT = 5
+const FACT_EXACT_TYPES = 6                   # the method has no step whose cost depends on a type that only the run knows: no call that selects its method,
+                                             # no value that gets a box, and no question to the run process about a type. No declaration says it
+const FACT_COUNT = 6
 
 const FACT_YES = 1
 const FACT_NO = 2
@@ -91,6 +99,8 @@ const SAME_RESULT_WORD = "same_result"
 # under it.
 const THROWS_NOTHING_WORD = "throws_nothing"
 const THROWS_WORD = "throws"
+# The word for the fact "exact types", which only a set of restrictions names.
+const EXACT_TYPES_WORD = "exact_types"
 
 # The objects are known as a whole, and "reads only" is unknown when they are not, because the objects are its data. Each other fact has an
 # unknown of its own, and a step that shows a no is stronger than a call about which nothing is known. The facts "ends" and "throws nothing" have
@@ -109,6 +119,9 @@ mutable struct Summary
     start_thrown::Vector{String}             # those that can leave the call before the body: from a `requires` or from the measure of the method
     values::Vector{Int}                      # for each fact: `FACT_YES`, `FACT_NO`, `FACT_UNKNOWN`, or a declared value where the compiler can not say
     causes::Vector{Int}                      # for each fact that is no or unknown: the first step of the method that made it so, or 0 for the method itself
+    promises::Vector{Int}                    # for each fact: the first step whose part of the value rests on a promise, which is a declaration that the compiler
+                                             # can not show, or 0. A declared value is a promise of the method itself
+    kept::Int                                # the facts that the method keeps, each as a bit; the rule of the sets makes sure of them
 end
 
 # The objects of each value and the objects that each object can hold, as bits, and what the steps do to the arguments.
@@ -127,10 +140,11 @@ mutable struct FactSolution
     arguments::Int                           # the objects of the arguments and of their parts
     causes::Vector{Int}                      # for each fact, the first step that made it no, or 0
     unknown_causes::Vector{Int}              # for each fact, the first call that made it unknown, or 0
+    promises::Vector{Int}                    # as in the summary
 end
 
 function make_local_facts(argument_count::Int, value_count::Int)
-    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, String[], fill_facts(0), 0, String[], String[], Int[], 0)
+    return LocalFacts(true, argument_count, value_count, Int[], Int[], Int[], Int[], Int[], Int[], Int[], Int[], 0, String[], fill_facts(0), 0, String[], String[], 0, Int[], 0)
 end
 
 # One number for each fact.
@@ -205,7 +219,7 @@ const ANY_EXCEPTION = "Any"
 
 # The summary of a method about which nothing is known.
 function make_unknown_summary()
-    return Summary(false, 0, 0, String[], 0, 0, false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0))
+    return Summary(false, 0, 0, String[], 0, 0, false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0), fill_facts(0), 0)
 end
 
 # The summary at the start of the solution of a cycle of calls: the method changes nothing, it has no effect outside of the program, it gives
@@ -215,9 +229,60 @@ function make_first_summary(is_known::Bool)
     if !is_known
         return make_unknown_summary()
     end
-    summary = Summary(true, 0, 0, String[], 0, 0, false, String[], String[], fill_facts(FACT_YES), fill_facts(0))
+    summary = Summary(true, 0, 0, String[], 0, 0, false, String[], String[], fill_facts(FACT_YES), fill_facts(0), fill_facts(0), 0)
     summary.values[FACT_ENDS] = FACT_UNKNOWN
     return summary
+end
+
+# A fact as a bit of a set of facts.
+function get_fact_bit(fact::Int)
+    return 1 << (fact - 1)
+end
+
+function has_fact(facts::Int, fact::Int)
+    return (facts & get_fact_bit(fact)) != 0
+end
+
+# Whether what a summary says about a fact rests on a promise: a declaration of the method, or one in its reach.
+function has_promise(summary::Summary, fact::Int)
+    return is_declared_value(summary.values[fact]) || summary.promises[fact] != 0
+end
+
+# What a caller reads of a summary: each fact that the method keeps is a yes that rests on no promise. A method that breaks its set has the error
+# itself, so its callers have none. A call inside of a cycle of calls does not read the fact "ends" so: two methods that call each other could
+# then rely on each other, and never end. A method that gives the same result each time has no effect outside of the program, so the first fact brings the
+# second one.
+function make_called_summary(summary::Summary, is_in_cycle::Bool)
+    kept = summary.kept
+    if kept == 0
+        return summary
+    elseif has_fact(kept, FACT_SAME_RESULT)
+        kept = kept | get_fact_bit(FACT_NO_OUTSIDE_EFFECT)
+    end
+    called = Summary(summary.is_known, summary.changed, summary.array_changed, summary.fields, summary.given, summary.held, summary.changes_run, summary.thrown,
+                     summary.start_thrown, copy(summary.values), summary.causes, copy(summary.promises), summary.kept)
+    for fact in 1:FACT_COUNT
+        if has_fact(kept, fact) && !(is_in_cycle && fact == FACT_ENDS)
+            called.values[fact] = FACT_YES
+            called.promises[fact] = 0
+        end
+    end
+    if has_fact(kept, FACT_READS_ONLY)
+        called.changed = 0
+        called.array_changed = 0
+        called.fields = String[]
+        called.changes_run = false
+        if !summary.is_known
+            # The result can be or hold each object that the call reaches, which is never wrong.
+            called.is_known = true
+            called.given = 0 - 1
+            called.held = 0 - 1
+        end
+    end
+    if has_fact(kept, FACT_THROWS_NOTHING)
+        called.thrown = String[]
+    end
+    return called
 end
 
 function has_outside_effect(summary::Summary)
@@ -276,9 +341,20 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         facts.is_known = false
         return facts
     end
+    facts.kept = find_kept_facts(program, tree.children[3])
+    add_all_steps!(facts, checker)
+    return facts
+end
+
+# Each step of a checked method: those of its body, then those of its conditions and measures, and then a box for an argument.
+function add_all_steps!(facts::LocalFacts, checker::FunctionChecker)
+    tree = checker.tree
     add_method_steps!(facts, checker)
     add_side_steps!(facts, checker, tree)
-    return facts
+    for index in 1:length(checker.argument_types)
+        # The variable of an argument can also get values of other types. Then it has an open type.
+        add_boxed_value!(facts, checker, checker.argument_types[index], checker.variable_types[index], tree.children[1].children[index])
+    end
 end
 
 # The steps of the body of a method. A step has the same place in each list of these steps.
@@ -302,6 +378,14 @@ function add_box_steps!(facts::LocalFacts, checker::FunctionChecker)
             end
         end
     end
+end
+
+# The type of the place of a name. A name after the variables is the result in a `provides`, whose value has the result type of the method.
+function get_held_type(checker::FunctionChecker, variable::Int)
+    if variable > length(checker.variable_types)
+        return checker.result_type
+    end
+    return checker.variable_types[variable]
 end
 
 # The value that is the box of a variable, or 0 for a variable that no closure shares. A condition reads the arguments themselves, so it has no boxes, and
@@ -341,7 +425,14 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
             add_side_steps_of!(facts, checker, statement.children[1], true)
             add_side_throw!(facts, get_text(names, NAME_CONDITION_ERROR), true, statement.number)
         elseif statement.kind == NODE_PROVIDES
+            # The name of the result has the number of the first variable after the arguments, and a `provides` reads no variable of the body.
+            types = checker.variable_types
+            checker.variable_types = Int[]
+            for index in 1:length(checker.argument_types)
+                push!(checker.variable_types, types[index])
+            end
             add_side_steps_of!(facts, checker, statement.children[1], false)
+            checker.variable_types = types
             add_side_throw!(facts, get_text(names, NAME_CONDITION_ERROR), false, statement.number)
         elseif statement.kind == NODE_DECLARES && get_text(names, statement.name) == ENDS_WORD
             for value in statement.children
@@ -354,7 +445,7 @@ function add_side_steps!(facts::LocalFacts, checker::FunctionChecker, tree::Node
     end
 end
 
-# Only the calls and the exceptions of the steps count here, so the facts of the expression have no arguments of their own.
+# Only the calls, the exceptions and the uses of open types of the steps count here, so the facts of the expression have no arguments of their own.
 function add_side_steps_of!(facts::LocalFacts, checker::FunctionChecker, expression::Node, is_start::Bool)
     argument_count = length(checker.variables) + 1
     steps = make_local_facts(argument_count, argument_count)
@@ -368,6 +459,8 @@ function add_side_steps_of!(facts::LocalFacts, checker::FunctionChecker, express
             start_step!(facts, STEP_SIDE_CALL, 0, source, steps.slots[step], steps.nodes[step])
         elseif steps.kinds[step] == STEP_THROW
             add_side_throw!(facts, steps.fields[step], is_start, steps.nodes[step])
+        elseif steps.kinds[step] >= STEP_SELECT
+            add_open_step!(facts, steps.kinds[step], steps.slots[step], steps.nodes[step])
         end
     end
 end
@@ -424,6 +517,7 @@ function write_local_facts(program::Program, facts::LocalFacts)
     append_number_field!(bytes, facts.declared_objects)
     append_texts!(bytes, facts.declared_fields)
     append_texts!(bytes, facts.declared_types)
+    append_number_field!(bytes, facts.kept)
     append_number_field!(bytes, length(facts.kinds))
     for step in 1:length(facts.kinds)
         append_number_field!(bytes, facts.kinds[step])
@@ -451,6 +545,7 @@ function read_local_facts(program::Program, text::String)
     facts.declared_objects = read_number_field!(reader)
     facts.declared_fields = read_texts!(reader)
     facts.declared_types = read_texts!(reader)
+    facts.kept = read_number_field!(reader)
     count = read_number_field!(reader)
     for step in 1:count
         kind = read_number_field!(reader)
@@ -553,14 +648,18 @@ function add_statement_steps!(facts::LocalFacts, checker::FunctionChecker, state
     elseif kind == NODE_RETURN
         if length(statement.children) > 0
             value = add_value_steps!(facts, checker, statement.children[1])
+            add_boxed_value!(facts, checker, statement.children[1].type, checker.result_type, statement.children[1])
             if value != 0
                 add_step!(facts, STEP_RETURN, 0, value, statement)
             end
         end
-    elseif kind != NODE_BREAK && kind != NODE_CONTINUE && !is_condition(statement) && kind != NODE_DECLARES
+    elseif kind != NODE_BREAK && kind != NODE_CONTINUE && !is_side_statement(statement)
         value = add_value_steps!(facts, checker, statement)
-        if kind == NODE_CLOSURE && statement.target != 0 && value != 0
-            add_variable_step!(facts, checker, STEP_COPY, statement.target, value, statement)
+        if kind == NODE_CLOSURE && statement.target != 0
+            add_boxed_value!(facts, checker, statement.type, checker.variable_types[statement.target], statement)
+            if value != 0
+                add_variable_step!(facts, checker, STEP_COPY, statement.target, value, statement)
+            end
         end
     end
 end
@@ -587,6 +686,174 @@ function add_try_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         add_block_steps!(facts, checker, node.children[1])
     end
     add_block_steps!(facts, checker, node.children[3])
+end
+
+# Add a step whose cost depends on a type that only the run knows, unless there is one already.
+function add_open_step!(facts::LocalFacts, kind::Int, slot::Int, node::Int)
+    requires(kind >= STEP_SELECT)
+    for other in facts.kinds
+        if other >= STEP_SELECT
+            return
+        end
+    end
+    start_step!(facts, kind, 0, 0, slot, node)
+end
+
+# A value of a type goes into a place of a type. As in `write_converted!`, a value that is not open gets a box in a place of an open type, unless it is
+# an address already. A value without data, such as one of a struct without fields, gets the address of a constant, so it has no step. The value of a
+# `throw` has none too: an exception is in a box each time, and this cost depends on no type of the run. For the same reason the place of the value of a
+# `with` has the type of the scoped value here, and not the open type that its code gives it. A value of an open type gives its parts where the compiler
+# knows that it is a tuple, and the run process finds the parts when one of them has an open type.
+function add_boxed_value!(facts::LocalFacts, checker::FunctionChecker, type::Int, place_type::Int, node::Node)
+    if type == place_type || type == 0 || place_type == 0
+        return
+    end
+    boxed = find_boxed_type(checker, type, place_type)
+    if boxed != 0
+        add_open_step!(facts, STEP_BOX, boxed, node.number)
+    end
+    opened = find_opened_tuple(checker.program, type, place_type)
+    if opened != 0
+        add_open_step!(facts, STEP_OPEN_USE, opened, node.number)
+    end
+end
+
+# The type of the value that gets a box when a value of a type goes into a place of a type, or 0. It is the type of a part when a tuple goes into the
+# place of another tuple.
+function find_boxed_type(checker::FunctionChecker, type::Int, place_type::Int)::Int
+    program = checker.program
+    if type == place_type || is_open_type(program, type)
+        return 0
+    elseif is_tuple_type(program.names, type) && is_tuple_type(program.names, place_type)
+        parts = get_part_types(program.names, type)
+        place_parts = get_part_types(program.names, place_type)
+        if length(parts) == length(place_parts)
+            for index in 1:length(parts)
+                boxed = find_boxed_type(checker, parts[index], place_parts[index])
+                if boxed != 0
+                    return boxed
+                end
+            end
+        end
+        return 0
+    elseif !is_open_type(program, place_type)
+        return 0
+    elseif is_tuple_type(program.names, type) && length(get_part_types(program.names, type)) > 0 || needs_box(program, type) && has_data(checker, type)
+        return type
+    end
+    return 0
+end
+
+# The tuple type with an open part that a value of an open type becomes in a place of a type, or 0.
+function find_opened_tuple(program::Program, type::Int, place_type::Int)::Int
+    if type == place_type || !is_tuple_type(program.names, place_type)
+        return 0
+    elseif is_tuple_type(program.names, type)
+        parts = get_part_types(program.names, type)
+        place_parts = get_part_types(program.names, place_type)
+        if length(parts) == length(place_parts)
+            for index in 1:length(parts)
+                opened = find_opened_tuple(program, parts[index], place_parts[index])
+                if opened != 0
+                    return opened
+                end
+            end
+        end
+        return 0
+    elseif is_open_type(program, type) && !is_exact_type(program, place_type)
+        return place_type
+    end
+    return 0
+end
+
+# Whether `===` of two values reads the descriptions of the types of two values. With one exact type, a test of the type comes first.
+function compares_open_values(program::Program, type::Int, other::Int)::Bool
+    names = program.names
+    if is_tuple_type(names, type) && is_tuple_type(names, other)
+        parts = get_part_types(names, type)
+        others = get_part_types(names, other)
+        for index in 1:length(parts)
+            if length(parts) == length(others) && compares_open_values(program, parts[index], others[index])
+                return true
+            end
+        end
+        return false
+    elseif is_open_type(program, type)
+        return is_open_type(program, other) || !is_exact_type(program, other)
+    end
+    return is_open_type(program, other) && !is_exact_type(program, type)
+end
+
+# A test whether a value of a type has another type, by the function `name`: `isa`, `::` or `invoke`. The code of `isa` also tests a value of an open type
+# whose answer the types tell.
+function add_type_test_step!(facts::LocalFacts, checker::FunctionChecker, type::Int, test::Int, name::Int, node::Node)
+    program = checker.program
+    if type == 0 || test == 0 || name != NAME_ISA && !can_meet(program, type, test)
+        return
+    end
+    if is_open_type(program, type) && finds_open_part(program, test) || !is_open_type(program, type) && finds_known_part(program, type, test)
+        add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+    end
+end
+
+# Whether the run process finds a part of a value of an open type when the code tests the value for a type. The place of a tuple in another tuple depends on
+# the types of the parts before it, so the code does not know it after a part of an open type.
+function finds_open_part(program::Program, test::Int)::Bool
+    names = program.names
+    if is_union_type(names, test)
+        for member in get_member_types(names, test)
+            if finds_open_part(program, member)
+                return true
+            end
+        end
+        return false
+    elseif !is_tuple_type(names, test)
+        return false
+    end
+    has_open_part = false
+    for part in get_part_types(names, test)
+        if has_open_part && holds_tuple_type(names, part) || finds_open_part(program, part)
+            return true
+        end
+        has_open_part = has_open_part || is_open_type(program, part)
+    end
+    return false
+end
+
+# The same for a value of a type that is not open. Only a part of an open type needs a test.
+function finds_known_part(program::Program, type::Int, test::Int)::Bool
+    names = program.names
+    if is_subtype(program, type, test) || !can_meet(program, type, test)
+        return false
+    elseif is_union_type(names, test)
+        for member in get_member_types(names, test)
+            if finds_known_part(program, type, member)
+                return true
+            end
+        end
+        return false
+    end
+    parts = get_part_types(names, type)
+    tests = get_part_types(names, test)
+    for index in 1:length(parts)
+        if !is_subtype(program, parts[index], tests[index]) &&
+           (is_open_type(program, parts[index]) && finds_open_part(program, tests[index]) || finds_known_part(program, parts[index], tests[index]))
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type is a tuple type or a union with one.
+function holds_tuple_type(names::TextTable, type::Int)
+    if is_union_type(names, type)
+        for member in get_member_types(names, type)
+            if is_tuple_type(names, member)
+                return true
+            end
+        end
+    end
+    return is_tuple_type(names, type)
 end
 
 # An operation can throw an exception of a type. A type has one step in a block, at the first operation that can throw it.
@@ -677,7 +944,7 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
     target = node.children[1]
     source = node.children[2]
     if target.kind != NODE_TUPLE
-        add_given_value_steps!(facts, checker, node, target, node.target, add_value_steps!(facts, checker, source))
+        add_given_value_steps!(facts, checker, node, target, node.target, add_value_steps!(facts, checker, source), source.type)
         return
     end
     # The steps have no order, so the values in the text go to their places one after the other, also in `a, b = b, a`.
@@ -693,14 +960,18 @@ function add_assignment_steps!(facts::LocalFacts, checker::FunctionChecker, node
     end
     for index in 1:length(target.children)
         place = target.children[index]
+        type = 0                             # the checker did not come to code that never runs
+        if source.type != 0
+            type = get_read_type(checker, source.type, index)
+        end
         part = 0
         if source.kind == NODE_TUPLE
             part = values[index]
-        elseif value != 0 && can_hold_object(checker.program, get_read_type(checker, source.type, index))
+        elseif value != 0 && can_hold_object(checker.program, type)
             part = make_value!(facts)
             add_step!(facts, STEP_LOAD, part, value, node)
         end
-        add_given_value_steps!(facts, checker, node, place, place.target, part)
+        add_given_value_steps!(facts, checker, node, place, place.target, part, type)
     end
 end
 
@@ -712,10 +983,15 @@ function add_part_throws!(facts::LocalFacts, checker::FunctionChecker, type::Int
     end
 end
 
-# A variable, a field or an element gets a value, which is 0 when it can hold no object. `variable` is the number of the variable.
-function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, target::Node, variable::Int, value::Int)
+# A variable, a field or an element gets a value of a type. The value is 0 when it can hold no object, and `variable` is the number of the variable.
+function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, target::Node, variable::Int, value::Int, type::Int)
+    source = node.children[2]
     if target.kind == NODE_NAME
-        if variable != 0 && is_shared(checker, variable) && !is_shared_type(checker.program.names, node.children[2].type)
+        is_box = type != 0 && is_shared_type(checker.program.names, type)
+        if variable != 0 && !is_box
+            add_boxed_value!(facts, checker, type, checker.variable_types[variable], source)
+        end
+        if variable != 0 && is_shared(checker, variable) && !is_box
             add_variable_step!(facts, checker, STEP_COPY, variable, value, node)
         elseif value != 0 && variable != 0
             add_step!(facts, STEP_COPY, variable, value, node)
@@ -724,13 +1000,19 @@ function add_given_value_steps!(facts::LocalFacts, checker::FunctionChecker, nod
     end
     object = add_value_steps!(facts, checker, target.children[1])
     if calls_method(target)
+        nodes = [target.children[1], source]
+        types = [target.children[1].type, type]
         arguments = [object, value]
         for index in 2:length(target.children)
+            push!(nodes, target.children[index])
+            push!(types, target.children[index].type)
             push!(arguments, add_value_steps!(facts, checker, target.children[index]))
         end
-        add_method_call_step!(facts, checker, target, arguments)
+        add_method_call_step!(facts, checker, target, nodes, types, arguments)
         return
-    elseif target.kind == NODE_INDEX
+    end
+    add_boxed_value!(facts, checker, type, target.type, source)
+    if target.kind == NODE_INDEX
         if target.name != 0 && object != 0
             add_step!(facts, STEP_COPY, target.name, object, target)
         end
@@ -771,8 +1053,10 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
         if length(values.children) == 3 && (step.kind != NODE_INTEGER || step.name == 0)
             add_throw!(facts, checker, NAME_ARGUMENT_ERROR, values)
         end
+        add_boxed_value!(facts, checker, NAME_INT, checker.variable_types[node.target], node)
     else
         array = add_value_steps!(facts, checker, values)
+        add_pass_steps!(facts, checker, node, values.type)
         # No body makes a tuple longer, so only a loop over an array says in which array its elements are.
         if array != 0 && !is_tuple_type(checker.program.names, values.type)
             add_step!(facts, STEP_FOR, 0, array, node)
@@ -797,11 +1081,45 @@ function add_for_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)
     end
 end
 
+# The variables of a `for` get the value of a pass, or its parts. `type` is the type of what the loop goes over: an array, a text or a tuple.
+function add_pass_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, type::Int)
+    names = checker.program.names
+    value_type = NAME_CHAR
+    if type == 0
+        return                               # the checker did not come to code that never runs
+    elseif is_tuple_type(names, type)
+        add_chosen_part_step!(facts, checker, type, node)
+        value_type = find_common_type(get_part_types(names, type))
+    elseif type != NAME_STRING
+        value_type = get_element_type(names, type)
+    end
+    add_boxed_value!(facts, checker, value_type, checker.variable_types[node.target], node)
+    if node.name == 0
+        places = list_given_places(node)
+        for index in 1:length(places)
+            if places[index].target != 0
+                add_boxed_value!(facts, checker, get_read_type(checker, value_type, index), checker.variable_types[places[index].target], node)
+            end
+        end
+    end
+end
+
+# The code chooses a part of a tuple by a number of the run: an index that is no number in the text, or a loop. When the parts have different types, the
+# tuple gets a box for this, and the run process finds the part.
+function add_chosen_part_step!(facts::LocalFacts, checker::FunctionChecker, type::Int, node::Node)
+    if !has_one_type(get_part_types(checker.program.names, type))
+        add_open_step!(facts, STEP_OPEN_USE, type, node.number)
+    end
+end
+
 # Add the steps of a value, and return the value, or 0 when it can hold no object.
 function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     program = checker.program
     kind = node.kind
     if kind == NODE_NAME
+        if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
+            add_boxed_value!(facts, checker, get_held_type(checker, node.target), node.type, node)
+        end
         if node.target == 0 || !can_hold_object(program, node.type)
             return 0
         end
@@ -826,7 +1144,7 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         for child in node.children
             push!(arguments, add_value_steps!(facts, checker, get_argument(child)))
         end
-        return add_method_call_step!(facts, checker, node, arguments)
+        return add_method_call_step!(facts, checker, node, node.children, list_value_types(node.children), arguments)
     elseif kind == NODE_FIELD || kind == NODE_INDEX
         object = add_value_steps!(facts, checker, node.children[1])
         if kind == NODE_FIELD && node.children[1].type == NAME_WEAK_REFERENCE
@@ -841,6 +1159,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_value_steps!(facts, checker, node.children[2])
             add_index_throws!(facts, checker, node)
             add_undefined_throws!(facts, checker, node.children[1].type, node)
+            if node.children[2].kind != NODE_INTEGER && node.children[1].type != 0 && is_tuple_type(program.names, node.children[1].type)
+                add_chosen_part_step!(facts, checker, node.children[1].type, node)
+            end
         end
         if object == 0 || !can_hold_object(program, node.type)
             return 0
@@ -869,6 +1190,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             for child in node.children
                 if child.type != 0 && !is_open_type(program, element_type) && converts_to(program.names, child.type, element_type)
                     add_conversion_throws!(facts, checker, child.type, element_type, node)
+                else
+                    add_boxed_value!(facts, checker, child.type, element_type, child)
                 end
             end
         end
@@ -912,7 +1235,9 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
         value = add_value_steps!(facts, checker, node.children[1])
         if !is_subtype(program, node.children[1].type, node.children[2].name)
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+            add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_DECLARE, node)
         end
+        add_boxed_value!(facts, checker, node.children[1].type, node.type, node)
         if !can_hold_object(program, node.type)
             return 0
         end
@@ -928,6 +1253,7 @@ function add_invoke_steps!(facts::LocalFacts, checker::FunctionChecker, node::No
     for index in 1:length(written_types)
         if !is_subtype(checker.program, call.children[index].type, written_types[index])
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
+            add_type_test_step!(facts, checker, call.children[index].type, written_types[index], NAME_INVOKE, node)
         end
     end
     return add_value_steps!(facts, checker, call)
@@ -960,7 +1286,12 @@ function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
     end
     slot = get_number!(checker.program.names, OPEN_CALL_SLOT)
     if node.target != 0
+        # The types in the slot are those of the values behind the closure.
         slot = checker.called_slots[node.target]
+        values = list_call_values(node)
+        add_boxed_arguments!(facts, checker, values, list_value_types(values), get_slot_types(checker.program.names, slot))
+    else
+        add_open_step!(facts, STEP_SELECT, slot, node.number)
     end
     value = 0
     if can_hold_object(checker.program, node.type)
@@ -994,6 +1325,11 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
             add_throw!(facts, checker, NAME_ARGUMENT_ERROR, node)
         elseif name == NAME_POWER
             add_operation_throws!(facts, checker, node)
+        elseif (name == NAME_IDENTICAL || name == NAME_NOT_IDENTICAL) && node.children[1].type != 0 && node.children[2].type != 0 &&
+               compares_open_values(program, node.children[1].type, node.children[2].type)
+            add_open_step!(facts, STEP_OPEN_USE, name, node.number)
+        elseif name == NAME_ISA
+            add_type_test_step!(facts, checker, node.children[1].type, node.children[2].name, NAME_ISA, node)
         end
         return 0
     elseif is_vector_type(program.names, name)
@@ -1005,6 +1341,10 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
         return value
     elseif node.target == 0 && (name == NAME_NEW || has_layout(program, name))
         # The call makes a value from its fields. A call of a struct with a target calls a method of the struct.
+        # A call with an error has no type, and a condition with an error is in the facts too.
+        if node.type != 0
+            add_boxed_arguments!(facts, checker, node.children, list_value_types(node.children), get_layout!(checker, node.type).field_types)
+        end
         if !can_hold_object(program, node.type)
             for child in node.children
                 add_value_steps!(facts, checker, get_argument(child))
@@ -1025,14 +1365,40 @@ function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     return 0
 end
 
-# Add the step of a call of a method, and return its value, or 0 when it can hold no object.
-function add_method_call_step!(facts::LocalFacts, checker::FunctionChecker, node::Node, arguments::Vector{Int})::Int
+# Add the step of a call of a method, and return its value, or 0 when it can hold no object. `nodes` are the values of the call in the order of the
+# types of the method, `types` are their types, and `arguments` are what they can hold.
+function add_method_call_step!(facts::LocalFacts, checker::FunctionChecker, node::Node, nodes::Vector{Node}, types::Vector{Int}, arguments::Vector{Int})::Int
+    names = checker.program.names
+    slot = checker.called_slots[node.target]
+    if has_slot_start(names, slot, SELECT_SLOT_START)
+        add_open_step!(facts, STEP_SELECT, get_inner_slot(names, slot), node.number)
+    else
+        add_boxed_arguments!(facts, checker, nodes, types, get_slot_types(names, slot))
+    end
     value = 0
     if can_hold_object(checker.program, node.type)
         value = make_value!(facts)
     end
-    add_call_step!(facts, value, checker.called_slots[node.target], arguments, node.number)
+    add_call_step!(facts, value, slot, arguments, node.number)
     return value
+end
+
+# The types of the values of a call.
+function list_value_types(nodes::Vector{Node})
+    types = Int[]
+    for node in nodes
+        push!(types, get_argument(node).type)
+    end
+    return types
+end
+
+# The arguments of a call go into places of the types of the method, or of the fields of the struct that the call makes.
+function add_boxed_arguments!(facts::LocalFacts, checker::FunctionChecker, nodes::Vector{Node}, types::Vector{Int}, place_types::Vector{Int})
+    for index in 1:length(nodes)
+        if index <= length(place_types)
+            add_boxed_value!(facts, checker, types[index], place_types[index], get_argument(nodes[index]))
+        end
+    end
 end
 
 function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
@@ -1043,6 +1409,7 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
         element = 0
         if name == NAME_PUSH
             element = add_value_steps!(facts, checker, node.children[2])
+            add_boxed_value!(facts, checker, node.children[2].type, get_element_type(program.names, node.children[1].type), node.children[2])
         end
         add_operation_throws!(facts, checker, node)
         if array == 0
@@ -1071,7 +1438,9 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     elseif name == NAME_WITH
         # The call runs after the values of the pairs. Each method that reads such a value says so in its own facts.
         for index in 2:length(node.children)
-            add_value_steps!(facts, checker, node.children[index].children[2])
+            pair = node.children[index]
+            add_value_steps!(facts, checker, pair.children[2])
+            add_boxed_value!(facts, checker, pair.children[2].type, pair.type, pair.children[2])
         end
         return add_value_steps!(facts, checker, node.children[1])
     end
@@ -1090,6 +1459,9 @@ function add_language_call_steps!(facts::LocalFacts, checker::FunctionChecker, n
     end
     if is_effect
         add_step!(facts, STEP_EFFECT, 0, name, node)
+    end
+    if name == NAME_OBJECTID && !can_compare_identity(checker, node.children[1].type) || name == NAME_HASMETHOD && node.target != 0
+        add_open_step!(facts, STEP_OPEN_USE, name, node.number)
     end
     add_operation_throws!(facts, checker, node)
     return 0
@@ -1121,6 +1493,23 @@ function compute_summary(program::Program, slot::Int)
         return write_summary(make_unknown_summary())
     end
     facts = read_local_facts(program, text)
+    summaries = read_called_summaries!(facts, program)
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif program.needed != 0
+        return write_summary(make_unknown_summary())
+    end
+    solution = make_fact_solution(facts)
+    solve_local_facts!(solution, facts, summaries)
+    summary = make_summary(program, facts, solution, is_closure_slot(program.names, slot))
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    end
+    return write_summary(summary)
+end
+
+# The summary of each method that some local facts call, as a caller reads it. Each call gets the place of its summary in this list.
+function read_called_summaries!(facts::LocalFacts, program::Program)
     called = Int[]
     for step in 1:length(facts.kinds)
         if is_call_step(facts.kinds[step])
@@ -1132,23 +1521,15 @@ function compute_summary(program::Program, slot::Int)
             facts.places[step] = place
         end
     end
-    texts = ask_each(program, ASK_SUMMARY, called)
-    if program.needed != 0 && length(program.circle) == 0
-        return ""
-    elseif program.needed != 0
-        return write_summary(make_unknown_summary())
-    end
     summaries = Summary[]
-    for called_text in texts
-        push!(summaries, read_summary(called_text))
+    texts = ask_each(program, ASK_SUMMARY, called)
+    if program.needed != 0
+        return summaries
     end
-    solution = make_fact_solution(facts)
-    solve_local_facts!(solution, facts, summaries)
-    summary = make_summary(program, facts, solution, is_closure_slot(program.names, slot))
-    if program.needed != 0 && length(program.circle) == 0
-        return ""
+    for text in texts
+        push!(summaries, make_called_summary(read_summary(text), false))
     end
-    return write_summary(summary)
+    return summaries
 end
 
 function write_summary(summary::Summary)
@@ -1165,7 +1546,9 @@ function write_summary(summary::Summary)
     for fact in 1:FACT_COUNT
         append_number_field!(bytes, summary.values[fact])
         append_number_field!(bytes, summary.causes[fact])
+        append_number_field!(bytes, summary.promises[fact])
     end
+    append_number_field!(bytes, summary.kept)
     return make_text(bytes)
 end
 
@@ -1197,24 +1580,26 @@ function read_summary(text::String)
     changes_run = read_number_field!(reader) == 1
     thrown = read_texts!(reader)
     start_thrown = read_texts!(reader)
-    summary = Summary(is_known, changed, array_changed, fields, given, held, changes_run, thrown, start_thrown, Int[], Int[])
+    summary = Summary(is_known, changed, array_changed, fields, given, held, changes_run, thrown, start_thrown, Int[], Int[], Int[], 0)
     for fact in 1:FACT_COUNT
         push!(summary.values, read_number_field!(reader))
         push!(summary.causes, read_number_field!(reader))
+        push!(summary.promises, read_number_field!(reader))
     end
+    summary.kept = read_number_field!(reader)
     return summary
 end
 
 function is_same_summary(summary::Summary, other::Summary)
     for fact in 1:FACT_COUNT
-        if summary.values[fact] != other.values[fact] || summary.causes[fact] != other.causes[fact]
+        if summary.values[fact] != other.values[fact] || summary.causes[fact] != other.causes[fact] || summary.promises[fact] != other.promises[fact]
             return false
         end
     end
     if !has_same_texts(summary.fields, other.fields) || !has_same_texts(summary.thrown, other.thrown) || !has_same_texts(summary.start_thrown, other.start_thrown)
         return false
     end
-    return summary.is_known == other.is_known && summary.changed == other.changed && summary.array_changed == other.array_changed &&
+    return summary.is_known == other.is_known && summary.kept == other.kept && summary.changed == other.changed && summary.array_changed == other.array_changed &&
            summary.given == other.given && summary.held == other.held && summary.changes_run == other.changes_run
 end
 
@@ -1242,7 +1627,7 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
             held = compute_reach(solution, solution.contents[MADE_OBJECT]) & arguments
         end
         summary = Summary(true, solution.changed & arguments, solution.array_changed & arguments, list_changed_fields(solution, is_closure), solution.result & arguments,
-                          held, solution.changes_run, String[], String[], fill_facts(FACT_YES), fill_facts(0))
+                          held, solution.changes_run, String[], String[], fill_facts(FACT_YES), fill_facts(0), fill_facts(0), 0)
         if summary.changed != 0 || summary.changes_run || has_box_field(summary.fields)
             summary.values[FACT_READS_ONLY] = FACT_NO
             summary.causes[FACT_READS_ONLY] = solution.causes[FACT_READS_ONLY]
@@ -1250,9 +1635,12 @@ function make_summary(program::Program, facts::LocalFacts, solution::FactSolutio
     else
         summary.causes[FACT_READS_ONLY] = solution.unknown_causes[FACT_READS_ONLY]
     end
+    summary.promises = copy(solution.promises)
+    summary.kept = facts.kept
     add_declared_writes_to_summary!(summary, facts, solution.arguments)
     set_stepped_value!(summary, facts, solution, FACT_NO_OUTSIDE_EFFECT)
     set_stepped_value!(summary, facts, solution, FACT_SAME_RESULT)
+    set_stepped_value!(summary, facts, solution, FACT_EXACT_TYPES)
     summary.thrown = copy(solution.thrown)
     summary.start_thrown = copy(solution.start_thrown)
     summary.values[FACT_THROWS_NOTHING] = FACT_YES
@@ -1444,10 +1832,26 @@ end
 
 # -------------------------------------------------------------------------------------------------------------------------------- one fact
 
-# One fact of the method in a slot, from its summary: the value, and for "reads only" the objects of the arguments that the method can change,
-# whether it can change the memory of the run, those of the objects that a write of an array can change, and the fields, and for "throws nothing" the
-# types of the exceptions that can leave it. The cause is no part of
-# it, so the answer stays when only a step of the method moves.
+# The kind of the question about one fact of a method.
+function get_fact_question(fact::Int)
+    requires(fact >= 1 && fact <= FACT_COUNT)
+    if fact == FACT_READS_ONLY
+        return ASK_READS_ONLY
+    elseif fact == FACT_NO_OUTSIDE_EFFECT
+        return ASK_NO_OUTSIDE_EFFECT
+    elseif fact == FACT_ENDS
+        return ASK_ENDS
+    elseif fact == FACT_SAME_RESULT
+        return ASK_SAME_RESULT
+    elseif fact == FACT_THROWS_NOTHING
+        return ASK_THROWS_NOTHING
+    end
+    return ASK_EXACT_TYPES
+end
+
+# One fact of the method in a slot, from its summary: the value, and whether it rests on a promise. For "reads only" also the objects of the arguments
+# that the method can change, whether it can change the memory of the run, those of the objects that a write of an array can change, and the fields. For
+# "throws nothing" also the types of the exceptions that can leave it. The cause is no part of it, so the answer stays when only a step of the method moves.
 function compute_fact(program::Program, fact::Int, slot::Int)
     requires(fact >= 1 && fact <= FACT_COUNT)
     text = ask(program, ASK_SUMMARY, slot)
@@ -1460,6 +1864,7 @@ function compute_fact(program::Program, fact::Int, slot::Int)
     end
     bytes = UInt8[]
     append_number_field!(bytes, summary.values[fact])
+    append_flag!(bytes, summary.promises[fact] != 0)
     if fact == FACT_READS_ONLY
         append_number_field!(bytes, summary.changed)
         append_flag!(bytes, summary.changes_run)
@@ -1480,9 +1885,17 @@ function read_fact_value(text::String)
     return read_number_field!(TextReader(text, 1))
 end
 
+# Whether the compiler shows a fact without a promise, in the answer of its question.
+function is_shown_fact(text::String)
+    reader = TextReader(text, 1)
+    value = read_number_field!(reader)
+    return value == FACT_YES && read_number_field!(reader) == 0
+end
+
 # The objects of the arguments that a method can change, in the answer about its fact "reads only".
 function read_fact_changes(text::String)
     reader = TextReader(text, 1)
+    skip_field!(reader)
     skip_field!(reader)
     return read_number_field!(reader)
 end
@@ -1490,15 +1903,16 @@ end
 # Whether a method can change the memory of the run, in the answer about its fact "reads only".
 function read_fact_run_change(text::String)
     reader = TextReader(text, 1)
-    skip_field!(reader)
-    skip_field!(reader)
+    for index in 1:3
+        skip_field!(reader)
+    end
     return read_number_field!(reader) == 1
 end
 
 # The objects of the arguments that a write of an array can change, in the answer about the fact "reads only" of a method.
 function read_fact_array_changes(text::String)
     reader = TextReader(text, 1)
-    for index in 1:3
+    for index in 1:4
         skip_field!(reader)
     end
     return read_number_field!(reader)
@@ -1507,7 +1921,7 @@ end
 # The fields that a method can change in an object of an argument, in the answer about its fact "reads only".
 function read_fact_fields(text::String)
     reader = TextReader(text, 1)
-    for index in 1:4
+    for index in 1:5
         skip_field!(reader)
     end
     return read_last_texts!(reader)
@@ -1516,6 +1930,7 @@ end
 # The types of the exceptions that can leave a method, in the answer about its fact "throws nothing".
 function read_fact_types(text::String)
     reader = TextReader(text, 1)
+    skip_field!(reader)
     skip_field!(reader)
     return read_last_texts!(reader)
 end
@@ -1529,59 +1944,12 @@ function read_last_texts!(reader::TextReader)
     return texts
 end
 
-# The step of a method that is the cause of a fact: its kind, its node, and a name: the called method of a call, the C function or the
-# function of the language of a `STEP_EFFECT`, the slot of a scoped value or the type of a `STEP_RUN_READ`, the type of the exception of a `STEP_THROW`, and
-# of a `STEP_STORE` the function that writes, or 0 for
-# an assignment.
-struct CauseStep
-    kind::Int                                # 0 when the method has no such step
-    definition::Int                          # the definition whose text has the node, or 0 when the compiler makes the code of the method
-    node::Int
-    name::Int
-end
-
-# A step of the local facts of the method in a slot, for a person. Each question that the check of the body needs has its answer already,
-# because the summary of the method has one.
-function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
-    facts = make_body_facts(program, slot)
-    if program.needed != 0 || step < 1 || step > length(facts.kinds)
-        program.needed = 0
-        return CauseStep(0, 0, 0, 0)
-    end
-    kind = facts.kinds[step]
-    definition = find_code_definition(program, slot)
-    name = 0
-    if is_call_step(kind)
-        name = facts.slots[step]
-    elseif (kind == STEP_EFFECT || kind == STEP_RUN_READ) && facts.slots[step] != 0
-        name = facts.slots[step]
-    elseif kind == STEP_EFFECT || kind == STEP_RUN_READ
-        name = facts.sources[step]
-    elseif kind == STEP_THROW
-        name = get_number!(program.names, facts.fields[step])
-    elseif definition != 0
-        node = find_node(ask_tree(program, slot), facts.nodes[step])
-        if node.kind == NODE_CALL
-            name = node.name
-        end
-    end
-    number = facts.nodes[step]
-    if definition != 0 && is_closure_slot(program.names, slot)
-        # The text of a closure is a part of the text of its method, so the line comes from the node of this text.
-        number = find_method_node(program, slot, number)
-        if number == 0
-            definition = 0
-        end
-    end
-    return CauseStep(kind, definition, number, name)
-end
-
 # ----------------------------------------------------------------------------------------------------------------------------- the solution
 
 # The start of a solution: each argument is its own object, which holds the object of its parts, and the parts hold their own object.
 function make_fact_solution(facts::LocalFacts)
     solution = FactSolution(Int[], Int[], 0, 0, String[], 0, false, facts.is_known, facts.is_known, String[], String[],
-                            compute_argument_bits(facts.argument_count), fill_facts(0), fill_facts(0))
+                            compute_argument_bits(facts.argument_count), fill_facts(0), fill_facts(0), fill_facts(0))
     for value in 1:facts.value_count
         bits = 0
         if value <= facts.argument_count
@@ -1613,7 +1981,38 @@ function solve_local_facts!(solution::FactSolution, facts::LocalFacts, summaries
         end
     end
     find_end_cause!(solution, facts, summaries)
+    solution.promises = fill_facts(0)
+    add_promises!(solution, facts, summaries)
+end
+
+# Find the types of the exceptions, and the first step of each fact without a promise whose part of the value rests on one: a call of a method that declares
+# the fact, or that calls such a method. The fact "throws nothing" has its step from `find_thrown_types!`. A condition only reads and has no effect outside,
+# by the rule of a condition, which accepts a promise. So a call in a condition whose method is unknown for such a fact rests on one too.
+function add_promises!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
     find_thrown_types!(solution, facts, summaries)
+    for step in 1:length(facts.kinds)
+        if is_call_step(facts.kinds[step])
+            summary = summaries[facts.places[step]]
+            for fact in 1:FACT_COUNT
+                is_promise = has_promise(summary, fact)
+                if facts.kinds[step] == STEP_SIDE_CALL && (fact == FACT_READS_ONLY || fact == FACT_NO_OUTSIDE_EFFECT || fact == FACT_SAME_RESULT)
+                    is_promise = is_promise || summary.values[fact] == FACT_UNKNOWN
+                end
+                if is_promise && fact != FACT_THROWS_NOTHING && solution.promises[fact] == 0
+                    solution.promises[fact] = step
+                end
+            end
+        end
+    end
+    if solution.promises[FACT_READS_ONLY] == 0
+        return
+    end
+    # What a method changes is a promise here, and the last pass of a `for` depends on the writes of its array.
+    for step in 1:length(facts.kinds)
+        if facts.kinds[step] == STEP_FOR && (solution.promises[FACT_ENDS] == 0 || solution.promises[FACT_ENDS] > step)
+            solution.promises[FACT_ENDS] = step
+        end
+    end
 end
 
 # Find the types of the exceptions that can leave the method, and the first step that lets one leave the body. An exception of a step in the block of a
@@ -1627,21 +2026,27 @@ function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries
         push!(solution.thrown, ANY_EXCEPTION)
         return
     end
-    tries = Int[]                            # the step of each `try`, and the types of the exceptions that its `catch` takes
+    tries = Int[]                            # the step of each `try`, the types of the exceptions that its `catch` takes, and the first step in its block that
+                                             # rests on a promise, or 0
     caught = Vector{String}[]
+    caught_promises = Int[]
     for step in 1:length(facts.kinds)
         kind = facts.kinds[step]
         if kind == STEP_TRY
             push!(tries, step)
             push!(caught, String[])
+            push!(caught_promises, 0)
         elseif kind == STEP_THROW || kind == STEP_RETHROW || is_call_step(kind)
             types = String[]
+            is_promise = false
             if kind == STEP_THROW
                 push!(types, facts.fields[step])
             elseif kind == STEP_RETHROW
                 types = caught[find_number_place(tries, facts.sources[step])]
+                is_promise = caught_promises[find_number_place(tries, facts.sources[step])] != 0
             else
                 types = summaries[facts.places[step]].thrown
+                is_promise = has_promise(summaries[facts.places[step]], FACT_THROWS_NOTHING)
             end
             target = solution.thrown
             is_start = facts.sources[step] == 1 && (kind == STEP_THROW || kind == STEP_SIDE_CALL)
@@ -1653,6 +2058,11 @@ function find_thrown_types!(solution::FactSolution, facts::LocalFacts, summaries
                 target = solution.start_thrown
             elseif place > 0
                 target = caught[place]
+            end
+            if is_promise && place > 0 && caught_promises[place] == 0
+                caught_promises[place] = step
+            elseif is_promise && place == 0 && solution.promises[FACT_THROWS_NOTHING] == 0
+                solution.promises[FACT_THROWS_NOTHING] = step
             end
             add_sorted_texts!(target, types)
             if is_call_step(kind)
@@ -1733,6 +2143,11 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     source = facts.sources[step]
     if kind == STEP_CALL
         return apply_call!(solution, facts, step, summaries[facts.places[step]])
+    elseif kind == STEP_SIDE_CALL
+        # The run of the method also runs its conditions and measures, so the cost of such a call is a cost of the method.
+        return apply_called_value!(solution, FACT_EXACT_TYPES, step, summaries[facts.places[step]].values[FACT_EXACT_TYPES])
+    elseif kind >= STEP_SELECT
+        return keep_no_cause!(solution, FACT_EXACT_TYPES, step)
     elseif kind == STEP_EFFECT
         return apply_effect!(solution, step, source)
     elseif kind == STEP_RUN_READ
@@ -1840,6 +2255,7 @@ end
 function apply_call!(solution::FactSolution, facts::LocalFacts, step::Int, summary::Summary)::Bool
     is_changed = apply_called_value!(solution, FACT_NO_OUTSIDE_EFFECT, step, summary.values[FACT_NO_OUTSIDE_EFFECT])
     is_changed = apply_called_value!(solution, FACT_SAME_RESULT, step, summary.values[FACT_SAME_RESULT]) || is_changed
+    is_changed = apply_called_value!(solution, FACT_EXACT_TYPES, step, summary.values[FACT_EXACT_TYPES]) || is_changed
     if !summary.is_known && solution.is_known
         solution.is_known = false
         solution.unknown_causes[FACT_READS_ONLY] = step
@@ -1958,7 +2374,7 @@ end
 # A summary for a call about which nothing is known, for a rule: the call changes nothing that the compiler knows, and its result can be or
 # hold each object that the call reaches.
 function make_reaching_summary()
-    return Summary(true, 0, 0, String[], 0 - 1, 0 - 1, false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0))
+    return Summary(true, 0, 0, String[], 0 - 1, 0 - 1, false, [ANY_EXCEPTION], String[], fill_facts(FACT_UNKNOWN), fill_facts(0), fill_facts(0), 0)
 end
 
 # The objects that some objects hold.
@@ -2069,7 +2485,7 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node, expre
             if program.needed != 0
                 return
             end
-            summary = read_summary(text)
+            summary = make_called_summary(read_summary(text), false)
             push!(found, summary)
             if !summary.is_known
                 summary = make_reaching_summary()
@@ -2377,7 +2793,7 @@ function check_declared_writes!(checker::FunctionChecker)
             if program.needed != 0
                 return
             end
-            summary = read_summary(called)
+            summary = make_called_summary(read_summary(called), false)
             push!(found, summary)
             if !summary.is_known || is_declared_value(summary.values[FACT_READS_ONLY])
                 summary = make_first_summary(true)

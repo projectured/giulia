@@ -61,6 +61,10 @@ load_helpers("Example", "ExchangeComparison", "GitUse", "NamedProgram", "ServerU
             ask(one, "move", "main", "Ship(Bool)", "model/fast.gl"), save()
             @test startswith(read(joinpath(folder, "model", "fast.gl"), String), "function Ship")
             @test contains(ask(other, "load", folder, "main"), "\"commits\": 1") && is_same_program(one, other)
+            # A whole text leaves a struct out, and a method of it stays in another group.
+            ask(one, "set", "main", "model/row.gl"; input = "struct Row\n    a::Int\nend\n\nconst ROWS = 1"), ask(one, "set", "main", "model/more.gl"; input = "function Row(a::Bool)\n    return 1\nend"), save()
+            ask(one, "set", "main", "model/row.gl", "--whole"; input = "const ROWS = 1"), save()
+            @test contains(ask(other, "load", folder, "main"), "\"commits\": 2") && is_same_program(one, other) && contains(ask(other, "show", "main"), "function Row(a::Bool)")
             # Files can make a function the struct of its methods, and then a function again: the struct goes away, and its method stays.
             ask(one, "set", "main", "model/probe.gl"; input = "function Probe(x::Int)\n    return x\nend"), save()
             file = joinpath(folder, "model", "probe.gl")

@@ -1,8 +1,8 @@
 # A program prints values and reads numbers
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is
-> done. Step 2 is built on the branch `text-with-values`. Step 3 starts when step 2 is on `main`, and step 4 when step 3 is on `main`
-> (the owner, 2026-12-22 and 2026-12-23).
+> done. Step 2 is built on the branch `text-with-values`. Step 3 starts when step 2 is on `main`, and step 4 when step 3 is on `main`.
+> Each step goes to `main` and to GitHub when all its tests pass (the owner, 2026-12-22 and 2026-12-23).
 
 ## 1. The goal
 

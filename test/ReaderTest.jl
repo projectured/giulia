@@ -590,6 +590,40 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test isempty(find_read_errors("struct Contract\n    declares::Int\nend\nfunction f(c::Contract)\n    return c.declares\nend"))
     end
 
+    @testset "a `keeps` stands after the declarations of a method, and a set of restrictions is a constant" begin
+        @test isempty(find_read_errors(in_function("keeps(ends)\nreturn a")))
+        @test isempty(find_read_errors(in_function("requires(a > 0)\ndeclares(pure)\n# the smaller language\nkeeps(Algorithm, reads_only)\nreturn a")))
+        place = "a `keeps` stands only at the start of the body of a method, one time, after each `declares` and before each other statement"
+        @test is_rejected(in_function("x = 1\nkeeps(ends)\nreturn x"), 3, place)
+        @test is_rejected(in_function("if b\nkeeps(ends)\nend\nreturn a"), 3, place)
+        @test is_rejected(in_function("while a > 0\nkeeps(ends)\na = a - 1\nend\nreturn a"), 3, place)
+        @test is_rejected(in_function("keeps(ends)\nkeeps(reads_only)\nreturn a"), 3, place)
+        @test is_rejected(in_function("keeps(ends)\ndeclares(pure)\nreturn a"), 3, place)
+        @test is_rejected(in_function("keeps(ends)\nrequires(a > 0)\nreturn a"), 3, place)
+        form = "write the restrictions of a method as `keeps(Algorithm, ends)`"
+        @test is_rejected(in_function("keeps()\nreturn a"), 2, form)
+        @test is_rejected(in_function("keeps(1)\nreturn a"), 2, form)
+        @test is_rejected(in_function("keeps(ends; reads_only)\nreturn a"), 2, form)
+        # A word is a restriction also when a variable has its name. Another name of a variable is an error.
+        @test isempty(find_read_errors("function f(ends::Int)\n    keeps(ends)\n    return ends\nend"))
+        @test is_rejected(in_function("keeps(a)\nreturn a"), 2, "a is a variable here")
+        @test isempty(find_read_errors("function f(a::ends) where {ends}\n    keeps(ends)\n    return a\nend"))
+        @test is_rejected("function f(a::T) where {T}\n    keeps(T)\n    return a\nend", 2, "T is a type parameter here")
+        @test is_rejected(in_function("keeps(x)\nx = a\nreturn x"), 2, "x is a variable here")
+        @test isempty(find_read_errors("const Algorithm = restrictions(no_outside_effect, ends)\nconst Query = restrictions(Algorithm, reads_only)"))
+        form = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`"
+        @test is_rejected("const Algorithm = restrictions()", 1, form)
+        @test is_rejected("const Algorithm = restrictions(ends, 1)", 1, form)
+        @test is_rejected("const ends = restrictions(reads_only)", 1, "`ends` is a restriction of the language, so it can not be the name of a set")
+        @test isempty(find_read_errors("const ends = 1"))
+        # The two words are no names of a variable or of a function, but a field can have them.
+        @test is_rejected(in_function("x = keeps(ends)\nreturn a"), 2, "`keeps` can not be a name here")
+        @test is_rejected(in_function("x = restrictions(ends)\nreturn a"), 2, "`restrictions` can not be a name here; `restrictions(…)` stands only as the value of a constant")
+        @test is_rejected("function keeps(a::Int)\n    return a\nend", 1, "`keeps` can not be a name here")
+        @test is_rejected("const restrictions = 1", 1, "`restrictions` can not be a name here")
+        @test isempty(find_read_errors("struct Contract\n    keeps::Int\n    restrictions::Int\nend\nfunction f(c::Contract)\n    return c.keeps + c.restrictions\nend"))
+    end
+
     @testset "a text with an error gives each error with its line" begin
         errors = find_read_errors("# a comment\nstruct A\n x::Dict{}\nend\n\nfunction f()\n return 0x10\nend\n")
         @test [error.line for error in errors] == [3, 7]

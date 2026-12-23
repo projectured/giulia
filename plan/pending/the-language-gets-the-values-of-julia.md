@@ -1261,6 +1261,10 @@ One difference stayed: the reader took `x,` with `= value` in the next line, whi
 
 `SmallFormProgram.gl` has a function for each of these pairs, and the random texts of `SmallFormTest` have values in them.
 
+**The merge with the restrictions, 2026-12-23.** A value in `T[a, b]` with an open type `T` gets a box, so it breaks the word `exact_types`: `Any[text, count]` does, and `Int[count, true]` does not. The last part of a
+tuple, `pair[end]`, and an array with elements without a value keep the word. `QuestionTest` compares these cases with the machine code. The printer put `f(1, 2)["$name"]` into one line that was longer than the limit. It
+now breaks the line in the call before the bracket.
+
 **The exact measures.** Of the 91 rows, 22 break a rule, and 12 are more than 3 % worse than their records: `Bodies` 6.6 %, the first build of the compiler 6.4 %, the machine code and the size of the compiler 5.0 % to
 5.4 %, the compiler on its own source 4.7 % and 5.1 %, the functions of the first build 3.7 % (42 more functions), a build without an edit and after an edit 3.4 % and 3.0 %, and `evaluate` 3.0 % and 3.3 %.
 **The bounds that the owner approved on 2026-12-22:** up to 7 % for `Bodies` and for the size, the builds and the speed of the compiler, up to 4 % for `evaluate`, and up to 3 % for each other row. A row

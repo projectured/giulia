@@ -93,7 +93,7 @@ A restriction is a fact of a method that must be a yes. Its word is the word tha
   ([decision 106](../../documentation/design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs));
 - a value that gets a box, such as a number in a place of an open type
   ([decision 100](../../documentation/design/architecture-decisions.md#100-a-value-of-an-open-type-is-an-address-and-a-number-gets-a-box));
-- a `hasmethod` that asks the run process.
+- a `hasmethod` that asks the run process, and, found while the assistant built it, a `===` of two values of open types and an `objectid` of a value whose type is open.
 
 A method that keeps it can still have a value of an open type, test it with `isa` and use it after the test. The compiler sees each of these steps, so
 the fact is `unknown` only for a method with an error, and no `declares` exists for it. Three plans add a step to the list: a call of a function value
@@ -220,8 +220,8 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   1. *The probe,* before any other code. **Done on 2026-12-22, [section 14](#14-the-results-of-the-probe).** The assistant writes a set for 50 methods of the compiler, at random with a fixed seed, from their names, arguments and
      comments, without their bodies. The probe then compares each set with the facts, for each word: right, broken by the method, or true but not shown by the
      compiler. This measures the assumption that an agent knows which set is enough.
-  2. *The text and the store:* the three forms, the part `keeps`, its merge, and the computed table `contents`.
-  3. *The rule:* the mark of a promise in the summary, the fact `exact_types`, the rule with its errors, and `explain --facts`.
+  2. *The text and the store:* the three forms, the part `keeps`, its merge, and the computed table `contents`. **Done on 2026-12-22, [section 15](#15-the-text-and-the-store-as-built).**
+  3. *The rule:* the mark of a promise in the summary, the fact `exact_types`, the rule with its errors, and `explain --facts`. **Done on 2026-12-22, [section 16](#16-the-rule-as-built).**
   4. *The proof,* the measures and the seed.
 
   *Done when* each word has a test with an edit that breaks it, in the method itself and in a callee, a promise in the reach gives an error, and two methods that
@@ -237,16 +237,18 @@ The number of steps is fixed. Each step ends with its tests green, the documents
 
 **The proof.** The random comparison `questions` gets sets, with edits that add and take away words, and compares each answer with an empty store. The comparison
 `conditions` runs programs that the compiler accepted: for each word with a check at level 2, the method also gets this check. A run that ends there shows a wrong
-proof. For `exact_types`, the run counts its selections and its boxes, and both must be 0.
+proof. For `exact_types`, the comparison `questions` reads the machine code of each method: a method with the fact has no selection, no box but that of a throw, and no question
+to the run about a type, and a method with such a step of its own has one in its code. This reads each path of the code, and the count of a run, which the plan had first, only the paths
+that a test takes.
 
 **The measures.** The limits are proposals of the assistant.
 
 | | Measure | Limit |
 |---|---|---|
 | 1 | the 50 methods of the probe: the words other than `ends` that are true for the method, and that the compiler does not show | at most one third. With more, the plan stops for the owner. |
-| 2 | the machine code of a program with sets, against the same program without them | equal |
+| 2 | the machine code of a program with sets, against the same program without them | equal. **Holds:** 4 random programs, where each method keeps each word that the compiler shows for it ("a method keeps each fact that the compiler shows, and its machine code stays the same" in QuestionTest). |
 | 3 | an edit of a program of 10,000 functions without a set, in instructions | no more than the step of [the guard](the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md) |
-| 4 | an edit of the body of a method that keeps a set: the callers whose rule runs again for a word of this set | 0 |
+| 4 | an edit of the body of a method that keeps a set: the callers whose rule runs again for a word of this set | 0. **Holds:** 0 callers for three edits, of which two break the set (QuestionTest). |
 
 Measure 1 counts `ends` apart, because its answer is partly known. Of the 1,212 methods of the compiler, 354 are known to end. A `while` is the last cause for
 515 of the others, a cycle of calls for 270, and a `for` over an array that its body can change for 73.
@@ -327,3 +329,69 @@ adds `ends` to a method where the end matters.
 
 - **Rejected:** a measure counts for this one word, although only level 2 checks it. More methods can then keep `ends`, but the set rests on a promise, against P3.
 - **Rejected:** the word comes only when stage 4 of the conditions can prove a measure. The methods whose end the compiler shows today then have no word for it.
+
+## 15. The text and the store, as built
+
+- **A `keeps` is the last part of the start of a body,** after each condition and each `declares`, and a method has at most one. A comment above it belongs to it.
+- **A set has a layout, as a struct has.** The layout holds only its errors, so an error of a set stands at the set, and each set and each method that names it waits for it
+  (`blocked_by`). The errors are an unknown name, a name of another kind, and a set that holds itself.
+- **A word of the language wins over a name of the program** in a `keeps` and in a set, so no set can have the name of a word. The words are no uses of a thing, and the names of
+  sets are, so `rename` changes them and `uses` finds them.
+- **A set is no value.** An expression that reads one gets an error that names the `keeps`.
+- **A method with keywords has no `keeps` yet,** as it has no condition and no `declares`.
+- **The store** has one more column in `contents`, in its key too, and the version 107. The merge has the part `PART_KEEPS`: two branches that change the `keeps` of one method in
+  two ways are a conflict in this part, and an edit of the body on one side comes together with an edit of the `keeps` on the other side.
+- **Stock Julia** runs a program without its `keeps` and its sets, as it does without its `declares`.
+
+## 16. The rule, as built
+
+The rule is [decision 154](../../documentation/design/architecture-decisions.md#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it). The facts that the assistant found while it built the rule:
+
+- **The summary has two more things for each method:** for each fact the first step whose part of the value rests on a promise, and the facts that its `keeps` names. A caller does
+  not read the summary of a callee as it is. It reads a view of it, in which each word that the callee keeps is a yes without a promise. In a cycle of calls the view does not have
+  `ends`.
+- **`same_result` brings `no_outside_effect` in this view,** because the first fact includes the second one. The comparison `questions` found this gap: a caller of a method that
+  keeps `same_result` had a yes for the first fact and an unknown for the second one.
+- **The rule asks one question for each word,** and not for the whole summary. With the whole summary, an edit of a callee that changed another fact ran the rule of its caller
+  again, against measure 4. The answer of each question about one fact now also says whether the value rests on a promise.
+- **A yes with a promise** shows `"from": "a promise in what the method calls"` in `explain --facts`, with the way to the promise.
+- **Three steps of `exact_types` were not in section 4 or are not as it says.** A `===` of two values of open types and an `objectid` of a value whose type is open ask the run about a
+  type, so they count. A thrown value is in a box each time, so a throw does not count. A call with a value of an open type selects its method also when only one method fits, so it counts.
+- **An error of a set hides no type.** The error stands one time, at the step, and a caller of the method has no error. The tests that reach the method do not run.
+- **An error names the way** from the step to the last cause: the first two methods, "which calls more methods down to", and the last one.
+- **A set has no question of its own.** The rule and the local facts read the trees of the sets, so an edit of a set reaches each method that names it.
+- **An operation of a struct counts as each other call,** such as `a < b` and `stack[1] = value` with methods of the program. A value that it gives to an argument of an open type gets
+  a box. The error names a method that the language makes as the program writes it: `<(Card, Card) calls isless(Card, Card)`.
+- **A closure counts as the method that it is in the code.** `add = (value::Int) -> value + count` and then `add(1)` keeps each word that the code of the closure keeps. The call of
+  a value whose code only the run finds, such as `compute(1)` with `compute::Function`, breaks each word: the first five are unknown, and `exact_types` is a no. Step 3 gives such an
+  argument a set.
+- **A value without data gets no box.** Since the closures, a value of a struct without fields is the address of a constant in a place of an open type. The fact counted a box
+  for it, and the machine code had none. The comparison `questions` found this in the merge with the closures, with the seeds 16 and 17, and `CheckerTest` has a test for it.
+- **A tuple counts where the run must find a part of it.** Four new steps came with the tuples: a tuple or a part of it that gets a box, a part that the run finds in a value of an open
+  type, a part at a place that only the run knows when the parts have different types, and a test such as `x isa Tuple{Any,Tuple{Int}}`. Each follows the function that writes the code
+  (`write_converted!`, `write_part_memory!`, `write_known_type_test!`), and `QuestionTest` compares each case with the machine code.
+- **A scoped value counts by its own type.** The code of a `with` puts each value into a box, also for a scoped value of the type `Int`. This cost depends on no type of the run, as for a throw. So a `with`
+  breaks `exact_types` only when the scoped value has an open type, such as `Union{Int, Nothing}`, and the new value gets a box in each other place of this type too. A read `DEPTH[]` breaks
+  `same_result`, and a read that can give an object also breaks `reads_only`, because no argument reaches this object.
+- **The promises of a circle of calls come after its values.** The solver of a circle repeats its rounds until no summary changes. A value that rests on a promise in one round can be
+  unknown in a later one, and then the mark of the promise has no source. In a circle of three methods the mark went from method to method without an end, so the compiler did not stop.
+  `KeptAnswerTest` found it in the merge with the scoped values, whose random programs are different. Now the values are solved first, and then each round only adds promises. So a mark
+  always has a source, and the way in `explain --facts` always comes to the promise. `QuestionTest` has the three methods.
+- **A small merge brings the `keeps` of a method.** `merge --only` came to main later than the part `PART_KEEPS`, and it had its own lists of the parts of a method. Now one function,
+  `list_text_parts`, names them. `SmallMergeTest` shows that a used method can differ by its set alone, that a missing set is in the answer, and that `--replace` takes the set of the
+  source. It fails when the list does not have the part.
+- **A type parameter is as an argument for a `keeps`.** One with the name of a word changes nothing, and one with the name that the `keeps` gives as a set is an error. A method with
+  type parameters can have a `keeps` in its text, and the compiler refuses the whole method until part 2 of the type parameters. The set `const Algorithm = restrictions(…)` is another thing than a
+  constant that is a name for a type, and a `keeps` with such a name gives "is no set of restrictions".
+- **The condition of a method with an unknown type is in the local facts.** A call in it that finds no method has no type. The first form of the rule asked for the fields of this type, and the compiler
+  stopped. A seed of the random edits in `BinderTest` found the fault, and `CheckerTest` has a test for it.
+
+## 17. The proof, as built
+
+- **The comparison `questions`** gives the random functions sets and words, and edits the sets too. For each function it compares the rule with the facts, and the machine code with
+  the fact `exact_types`: 0 differences in the rounds before the land.
+- **The comparison `conditions`** gives methods and tests a `keeps` with words that `explain --facts` shows, and with random ones. After each edit, a second program has a `declares` for
+  each word of each `keeps`, which the run checks at level 2, and each test must have the same outcome. A test that keeps `ends` must end. In 4 rounds with 28 edits, 67 times a method
+  kept its set and 34 times a method broke it, with 0 differences.
+- **The proof found three faults,** all in section 16. The random programs found the word `same_result` without its second fact. The test of measure 4 found the rule that read the whole
+  summary. The machine code of random programs showed no box for a value without data, for which the fact counted one.

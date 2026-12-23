@@ -652,6 +652,53 @@ end
     @test isempty(Giulia.edit_program(Giulia.make_edit("set", String[], shown), without_struct).changes)
 end
 
+@testset "the `keeps` of a method is a part of its own, and a set of restrictions is a thing" begin
+    method = """
+        function get_share(part::Int, whole::Int)
+            requires(0 <= part && part <= whole)
+            declares(ends, measure = part)
+            # the smaller language
+            keeps(Algorithm, reads_only)
+            return div(part * 100, whole)
+        end"""
+    parts(edited) = sort!([change.part for change in edited.changes])
+    start = start_program("const Algorithm = restrictions(no_outside_effect)\n\n" * method)
+    thing = only(Giulia.find_things(start, "get_share(Int, Int)"))
+    @test show_thing(start, "get_share(Int, Int)") == method
+    @test !contains(start.program.contents[thing].text, "keeps") && !contains(start.program.declares[thing], "keeps")
+    @test replace(start.program.keeps[thing], r"~[a-z0-9]+" => "~N") == "    # the smaller language\n    keeps(var\"~N\", reads_only)"
+    @test isempty(change(start, "set"; input = method)[2].changes) && isempty(get_errors(start))
+    edit_parts(old, new) = parts(change(start, "set"; input = replace(method, old => new))[2])
+    @test edit_parts(", reads_only", "") == edit_parts("smaller", "small") == [Giulia.PART_KEEPS]
+    @test edit_parts("    # the smaller language\n    keeps(Algorithm, reads_only)\n", "") == [Giulia.PART_KEEPS]
+    @test edit_parts("part * 100", "100 * part") == [Giulia.PART_CONTENT] && edit_parts("measure = part", "measure = whole") == [Giulia.PART_DECLARES]
+    # An argument with the name of a word changes nothing in the part.
+    named = set(start, replace(method, "part" => "reads_only"))
+    @test named.program.keeps[thing] == start.program.keeps[thing] && show_thing(named, "get_share(Int, Int)") == replace(method, "part" => "reads_only")
+    # A type parameter with the name of a word changes nothing either. A method with type parameters has only the error about them.
+    generic = "function hold(value::reads_only)::reads_only where {reads_only}\n    keeps(Algorithm, reads_only)\n    return value\nend"
+    held = set(start, generic)
+    @test show_thing(held, "hold(Any)") == generic && isempty(change(held, "set"; input = generic)[2].changes)
+    @test replace(held.program.keeps[only(Giulia.find_things(held, "hold(Any)"))], r"~[a-z0-9]+" => "~N") == "    keeps(var\"~N\", reads_only)"
+    @test length(get_errors(held)) == 1 && startswith(only(get_errors(held)), "a method with type parameters is not in the language yet")
+    # A set has uses as each other thing: a new name is in the text, and each method that keeps a deleted set gets an error.
+    renamed, edited = change(start, "rename", "Algorithm", "Computation")
+    @test parts(edited) == [Giulia.PART_NAME] && show_thing(renamed, "get_share(Int, Int)") == replace(method, "Algorithm" => "Computation")
+    @test get_errors(first(change(start, "delete", "Algorithm"))) == ["Algorithmₙ was deleted"]
+    outer = set(start, "const Query = restrictions(Algorithm, ends)")
+    @test get_errors(first(change(outer, "delete", "Algorithm"))) == ["Algorithmₙ was deleted", "Algorithmₙ was deleted"]
+    @test contains(show_thing(first(change(outer, "rename", "Algorithm", "Computation")), "Query"), "restrictions(Computation, ends)")
+    @test get_errors(set(start, "const Algorithm = 1")) == ["Algorithm is no set of restrictions"]
+    # A word of the language is no name of a set, and a variable with the name of a set gives the set its number in the text.
+    @test_throws "`ends` is a restriction of the language, so it can not be the name of a set" change(start, "rename", "Algorithm", "ends")
+    @test isempty(get_errors(first(change(start_program("const Limit = 1"), "rename", "Limit", "ends"))))
+    hidden = set(start, replace(method, "whole" => "Computation"))
+    hidden = first(change(hidden, "rename", "Algorithm", "Computation"))
+    shown = Giulia.show_text(hidden, thing)
+    @test occursin(r"keeps\(Computation[₀-₉]+, reads_only\)", shown)
+    @test isempty(Giulia.edit_program(Giulia.make_edit("set", String[], shown), hidden).changes) && isempty(get_errors(hidden))
+end
+
 @testset "the commands" begin
     @testset "each edit of the table of the plan" begin
         with_server() do server
