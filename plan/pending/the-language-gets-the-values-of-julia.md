@@ -701,6 +701,7 @@ that runs for days collects them without an end. **Rejected:** a box for each pa
 - [ ] **Part 6.2: tuples of each length.** `Tuple`, `Tuple{Vararg{Item}}`, `NTuple{N,Int} where {N}`, `(steps..., step)`, a tuple type that selects a method, `typeof` of a tuple whose types only the run knows, and the
   fields of `BoundsError`, `InexactError` and `MethodError` that hold a tuple. *Done when* each rule has a test that compares with stock Julia. *Needs* part 6.1, and part 3 of the type parameters, which
   selects a method by the form of a type.
+  [The design](#the-design-of-part-62) of 2026-12-23 proposes two halves, of which only the second one needs part 3 of the type parameters. The owner did not approve it yet.
 - [x] **Part 6.3: named tuples.** Done on 2026-12-23 ([how it is built](#how-part-63-is-built)). *Done when* each rule above has a test that compares with
   stock Julia. *Needs* part 6.1.
 
@@ -873,6 +874,74 @@ The steps of part 6.3:
   - **A `load` into an empty store needs 1.95 % more, and the code of the server is not the cause.** A profile of both versions gives the server code 0.1 % more. The search of the memory does 0.6 of the 0.7 thousand million more
     instructions.
   - **A process of the comparison `questions` needs up to 4.9 GB** after five rounds, so a runner of GitHub has two of them.
+
+#### The design of part 6.2
+
+Written on 2026-12-23 by the assistant, before the code. **The owner did not approve it yet.** All points are proposals. The rules follow stock Julia, from a run of 120 forms on this day.
+
+**What the editor uses.** A count with the parser of Julia in its 934 source files:
+
+| Form | Count |
+|---|---|
+| a method with `Tuple` without braces at an argument, as `steps::Tuple` | 66 |
+| a list in a tuple, as `(steps..., step)` | 93 |
+| `Tuple{Vararg{T}}`, each one the type of a field | 3 |
+| functions whose methods differ in a tuple type, so the types in a tuple can select | 3 |
+| `NTuple{N,T} where {N}` | 0 |
+
+**So the part has two halves, and only the second one waits for part 3 of the type parameters.** The approved plan let all of it wait.
+
+| | What it gives | What it needs on `main` |
+|---|---|---|
+| 6.2a | the types, their reads, `(steps..., step)`, and the exceptions | part 2 of the type parameters, because both change the same files |
+| 6.2b | a tuple type that selects a method, and `typeof` | part 3 of the type parameters, which brings the forms of the types and the types that only the run makes |
+
+Part 5 of step 3, a method with a variable number of arguments and the call `f(items...)`, then needs only 6.2a. Its arguments come as one `Tuple{Vararg{Cell}}`, and its call compares the values without a row in the table. Only `cells::T...`
+with `where {T}` needs the type parameters.
+
+**The types of 6.2a.**
+
+- **`Tuple`, `Tuple{Vararg{Item}}` and `Tuple{Int,Vararg{String}}` are open types.** A value is one pointer to the form that a tuple already has in the place of an open type. So the search, `===`, `objectid` and the print
+  of a tuple need no new code.
+- **One type has one text.** `Tuple{Vararg{Any}}` is `Tuple`, `Tuple{Vararg{Int,2}}` is `Tuple{Int,Int}`, and `NTuple{N,Int} where {N}` is `Tuple{Vararg{Int}}` when nothing else uses `N`.
+- **A tuple with names is not below `Tuple`,** as in Julia.
+- **The test of a value** walks over its parts. `value isa Tuple` compares only the type number. A place that converts in Julia, such as a field, tests the parts and converts nothing: a tuple that does not fit is refused, as for the other types.
+- **Two counts join.** `()` and `Tuple{Int}` join to `Tuple{Vararg{Int}}`, because all parts have one type. In each other case they join to `Tuple`. So a loop with `steps = (steps..., i)` has a type, and a loop with `a = (a,)`
+  ends with `Tuple` in place of a type that grows without an end. An array of two counts, `[(1,), (1, 2)]`, stays refused, because its type is visible: Julia gives `Tuple{Int64, Vararg{Int64}}`.
+
+**The forms of 6.2a.**
+
+- **`steps[2]` and `steps[place]`** have the type of the part when each value has one there, else the type that all parts have, or `Any`. An index outside of the tuple throws a `BoundsError`. `length`, a loop, and `a, b = steps` work as for an array.
+- **`(steps..., step)`** computes all parts from left to right, and then reads the lists. So `(items..., push!(items, 2))` sees the new element, as in Julia. When the compiler knows each count, it is a tuple with known parts and
+  calls nothing. Else the run process makes the form in one call.
+- **A list can be a tuple, a tuple with names, or an array.** For another type, the checker gives a message. A value of the type `Any` that is none of them ends the run without a `catch`, until `iterate` is in the language.
+  Julia also takes a text and a number: `(5..., 3)` is `(5, 3)`.
+- **A method `f(steps::Tuple)` selects by the type number,** as `f(options::NamedTuple)` does. A call whose value can fit two tuple types stays refused until 6.2b.
+- **`==` of two such tuples** needs the operations with values of open types, step 5 of [the operations](an-operation-is-a-call-of-a-function.md). Until then it works when all parts have one exact type.
+- **The exceptions** get the fields of Julia: `i` of a `BoundsError` is `(5,)` for an array, and `5` for a tuple or a text. `args` of an `InexactError` is `(Int8, 300)`, and `args` of a `MethodError` has the values of the call.
+- **A thrown tuple that nothing catches** gets the name of Julia in the answer, such as `Tuple{Int64, String}`, and not `Tuple`.
+
+**The rules of 6.2b.**
+
+- **A tuple leaves no row in the table of selections.** This is decision 11. The row of a call holds the methods that are left, and the run process compares the parts with the forms of these methods at each call.
+  So 10,000 lists of types leave nothing.
+- **The form of a tuple type comes from part 3,** with a known count. This part adds one thing to it: a last part that repeats.
+- **Two methods without a winner,** as `g(::Tuple{Int,Any})` and `g(::Tuple{Any,Int})` for `(1, 2)`, throw the `MethodError` of Julia.
+- **`typeof(steps)`** gives a type that the run process makes and keeps until the process ends, as each other type that only the run makes. With it, a name that no part of a `NamedTuple` has throws a `FieldError`.
+
+**Proposed to leave out:** `N` as a value in the body, or at two places of a method. The approved part names `NTuple{N,Int} where {N}`, but the editor has no such method. A type parameter that is a number comes with `Val{K}`, in part 4 of the type parameters.
+
+**The functions that take a known count today,** and that 6.2a must change: `is_tuple_type` and the rules of [Tuple.gl](../../compiler/Tuple.gl) on `main`; and `fit_tuple!`, `widen_type`, `open_filled_type`, `grows_with_parts` and `needs_type_form` on
+the branch of the type parameters, as its session says.
+
+**The steps.** Their number is fixed.
+
+- [ ] **6.2a, step 1:** the text and the rules of the types. *Done when* the subtype rule and the texts agree with stock Julia for 20,000 random types.
+- [ ] **6.2a, step 2:** the checker, the code and the run process. *Done when* each rule above has a test that compares with stock Julia, also with a search for free memory at each check of the code.
+- [ ] **6.2a, step 3:** the exceptions, and both servers: a request, an instance with its update, a copy, and the comparison of two runs. *Done when* both servers give equal answers.
+- [ ] **6.2a, step 4:** the random programs, the seed, the measures and the documents. *Done when* 500 random programs give no difference, and 10,000 lists of types leave no more memory than 100.
+- [ ] **6.2b, step 1:** the selection. *Done when* random methods with tuple types select as stock Julia does, and 10,000 lists of types leave no more memory than 100.
+- [ ] **6.2b, step 2:** `typeof`, the `FieldError`, the seed, the measures and the documents. *Done when* each rule above has a test that compares with stock Julia.
 
 ### Part 7: the proof of the step
 
