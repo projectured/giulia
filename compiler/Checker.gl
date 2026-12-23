@@ -218,7 +218,7 @@ function compute_function(program::Program, slot::Int)
     end
     tree_text = ask(program, ASK_TREE, slot)
     if ends_with_method_parameters(tree_text)
-        return body
+        return write_general_function(program, slot, body)
     elseif has_child_of_kind(tree_text, 1, NODE_KEYWORD, NODE_KEYWORD) && !has_keyword_part(program.names, slot)
         text = ask(program, ASK_FUNCTION, get_body_slot(program.names, slot, list_keywords(ask_tree(program, slot))))
         if program.needed != 0 && length(program.circle) == 0
@@ -277,6 +277,29 @@ function compute_function(program::Program, slot::Int)
         return write_function_answer(program, answer)
     end
     return body
+end
+
+# The answer about a method with type parameters: the answer of its body. An error in the line of its function blocks it, as it blocks each other method of the
+# function. The other rules that need facts are for the exact codes.
+function write_general_function(program::Program, slot::Int, body::String)
+    function_name = find_function_name(program, slot)
+    if !has_set(program, function_name)
+        return body
+    end
+    set = get_function_set_slot(program.names, function_name)
+    is_right = is_layout_valid(ask_layout(program, set))
+    if program.needed != 0 && length(program.circle) == 0
+        return ""
+    elseif program.needed != 0 || is_right
+        return body
+    end
+    answer = read_function_answer(program, body)
+    if answer.obstacle != 0
+        return body
+    end
+    answer.result_type = 0
+    answer.obstacle = set
+    return write_function_answer(program, answer)
 end
 
 # Whether the text of a slot ends with `()`: the slot of a method without an argument.

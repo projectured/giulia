@@ -145,6 +145,25 @@ end
         end
     end
 
+    # An edit with the text of `get_size` gives the method another tree until the field has its struct. Then the method has its old tree and its old answer again.
+    # The holder of main read the records of the method for this, and after it agent-a stores one more.
+    @testset "a holder finds an answer that another branch stored" begin
+        with_holders() do send, server, folder
+            size = "struct Item\n    size::Int\nend\n\nfunction get_size(item::Item)\n    return item.size + get_step()\nend\n\n"
+            step(value) = "function get_step()\n    return $value\nend\n"
+            for (command, input, count) in (("set main", size * step("1"), 1), ("branch agent-a main", "", 1), ("set main", size * "const AFTER = 1\n", 1),
+                                            ("set agent-a", step("1.5"), 2), ("set main", step("1.5"), 2))
+                @test (command, first(send(split(command)...; input))) == (command, 0)
+                # Each branch that got an edit has its holder, and no next one is on its way.
+                has_holders() = filter(in(("holder", "request")), [process.name for process in list_process_tree(getpid(server))]) == fill("holder", count)
+                @test (command, wait_until(has_holders)) == (command, true)
+            end
+            made_again = run_store_query(folder, """SELECT new.question % 64, text FROM records AS new JOIN records AS old ON old.question = new.question
+                AND old.answer = new.answer AND old.reads IS new.reads AND old.number < new.number JOIN texts ON texts.number = new.question / 64""")
+            @test made_again == []
+        end
+    end
+
     @testset "a holder answers a read after a refused read and after a fault in a read" begin
         # The server has one holder, so a request to the other branch would end the holder of main.
         with_holders(; holders = "1") do send, server, folder
