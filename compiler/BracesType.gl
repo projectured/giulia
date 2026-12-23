@@ -346,10 +346,12 @@ function share_limit!(open_parts::OpenParts, part::Int, limit::Int)::Bool
     return true
 end
 
-# Whether an unknown type is a type or stands in its braces.
+# Whether an unknown type is a type or stands in its braces. A closure in the own check of a method with type parameters has such a type too.
 function names_unknown_type(names::TextTable, type::Int)::Bool
     if is_limit(names, type)
         return names_unknown_type(names, get_limit_type(names, type))
+    elseif is_closure_type(names, type)
+        return find_unknown_name(get_text(names, type), 1) != 0
     elseif has_braces(names, type)
         for part in get_type_arguments(names, type)
             if names_unknown_type(names, part)

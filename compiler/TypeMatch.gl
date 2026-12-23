@@ -72,6 +72,34 @@ function get_exact_types(names::TextTable, slot::Int)
     return types
 end
 
+# The largest number of types inside each other in the list of an exact code: `Box{Box{Int}}` has 3. A method can call itself with `Box(x)`, then with `Box(Box(x))`,
+# and so on, so without a limit the list of its exact codes has no end.
+const TYPE_DEPTH_LIMIT = 5
+
+# Whether an exact slot has a type above the limit. The answer depends only on the type, so an edit at another place never changes it. The type of a closure names the
+# types of its method.
+function has_deep_type(names::TextTable, slot::Int)
+    text = get_exact_part(names, slot)
+    depth = 0
+    for index in 1:ncodeunits(text)
+        byte = get_byte(text, index)
+        if byte == 123
+            depth = depth + 1
+        elseif byte == 125
+            depth = depth - 1
+        end
+        # The brace of the list itself stands around the types.
+        if depth > TYPE_DEPTH_LIMIT
+            return true
+        end
+    end
+    return false
+end
+
+function describe_deep_call(program::Program, slot::Int)
+    return combine_texts(["a call of ", describe_exact_slot(program, slot), ", which has more than ", make_number_text(TYPE_DEPTH_LIMIT), " types inside each other,", NOT_IN_RUN_YET])
+end
+
 # Put the types of an exact slot into the tree of its method. The other nodes keep their numbers, because the type parameters come after them.
 function put_exact_types!(names::TextTable, slot::Int, tree::Node)
     place = find_type_parameters(tree)

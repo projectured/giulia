@@ -359,3 +359,46 @@ const NOT_YET_CALLS = Set([
     # No `catch` takes such a stop, so it has no type of an exception.
     @test all(((_, _, result),) -> result.outcome == Giulia.stopped && result.exception == "ErrorException", differences)
 end
+
+# A method can call itself with a type around the type of its value. Each call has an exact code of its own, up to 5 types inside each other.
+@testset "the exact codes of a method that calls itself have an end" begin
+    text = STOP_PROGRAM * """
+        function grow(value::T, count::Int)::Int where {T}
+            if count == 0
+                return 1
+            end
+            return grow(Box{T}(value), count - 1) + 1
+        end
+        function grow_free(value::T, count::Int) where {T}
+            if count == 0
+                return "end"
+            end
+            return grow_free([value], count - 1)
+        end
+        function deepen(compute::T, count::Int)::Int where {T}
+            if count == 0
+                return 1
+            end
+            return deepen(() -> compute, count - 1) + 1
+        end
+        function use_grow(text::String)
+            return make_number_text(grow(1, length_of(text)))
+        end
+        function use_free(text::String)
+            return grow_free(1, length_of(text))
+        end
+        function use_closure(text::String)
+            return make_number_text(deepen(1, length_of(text)))
+        end
+        function length_of(text::String)
+            return ncodeunits(text)
+        end
+        """
+    @test find_errors(ask_about(text)) == []
+    @test find_differences(text, [("use_grow", "abcd"), ("use_free", "abcd"), ("use_closure", "ab")]) == []
+    types = ["use_grow" => ("grow(T, Int)", "Box{Box{Box{Box{Box{Int}}}}}"), "use_free" => ("grow_free(T, Int)", "Vector{Vector{Vector{Vector{Vector{Int}}}}}"),
+             "use_closure" => ("deepen(T, Int)", "Closure {1, deepen(Any, Int) where {Closure {1, deepen(Any, Int) where {Closure {1, deepen(Any, Int) where {Int}}}}}}")]
+    results = run_calls(compile_program(text), [(name, "abcdefgh") for (name, _) in types])
+    @test [(result.outcome, first(split(result.text, ", which has more than 5 types inside each other, is not in the language yet"))) for result in results] ==
+        [(Giulia.stopped, "a call of $method with T = $type") for (_, (method, type)) in types]
+end

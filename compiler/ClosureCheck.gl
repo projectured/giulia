@@ -287,7 +287,7 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
         node.name = 0
     end
     node.target = 0
-    type = find_value_type!(checker, node.children[1])
+    type = get_checked_type(checker, node.children[1], find_value_type!(checker, node.children[1]))
     if type != 0 && is_function_type(names, type) && !is_closure_type(names, type)
         call = make_node(NODE_CALL, get_named_function(names, type), list_call_values(node))
         call.number = node.number
@@ -306,7 +306,7 @@ function find_value_call_type!(checker::FunctionChecker, node::Node)
     elseif is_closure_type(names, type)
         return find_closure_call_type!(checker, node, type, types)
     elseif !can_meet(program, type, NAME_FUNCTION_TYPE)
-        add_check_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, node.children[1]), " gives ", get_text(names, type)]))
+        add_sure_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, node.children[1]), " gives ", get_text(names, type)]))
         return 0
     end
     return NAME_ANY
@@ -329,6 +329,12 @@ function join_nodes(nodes::Vector{Node}, others::Vector{Node})
     return joined
 end
 
+# The type of a closure in an error. The errors of an exact code name its types, so the type of its closure names only the method.
+function describe_closure_type(names::TextTable, type::Int)
+    method = get_general_slot(names, get_closure_method(names, type))
+    return get_text(names, make_closure_type(names, get_closure_number(names, type), method))
+end
+
 # The type of the call of a closure. When a value of an open type can fit the written type of its argument, the run tests it, as for a closure of an open type.
 function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int, types::Vector{Int})
     program = checker.program
@@ -344,13 +350,13 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
     end
     written = get_slot_types(names, slot)
     if length(written) != length(types)
-        add_check_error!(checker, node, combine_texts([get_text(names, type), " takes ", make_number_text(length(written)), " values, the call gives ",
+        add_check_error!(checker, node, combine_texts([describe_closure_type(names, type), " takes ", make_number_text(length(written)), " values, the call gives ",
             make_number_text(length(types))]))
         return 0
     end
     for index in 1:length(types)
         if !can_meet(program, types[index], written[index])
-            add_check_error!(checker, node, combine_texts(["the value ", make_number_text(index), " of ", get_text(names, type), " is ",
+            add_check_error!(checker, node, combine_texts(["the value ", make_number_text(index), " of ", describe_closure_type(names, type), " is ",
                 get_text(names, written[index]), ", ", describe_value(checker, node.children[index + 1]), " gives ", get_text(names, types[index])]))
             return 0
         end

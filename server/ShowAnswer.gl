@@ -304,6 +304,23 @@ function find_obstacles(bound::BoundProgram, faults::Vector{Fault})
     return obstacles
 end
 
+# Add the errors of the exact codes of a method, each one in the order of `make_error_key`. The own check of the method does not find them.
+function add_exact_errors!(errors::Vector{ShownError}, bound::BoundProgram, method::Int)
+    found = ShownError[]
+    keys = String[]
+    for fault in list_faults(bound)
+        if fault.has_errors && is_exact_slot(bound.program.names, fault.slot) && find_code_definition(bound.program, fault.slot) == method
+            for error in list_errors(bound, fault.slot, true)
+                push!(found, error)
+                push!(keys, make_error_key(error))
+            end
+        end
+    end
+    for index in compute_text_order(keys)
+        push!(errors, found[index])
+    end
+end
+
 # Write the errors in the program, and the number of the other functions that can not run because of them.
 function write_faults!(writer::JsonWriter, bound::BoundProgram)
     faults = list_faults(bound)
@@ -517,7 +534,11 @@ function write_thing!(writer::JsonWriter, bound::BoundProgram, index::Int, has_n
     write_key!(writer, "errors")
     open_list!(writer)
     if is_function || has_layout_answer
-        for error in list_errors(bound, thing.slot, is_function)
+        errors = list_errors(bound, thing.slot, is_function)
+        if is_function && has_type_parameters(ask_tree(bound.program, thing.slot))
+            add_exact_errors!(errors, bound, thing.slot)
+        end
+        for error in errors
             start_value!(writer)
             open_object!(writer)
             write_error!(writer, error)

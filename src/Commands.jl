@@ -495,7 +495,10 @@ function describe_thing(checked::CheckedProgram, thing::String, has_numbers::Boo
     slot, text, group = get_thing_slot(program, thing), show_text(checked, thing, has_numbers), get_group(program, thing)
     haskey(checks, slot) || return show_names(checked, (; slot, group, text, methods = sort_by_names!(checked, [get_thing_slot(program, method) for method in methods])))
     check = checks[slot]
-    errors = [(; error.line, error.message) for error in describe_errors(checked, slot)]
+    # The own check of a method with type parameters does not find the errors of its exact codes.
+    exact_slots = filter(other -> is_exact_slot(other) && checks[other].definition == slot, keys(checks))
+    exact_errors = sort!([error for other in exact_slots for error in describe_errors(checked, other)]; by = Tuple)
+    errors = [(; error.line, error.message) for error in [describe_errors(checked, slot); exact_errors]]
     check isa StructCheck && return show_names(checked, (; slot, group, text, errors, check.blocked_by))
     callers = sort_by_names!(checked, collect(String, only(values(find_callers(checks, [slot])))))
     return show_names(checked, (; slot, group, text, result = check.result_type, callers, errors, check.blocked_by))

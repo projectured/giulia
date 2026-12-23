@@ -187,3 +187,46 @@ end
         @test contains(get_facts("get_other"), "{\"method\": \"get_other(Any)\", \"step\": \"has type parameters, and no call gives them types\"}")
     end
 end
+
+@testset "a method with type parameters that calls itself in both servers" begin
+    with_both_servers() do ask
+        answer = ask("set"; input = """
+            struct Box{T}
+                value::T
+            end
+            function repeat_free(value::T, count::Int) where {T}
+                if count == 0
+                    return 1
+                end
+                return repeat_free(value, count - 1)
+            end
+            function test_repeat()
+                return repeat_free(1, 9) == 1
+            end
+            function grow(value::T, count::Int)::Int where {T}
+                if count == 0
+                    return 1
+                end
+                return grow(Box(value), count - 1) + 1
+            end
+            function test_small()
+                return grow(1, 4) == 6
+            end
+            function test_large()
+                return grow(1, 9) == 10
+            end
+            """)
+        # The method needs a written result type, as each other one, and only its exact code says so.
+        message = "with T = Int: repeat_free(Any, Int) where {Int} calls itself and has no written result type"
+        @test contains(answer, "\"errors\": [{\"slot\": \"repeat_free(Any, Int)\", \"line\": 5, \"message\": \"$message\"}]")
+        @test contains(ask("show", "repeat_free"), "\"errors\": [{\"line\": 5, \"message\": \"$message\"}]")
+        @test contains(ask("show", "test_repeat"), "\"blocked_by\": \"repeat_free(Any, Int) where {Int}\"")
+        @test contains(ask("explain", "test_repeat()"), "test_repeat() can not run, because repeat_free(Any, Int) where {Int} has an error")
+        # A traced run shows a value with types inside each other.
+        small, large = ask("explain", "test_small()"), ask("explain", "test_large()")
+        @test contains(small, "\"outcome\": \"failed\"") && contains(large, "\"outcome\": \"stopped\", \"reason\": \"a call of grow(T, Int) with T = Box{Box{Box{Box{Box{Int}}}}}, which has more than 5 types")
+        @test contains(large, "\"call\": \"grow(Box{Box{Int}}(Box{Int}(1)), 7)\", \"expression\": \"grow(Box(value), count - 1)\"")
+        ask("set"; input = "function take(box::Box{Box{Int}})\n    return box.value.value\nend\nfunction test_take()\n    return take(Box(Box(1))) == 2\nend")
+        @test contains(ask("explain", "test_take()"), "{\"call\": \"take(Box{Box{Int}}(Box{Int}(1)))\", \"result\": \"1\"}")
+    end
+end

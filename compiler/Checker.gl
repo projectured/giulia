@@ -91,6 +91,8 @@ const NO_FUNCTION = "-"
 function compute_result_type(program::Program, slot::Int)
     if has_slot_start(program.names, slot, SELECT_SLOT_START)
         return compute_select_result_type(program, slot)
+    elseif is_exact_slot(program.names, slot) && has_deep_type(program.names, slot)
+        return make_call_error([describe_deep_call(program, slot)])
     elseif has_keyword_part(program.names, slot)
         return compute_keyword_result_type(program, slot)
     elseif has_slot_start(program.names, slot, LANGUAGE_SLOT_START)
@@ -465,6 +467,9 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
         type = find_function_name(program, slot)
         closure_number = get_closure_number(program.names, type)
         closure_method = get_closure_method(program.names, type)
+    elseif has_unknown_types
+        # Each exact code of the method has closures of its own, so the types of the closures in the own check of the method are unknown types.
+        closure_method = make_exact_slot(program.names, slot, [get_hidden_type(program.names)])
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Layout[], Int[], Int[],
                            String[], 0, 0, 0, Int[], Int[], is_request, 0, 0, 0, Int[], String[], false, closure_number, closure_method, ClosureUse[], Int[], Int[], 0,

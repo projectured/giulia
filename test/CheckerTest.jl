@@ -232,6 +232,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
             struct Bag{T<:Item} value::T end
             function find_first(items::Vector{T}) where {T} return items[1] end
             function hold(box::Box{T}) where {T} return box end
+            function call_with(compute::F) where {F} return compute(1) end
             """
         own_errors(text) = [message for (_, message) in get(find_check_errors(definitions * text), "f($(match(r"\((.*?)[:;)]", text).match == "()" ? "" : match(r"^function f\(\w+::(\w+)", text)[1] |> name -> name == "T" ? "Any" : name))", [])]
         # An error that no type of `T` takes away.
@@ -248,6 +249,9 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                 "function f(item::T) where {T} return Box{T}(item).size end" => "Box{T} has no field size",
                 "function f(items::Vector{T}) where {T} add = item -> begin return items.size end; return add(1) end" => "Vector{T} has no field size",
                 "function f(item::T; size::Int = 3) where {T} return size.x end" => "Int has no field x",
+                "function f(item::T) where {T} read = (size::Int) -> item; return read(\"a\") end" => "the value 1 of Closure {1, f(Any)} is Int, the value gives String",
+                "function f(item::T) where {T} read = (size::Int) -> item; return read(1, 2) end" => "Closure {1, f(Any)} takes 1 values, the call gives 2",
+                "function f(box::Box{T}) where {T} return box(1) end" => "a call needs a function, box gives Box{T}",
                 "function f(box::Box{T}) where {T} count = 0; count = \"a\"; return count end" => "count is Int, the value gives String")
             @test own_errors(text) == [message]
         end
@@ -258,6 +262,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                      "function f(item::T) where {T} if T === Int return 1 end; return \"another\" end",
                      "function f(items::Vector{T}) where {T} add = item -> items[1]; return add(1) + 1 end",
                      "function f(item::T)::T where {T} return 3 end",
+                     "function f(item::T) where {T} read = (size::Int) -> item; return call_with(read) end",
                      "function f(item::T) where {T} return Bag{T}(item) end",
                      "function f(box::Box{T}) where {T} return hasmethod(hold, Tuple{T}) end")
             @test own_errors(text) == []
