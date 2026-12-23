@@ -101,4 +101,4 @@ program can see that it is gone. Its `finally` does not run, as in Julia. The pa
 - Only the first task gets a stop by a person, and only a wait of another task takes an exception from outside (`schedule`).
 - A run has one thread. Threads are step 5 of the plan.
 - A traced run and the compiler in the process of Julia have no search, so each task keeps its stack until the end of the run there.
-- An instance can hold a task of a request that ended. The task never runs again, and its state stays `:runnable`.
+- A request of an instance fails when one of its tasks did not end ([instance.md](instance.md#the-tasks-of-a-request)).

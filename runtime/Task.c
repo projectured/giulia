@@ -271,14 +271,15 @@ static TaskList *get_list(TaskLine *tasks, const Task *task) {
     return task->wait == WAIT_TASK ? &((Task *)task->holder)->waiting : (TaskList *)task->holder;
 }
 
+// A run that a signal ended in the middle of a change can leave a task in no list.
 static void take_from_list(TaskLine *tasks, Task *task) {
     TaskList *list = get_list(tasks, task);
     Task **place = &list->first, *before = NULL;
-    while (*place != task) {
+    while (*place && *place != task) {
         before = *place;
         place = &before->next;
     }
-    *place = task->next;
+    if (*place) *place = task->next;
     if (list->last == task) list->last = before;
     task->next = NULL;
     task->holder = NULL;
@@ -391,6 +392,36 @@ static char *wait_in_list(char **table, TaskList *list, char *holder, enum TaskW
 // A check of the code found the stop. This is the one place where a task gives way without a wait.
 void stop_at_check(char **table) {
     if (take_stop(table)) wait_in_list(table, (TaskList *)&get_machine(table)->tasks->first, NULL, WAIT_LINE);
+}
+
+// ------------------------------------------------------------------------------------------------------------------- the tasks of an instance
+
+// How many tasks of the last run can still run or wait. A task that the run did not start counts only when it has scoped values, which its record holds.
+int64_t count_open_tasks(void) {
+    int64_t count = 0;
+    for (const TaskRecord *record = main_tasks.records; record; record = record->next) count++;
+    for (const Task *task = main_tasks.first; task; task = task->next) count += !task->record;
+    return count;
+}
+
+static void stop_open_task(char **table, Task *task) {
+    if (task->wait != WAIT_NONE) take_from_list(&main_tasks, task);
+    task->state = get_named_symbol(table, "failed");
+    task->result = task->exception = make_interrupt(table);
+    task->has_failed = task->is_ended = true;
+    task->code = task->given = NULL;
+}
+
+// The run ended, and an instance keeps its values. The first task ended with the run. No other task goes on in the next run, so each one that did not end
+// fails as if a person stopped it.
+void end_tasks(char **table, bool is_complete) {
+    Task *first = main_tasks.first_record.task;
+    if (first && is_complete) {
+        first->state = get_named_symbol(table, "done");
+        first->is_ended = true;
+    } else if (first) stop_open_task(table, first);
+    while (main_tasks.first) stop_open_task(table, take_first((TaskList *)&main_tasks.first));
+    for (TaskRecord *record = main_tasks.records; record; record = record->next) stop_open_task(table, record->task);
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the functions of the language

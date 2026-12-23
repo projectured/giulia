@@ -491,6 +491,8 @@ __attribute__((visibility("hidden"))) extern const CallStack *call_stack;     //
 // `is_stop_asked` is true from Ctrl-C on until the first task gets the exception.
 extern volatile bool is_switching, is_stop_asked;
 void start_tasks(Machine *machine, const CallStack *stack);
+int64_t count_open_tasks(void);
+void end_tasks(char **table, bool is_complete);
 void find_task_values(char **table);
 void list_task_values(char **table);
 void free_lost_tasks(char **table);
@@ -536,6 +538,7 @@ AddWaitingCalls add_waiting_calls;
 void forget_frames(void);
 void keep_region(void);
 void search_kept_region(Program *program);
+void free_kept_tasks(Program *program);
 void hold_words(const char *words, int64_t size);
 size_t get_used_memory(void);
 size_t get_written_memory(void);

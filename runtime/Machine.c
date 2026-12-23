@@ -2714,6 +2714,15 @@ void search_kept_region(Program *program) {
     madvise(memory.work, memory.size / 2, MADV_DONTNEED);
 }
 
+// Searches for free memory after a run of an instance, so that each task that nobody can wake goes away. The words of `hold_words` say what the next run can
+// reach.
+void free_kept_tasks(Program *program) {
+    if (!memory.is_used) return;
+    main_tasks.first_record.stack = (CallStack){.end = NULL};
+    set_stack(&main_tasks.first_record.stack, NULL);
+    search_memory(program->table);
+}
+
 // The count of the values whose address C keeps.
 int64_t get_fixed_count(void) { return fixed_count; }
 

@@ -1016,6 +1016,36 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
+    @testset "an instance keeps a task that did not start, and an update treats its function as each other closure" begin
+        text = """
+            function make_step(values::Vector{Int}, step::Int)
+                return Task(() -> push!(values, step))
+            end
+            function run_task(task::Task)
+                schedule(task)
+                wait(task)
+            end
+            """
+        with_instance_server(; program = text) do send, server, folder
+            ask_json(send, "start", "main", "a")
+            ask_json(send, "evaluate", "a", "values = Int[]\nfirst = make_step(values, 5)\nsecond = make_step(values, 6)\nlist = [make_step(values, 7)]")
+            @test ask_json(send, "evaluate", "a", "run_task(first)\nvalues")["value"] == "[5]"
+            # The server gives the code of the function also to a request that names only functions of the language.
+            @test ask_json(send, "evaluate", "a", "schedule(list[1])\nwait(list[1])\nvalues")["value"] == "[5, 7]"
+            answer = ask_json(send, "evaluate", "a", "push!(values, 0)\nschedule(second)\n1")
+            @test (answer["outcome"], answer["reason"]) == ("stopped", "1 task of the request did not end")
+            text = replace(text, "push!(values, step)" => "push!(values, 10 * step)")
+            newest = set_program!(send, text)
+            answer = ask_json(send, "update", "a")
+            @test (answer["code"], answer["program"]) == (0, newest)
+            @test ask_json(send, "evaluate", "a", "run_task(second)\nvalues")["value"] == "[5, 7, 60]"
+            ask_json(send, "evaluate", "a", "late = make_step(values, 8)")
+            set_program!(send, replace(text, "    return Task(" => "    show = () -> step\n    return Task(", "10 * step" => "show()"))
+            answer = ask_json(send, "update", "a")
+            @test answer["code"] == 1 && ("late", "closure 1 of make_step(Vector{Int}, Int)") in [(value["variable"], value["struct"]) for value in answer["old_values"]]
+        end
+    end
+
     @testset "an update compares the closures of both programs" begin
         text = """
             struct Scale
