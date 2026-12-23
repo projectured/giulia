@@ -678,6 +678,16 @@ reasons, and [git.md](../../documentation/package/server/git.md#where-a-definiti
 | 11 | **`save` looks for the entries only when the store has one for a single definition.** | With 10,000 programs, the search needs 8.5 ms in SQLite, and a whole `save` of 10,000 functions needs 27 ms. The check needs 0.15 ms. |
 | 12 | **A small merge also notes the function, the struct and the group of each definition,** when both programs have the same version of it. This corrects step 2. | The comparison `small-merges` found it with the seed 6018. `--known` brought an edit of a method and noted only the method. A later merge then started from an older program for its function: it made a program without a change, and a rename of the function was a conflict. |
 
+**The checks on 2026-12-23,** before the merge with the branches that change the tables of the store. They run again after it:
+
+| Check | Result |
+|---|---|
+| `git-merges` | 208 rounds since the new tables, no difference |
+| `small-merges` | 100 rounds since the repair of row 12, no difference |
+| `exchange`, `loads`, `merges`, `collect` | 24, 24, 16 and 12 rounds, no difference |
+| `servers`, `store` | 16 rounds each. The seeds 7007 and 7014 show a difference, and `servers` shows the same two with the code of `main`. |
+| 23 planted faults in the new code | the tests find each one |
+
 **What stays open, as limits** ([git.md](../../documentation/package/server/git.md#limits-of-today)):
 
 - Two programs with equal files have one hash, so an entry can name the other one after a load. The comparison ends such a round and counts it.
