@@ -74,7 +74,7 @@ function make_folder_files(saved::Vector{SavedFile})
     files = FolderFiles(String[], String[])
     for file in saved
         push!(files.names, file.name)
-        push!(files.texts, file.text)
+        push!(files.texts, file.saved.text)
     end
     return files
 end
@@ -87,6 +87,14 @@ function find_text_place(texts::Vector{String}, text::String)
         end
     end
     return 0
+end
+
+# The SHA-256 of the text of a file, which stays beside the text.
+function get_file_sha256!(saved::SavedText)
+    if saved.sha256 == ""
+        saved.sha256 = compute_text_sha256(saved.text)
+    end
+    return saved.sha256
 end
 
 # The hash of some files, from the SHA-256 of each one by its name. It is the SHA-256 of the list that `sha256sum` gives for them, in the order of their names. So a

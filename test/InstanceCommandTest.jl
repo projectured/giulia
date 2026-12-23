@@ -462,13 +462,17 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
         end
     end
 
-    @testset "the reads of a request see its edits, and a request changes only the branch of its instance" begin
+    @testset "the reads of a request see its edits, a request changes only the branch of its instance, and its edit gives a commit" begin
         with_instance_server(; program = CALLERS_PROGRAM) do send, server, folder
             send("branch", "other", "main")
+            repository = joinpath(folder, "shop.git")
+            run(`git init -q --bare $repository`)
+            ask_json(send, "branch-settings", "main", "git=$repository:main:")
             ask_json(send, "start", "main", "work")
             new_text = "function caller_1(table::Table)\n    return sum_column(table, 3)\nend"
-            answer = ask_json(send, "evaluate", "work", "set_text!(program, \"$(escape_string(new_text))\")\nget_text(program, \"caller_1\")")
+            answer = ask_json(send, "evaluate", "work", "set_text!(program, \"$(escape_string(new_text))\")\nget_text(program, \"caller_1\")", "--message", "read the third column")
             @test (answer["code"], answer["value"]) == (0, repr(new_text))
+            @test strip(read(`git -C $repository log -1 --format=%H\ %B main`, String)) == answer["edit"]["commit"] * " read the third column\n\nchanged: caller_1(Table)"
             @test ask_json(send, "show", "main", "caller_1")["text"] == new_text
             answer = ask_json(send, "evaluate", "work", "set_text!(get_program(\"other\"), \"const LIMIT = 3\")")
             @test (answer["code"], answer["reason"]) == (1, "a request changes only the branch of its instance")

@@ -1,0 +1,692 @@
+# The commits of a git branch that follows a branch of the store. The store writes them into the repository with `git fast-import`, without a folder of files.
+#
+# One text for git has some commits of the list, and git moves its branch at the end of the text. So the git branch gets all of them or none. A process can end
+# between any two steps, so the entries of the list go away only when the disk has the commits, and a later try first looks if git has them already.
+
+const NO_COMMIT = "-"                        # stands for the newest commit of a git branch that does not exist
+const BATCH_LIMIT = 50                       # the most commits in one text for git, when no commit has two parents
+const TRY_LIMIT = 5                          # how often the store tries again when another writer moves the git branch at the same time
+const LOCK_PAUSE = 100                       # the milliseconds that a move waits for the end of another git that has a lock
+
+# The value `<repository>:<branch>:<folder>` of the setting `git`.
+struct GitSetting
+    repository::String                       # the folder that has the objects and the branches of git, which is `.git` in a folder with files
+    branch::String
+    prefix::String                           # the folder of the program in the repository, such as `program/`, or ""
+end
+
+# A folder can have no colon, and neither can a branch, so the value is read from its end. The branch is "" for a value without two colons.
+function read_git_setting(value::String)
+    last = find_last_byte(value, 58)
+    if last == 0
+        return GitSetting("", "", "")
+    end
+    start = get_text_part(value, 1, last - 1)
+    middle = find_last_byte(start, 58)
+    if middle == 0
+        return GitSetting("", "", "")
+    end
+    prefix = get_text_part(value, last + 1, ncodeunits(value))
+    while ends_with(prefix, "/")
+        prefix = get_text_part(prefix, 1, ncodeunits(prefix) - 1)
+    end
+    if prefix != ""
+        prefix = combine_texts([prefix, "/"])
+    end
+    return GitSetting(get_text_part(start, 1, middle - 1), get_text_part(start, middle + 1, ncodeunits(start)), prefix)
+end
+
+function write_git_setting(setting::GitSetting)
+    folder = setting.prefix
+    if folder != ""
+        folder = get_text_part(folder, 1, ncodeunits(folder) - 1)
+    end
+    return join_texts([setting.repository, setting.branch, folder], ":")
+end
+
+# ------------------------------------------------------------------------------------------------------------------------- the questions to git
+
+# Git can not answer, so the commits wait. The text says why.
+struct GitFault <: Exception
+    reason::String
+end
+
+# Run `git` in the repository of a setting, and return what it wrote. When it fails, throw a `GitFault` with its message.
+function ask_git(setting::GitSetting, arguments::Vector{String}, input::Vector{UInt8})
+    ended = run_program(make_git_command(setting, arguments), input)
+    if ended.code != 0
+        throw(GitFault(describe_git_end(setting, ended)))
+    end
+    return ended.output
+end
+
+function make_git_command(setting::GitSetting, arguments::Vector{String})
+    words = ["git", "-C", setting.repository]
+    for argument in arguments
+        push!(words, argument)
+    end
+    return words
+end
+
+# The first line of the message of git that says what is wrong, or how git ended.
+function describe_git_end(setting::GitSetting, ended::ProgramEnd)
+    if ended.code == NOT_STARTED
+        return combine_texts(["the command `git` can not run: ", remove_spaces(ended.message)])
+    end
+    lines = split_lines(ended.message)
+    line = ""
+    for index in 1:length(lines)
+        if line == "" && (starts_with(lines[index], "fatal: ") || starts_with(lines[index], "error: "))
+            line = lines[index]
+        end
+    end
+    if line == ""
+        line = remove_spaces(ended.message)
+    end
+    if line == ""
+        line = combine_texts(["it ended with ", describe_process_end(ended.code)])
+    end
+    return combine_texts(["git says about ", setting.repository, ": ", line])
+end
+
+# The newest commit of a git branch, or `NO_COMMIT` when there is no such branch, and the folder that has the branch open, or "".
+struct GitTip
+    commit::String
+    folder::String
+end
+
+# Without a folder of files, git names the repository itself as the folder of its first branch.
+function read_git_tip(setting::GitSetting)
+    name = combine_texts(["refs/heads/", setting.branch])
+    for line in split_lines(ask_git(setting, ["for-each-ref", "--format=%(objectname) %(refname) %(worktreepath)", name], UInt8[]))
+        words = split_words(line)
+        if words[2] == name
+            start = ncodeunits(words[1]) + ncodeunits(name) + 3
+            folder = get_text_part(line, start, ncodeunits(line))
+            if folder == setting.repository
+                folder = ""
+            end
+            return GitTip(words[1], folder)
+        end
+    end
+    return GitTip(NO_COMMIT, "")
+end
+
+# What `git` in a repository knows about the person who works on this computer: `<name> <address>`.
+function find_git_author(setting::GitSetting)
+    ended = run_program(make_git_command(setting, ["var", "GIT_AUTHOR_IDENT"]), UInt8[])
+    last = find_last_byte(ended.output, 62)
+    if ended.code != 0 || last == 0
+        return STORE_AUTHOR
+    end
+    return get_text_part(ended.output, 1, last)
+end
+
+# The commits that `commit` was made from and `old` was not, each one behind its parents, with `commit`. When `is_program` is true, only those that changed a
+# file of the program. `old` can be `NO_COMMIT`.
+function list_new_commits(setting::GitSetting, old::String, commit::String, is_program::Bool)
+    arguments = ["rev-list", "--topo-order", "--reverse", "--full-history", commit]
+    if old != NO_COMMIT
+        push!(arguments, combine_texts(["^", old]))
+    end
+    push!(arguments, "--")
+    if is_program
+        # As `is_program_file` and `read_folder` say. A folder whose name starts with `.` has no program files.
+        push!(arguments, combine_texts([":(top,glob)", setting.prefix, "**/*.gl"]))
+        push!(arguments, combine_texts([":(top,glob)", setting.prefix, NUMBERS_FILE]))
+        push!(arguments, combine_texts([":(top,glob)", setting.prefix, HASH_FILE]))
+        push!(arguments, combine_texts([":(top,exclude,glob)", setting.prefix, "**/.*/**"]))
+    end
+    return split_lines(ask_git(setting, arguments, UInt8[]))
+end
+
+function is_older_commit(setting::GitSetting, old::String, commit::String)
+    ended = run_program(make_git_command(setting, ["merge-base", "--is-ancestor", old, commit]), UInt8[])
+    if ended.code > 1
+        throw(GitFault(describe_git_end(setting, ended)))
+    end
+    return ended.code == 0
+end
+
+# The files of a program in a commit or in a text for git, with the number of each one in git.
+struct GitFiles
+    names::Vector{String}
+    ids::Vector{String}
+end
+
+# The program files of a commit. A line of git is `<mode> <kind> <number>`, a tab and the path.
+function list_git_files(setting::GitSetting, commit::String)
+    files = GitFiles(String[], String[])
+    if commit == NO_COMMIT
+        return files
+    end
+    arguments = ["ls-tree", "-r", "-z", "--full-tree", commit]
+    if setting.prefix != ""
+        push!(arguments, "--")
+        push!(arguments, setting.prefix)
+    end
+    output = ask_git(setting, arguments, UInt8[])
+    first = 1
+    for place in 1:ncodeunits(output)
+        if codeunit(output, place) == UInt8(0)
+            line = get_text_part(output, first, place - 1)
+            tab = find_byte(line, 9)
+            name = get_text_part(line, tab + 1 + ncodeunits(setting.prefix), ncodeunits(line))
+            if is_program_file(name) && !has_hidden_folder(name)
+                push!(files.names, name)
+                push!(files.ids, split_words(get_text_part(line, 1, tab - 1))[3])
+            end
+            first = place + 1
+        end
+    end
+    return files
+end
+
+function has_hidden_folder(name::String)
+    is_start = true
+    for index in 1:ncodeunits(name)
+        if is_start && get_byte(name, index) == 46
+            return true
+        end
+        is_start = get_byte(name, index) == 47
+    end
+    return false
+end
+
+# The number that git gives to a file with a text, as long as the numbers of the repository.
+function compute_git_id(text::String, size::Int)
+    bytes = UInt8[]
+    append_text!(bytes, "blob ")
+    append_number!(bytes, ncodeunits(text))
+    append_byte!(bytes, 0)
+    append_text!(bytes, text)
+    if size == 64
+        return compute_sha256(bytes)
+    end
+    return compute_sha1(bytes)
+end
+
+# The same for the text of a file, which keeps the number beside it.
+function get_file_git_id!(saved::SavedText, size::Int)
+    # An id has 64 digits in a repository with SHA-256, and 40 in each other one.
+    if saved.git_id == "" || (ncodeunits(saved.git_id) == 64) != (size == 64)
+        saved.git_id = compute_git_id(saved.text, size)
+    end
+    return saved.git_id
+end
+
+# --------------------------------------------------------------------------------------------------------------------------------- the state
+
+# What the store knows about the git branch of a branch.
+struct KnownGitBranch
+    newest::String                           # the newest commit that the store made or from which it went on, or `NO_COMMIT`
+    fault::String                            # why commits wait, or ""
+end
+
+function read_known_git_branch(store::Store, branch::Int)
+    statement = prepare_query!(store, QUERY_GIT_BRANCH, "SELECT newest, fault FROM git_branches WHERE branch = ?")
+    bind_number!(statement, 1, branch)
+    known = KnownGitBranch(NO_COMMIT, "")
+    if next_row!(statement)
+        known = KnownGitBranch(read_text_column(statement, 1), read_text_column(statement, 2))
+        end_rows!(statement)
+    end
+    if known.newest == ""
+        return KnownGitBranch(NO_COMMIT, known.fault)
+    end
+    return known
+end
+
+function write_known_git_branch!(store::Store, branch::Int, newest::String, fault::String)
+    statement = prepare_query!(store, QUERY_SET_GIT_BRANCH, "INSERT OR REPLACE INTO git_branches VALUES (?, ?, ?)")
+    bind_number!(statement, 1, branch)
+    if newest == NO_COMMIT
+        bind_text!(statement, 2, "")
+    else
+        bind_text!(statement, 2, newest)
+    end
+    bind_text!(statement, 3, fault)
+    run_statement!(statement)
+end
+
+# ------------------------------------------------------------------------------------------------------------------- the commits of the list
+
+# Make the commits that wait for a branch, whose lock this process has. `bounds` can have the program `number`, so that the store does not read it again. A fault of
+# git refuses no request: the commits wait, and the reason goes into the store.
+function make_waiting_commits!(store::Store, branch::Int, number::Int, bounds::Vector{BoundProgram})
+    move = store.move
+    move.waiting_count = count_waiting_commits(store, branch)
+    if move.waiting_count == 0
+        return
+    end
+    fault = try_waiting_commits!(store, branch, number, bounds)
+    known = read_known_git_branch(store, branch)
+    if fault != known.fault
+        start_writing!(store)
+        write_known_git_branch!(store, branch, known.newest, fault)
+        end_writing!(store)
+    end
+    move.waiting_count = count_waiting_commits(store, branch)
+    move.fault = fault
+end
+
+# Try until no commit waits. Return "" then, or why the commits wait.
+function try_waiting_commits!(store::Store, branch::Int, number::Int, bounds::Vector{BoundProgram})
+    setting = read_git_setting(find_branch_setting(store, branch, GIT_SETTING))
+    tries = 0
+    try
+        while true
+            entries = list_waiting_commits(store, branch)
+            if length(entries) == 0
+                return ""
+            end
+            made = make_commits!(store, setting, branch, entries, number, bounds)
+            if made == 0
+                tries = tries + 1
+                if tries == TRY_LIMIT
+                    return combine_texts(["another writer changes the branch ", setting.branch, " of ", setting.repository, " again and again"])
+                end
+            end
+        end
+    catch exception
+        if exception isa GitFault
+            return exception.reason
+        end
+        rethrow()
+    end
+end
+
+# How the next commits go on from a git branch.
+struct CommitStart
+    is_made::Bool                            # `parent` is the commit of the first entry already
+    parent::String                           # the parent of the first commit, or `NO_COMMIT`
+    other::String                            # the second parent of the entry with the place `merge_place`
+    merge_place::Int                         # 0 when no entry has two parents
+    passed::Vector{String}                   # the commits of other writers that changed no file of the program
+    programs::Vector{Int}                    # what each of them stands for
+end
+
+# Make the commits of the first entries, or find those that an earlier try made. Return the number of the entries that git has now, or 0 when the caller must try again.
+function make_commits!(store::Store, setting::GitSetting, branch::Int, entries::Vector{WaitingCommit}, number::Int, bounds::Vector{BoundProgram})
+    tip = read_git_tip(setting)
+    if tip.folder != ""
+        throw(GitFault(combine_texts(["the folder ", tip.folder, " has the branch ", setting.branch, " open"])))
+    end
+    known = read_known_git_branch(store, branch)
+    found = find_made_commits(setting, entries, tip.commit)
+    if length(found) > 0
+        sync_git_branch(setting)
+        keep_made_commits!(store, setting, branch, entries, found, make_plain_start(tip.commit))
+        return length(found)
+    end
+    start = find_commit_start(store, setting, known.newest, tip.commit, entries)
+    if start.is_made
+        keep_made_commits!(store, setting, branch, entries, [tip.commit], start)
+        return 1
+    end
+    # The print of an old program takes long, so the store first looks for a lock. After a fault, it prints one program until git takes a text again.
+    check_git_locks(setting, known.fault == "")
+    limit = BATCH_LIMIT
+    if known.fault != ""
+        limit = 1
+    end
+    # The git branch can go on only with the commit that has both parents.
+    if limit < start.merge_place
+        limit = start.merge_place
+    end
+    entries = get_first_commits(entries, limit)
+    files = write_commit_texts(store, setting, start, entries, number, bounds)
+    write_start!(store, entries, files.hashes, tip.commit)
+    ended = run_lasting_program(make_git_command(setting, ["-c", "core.fsync=all", "fast-import", "--quiet"]), files.input)
+    if ended.code == 0
+        sync_git_branch(setting)
+        keep_made_commits!(store, setting, branch, entries, split_lines(ended.output), start)
+        return length(entries)
+    end
+    if read_git_tip(setting).commit == tip.commit
+        check_git_locks(setting, false)
+        throw(GitFault(describe_git_end(setting, ended)))
+    end
+    return 0
+end
+
+function get_first_commits(entries::Vector{WaitingCommit}, count::Int)
+    first = WaitingCommit[]
+    for entry in entries
+        if length(first) < count
+            push!(first, entry)
+        end
+    end
+    return first
+end
+
+function make_plain_start(tip::String)
+    return CommitStart(false, tip, "", 0, String[], Int[])
+end
+
+# The commits of the first entries that an earlier try made behind the commit from which it started. A commit is the one of an entry when it has the author, the
+# committer, the time and the text of it.
+function find_made_commits(setting::GitSetting, entries::Vector{WaitingCommit}, tip::String)
+    found = String[]
+    start = entries[1].start
+    if start == "" || tip == NO_COMMIT || tip == start
+        return found
+    end
+    if start != NO_COMMIT && !is_older_commit(setting, start, tip)
+        return found
+    end
+    commits = list_new_commits(setting, start, tip, false)
+    texts = read_git_commits(setting, commits)
+    for index in 1:length(commits)
+        if length(found) < length(entries) && entries[length(found) + 1].start == start && ends_with(texts[index], make_commit_end(entries[length(found) + 1]))
+            push!(found, commits[index])
+        end
+    end
+    return found
+end
+
+# The texts of some commits as git stores them. Git writes a line `<commit> commit <size>` before each text, and a line end after it.
+function read_git_commits(setting::GitSetting, commits::Vector{String})
+    input = UInt8[]
+    for commit in commits
+        append_text!(input, commit)
+        append_byte!(input, 10)
+    end
+    output = ask_git(setting, ["cat-file", "--batch"], input)
+    texts = String[]
+    place = 1
+    for commit in commits
+        last = place
+        while get_byte(output, last) != 10
+            last = last + 1
+        end
+        size = read_number_text(split_words(get_text_part(output, place, last - 1))[3])
+        push!(texts, get_text_part(output, last + 1, last + size))
+        place = last + size + 2
+    end
+    return texts
+end
+
+# The end of a commit as git stores it: all behind its files and its parents.
+function make_commit_end(entry::WaitingCommit)
+    return combine_texts(["\n", write_commit_persons(entry), "\n", entry.message])
+end
+
+function write_commit_persons(entry::WaitingCommit)
+    time = combine_texts([" ", make_number_text(entry.time), " +0000\n"])
+    return combine_texts(["author ", entry.author, time, "committer ", STORE_AUTHOR, time])
+end
+
+# Find how the next commits go on from the newest commit `tip` of the git branch, when the store knows it until `newest`. Another writer can have made commits after it.
+# When these changed no program file, the store goes on from `tip`. When they did, an entry must have the edits of their program.
+function find_commit_start(store::Store, setting::GitSetting, newest::String, tip::String, entries::Vector{WaitingCommit})
+    if tip == newest
+        return make_plain_start(tip)
+    end
+    if tip == NO_COMMIT
+        throw(GitFault(combine_texts(["the branch ", setting.branch, " of ", setting.repository, " is gone; set it again with `giulia branch-settings`"])))
+    end
+    is_behind = newest == NO_COMMIT || is_older_commit(setting, newest, tip)
+    changed = String[]
+    if is_behind
+        changed = list_new_commits(setting, newest, tip, true)
+        if length(changed) == 0
+            programs = Int[]
+            if newest != NO_COMMIT
+                programs = find_commit_programs(store, setting.prefix, newest)
+            end
+            return CommitStart(false, tip, "", 0, list_new_commits(setting, newest, tip, false), programs)
+        end
+    end
+    programs = find_commit_programs(store, setting.prefix, tip)
+    # Each program of the branch has the edits of those before it.
+    if length(programs) == 0 || !has_all_edits(store, entries[length(entries)].program, programs)
+        throw(GitFault(describe_other_commit(setting, is_behind, changed, tip, length(programs) > 0)))
+    end
+    place = 1
+    while !has_all_edits(store, entries[place].program, programs)
+        place = place + 1
+    end
+    if place > 1
+        return CommitStart(false, newest, tip, place, String[], Int[])
+    end
+    return CommitStart(length(programs) == 1 && programs[1] == entries[1].program, tip, "", 0, String[], Int[])
+end
+
+function has_all_edits(store::Store, number::Int, others::Vector{Int})
+    for other in others
+        if !is_ancestor(store, other, number)
+            return false
+        end
+    end
+    return true
+end
+
+# Why the commits wait when another writer changed the program in git, and what an agent does then.
+function describe_other_commit(setting::GitSetting, is_behind::Bool, changed::Vector{String}, tip::String, is_loaded::Bool)
+    parts = ["the branch ", setting.branch, " of ", setting.repository]
+    if is_behind
+        push!(parts, " has the commit ")
+        push!(parts, changed[length(changed)])
+        push!(parts, " of another writer, which changed files of the program")
+    else
+        push!(parts, " does not have the last commit of the store any more")
+    end
+    if is_loaded
+        push!(parts, "; bring the branch into which you loaded it into this one with `giulia merge`")
+    else
+        push!(parts, "; bring it in with `giulia load <folder> <new branch> ")
+        push!(parts, tip)
+        push!(parts, "`, and then `giulia merge <new branch> <branch>`")
+    end
+    return combine_texts(parts)
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the text for git
+
+# The text for git with the commits of some entries, and the hash of the files of each program.
+struct CommitTexts
+    input::Vector{UInt8}
+    hashes::Vector{String}
+end
+
+# The first commit goes on from `start.parent`, and each other one from the one before. With `feature done`, git makes no commit from a text that ends before `done`. For
+# each commit, git writes its number.
+function write_commit_texts(store::Store, setting::GitSetting, start::CommitStart, entries::Vector{WaitingCommit}, number::Int, bounds::Vector{BoundProgram})
+    input = UInt8[]
+    hashes = String[]
+    append_text!(input, "feature done\n")
+    files = list_git_files(setting, start.parent)
+    id_size = ncodeunits(start.parent)
+    for place in 1:length(entries)
+        entry = entries[place]
+        mark = combine_texts([":", make_number_text(place)])
+        append_text!(input, combine_texts(["commit refs/heads/", setting.branch, "\nmark ", mark, "\n", write_commit_persons(entry)]))
+        append_git_data!(input, entry.message)
+        if place > 1
+            append_text!(input, combine_texts(["from :", make_number_text(place - 1), "\n"]))
+        elseif start.parent != NO_COMMIT
+            append_text!(input, combine_texts(["from ", start.parent, "\n"]))
+        end
+        if place == start.merge_place
+            append_text!(input, combine_texts(["merge ", start.other, "\n"]))
+        end
+        printed = print_commit_files(store, entry.program, number, bounds)
+        push!(hashes, printed.hash)
+        new_files = GitFiles(printed.names, String[])
+        for saved in printed.texts
+            push!(new_files.ids, get_file_git_id!(saved, id_size))
+        end
+        append_file_changes!(input, setting, files, new_files, printed.texts)
+        append_text!(input, combine_texts(["get-mark ", mark, "\n"]))
+        files = new_files
+    end
+    append_text!(input, "done\n")
+    return CommitTexts(input, hashes)
+end
+
+# The files of a program as `giulia save` writes them, with the file `hash`.
+struct PrintedCommit
+    names::Vector{String}
+    texts::Vector{SavedText}
+    hash::String
+end
+
+function print_commit_files(store::Store, program::Int, number::Int, bounds::Vector{BoundProgram})
+    files = SavedFile[]
+    if program == number && length(bounds) > 0
+        files = print_files!(bounds[1])
+    else
+        files = print_files!(open_program(store, program))
+    end
+    names = String[]
+    texts = SavedText[]
+    hashes = String[]
+    for file in files
+        push!(names, file.name)
+        push!(texts, file.saved)
+        push!(hashes, get_file_sha256!(file.saved))
+    end
+    hash = compute_list_hash(names, hashes)
+    push!(names, HASH_FILE)
+    push!(texts, make_saved_text())
+    texts[length(texts)].text = combine_texts([hash, "\n"])
+    return PrintedCommit(names, texts, hash)
+end
+
+function append_git_data!(input::Vector{UInt8}, text::String)
+    append_text!(input, "data ")
+    append_number!(input, ncodeunits(text))
+    append_byte!(input, 10)
+    append_text!(input, text)
+    append_byte!(input, 10)
+end
+
+# Write each file that is not in the commit before, or is there with another text, and delete each one that the program does not have.
+function append_file_changes!(input::Vector{UInt8}, setting::GitSetting, files::GitFiles, new_files::GitFiles, texts::Vector{SavedText})
+    places = make_text_table()
+    for name in files.names
+        get_number!(places, name)
+    end
+    for index in 1:length(new_files.names)
+        place = find_number(places, new_files.names[index])
+        if place == 0 || files.ids[place] != new_files.ids[index]
+            append_text!(input, "M 100644 inline ")
+            append_git_path!(input, setting, new_files.names[index])
+            append_git_data!(input, texts[index].text)
+        end
+    end
+    new_places = make_text_table()
+    for name in new_files.names
+        get_number!(new_places, name)
+    end
+    for name in files.names
+        if find_number(new_places, name) == 0
+            append_text!(input, "D ")
+            append_git_path!(input, setting, name)
+        end
+    end
+end
+
+# A path between quotes, as git reads it, and a line end.
+function append_git_path!(input::Vector{UInt8}, setting::GitSetting, name::String)
+    path = combine_texts([setting.prefix, name])
+    append_byte!(input, 34)
+    for index in 1:ncodeunits(path)
+        byte = get_byte(path, index)
+        if byte == 34 || byte == 92
+            append_byte!(input, 92)
+        end
+        append_byte!(input, byte)
+    end
+    append_text!(input, "\"\n")
+end
+
+# -------------------------------------------------------------------------------------------------------------------- the disk and the store
+
+# Say in the store that a try starts from the newest commit of the git branch, and which files the programs have. The log of the store is on the disk at the end, with
+# each move before it, so git never has a commit that the store lost.
+function write_start!(store::Store, entries::Vector{WaitingCommit}, hashes::Vector{String}, tip::String)
+    run_commands!(store.database, "COMMIT; PRAGMA synchronous = FULL; BEGIN IMMEDIATE")
+    for index in 1:length(entries)
+        statement = prepare_query!(store, QUERY_SET_WAITING_START, "UPDATE waiting_commits SET start = ? WHERE number = ?")
+        bind_text!(statement, 1, tip)
+        bind_number!(statement, 2, entries[index].number)
+        run_statement!(statement)
+        add_save!(store, hashes[index], entries[index].program)
+    end
+    run_commands!(store.database, "COMMIT; PRAGMA synchronous = NORMAL; BEGIN")
+end
+
+# Write the name of the file of the git branch to the disk, which git does not do.
+function sync_git_branch(setting::GitSetting)
+    path = combine_texts([setting.repository, "/refs/heads/", setting.branch])
+    slash = find_last_byte(path, 47)
+    while slash > ncodeunits(setting.repository) + 1
+        path = get_text_part(path, 1, slash - 1)
+        sync_folder(path)
+        slash = find_last_byte(path, 47)
+    end
+end
+
+# Take the entries that git has out of the list, in one transaction with their commits.
+function keep_made_commits!(store::Store, setting::GitSetting, branch::Int, entries::Vector{WaitingCommit}, commits::Vector{String}, start::CommitStart)
+    start_writing!(store)
+    for commit in start.passed
+        for program in start.programs
+            add_commit!(store, setting.prefix, commit, program)
+        end
+    end
+    for index in 1:length(commits)
+        add_commit!(store, setting.prefix, commits[index], entries[index].program)
+        delete_waiting_commit!(store, entries[index])
+        if entries[index].number == store.move.entry
+            store.move.commit = commits[index]
+        end
+    end
+    write_known_git_branch!(store, branch, commits[length(commits)], "")
+    end_writing!(store)
+end
+
+# --------------------------------------------------------------------------------------------------------------------------- the lock files of git
+
+# The lock files of git that a branch can have.
+function list_git_locks(setting::GitSetting)
+    locks = String[]
+    for name in [combine_texts(["refs/heads/", setting.branch]), "HEAD"]
+        path = combine_texts([setting.repository, "/", name, ".lock"])
+        if has_file(path)
+            push!(locks, path)
+        end
+    end
+    return locks
+end
+
+# Refuse the commits when git finds a lock file. With `is_patient`, first wait a short time for the end of another git, as git does too.
+function check_git_locks(setting::GitSetting, is_patient::Bool)
+    end_time = get_time()
+    if is_patient
+        end_time = end_time + LOCK_PAUSE
+    end
+    while true
+        delete_old_locks(setting)
+        locks = list_git_locks(setting)
+        if length(locks) == 0
+            return
+        elseif get_time() >= end_time
+            throw(GitFault(combine_texts(["git finds the lock ", join_texts(locks, " and "), "; another git holds it, or a git that somebody stopped left it, and then a person must delete it"])))
+        end
+        wait_some_time(5)
+    end
+end
+
+# Delete the lock files that are older than the last start of the computer. No process of that time runs. Another computer can use a repository that is not on a disk
+# of this one, so a lock file there stays.
+function delete_old_locks(setting::GitSetting)
+    for path in list_git_locks(setting)
+        state = read_file_state(path)
+        if length(state) > 0 && state[2] < get_machine_start() && is_local_folder(setting.repository)
+            delete_file(path)
+        end
+    end
+end

@@ -196,7 +196,7 @@ end
         mktempdir() do folder
             with_new_server(folder) do send
                 @test first(send("set", "main"; input = make_wrap(1))) == 0
-                orders = [["-"], ["-", "--all"], ["--all", "-"], ["--known", "-", "--all"], ["-", "--only", "wrap", "--all"]]
+                orders = [["-"], ["-", "--all"], ["--all", "-"], ["--known", "-", "--all"], ["-", "--only", "wrap", "--all"], ["--message", "a text", "-"]]
                 foreach(name -> send("branch", name, "main"), ["alice"; string.("bob", eachindex(orders))])
                 @test first(send("set", "alice"; input = make_wrap(2))) == 0
                 for (index, words) in enumerate(orders)
@@ -210,7 +210,8 @@ end
                 end
                 # In these commands, `-` is a text or a name, and the input of an agent can stay open.
                 number = match(r"^# program (\d+)", ask_text(send, "show", "main"))[1]
-                for words in (["list", "main", "-"], ["show", "main", "-"], ["delete", "main", "--from", number, "-"], ["merge", "-", "main"], ["evaluate", "-", "1"])
+                for words in (["list", "main", "-"], ["show", "main", "-"], ["delete", "main", "--from", number, "-"], ["merge", "-", "main"], ["evaluate", "-", "1"],
+                              ["merge", "--message", "-", "main", "bob1"], ["evaluate", "--message", "-", "main", "1"])
                     client = open(ignorestatus(`$(joinpath(folder, "giulia")) $words`), "r+")
                     with_time_limit(() -> wait(client), client, 10)
                     @test (words, client.termsignal) == (words, 0)
@@ -1604,9 +1605,11 @@ end
         end
         with_server() do server
             for (option, command) in (("--facts", ("explain", "main", "add", "--facts")), ("--only", ("merge", "main", "main", "--only", "add")),
+                                      ("--message", ("merge", "main", "main", "--message", "x")),
                                       (option => ("merge", "main", "main", option) for option in ("--known", "--with-used", "--replace"))...)
                 @test chomp(ask_server(server, command...).text) == "{\"error\": \"only the server in the language takes $option\"}"
             end
+            @test chomp(ask_server(server, "branches").text) == "{\"error\": \"only the server in the language has branches\"}"
         end
     end
 

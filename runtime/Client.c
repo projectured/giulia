@@ -80,15 +80,32 @@ static void make_build_path_whole(int argument_count, char **arguments) {
     }
 }
 
+// A server has another working folder, so the repository of a setting such as `git=shop.git:main:program` gets its whole path. `git=` alone takes the setting away.
+static void make_setting_path_whole(char **argument) {
+    if (strncmp(*argument, "git=", 4) != 0 || (*argument)[4] == 0) return;
+    char *path = make_whole_path(*argument + 4);
+    char *whole = allocate(strlen(path) + 5, 1);
+    memcpy(whole, "git=", 4);
+    *argument = strcpy(whole + 4, path) - 4;
+}
+
 // Whether the command says that there is an input: `set` always has one, `evaluate` when its code is `-`, and `merge` when an option after the two branches is
 // `-`. In each other command, `-` is a name or a text. An agent can have an input that never ends, so a command without an input does not read it.
+// The option `--message <text>` can stand at each place after the command, and its two words do not count.
 static bool has_input(int argument_count, char **arguments) {
     if (argument_count == 0) return false;
     if (strcmp(arguments[0], "set") == 0) return true;
-    if (strcmp(arguments[0], "evaluate") == 0) return argument_count > 2 && strcmp(arguments[2], "-") == 0;
-    if (strcmp(arguments[0], "merge") != 0) return false;
-    for (int index = 3; index < argument_count; index++) {
-        if (strcmp(arguments[index], "-") == 0) return true;
+    bool is_merge = strcmp(arguments[0], "merge") == 0;
+    if (!is_merge && strcmp(arguments[0], "evaluate") != 0) return false;
+    int count = 0;
+    for (int index = 1; index < argument_count; index++) {
+        if (strcmp(arguments[index], "--message") == 0) {
+            index++;
+        } else if (++count == 2 && !is_merge) {
+            return strcmp(arguments[index], "-") == 0;
+        } else if (count > 2 && strcmp(arguments[index], "-") == 0) {
+            return true;
+        }
     }
     return false;
 }
@@ -109,6 +126,7 @@ int run_client(int argument_count, char **arguments) {
     if (argument_count == 3 && (strcmp(arguments[0], "save") == 0 || strcmp(arguments[0], "write-seed") == 0)) arguments[2] = make_whole_path(arguments[2]);
     if (argument_count >= 4 && strcmp(arguments[0], "build") == 0) make_build_path_whole(argument_count, arguments);
     if (argument_count > 1 && strcmp(arguments[0], "load") == 0) arguments[1] = make_whole_path(arguments[1]);
+    if (argument_count == 3 && strcmp(arguments[0], "branch-settings") == 0) make_setting_path_whole(&arguments[2]);
     Buffer request = {0};
     for (int index = 0; index < argument_count; index++) {
         size_t size = strlen(arguments[index]) + 1;

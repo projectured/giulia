@@ -18,6 +18,11 @@
 #   saves      the hash of the files of each program that `save` wrote or that `load` read
 #   commits    the program of each commit of git that `load` read, for one folder of its repository
 #   kept       each program that `collect` must keep for another reason than a branch or git, with this reason
+#   branch_settings   each setting of a branch, by the number of the branch: its name and its value. An older server moves the branch without it.
+#   git_branches      for a branch with the setting `git`: the newest commit of the git branch that the store made or from which it went on, or "" before the
+#              first one, and why commits wait, or "". An older server makes no commit, and the next one of a newer server has all edits of this time.
+#   waiting_commits   each commit that the git branch does not have yet, in the order of the moves: the program, `<name> <address>` of the author, the seconds
+#              since 1970, the text, and the newest commit of the git branch when a try started, or "" before the first try
 #
 # The system computed the data of the other tables, so a new version can change their form. `ComputedTables.gl` makes them again.
 #
@@ -36,15 +41,20 @@
 
 const STORE_FILE = "store.sqlite"
 
+# The start of a server makes each of these tables that the store does not have.
 const MADE_TABLES = "
-CREATE TABLE texts (number INTEGER PRIMARY KEY AUTOINCREMENT, hash INTEGER NOT NULL, text TEXT NOT NULL);
-CREATE TABLE programs (number INTEGER PRIMARY KEY AUTOINCREMENT, parent INTEGER NOT NULL, line INTEGER NOT NULL);
-CREATE TABLE origins (program INTEGER, origin INTEGER, definition INTEGER, PRIMARY KEY (program, origin, definition)) WITHOUT ROWID;
-CREATE TABLE branches (number INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, program INTEGER NOT NULL);
-CREATE TABLE changes (thing INTEGER, part INTEGER, program INTEGER, line INTEGER NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (thing, part, program)) WITHOUT ROWID;
-CREATE TABLE saves (hash TEXT, program INTEGER, PRIMARY KEY (hash, program)) WITHOUT ROWID;
-CREATE TABLE commits (folder TEXT, id TEXT, program INTEGER, PRIMARY KEY (folder, id, program)) WITHOUT ROWID;
-CREATE TABLE kept (program INTEGER, reason TEXT, PRIMARY KEY (program, reason)) WITHOUT ROWID;"
+CREATE TABLE IF NOT EXISTS texts (number INTEGER PRIMARY KEY AUTOINCREMENT, hash INTEGER NOT NULL, text TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS programs (number INTEGER PRIMARY KEY AUTOINCREMENT, parent INTEGER NOT NULL, line INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS origins (program INTEGER, origin INTEGER, definition INTEGER, PRIMARY KEY (program, origin, definition)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS branches (number INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, program INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS changes (thing INTEGER, part INTEGER, program INTEGER, line INTEGER NOT NULL, version INTEGER NOT NULL, PRIMARY KEY (thing, part, program)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS saves (hash TEXT, program INTEGER, PRIMARY KEY (hash, program)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS commits (folder TEXT, id TEXT, program INTEGER, PRIMARY KEY (folder, id, program)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS kept (program INTEGER, reason TEXT, PRIMARY KEY (program, reason)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS branch_settings (branch INTEGER, name TEXT, value TEXT NOT NULL, PRIMARY KEY (branch, name)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS git_branches (branch INTEGER PRIMARY KEY, newest TEXT NOT NULL, fault TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS waiting_commits (number INTEGER PRIMARY KEY AUTOINCREMENT, branch INTEGER NOT NULL, program INTEGER NOT NULL, author TEXT NOT NULL,
+    time INTEGER NOT NULL, message TEXT NOT NULL, start TEXT NOT NULL);"
 
 # The indexes of the first tables hold no data, so they are here. A change of this text makes a server throw away the tables of the version before. When a row
 # gets another meaning and its columns stay, a comment of SQL in this text must say so.
@@ -183,7 +193,18 @@ const QUERY_INSTANCE_MERGE = 94
 const QUERY_PROGRAM_PARENT = 95
 const QUERY_SIDE_VERSIONS = 96
 const QUERY_TYPE_SLOTS = 97
-const QUERY_COUNT = 100
+const QUERY_BRANCH_NUMBER = 98
+const QUERY_SETTING = 99
+const QUERY_GIT_BRANCH = 100
+const QUERY_SET_GIT_BRANCH = 101
+const QUERY_ADD_WAITING = 102
+const QUERY_WAITING = 103
+const QUERY_WAITING_COUNT = 104
+const QUERY_SET_WAITING_START = 105
+const QUERY_DELETE_WAITING = 106
+const QUERY_KEEP_PROGRAM = 107
+const QUERY_KEEP_NO_PROGRAM = 108
+const QUERY_COUNT = 108
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
@@ -201,10 +222,11 @@ mutable struct Store
     code_numbers::Vector{Int}                # the code files that this process holds a shared lock of
     code_files::Vector{Int}
     new_libraries::Vector{LibraryVersion}    # the versions that this process computed and the table `libraries` does not have yet
+    move::BranchMove                         # what the request knows about the move of a branch that a git branch follows
 end
 
 function make_store()
-    return Store(0, 0, Int[], 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[])
+    return Store(0, 0, Int[], 0, 0, 0, 0, Int[], make_number_map(), 0, UInt8[], false, Int[], Int[], LibraryVersion[], make_branch_move())
 end
 
 # The statement of a query, ready for its values. A function reads all rows of a statement before it calls another one that can need the same query.
@@ -222,7 +244,8 @@ function connect_to_store()
     # A loss of power can take the last changes away, and no other one. The keeper brings the log into the database. After that, the log gets smaller again
     # when it is larger than 16 MB.
     run_commands!(database, "PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = 16777216")
-    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[])
+    return Store(0, database, make_zeros(QUERY_COUNT), 0, 0, 0, 0, Int[], make_number_map(), ccall((:get_marks, RUNTIME), Int, ()), UInt8[], false, Int[], Int[], LibraryVersion[],
+                 make_branch_move())
 end
 
 # Close the connection of this process, with each statement that is still open, also after a request that did not end its work. A holder keeps no connection

@@ -53,6 +53,7 @@ compiler/WholeText.gl
 compiler/Merge.gl
 server/System.gl
 server/Sha256.gl
+server/Sha1.gl
 server/Json.gl
 server/Database.gl
 server/NumberMap.gl
@@ -64,6 +65,8 @@ server/StoredThing.gl
 server/OriginGraph.gl
 server/StoreWrite.gl
 server/OpenProgram.gl
+server/BranchMove.gl
+server/GitBranch.gl
 server/Library.gl
 server/Llvm.gl
 server/CodeBlock.gl
@@ -87,6 +90,7 @@ server/ComputedTables.gl
 server/Seed.gl
 server/Build.gl
 server/BranchAnswer.gl
+server/BranchSetting.gl
 server/Keeper.gl
 server/Server.gl
 server/Holder.gl

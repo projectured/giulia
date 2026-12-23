@@ -20,6 +20,7 @@ database. The server in the language keeps all that somebody made in a store of 
 | `lock` | in the language | the lock file of the server. One server at a time can open a store. |
 | `news` | in the language | a file that gets one byte after each commit that adds or moves a branch. A program that runs waits for it. |
 | `saves` | in the language | a file whose lock lets one `save` at a time write into folders |
+| `moves/` | in the language | a file for each branch that a git branch follows, with the number of the branch as its name. Its lock lets one request at a time move the branch. |
 | `runs/` | in the language | a file for each branch with a program that runs, with the hash of the name of the branch as its name |
 | `instances/` | in the language | the socket file of each instance |
 | `server/` | in the language | the machine code of the server of this store: the three files of a seed ([seed.md](seed.md)) |
@@ -64,7 +65,7 @@ memory, and not in the store.
 
 ## The store of the server in the language
 
-The database has 23 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The database has 26 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
@@ -73,7 +74,7 @@ its text. A thing is the number of its long number. The number of a question is 
 
 ### The two kinds of tables
 
-**Somebody made the data of 8 tables.** Their form only grows: a new version of Giulia can add a table or a part of a thing, and it never changes
+**Somebody made the data of 11 tables.** Their form only grows: a new version of Giulia can add a table or a part of a thing, and it never changes
 or removes one.
 
 | Table | What a row is |
@@ -85,8 +86,12 @@ or removes one.
 | `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away |
 | `saves` | the hash of the files of each program that `save` wrote or that `load` read |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
-| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. No command of today writes a row. A new table that names a program also gives it a row here, so an older server keeps the program too. |
+| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. A commit that waits gives its program a row. A new table that names a program also gives it a row here, so an older server keeps the program too. |
+| `branch_settings` | a setting of a branch: the number of the branch, a name and a value. The one name of today is `git`. |
+| `git_branches` | the newest commit of the git branch that follows a branch, which the store made or from which it went on, and the reason why commits wait |
+| `waiting_commits` | a commit that git does not have yet: its branch, its program, its author, its time, its text, and the commit from which the last try started ([git.md](git.md#a-move-and-its-commit)) |
 
+- **The start of a server makes each of these tables that the store does not have.** So a store of an older version gets them.
 - **A new table never names a text by its number.** It holds the text, because most rows of `texts` are answers of the compiler, and those go with the
   computed tables.
 - **A part has a number from 1 to 255.** `collect` keeps also a part that this server does not know.
