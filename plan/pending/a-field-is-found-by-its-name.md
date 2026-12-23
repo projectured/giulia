@@ -392,3 +392,8 @@ The owner agreed to the four decisions and to the smaller points on 2026-12-22. 
     name, and is 11 % better than its record.
   - An `evaluate` was 2 % worse, because it asked the store for the fields of each struct of the language that its code reaches. A request with an open use gives them now, as it does for
     the structs of the program. So an `evaluate` without an open use asks nothing more.
+  - The report compares the data of the two programs first: the blocks `methods f(T)` and `has f(T)`, and what each field that is used by its name finds in each type. It reads code
+    only when some data changed, and then only the code of one program *(repaired 2026-12-23, after the land)*. The server in Julia holds one program at a time, and its report went from
+    one program to the other for each function that did not change. For the compiler with an edit of about 100 functions, this was about 5 ms and 11.5 MB for each function, and one
+    round of the comparison `harmless` with the seed 71000 needed more than 8,000 MB. It needs 3,511 MB now, and 3,379 MB before step 2. In the server in Giulia, an open use in a
+    program of 2,000 functions cost 2.4 % of the instructions of a report, and costs 0.2 % now. `Questions.change_count` counts the changes of the program for the test.

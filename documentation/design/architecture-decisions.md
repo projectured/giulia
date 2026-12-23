@@ -1867,8 +1867,8 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
   ([decision 131](#131-a-call-by-name-gives-no-value-when-a-method-that-can-fit-gives-none)).
 - **The code of `select`** gives the run process the type at each place of the call: the type in each open value, and the type of the call at each
   other place. The run process gives the entry of the method that wins, and the code calls it with each argument as one pointer.
-- **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the types, and
-  its value is the slot of the entry. On a miss, `select_method` reads the block: a method fits when it accepts the type at each place, the type
+- **The run process** keeps a table of selections outside the pages of the values. The key of a row is the address of the block and the addresses of
+  the descriptions of the types, and its value is the slot of the entry. On a miss, `select_method` reads the block: a method fits when it accepts the type at each place, the type
   itself or a type above it. The compiler writes into the block which method accepts fewer types than which other one, so the rule is that of
   `ASK_SELECTION`, and the run process compares no two methods.
 - **No method, or two without a winner,** stop the run with "no method fits the call f(Shape) with the types of its values" or "the call
@@ -4068,7 +4068,7 @@ assistant in the work on the step. [language.md](../package/compiler/language.md
 - **Cost:** three names of the language, one entry of the machine, two faults, and more bytes in the small run process of each executable
   ([the plan](../../plan/done/a-program-prints-values-and-reads-numbers.md#7-the-measures) has the number). The first float that needs a power of five makes the table, in about 2 ms.
   A program with an own function `parse` or `tryparse` gets an error with this version of Giulia, and a `rename` of the function repairs it.
-- **Shown by:** [NumberTextTest.jl](../../test/NumberTextTest.jl). It also builds [the towers of Hanoi](../../test/HanoiProgram.gl) and compares the output for 1 to 10 disks with that of stock Julia.
+- **Shown by:** [NumberTextTest.jl](../../test/NumberTextTest.jl). It also builds [the towers of Hanoi](../../example/hanoi.gl) and compares the output for 1 to 10 disks with that of stock Julia.
   The random programs of the comparisons call `parse` and `tryparse`, and the comparison `conditions` has a method that throws an `OverflowError`.
 
 ## Open decisions

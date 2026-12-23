@@ -144,7 +144,8 @@ branch, and the instance belongs to this branch from then on. An update changes 
 1. The copy of the holder asks the instance for its program and for the types of its variables. When the branch has no newer program, the
    answer has an empty list `changed`.
 2. It compares the structs of both programs. When the type of a variable is or holds a struct that changed, the update is refused. A place of
-   an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. The list
+   an open type holds each struct below its type: the members of a union, or each struct below an abstract type or `Any`. A struct that is not
+   below this type in the newer program changed too, so a variable of the type `Shape` refuses an update that takes `Box` away from `Shape`. The list
    `old_values` of the answer names each variable, the way to the struct, such as `table.rows[...]`, `pair[2]` in a tuple or `size.width` in a tuple with names, and the struct.
    A tuple of the type `NamedTuple` can have each struct and each function as a part. A variable that can hold a function that the newer program
    does not have also refuses the update. A place can hold a function when its type is that of the function, `Function`, `NamedTuple` or `Any`, and
@@ -157,7 +158,9 @@ branch, and the instance belongs to this branch from then on. An update changes 
    because make_cells(Scale, Int) has an error`.
 3. The instance runs a search, so no value of a changed struct stays that no variable holds.
 4. The instance refuses the update while C keeps the address of one of its values.
-5. Else the instance takes the number of the new program and its branch, and the next request uses the new code.
+5. Else the instance takes the number of the new program, its branch, and the entry of each type of the instance that has another description now, for
+   example because a struct has another supertype. The next request uses the new code. An `isa` reads the supertypes in the description, also when
+   the request does not name the struct of the value.
 6. When the branch is another one, the variable `program` gets the new branch, in a request on the same connection. The instance also tells the server the
    new branch on its control socket, so the next requests go to the holder of this branch.
 
@@ -168,6 +171,9 @@ holds, so the instance keeps a list of the types that a variable can hold in a p
 the code of its requests reached. Its state has this list. The server names the new ones with each request: those that a variable of the request, or a value that it
 gives back, can hold. When a variable of a request can hold a function, the request also brings the code of these functions, which costs nothing for each other
 request. A request is refused when one of these functions has an error: `a variable of the request can hold typeof(triple), and triple(Int) has an error`.
+
+**A function with an error** stops each request whose code reaches it, also through other functions, or through a struct whose call has the error. The answer names
+the definition: `the request can not run, because compute_total(Vector{Item}) has an error`. The variables stay as they are, and other requests run.
 
 **A struct with a method of its call** ([language.md](../compiler/language.md#a-struct-that-is-a-function)) is a function too. So a request that can hold the struct in such a place brings the description of the struct, with the
 calls that the program of now has. The first method of a struct that a variable holds already works after the next update, and a method that is gone throws a

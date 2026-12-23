@@ -747,7 +747,9 @@ void describe_difference(const Side *side, Description *place, Description *old_
         describe_length(new_value, now->input, other, array);
         return;
     }
-    if (difference.type == difference.other_type && before->input->types[difference.type].kind == TYPE_TEXT) {
+    bool is_text = difference.type == difference.other_type && before->input->types[difference.type].kind == TYPE_TEXT;
+    // The address of a text is 0 in an element that the program did not write.
+    if (is_text && *(Text **)difference.value && *(Text **)difference.other) {
         const Text *text = *(Text **)difference.value, *other_text = *(Text **)difference.other;
         describe_bytes(text->bytes, text->count, other_text->bytes, other_text->count, true, place, old_value, new_value);
         return;
