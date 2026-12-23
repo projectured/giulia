@@ -122,6 +122,7 @@ the compiler as a file compiles its source, largest memory	kB	exact		2 % 512	399
 the compiler as a file compiles its source	ms	time		10 %		
 the compiler as a file, against the code of the tests	ratio	time	1.05	10 %		
 the highest minor version of the C library 2 that `giulia` needs	count	exact	35	0 %	34	
+the size of a file that only gives a number, with `--small`	bytes	exact		1 %	135_259	
 Fibonacci: the size of its file	bytes	exact		1 %	154_337	worse since 2026-12-22, landed with the word of the owner: the code for the exceptions in the run process needs one more page of 4,096 bytes; 6.6 % more on 2026-12-22 with the exceptions of the faults, the copy of an instance, the addresses of C and the reads in the holder, whose shares are not measured apart; landed with the word of the owner; 6.1 % more on 2026-12-23 with the plain tuples: the run process has the code for a tuple in a place of an open type: the search, `===`, the print and the types; landed with the word of the owner; 2.9 % more on 2026-12-23 with the scoped values: the small run process has the code of the list of the scoped values, 1,152 bytes, and the code of this program starts one page of 4,096 bytes later; landed with the word of the owner; more on 2026-12-23 with `popfirst!`: the run process has about 650 bytes more, and its code and its constants each go over the end of a page, so it has two pages more; landed with the word of the owner
 Fibonacci: instructions of a round in Giulia	instructions	exact		0.5 %	501_497	
 Fibonacci: memory of the work in Giulia	kB	exact		2 % 2_048	0	

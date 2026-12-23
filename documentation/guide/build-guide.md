@@ -59,4 +59,5 @@ none. [seed.md](../package/server/seed.md) describes the seed and the rounds of 
    answer names the problem, and the build writes no file.
 4. Run `./count-words notes.txt` on a Linux system with an x86-64 processor.
 
-Do not run `strip` on the file. It removes the program. [executable.md](../package/runtime/executable.md) has the form of the file and each end of a run.
+For a smaller file, add `--small` to the command ([command-reference.md](command-reference.md#a-small-executable)). Do not run `strip` on the file. It removes the program.
+[executable.md](../package/runtime/executable.md) has the form of the file and each end of a run.

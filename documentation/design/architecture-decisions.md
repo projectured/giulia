@@ -3656,6 +3656,28 @@ end
   compiler were all found. The random programs of [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) mix the types of numbers in operations and places, and the rules that refuse a program are
   in [CheckerTest.jl](../../test/CheckerTest.jl).
 
+## 171. A small build leaves out the names for a debugger
+
+**Built in [Build.gl](../../server/Build.gl)** for [section 21](../../plan/pending/a-program-becomes-an-executable.md#21-a-study-of-the-size-of-an-executable) of the plan
+of the executables. **That an option makes the file smaller and gives up the help for a debugger: the owner, 2026-12-23,** for release versions. **The way: a
+proposal.** `giulia build <branch> <function> <file> --small` writes the same file without the names of the C functions of the run process:
+
+```
+giulia build main 'give_zero()' zero              151,643 bytes, with the names
+giulia build main 'give_zero()' zero --small      135,259 bytes
+```
+
+- **The build cuts its own copy of the run process.** A start of the file loads only the sections of the code and of its data, and the linker puts them before the others. So the
+  copy ends with the last of them, and with their names and headers. **Rejected: a second run process inside `giulia`,** linked with `--strip-all`, because `giulia` then gets 133 kB
+  larger. **Rejected: the command `strip` after the build,** because it removes the program.
+- **The headers of the sections stay.** Without them, the file runs too, but `gdb` stops with an internal error when it opens the file. They need 2 kB, and most files have
+  room for them before the page where the code starts.
+- **The default keeps the names.** A person who looks at a crash in C with a debugger, or at the time of a run with a profiler, reads them. The names of the program of
+  the build, which the lines at the end of a run show, are in both files.
+- **Cost:** `gdb` shows `?? ()` in the place of each C function of the run process, such as `enter_function ()`.
+- **Shown by:** "a build with --small leaves out the names for a debugger, and its file runs as the one without it" in [BuildTest.jl](../../test/BuildTest.jl), and the
+  row "the size of a file that only gives a number, with `--small`" of [record.tsv](../../measure/record.tsv).
+
 ## Open decisions
 
 | Question | Used now |
