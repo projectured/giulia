@@ -387,6 +387,8 @@ end
 
 function read_content_fields!(walk::ContentWalk, value)
     value isa WeakRef && !walk.follows_weak_references && return nothing
+    # The language has three fields of a task. The other fields of Julia lead to its scheduler, and from there to most of its memory.
+    value isa Task && return foreach(name -> mix_content_value!(walk, getproperty(value, name), false), (:state, :result, :exception))
     type = typeof(value)
     for index in 1:nfields(value)
         is_skipped = any(pair -> value isa pair[1] && fieldname(type, index) === pair[2], walk.skipped)
