@@ -2929,6 +2929,9 @@ them that it was made from the program of the source. A later merge of this defi
   28 % of the conflicts were then no question for an agent, and 5.5 % with the note.
 - **The function, the struct and the group** of such a definition get the note too, when both programs have the same version of it. Otherwise a later merge can start from
   an older program for the function than for its method. It then makes a program that changes nothing, or it sees two changes when an agent gives the function another name.
+- **Two methods with the same types** under two numbers belong together, because a function can not have both. One side deleted the method and wrote it again. A small merge of one of
+  them compares both. With an entry for the new method alone, the target keeps the old one, and the next full merge deletes it: the function then has no such method, without a question.
+  When an open name gives two methods the same types only in the merge, the method that does not come gets no entry.
 - **`collect`** keeps each program from which the merge of a definition can start, and moves an entry to the nearest programs that stay. A `collect` changes no
   answer.
 - **Rejected:** a command `take` that always gives the version of the source, because it deletes a change of the target without a word. Also

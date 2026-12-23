@@ -296,7 +296,7 @@ stops the plan and asks the owner.
   git does not have.
   *Needs* step 6 of [the plan of the compiler](the-compiler-compiles-itself.md), which is done. This was a choice and not a need: only one server
   writes these files.
-- [ ] **Step 5: the proof and the measures.** Section 5, and the documents.
+- [ ] **Step 5: the proof and the measures.** Section 5, and the documents. In work ([section 13](#13-what-step-5-built)).
   *Done when* the comparison `merges` with small merges has no difference in 100,000 random steps, and the measures hold. Measure 2 runs again, on a
   machine with a load below 2.
 - [ ] **Step 6: another store.** The entries in the name of a version and in a copy, and `alice:main` as the source of a small merge. A copy looks at the
@@ -745,3 +745,30 @@ When the older server loads the program of an entry that waits, the entry still 
 
 **The comparison `git-merges`** is new ([GitMergeComparison.jl](../../test/GitMergeComparison.jl)). Two servers have two branches each, and exchange them through git. A
 third server has all four. Each merge must give the same answer and the same program in both ways, with a `collect` before 20 % of the commands.
+
+## 13. What step 5 built
+
+In work since 2026-12-23. The new random comparison `program-merges` found three faults of the server on its first day. A repair of each one is in this branch, with a test that
+fails without it.
+
+**1. A small merge could lose a method.** Alice deletes `f(Int)` and writes it again, so her method has a new number. `main` still has the old one.
+
+| | Before the repair | Now |
+|---|---|---|
+| `merge alice main --only 'f(Int)'` | `main` keeps the old method, and gets an entry that the new one came. The answer says "main deleted it". | The new method comes, and the old one goes away. The answer says "from alice". |
+| then `merge alice main` | It brings the delete of the old method, and not the new method. `main` has no `f(Int)`, and there was no question. | Nothing changes. |
+
+Only a merge with the name of the method had the fault. A merge of the whole function `f` looks at all methods of both sides. The small merge now adds, for each of its methods, the
+method of the other side with the same types (`add_double_methods!` in [MergeAnswer.gl](../../server/MergeAnswer.gl)). With `--replace`, the version of the source holds for both.
+
+- `missing` and `--with-used` do not count such a method as one that the target does not have. When the texts differ, it is in `differ`.
+- An open name can get its thing in the merge, and give two methods the same types only then. The method of the source then does not come and gets no entry (`list_sure_entries`).
+- An entry that a server wrote before this repair stays. When a small merge of steps 2 to 4 met this case, the next full merge still deletes the method. The older programs of the store
+  keep it.
+
+**2. A merged definition with an error in a condition stopped the request** with the message `a fault in the server: the index 1 is outside`. The report asks which functions a
+definition calls. Nobody had asked the questions behind this answer, so its text was empty. The report now makes these answers first (`ask_function_answer` in
+[ShowAnswer.gl](../../server/ShowAnswer.gl)).
+
+**3. The server in Julia gave a definition a wrong place** when a load of a merge commit brought it back. It took an older place of the store in place of the one in the other
+parent (`add_former_places!` in [Load.jl](../../src/Load.jl)). Step 4 made this fault. The server in the language was right, and only the comparisons use the server in Julia.

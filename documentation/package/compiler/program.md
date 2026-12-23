@@ -142,6 +142,8 @@ the full merge, and so are the answer and the decision of a conflict.
   source deleted the thing itself, the name means the thing of the target, and the merge deletes it there. The command is refused when the source never had it.
 - **The function, the struct and the group of a definition come too** when the target does not have them. The function brings no other method, and the
   group nothing else.
+- **A method that one side deleted and wrote again** has the same types and another number. When the merge looks at one of the two methods, it looks at the other
+  one too. So the new method comes and the old one goes away, as in a full merge, and the answer has one result for both.
 - **What a definition uses does not come,** but the answer names it. A name that means nothing in the target gives an error in the definition, as after a delete.
   The error has the name that the thing has in the source. `--with-used` brings these things too.
 - **A later merge starts from what came.** The new program notes that `wrap` was made from the program of `alice`. So the next merge of the two, or
@@ -176,7 +178,7 @@ $ giulia merge alice main --only wrap scale
 | `only` | what occurred to each named definition: `from alice`, `main has a newer version`, `the same in both`, `from both` for a definition with parts of each side, `from the text` of the request, `alice deleted it`, `main deleted it`, or `removed` by the request. With `--known`, the field is not there. |
 | `missing` | what a merged definition uses, and the source has, and the target does not. For a call, it is the method that the source selects. It is the whole function when no method fits the call, or when the target has another version of the definition with the call. |
 | `with_used` | the number of definitions that `--with-used` would bring |
-| `differ` | what a merged definition uses, and both programs have in two versions |
+| `differ` | what a merged definition uses, and both programs have in two versions. A method with the same types under another number is such a version too, and it is not in `missing`. |
 | `source_tests` | the tests of the source that call a merged definition, also through others, and that the target does not have |
 | `new_methods`, `deleted` | only with `--known`: the new methods of functions that both programs have, and the definitions of the target that the source deleted. They did not come, and `--only` brings them. |
 | `still_open` | the number of definitions that a full merge would still change or ask about. A group or a field with a new name counts too. |

@@ -246,6 +246,40 @@ end
         end
     end
 
+    @testset "a method that one side deleted and wrote again" begin
+        with_commands() do ask, show, _
+            write_again(branch, value) = (ask("delete", branch, "f(Int)"); ask("set", branch; input = make_function("f", value)))
+            merge_method(source, target, words...; input = "") = ask("merge", source, target, "--only", "f(Int)", words...; input)
+            find_result(answer) = match(r"^\{\"program\": \d+, \"only\": \[\{\"definition\": \"f\(Int\)\", \"result\": \"([^\"]*)\"\}\], ", answer)[1]
+            ask("set", "main"; input = make_function("f", "x") * "\n" * make_function("use", "f(x)"))
+            foreach(name -> ask("branch", name, "main"), ("alice", "bob", "carol", "dan", "eve", "fred"))
+            # The method of the source comes, and the old one with the same types goes away. A later full merge has nothing more to say.
+            write_again("alice", "x"), write_again("bob", "x + 1")
+            for source in ("alice", "bob")
+                ask("branch", "to-$source", "main")
+                @test find_result(merge_method(source, "to-$source")) == "from $source"
+                @test is_good(ask("merge", source, "to-$source")) && show("to-$source") == show(source)
+            end
+            # The target changed the old method. This is a question, and the later merge does not ask it again. With `--replace`, there is no question.
+            ask("set", "carol"; input = make_function("f", "x + 2")), ask("branch", "carol-2", "carol")
+            @test find_conflicts(merge_method("bob", "carol")) == ["f(Int)"]
+            @test find_result(merge_method("bob", "carol", "-"; input = make_function("f", "x + 2"))) == "from the text"
+            @test is_good(ask("merge", "bob", "carol")) && contains(show("carol"), "x + 2") && count("function f(", show("carol")) == 1
+            @test find_result(merge_method("bob", "carol-2", "--replace")) == "from bob" && show("carol-2") == show("bob")
+            # Both sides wrote the method again with one text.
+            write_again("dan", "x + 1")
+            @test find_result(merge_method("bob", "dan")) == "the same in both"
+            @test is_good(ask("merge", "bob", "dan")) && show("dan") == show("bob")
+            # The target has the method that the source uses, with another text and under another number. So it is not missing.
+            ask("set", "bob"; input = make_function("use", "f(x) + 1"))
+            @test read_report(ask("merge", "bob", "eve", "--only", "use")) == make_report(; only = ["use(Int)" => "from bob"], differ = ["f(Int)" => ["use(Int)"]], still_open = 2)
+            # Only after the struct came, the two methods have the same types. The later merge compares both.
+            ask("set", "fred"; input = "function h(x::Box)\n    return 1\nend"), ask("branch", "gwen-2", "fred"), ask("delete", "fred", "h(Box)")
+            ask("set", "fred"; input = "struct Box\n    size::Int\nend\nfunction h(x::Box)\n    return 1\nend")
+            @test is_good(ask("merge", "fred", "gwen-2", "--only", "h(Box)", "Box")) && is_good(ask("merge", "fred", "gwen-2")) && show("gwen-2") == show("fred")
+        end
+    end
+
     @testset "an error in a condition of the merged definition" begin
         with_commands() do ask, show, _
             ask("branch", "alice", "main"), ask("set", "main"; input = "struct A\nend")

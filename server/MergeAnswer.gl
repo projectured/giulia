@@ -73,6 +73,7 @@ function answer_small_merge(store::Store, holder::Holder, source::String, target
         noted = list_noted_things(merge, bound)
         last_number = find_last_short_number(store)
         merge_programs(bound, merged, draw_edit_seed(store), last_number, text, removed)
+        noted = list_sure_entries(merge, bound, noted)
         # The report can need much more time than the store, so it comes before the transaction, which lets no other agent write.
         report = make_merge_report(merge, bound, list_numbers(bound, bound.given_things), room)
         answer = store_merge!(holder, target, bound, merged, last_number, report, merge.source_number, noted, room)
@@ -99,10 +100,12 @@ function start_small_merge(store::Store, bound::BoundProgram, source::String, ta
     merge = SmallMerge(source, target, source_number, source_bound, bases, is_known, changed, things, length(things.numbers), make_number_map())
     if options.is_replaced
         take_named_things!(merge, bound)
+        add_double_methods!(merge, bound, true)
     end
     if options.has_used
         take_used_things!(merge, bound)
     end
+    add_double_methods!(merge, bound, false)
     add_owners!(merge, bound)
     return merge
 end
@@ -343,6 +346,34 @@ function take_named_things!(merge::SmallMerge, bound::BoundProgram)
     end
 end
 
+# Add the method of each side that has the types of a method of the merge and another number, because a side deleted the method and wrote it again. A function can
+# not have both, so the merge compares both. Without the second one, the new program would have an entry for the new method and keep the old one, and a later merge
+# would delete this one too. With `is_replaced`, the version of the source holds for both when the merge takes the first one.
+function add_double_methods!(merge::SmallMerge, bound::BoundProgram, is_replaced::Bool)
+    source_bound = merge.source_bound
+    things = merge.things
+    place = 1
+    while place <= length(things.numbers)
+        number = things.numbers[place]
+        doubles = Int[]
+        in_target = find_double_method(source_bound, bound, number)
+        if in_target != 0
+            push!(doubles, get_stored_number!(bound, in_target))
+        end
+        in_source = find_double_method(bound, source_bound, number)
+        if in_source != 0
+            push!(doubles, get_stored_number!(source_bound, in_source))
+        end
+        for double in doubles
+            add_number!(things, double)
+            if is_replaced && find_value(merge.taken, number) != 0
+                set_value!(merge.taken, double, 1)
+            end
+        end
+        place = place + 1
+    end
+end
+
 # Whether the text, a side part or the name of a thing is another one in the source than in the target.
 function has_other_parts(merge::SmallMerge, bound::BoundProgram, number::Int)
     from = list_versions(merge.source_bound, find_stored_thing!(merge.source_bound, number), false)
@@ -444,6 +475,19 @@ function list_noted_things(merge::SmallMerge, bound::BoundProgram)
         end
     end
     return noted.numbers
+end
+
+# The things of `noted` that the merge really compared. An open name can get its thing in the merge, and only then two methods have the same types. The one of the
+# source goes away, and without an entry for it, a later merge compares both.
+function list_sure_entries(merge::SmallMerge, bound::BoundProgram, noted::Vector{Int})
+    compared = Int[]
+    for number in noted
+        double = find_double_method(merge.source_bound, bound, number)
+        if double == 0 || find_value(merge.things.is_listed, get_stored_number!(bound, double)) != 0
+            push!(compared, number)
+        end
+    end
+    return compared
 end
 
 # Whether both programs have the same version of a thing. A short number is no part of a version.
