@@ -3450,6 +3450,33 @@ end
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
+## 167. A function keeps a set of restrictions, and a call that selects its method can rely on it
+
+**Built in [Restriction.gl](../../compiler/Restriction.gl), [Cycle.gl](../../compiler/Cycle.gl) and [Selection.gl](../../compiler/Selection.gl)** by step 2 of
+[a function keeps a set of restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md). **That a function has a set and its method can have a larger one: the owner,
+2026-12-22.** The form of the line is a proposal of the plan, which the owner approved. A set of a method ([decision 154](#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it))
+says nothing about the methods that come later. So the compiler knows nothing about a call that selects its method when the program runs. The line of the function says it for all of them:
+
+```julia
+keeps(area, no_outside_effect, ends)
+```
+
+- **The line is the definition of the function itself,** in the place of `function area end`, with one place in a group and with the comment of the function. The set is the side part `keeps` of
+  its thing, as for a method. So a merge, `compare`, `uses`, a new name of a set and the store need no form of their own.
+- **Each method keeps the words of its function and its own ones.** The error names what brought the word: "`ends` of `Algorithm`, which the function `area` keeps". An error in the line stands
+  one time, at the line, and it blocks each method.
+- **The call `select area(Shape)` has a yes for each word of the set,** with two exceptions. The call itself is the step that breaks `exact_types`. And it throws when no method fits, or when two fit
+  without a winner, so it does not have `throws_nothing`.
+- **A cycle of calls can go through such a call.** With `ends` in the set, the slot of the call is in the graph of the calls, and it calls each method that the run can select for the types of
+  the call. So a method that comes back to its caller through the selection has an error, and no two methods rely on each other. Without `ends` in the set, the graph does not have the slot.
+- **A new method runs the check of no caller again.** The caller reads the set and not the methods. It also looks for two methods without a winner, and this search is an answer of its own now,
+  `ASK_SELECTION` of the slot of the call.
+- **The rule looks at the default values of a method too,** because a call without these arguments runs them, and a call that selects its method can be such a call.
+- **Rejected: the common facts of the methods that exist.** Then a new method changes the facts of callers that nobody edited, and the error stands far from its cause.
+- **What it costs:** a method of a function without a set asks one input more. The machine code is the same with the line and without it.
+- **Shown by:** "each method of a function keeps the set of the function, and so does each default value" and "a call that selects its method keeps the set of the function" in
+  [CheckerTest.jl](../../test/CheckerTest.jl), "a new method of a function with a set runs the rule of no caller again" in [QuestionTest.jl](../../test/QuestionTest.jl), and the comparisons `questions` and `conditions`, with random sets of functions.
+
 ## Open decisions
 
 | Question | Used now |

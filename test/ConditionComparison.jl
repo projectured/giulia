@@ -190,14 +190,14 @@ things must hold:
 4. The text that `show` gives, sent back with `set --whole`, makes no new program.
 5. One edit in ten is a pair: one branch changes the body of a method with a side statement, another one changes a side statement of the
    method, and the merge of the two has no conflict and has both changes.
-6. A method that keeps its set never breaks it in a run: with a `declares` for each word of its `keeps`, which the run checks, each test has the same
-   outcome at level 2. A test that keeps `ends` ends.
+6. A method that keeps its set never breaks it in a run: with a `declares` for each word of its `keeps` and of the set of its function, which the run checks,
+   each test has the same outcome at level 2. A test that keeps `ends` ends.
 
 Return what happened.
 """
 function compare_conditions(random, edit_count)
     counts = Dict(name => 0 for name in (:different, :edits, :refused, :outcomes, :passed, :failed, :stopped, :declared, :test_declared, :result_declared,
-                                        :writes_declared, :measure_declared, :loop_declared, :throws_declared, :no_end, :pairs, :levels_differ, :kept, :broken))
+                                        :writes_declared, :measure_declared, :loop_declared, :throws_declared, :no_end, :pairs, :levels_differ, :kept, :broken, :function_sets))
     folder, twin_folder = mktempdir(), mktempdir()
     process = start_new_server(folder; seed = 1)
     send(arguments...; input = "") = send_command(folder, arguments...; input)
@@ -220,6 +220,10 @@ function compare_conditions(random, edit_count)
             input, arguments = make_restriction_edit(random, send, "main", read_shown_program(last(send("show", "main"))))
             arguments === nothing || send(arguments...; input)
         end
+        for _ in 1:3
+            input, arguments = make_function_set_edit(random, send, "main", read_shown_program(last(send("show", "main"))))
+            arguments === nothing || send(arguments...; input)
+        end
         send("branch", "other", "main")
         while counts[:edits] < edit_count && counts[:different] == 0
             branch = rand(random, ("main", "other"))
@@ -228,7 +232,8 @@ function compare_conditions(random, edit_count)
             if chance < 0.1
                 counts[:pairs] += check_pair!(random, send, branch, program, check) ? 1 : 0
             else
-                input, arguments = chance < 0.3 ? make_restriction_edit(random, send, branch, program) : make_condition_edit(random, branch, program)
+                input, arguments = chance < 0.2 ? make_function_set_edit(random, send, branch, program) : chance < 0.35 ? make_restriction_edit(random, send, branch, program) :
+                                   make_condition_edit(random, branch, program)
                 arguments === nothing && continue
                 code, _ = send(arguments...; input)
                 counts[:refused] += code != 0
@@ -292,12 +297,13 @@ function check_branch!(counts, send, twin_folder, branch, check)
     kept, broken = count_sets(program)
     counts[:kept] += kept
     counts[:broken] += broken
+    counts[:function_sets] += count(startswith("keeps "), keys(program.definitions))
     if kept > 0 && !occursin(r"[₀-₉]", text)
         checked_outcomes = compute_empty_store_outcomes(twin_folder, declare_restrictions(text), 2, tests)
         for (test, outcome) in outcomes[2]
             check(get(checked_outcomes, test, "blocked") == outcome, "with a check of each word of the sets, $test gives $(get(checked_outcomes, test, "blocked")), and " *
                   "without it $outcome, for\n$(declare_restrictions(text))")
-            check(outcome != "no end" || !("ends" in list_restrictions(program, program.definitions[test].text)), "$test keeps `ends` and does not end, for\n$text")
+            check(outcome != "no end" || !("ends" in list_kept_words(program, program.definitions[test])), "$test keeps `ends` and does not end, for\n$text")
         end
     end
     counts[:outcomes] += length(outcomes[2])
@@ -311,42 +317,46 @@ function check_branch!(counts, send, twin_folder, branch, check)
     foreach(outcome -> counts[count_outcome(outcome)] += 1, values(outcomes[2]))
 end
 
-"The words of a `keeps` or of a set in a text, with those of the sets of a program that it names."
+"The words of a `keeps` or of a set in a text, with those of the sets of a program that it names. The line of a function has the name of the function first."
 function list_restrictions(program, text)
-    found = match(r"\b(?:keeps|restrictions)\((.*)\)", text)
+    found = match(r"(?:\bconst \w+ = restrictions|^ +keeps|^keeps)\((.*)\)"m, text)
     found === nothing && return String[]
-    names = split(found[1], ", ")
+    names = split(found[1], ", ")[(startswith(found.match, "keeps") ? 2 : 1):end]
     return unique(reduce(vcat, (name in RESTRICTION_WORDS ? [String(name)] : list_restrictions(program, program.definitions[name].text) for name in names)))
 end
+
+"The words of the set of a function, or none."
+list_function_words(program, name) = (slot = "keeps $name"; haskey(program.definitions, slot) ? list_restrictions(program, program.definitions[slot].text) : String[])
+
+"The words that a method keeps: those of its own `keeps` and those of its function."
+list_kept_words(program, definition) = union(list_restrictions(program, definition.text), list_function_words(program, definition.name))
 
 "How many methods and tests of a program keep their set, and how many break it."
 function count_sets(program)
     checks = check_program(program)
-    slots = [slot for (slot, definition) in program.definitions if occursin(r"^ +keeps\("m, definition.text)]
+    slots = [slot for (slot, definition) in program.definitions if definition isa FunctionDefinition && !isempty(list_kept_words(program, definition))]
     broken = count(slot -> any(contains("` keeps `"), [error.message for error in checks[slot].errors]), slots)
     return count(slot -> is_valid(checks[slot]), slots), broken
 end
 
 """
-The text of a program with a `declares` in the place of each `keeps`, for each word of the set that the run checks at level 2: each word but `ends`, which
+The text of a program without a `keeps`, and with a `declares` for each word that a method keeps and that the run checks at level 2: each word but `ends`, which
 needs a measure, and `exact_types`. A word whose fact the method declares already stays away.
 """
 function declare_restrictions(text)
     program = read_shown_program(text)
-    lines, declared = String[], Set{String}()
     get_fact(word) = word == "outside_effect" ? "no_outside_effect" : word == "writes" ? "reads_only" : word == "throws" ? "throws_nothing" : word
-    for line in split(text, '\n')
-        startswith(line, "function ") && empty!(declared)
-        found = match(r"^ +declares\((\w+)", line)
-        found === nothing || push!(declared, get_fact(found[1]))
-        if occursin(r"^ +keeps\(", line)
-            words = filter(word -> !(word in ("ends", "exact_types")) && !(word in declared), list_restrictions(program, line))
-            append!(lines, ("    declares($word)" for word in words))
-        else
-            push!(lines, line)
-        end
+    function declare_words(definition)
+        name = match(r"^function ([\w!]+)\(", definition)
+        name === nothing && return definition
+        head, side_statements, body = split_conditions(definition)
+        declared = [get_fact(found[1]) for found in (match(r"^ +declares\((\w+)", statement) for statement in side_statements) if found !== nothing]
+        words = union(list_restrictions(program, definition), list_function_words(program, name[1]))
+        filter!(statement -> get_side_order(statement) < 4, side_statements)
+        return join([head; side_statements; ["    declares($word)" for word in words if !(word in ("ends", "exact_types")) && !(word in declared)]; body], '\n')
     end
-    return join(lines, '\n')
+    # An empty line is between two definitions, and none is in one.
+    return join((replace(declare_words(String(definition)), r"^keeps\(([\w!]+), .*\)$"m => s"function \1 end") for definition in split(text, "\n\n")), "\n\n")
 end
 
 """
@@ -560,6 +570,23 @@ function make_restriction_edit(random, send, branch, program)
         isempty(words) || push!(side_statements, "    keeps($(join(words, ", ")))")
     end
     return join([head; side_statements; body], '\n'), ["set", branch]
+end
+
+"""
+The input and the arguments of an edit of the line of a function in a branch, or `nothing` for the arguments. The function is `change_tally!`, whose calls select
+their method, or one with a random method or test. The line gets another set, or the set goes away. Most of the words are facts of each method.
+"""
+function make_function_set_edit(random, send, branch, program)
+    found = choose_method(random, program; is_test_usable = true)
+    name = found === nothing || rand(random) < 0.4 ? "change_tally!" : program.definitions[first(found)].name
+    # An own method of a function of the language, and a constructor of a struct, have no line of a function.
+    (occursin(r"^[\w!]+$", name) && !haskey(program.definitions, name)) || return "", nothing
+    haskey(program.definitions, "keeps $name") && rand(random) < 0.3 && return "function $name end", ["set", branch]
+    code, answer = send("explain", branch, name, "--facts")
+    shown = code != 0 ? String[] : intersect(([found[1] for found in eachmatch(r"\"(\w+)\": \{\"value\": \"yes\"\}", facts)] for facts in split(answer, "\"facts\": ")[2:end])...)
+    words = rand(random) < 0.1 || isempty(shown) ? [rand(random, RESTRICTION_WORDS)] : [String(word) for word in shuffle(random, shown)[1:min(end, rand(random, 1:3))]]
+    rand(random) < 0.2 && push!(words, "Quiet")
+    return "keeps($name, $(join(words, ", ")))", ["set", branch]
 end
 
 "The input and the arguments of a random edit of a branch, or `nothing` for the arguments."
