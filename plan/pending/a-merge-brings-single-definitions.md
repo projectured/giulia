@@ -707,6 +707,20 @@ The owner approved both on 2026-12-23.
 | `servers`, `store`, `forms` | 12, 12 and 6 rounds, no difference |
 | 29 planted faults in the new code, also in the part of the git branch that follows | The tests find each one. At first they missed one: no test had a commit of another writer that changes only the file `origins`. `GitBranchTest` has this case now. |
 
+**The exact measures** of the merged code against those of `git-branch-follows` (8dc55efa), on 2026-12-23. These rows grow by more than 1 %:
+
+| Measure | Before | After | |
+|---|---|---|---|
+| `show main wrap` in 10,000 functions, instructions, four runs each | 1,860,505 | 1,906,238 | 2.5 % more |
+| `show main wrap State work_1`, instructions, the mean of four runs | 2,550,333 | 2,622,592 | 2.8 % more |
+| `uses main wrap`, instructions, the mean of four runs | 2,872,998 | 2,924,270 | 1.8 % more |
+| the seed in git | 3,159,372 bytes | 3,198,826 bytes | 1.25 % more |
+| memory that one of 16 programs has alone, 10,000 functions | 288 kB | 292 kB | 1.4 % more |
+
+Each request to the store needs about 46,000 instructions more, about 5 µs. A request opens a connection of its own, and SQLite then reads the definitions of all tables and indexes. This step
+adds two tables and one index. The smallest requests show it, and the others change by less than 1 %. The start of the functions of the server at the slot 4,097 changes none of these rows: a
+branch with the slot 2,049 gives the same numbers.
+
 **Row 12 and the branch `two-kinds-of-tables`.** That branch repairs two cases of a merge that starts from two programs. Its test of the function `far` expects one conflict,
 `far(Int)`, after a merge with `--known`. With row 12 the answer names two, `far` and `far(Int)`. A full merge in place of the one with `--known` gives the same two, with and
 without row 12. A text or a deletion for `far` answers both, and the merged program is the same. So the test expects `["far", "far(Int)"]` after the merge of the two branches.
