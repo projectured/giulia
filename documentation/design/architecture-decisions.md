@@ -2877,13 +2877,15 @@ them that it was made from the program of the source. A later merge of this defi
   entries for all definitions.
 - **Why:** without the note, the next full merge sees two changes of one definition, although one came from the other. In a model with 10,000 histories,
   28 % of the conflicts were then no question for an agent, and 5.5 % with the note.
+- **The function, the struct and the group** of such a definition get the note too, when both programs have the same version of it. Otherwise a later merge can start from
+  an older program for the function than for its method. It then makes a program that changes nothing, or it sees two changes when an agent gives the function another name.
 - **`collect`** keeps each program from which the merge of a definition can start, and moves an entry to the nearest programs that stay. A `collect` changes no
   answer.
 - **Rejected:** a command `take` that always gives the version of the source, because it deletes a change of the target without a word. Also
   rejected: a second table for these notes, because two tables then say the same thing. Also rejected: `collect` keeps the programs that an entry
   names. A merge could then start from a version that is too old.
 - **Cost:** a merge looks at the graph of each definition that an entry behind one of the two branches names. One loop does this for 64 definitions at the
-  same time. A small merge writes a row for each of its definitions.
+  same time. A small merge writes a row for each of its definitions, and for each function, struct and group that they are in.
 - **Shown by:** [SmallMergeTest.jl](../../test/SmallMergeTest.jl), and the random comparison `small-merges`, where a plain model with a slow search says what
   each merge gives, and a second server collects between the commands.
 

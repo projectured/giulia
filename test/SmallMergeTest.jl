@@ -205,6 +205,17 @@ end
                 ask("set", "kim"; input = make_wrap(1)), ask("merge", "kim", "lea", "--known")
                 @test contains(show("lea"), "x + 1")
 
+                # Otto gets an edit of a method of Nora, and Pia gets the method from Otto. She has all that Nora has, also the function of the method, so a
+                # merge has nothing to say.
+                ask("branch", "nora", "main"), ask("branch", "pia", "main"), ask("set", "nora"; input = make_function("slim", "x")), ask("branch", "otto", "nora")
+                ask("set", "pia"; input = make_function("other", "x")), ask("merge", "pia", "nora"), ask("set", "nora"; input = make_function("slim", "x + 1"))
+                @test is_good(ask("merge", "nora", "otto", "--known")) && is_good(ask("merge", "otto", "pia", "--only", "slim"))
+                number = find_program("pia")
+                ask("branch", "pia-2", "pia")
+                @test contains(ask("merge", "nora", "pia", "--known"), "\"changes\": []") && find_program("pia") == number
+                ask("rename", "nora", "slim", "lean")
+                @test is_good(ask("merge", "nora", "pia-2", "--known")) && contains(show("pia-2"), "function lean(")
+
                 # Each of more than 64 definitions has a start of its own.
                 make_sizes(value) = join(("const SIZE_$index = $(value + index)" for index in 1:70), "\n")
                 ask("set", "main", "size.gl"; input = make_sizes(0)), ask("branch", "ivy", "main"), ask("branch", "jon", "main")

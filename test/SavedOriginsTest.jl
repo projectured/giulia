@@ -52,8 +52,10 @@ end
             # The library takes two definitions, and then it changes one of them.
             load(1, "alice"), ask(1, "merge", "alice", "main", "--only", "wrap", "length")
             @test contains(commit(1, "main"), "\"written\": [\"hash\", \"main.gl\", \"origins\"]")
-            words = [match(Regex("^($word) \\w{10}\$", "m"), read_file("main", "numbers"))[1] for word in (raw"\d+", raw"\d+\(Int\)", raw"length\(\d+\)")]
-            @test read_file("main", "origins") == join("$word $(read_hash(read_file, "alice"))\n" for word in words)
+            # The function `wrap` and its method, the other method, and the group of the two.
+            patterns = (r"^(\d+) \w{10}$"m, r"^(\d+\(Int\)) "m, r"^(length\(\d+\)) "m, r"^(\d+) \w{10} main\.gl$"m)
+            words = [match(pattern, read_file("main", "numbers"))[1] for pattern in patterns]
+            @test read_file("main", "origins") == join(sort!(["$word $(read_hash(read_file, "alice"))\n" for word in words]))
             @test read(setenv(`sh -c "sha256sum *.gl numbers origins | sort -k 2 | sha256sum"`, "LC_ALL" => "C", "PATH" => ENV["PATH"]; dir = folder), String)[1:64] == read_hash(read_file, "main")
             ask(1, "set", "main"; input = make_text("wrap", 3))
             @test contains(commit(1, "main"), "\"written\": [\"hash\", \"main.gl\"], \"deleted\": []")
@@ -131,9 +133,10 @@ end
             foreach(branch -> ask(1, "branch", branch, "main"), ("alice", "bob"))
             ask(1, "delete", "alice", "wrap"), commit(1, "alice")
             ask(1, "merge", "alice", "bob", "--only", "wrap"), commit(1, "bob")
-            # The program has no small number for it, so the line has the long one.
+            # The program has no small number for it, so the line has the long one. The group of the definition stays.
             long_numbers = [match[1] for match in eachmatch(r"^\d+(?:\(Int\))? (\w{10})$"m, read_file("main", "numbers")) if !contains(read_file("bob", "numbers"), match[1])]
-            @test read_file("bob", "origins") == join(sort!(["~$number $(read_hash(read_file, "alice"))\n" for number in long_numbers])) && length(long_numbers) == 2
+            words = ["~" .* long_numbers; match(r"^(\d+) \w{10} main\.gl$"m, read_file("bob", "numbers"))[1]]
+            @test read_file("bob", "origins") == join(sort!(["$word $(read_hash(read_file, "alice"))\n" for word in words])) && length(long_numbers) == 2
             load(2, "bob"), ask(2, "branch", "own", "bob"), ask(2, "set", "own"; input = make_text("size", 2)), commit(2, "own"; start = "bob")
             @test read_file("own", "origins") == read_file("bob", "origins")
         end

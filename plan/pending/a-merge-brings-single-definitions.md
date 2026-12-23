@@ -676,6 +676,7 @@ reasons, and [git.md](../../documentation/package/server/git.md#where-a-definiti
 | 9 | **A file `origins` that no save writes is no program,** as for each other file. | A save of the loaded program must give the same files. |
 | 10 | **A definition that comes back without a line gets the place that it had in the newest program behind the commit.** | `--only wrap --replace` can bring back a definition from a branch whose edits are all merged. It gets no line, because the commits already name this branch. |
 | 11 | **`save` looks for the entries only when the store has one for a single definition.** | With 10,000 programs, the search needs 8.5 ms in SQLite, and a whole `save` of 10,000 functions needs 27 ms. The check needs 0.15 ms. |
+| 12 | **A small merge also notes the function, the struct and the group of each definition,** when both programs have the same version of it. This corrects step 2. | The comparison `small-merges` found it with the seed 6018. `--known` brought an edit of a method and noted only the method. A later merge then started from an older program for its function: it made a program without a change, and a rename of the function was a conflict. |
 
 **What stays open, as limits** ([git.md](../../documentation/package/server/git.md#limits-of-today)):
 

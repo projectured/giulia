@@ -80,10 +80,11 @@ branch as merged. So the program has a file `origins` ([decision 163](../../desi
 # origins
 412 9c1e40d25a…7b
 412(Int) 9c1e40d25a…7b
+50 9c1e40d25a…7b
 ```
 
 - **The first word** is the definition, with its name in the file `numbers`. A definition that the program does not have any more has its long number, such as
-  `~k3f9a2m7qd`.
+  `~k3f9a2m7qd`. The function, the struct and the group of a definition have a line too, when both programs had the same version of it.
 - **The second word** is the hash of the files of the program from which the definition came. It is the text of the file `hash` of a commit.
 - **The line names a program that git has:** the program of the small merge, or the nearest programs behind it that a `save` wrote or a `load` read. So commit the
   branch of the source before the small merge, or before the next save of the target. A later merge in another clone then starts from the same program as in this store.
