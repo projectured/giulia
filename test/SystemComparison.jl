@@ -227,12 +227,12 @@ function compare_three_systems(random, edit_count; known_store = nothing)
         if choice < 0.12
             source = rand(random, branches)
             push!(sources, get_checked(source).program)
-            answer = ask("merge", source, branch)
+            answer = ask("merge", source, branch, "--all")
             if !answer.is_good
                 definitions = get_definitions(source)
                 slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\"", answer.text)]
                 removed = filter(slot -> !haskey(definitions, slot), slots)
-                answer = ask("merge", source, branch, removed..., "-"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
+                answer = ask("merge", source, branch, removed..., "-", "--all"; input = join((definitions[slot].text for slot in setdiff(slots, removed)), "\n"))
                 has_text = true
             end
             counts[:merges] += 1
@@ -257,13 +257,13 @@ function compare_three_systems(random, edit_count; known_store = nothing)
                     choice < 0.60 && !isempty(old_texts) ? rand(random, old_texts) :
                     choice < 0.69 ? make_struct_edit(random, read_program) : make_function_edit(random, read_program, read_checks)
             input === nothing && continue
-            answer, has_text = ask("set", branch, "--from", "$from"; input), true
+            answer, has_text = ask("set", branch, "--from", "$from", "--all"; input), true
             counts[:late] += from != number && get_checked(branch) !== before
         end
         after = get_checked(branch)
         after === before && continue                                                          # nothing changed
         new_program = make_named_program(after)
-        # The answer names what came with a text.
+        # The answer names what came with a text, and `--all` gives the whole list.
         given_slots = [match[1] for match in eachmatch(r"\{\"slot\": \"([^\"]*)\", \"change\": \"(added|changed)\"", answer.text)]
         check_kept_uses(sources, after, has_text ? union(String[], (Giulia.find_things(after, String(slot)) for slot in given_slots)...) : String[])
         check_load(random, after, make_checked_program(Giulia.EMPTY_PROGRAM.program))
@@ -443,7 +443,7 @@ end
 function restore_program!(server, branch, program)
     known = get_branch_state!(server, branch)
     changes = Giulia.find_changes(known.checked.program, program)
-    return Giulia.put_branch_state!(server, branch, known, [known.number], Giulia.EditedProgram(program, changes, Set()))
+    return Giulia.put_branch_state!(server, branch, known, [known.number], Giulia.EditedProgram(program, changes, Set()), typemax(Int))
 end
 
 "The fields in a type of a program, each with its number and its type."
@@ -505,7 +505,7 @@ function compare_with_twin(random, command_count)
                 continue
             elseif choice < 0.5
                 source = rand(random, branches)
-                answer = ask("merge", source, branch)
+                answer = ask("merge", source, branch, "--all")
                 if !answer.is_good
                     counts.conflicts[] += 1
                     definitions = get_named_program(server.store, source).definitions
