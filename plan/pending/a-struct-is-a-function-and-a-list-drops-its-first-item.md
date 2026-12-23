@@ -152,9 +152,14 @@ Measured and tested on 2026-12-23, on the branch `struct-functions`.
 - **An error in a method of the call of a struct must block more than its callers.** The test of the form in both servers showed it: the server in the language compiled a test that could reach the method, and the compile failed.
   A function reaches the method also when it puts a value of the struct into a place of an open type, because the description of the struct names the entry. The server in the language now finds these functions in the answers
   about all functions of the program. It does so only while such a method can not run. In a program with 10,000 functions, an edit that makes the error takes 135 ms, and 60 ms for a plain function.
-- **An instance must keep the structs too.** After an update, a request such as `tests[1](3)` ran the method of the old program, because the code of the request does not name the struct in the array. The instance had a list of the
+- **An instance must keep the structs too.** After an update, a request that calls the element `tests[1]` with 3 ran the method of the old program, because the code of the request does not name the struct in the array. The instance had a list of the
   types of functions for this case. The list now also has the structs that a place of an open type can hold ([instance.md](../../documentation/package/runtime/instance.md#an-update)).
-- **480 random programs with 2,880 calls** give the results of stock Julia. They have methods of the call of structs and abstract types, with default values and conditions, and calls behind each kind of open type.
+- **480 random programs with 2,880 calls** give the results of stock Julia. They have methods of the call of structs and abstract types, with default values, and calls of a value
+  in a place of the type `Any`.
+- **Random edits give the results of an empty store and of stock Julia:** 24 rounds with 1,440 edits, and 70 more programs with 27 edits each. The random definitions have methods of the call of a struct now. The two servers give the
+  same answers in 24 rounds.
+- **A blocked test can name another error after a load of the same program.** A call that selects its method when the program runs asks its methods in the order of the long numbers of the store. When two of them have an error, the answer
+  names one of the two. This holds for plain functions too, so it is a fault of `main` and not a part of this step. The comparison `proof` accepts each of the two errors.
 - **The compiler keeps its seed.** It uses no method of this form itself.
 - **The printer has a fault that `main` has too,** which the new random programs showed: `S1(1, 1, Int32[])[copy(…), S3(1)]` gives a line that is longer than 100 bytes, when the first value in the brackets is long. It is not a part of this step.
 

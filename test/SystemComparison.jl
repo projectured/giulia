@@ -283,22 +283,23 @@ function compare_three_systems(random, edit_count; known_store = nothing)
         ran_count, compiled_count = length(report.ran) + find_work("ran"), length(report.compiled) + find_work("compiled")
         (; outcomes, obstacles) = name_report(report)
         new_report = compute_new_report(new_program, known_store)
-        # The members of a union have the order of the long numbers of a store, so a new store can show a slot with another order.
-        sort_slots(outcomes) = Dict(test => (outcome, Set(sort_selection_names.(used_slots))) for (test, (outcome, used_slots)) in outcomes)
-        sort_obstacles(obstacles) = Dict(test => sort_selection_names(slot) for (test, slot) in obstacles)
-        is_equal = sort_slots(outcomes) == sort_slots(new_report.outcomes) && sort_obstacles(obstacles) == sort_obstacles(new_report.obstacles)
+        # The members of a union have the order of the long numbers of a store, so a new store can show a slot with another order. The new store works with the names
+        # of the program, so its report has the slots of the compiler, such as `::(S1, Int)` for `(::S1)(Int)`.
+        show_slot(slot) = sort_selection_names(Compiler.show_function_types(slot))
+        sort_slots(outcomes) = Dict(test => (outcome, Set(show_slot.(used_slots))) for (test, (outcome, used_slots)) in outcomes)
         new_checks, exact_program = check_program(new_program), make_exact_program(after)
+        is_equal = sort_slots(outcomes) == sort_slots(new_report.outcomes) && have_same_obstacles(new_checks, show_slot, obstacles, new_report.obstacles)
         slots = collect(String, keys(after.checks))
         exact_slots = Dict(zip(show_names(after, slots), make_exact_slots(after, slots)))
         julia_outcomes = run_tests_in_julia(make_julia_program(exact_program, check_program(exact_program)), [exact_slots[test] for test in keys(outcomes)])
         # A slot of the store has the members of a union in the order of the long numbers, and the program in Julia has another order.
-        definitions = Set(sort_selection_names.(keys(exact_program.definitions)))
+        definitions = Set(show_slot.(keys(exact_program.definitions)))
         is_equal &= all(outcomes) do (test, (outcome, used_slots))
             julia_outcome = julia_outcomes[exact_slots[test]]
             # Where a test that never ends stops is not the same in each system. Julia runs only the functions of the program, and no slot that the
             # compiler makes, such as `select f(T)` or `language !=(S1, S1)`.
-            ran = intersect!(Set(sort_selection_names(exact_slots[slot]) for slot in used_slots), definitions)
-            return outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), Set(sort_selection_names.(last(julia_outcome))))
+            ran = intersect!(Set(show_slot(exact_slots[slot]) for slot in used_slots), definitions)
+            return outcome == "no end" == first(julia_outcome) || (outcome, ran) == (first(julia_outcome), Set(show_slot.(last(julia_outcome))))
         end
         is_equal || @error "the three systems do not agree" counts[:edits] branch report new_report julia_outcomes program = write_program(after)
         counts[:different] += !is_equal
@@ -322,6 +323,16 @@ function compare_three_systems(random, edit_count; known_store = nothing)
     close_server!(server)
     rm(folder; recursive = true)
     return counts
+end
+
+"""
+Two reports name the same tests that can not run. A call that selects its method when the program runs asks its methods in the order of the long numbers
+of a store, so when a test can reach two definitions with errors, each report can name another one of them. Each named definition has an error of its own.
+"""
+function have_same_obstacles(checks, show_slot, obstacles, new_obstacles)
+    keys(obstacles) == keys(new_obstacles) || return false
+    slots_with_errors = Set(show_slot(slot) for (slot, check) in checks if !isempty(check.errors))
+    return all(test -> show_slot(obstacles[test]) == show_slot(new_obstacles[test]) || issubset(show_slot.([obstacles[test], new_obstacles[test]]), slots_with_errors), keys(obstacles))
 end
 
 """

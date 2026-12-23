@@ -68,11 +68,12 @@ function make_random_definition(random, program; operation_chance = 0.0)
         end
         return choice < 0.97 ? make_value(type(), 2) : "missing(1)"
     end
-    name = is_operation ? write_method_name(rand(random, ("==", "==", "!=", "<", "isless", "+", "getindex"))) : rand(random, ("f", "g", "h", "i", "j", "k"))
+    name = rand(random, is_operation ? ("==", "==", "!=", "<", "isless", "+", "getindex", "::", "::") : ("f", "g", "h", "i", "j", "k"))
     written = rand(random) < 0.2 ? "::$(type())" : ""
     value = make_any_value()
     block = rand(random) < 0.7 ? "" : " if 1 < 2\n  return $(rand(random, (value, make_any_value())))\n end\n"
-    return "function $name($(join(("a$i::$argument" for (i, argument) in enumerate(arguments)), ", ")))$written\n x = $(make_any_value())\n$block return $value\nend"
+    head = write_method_head(name, join(("a$i::$argument" for (i, argument) in enumerate(arguments)), ", "))
+    return "function $head$written\n x = $(make_any_value())\n$block return $value\nend"
 end
 
 is_struct(definition) = definition isa StructDefinition
@@ -102,7 +103,7 @@ function make_narrower_method(random, program)
     # The conditions stay as they are, because a number there can be the level of the condition.
     conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match
     body = conditions * replace(chopprefix(body, conditions), r"(?<![\w.])\d{1,3}(?![\w.])" => (number -> string(parse(Int, number) + 1)); count = 1)
-    return "function $(write_method_name(definition.name))($arguments)$written\n$body"
+    return "function $(write_method_head(definition.name, arguments))$written\n$body"
 end
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."

@@ -48,9 +48,10 @@ function ProgramGenerator(random, structs, functions, call_count; has_operations
                             RandomFunction("", [], ""))
 end
 
-# The functions of the language that get own methods, with the numbers of their arguments. The first argument is always a struct.
-const OPERATION_FUNCTIONS = ["length" => 1, "getindex" => 1, "getindex" => 2, "getindex" => 3, "isless" => 2, "isless" => 2, "isless" => 2, "div" => 2, "copy" => 1, "Int" => 1]
-write_method_name(name) = write_method_name(name, first.(OPERATION_FUNCTIONS))
+# The functions of the language that get own methods, with the numbers of their arguments. The first argument is always a struct. For `::`, it is the called value.
+const OPERATION_FUNCTIONS = ["length" => 1, "getindex" => 1, "getindex" => 2, "getindex" => 3, "isless" => 2, "isless" => 2, "isless" => 2, "div" => 2, "copy" => 1, "Int" => 1,
+                             "::" => 1, "::" => 2, "::" => 2, "::" => 3]
+write_method_head(name, arguments) = write_method_head(name, first.(OPERATION_FUNCTIONS), arguments)
 takes_own_methods(name) = is_operator_name(name) || any(==(name) ∘ first, OPERATION_FUNCTIONS)
 
 choose_type(generator) = rand(generator.random) < 0.7 || isempty(generator.structs) ?
@@ -205,7 +206,7 @@ function make_function(generator, name, argument_types, result_type; condition_c
     body, _ = make_block(generator, variables, result_type, 1, true)
     written = is_open_type(generator, result_type) || rand(generator.random) < 0.2 ? "::$result_type" : ""
     arguments = join(("a$index::$type" for (index, type) in enumerate(argument_types)), ", ")
-    return "function $(write_method_name(name))($arguments)$written\n$(conditions)$(body)end\n"
+    return "function $(write_method_head(name, arguments))$written\n$(conditions)$(body)end\n"
 end
 
 """
@@ -264,7 +265,8 @@ end
 
 """
 A call of a method of another function, with values of the types of its arguments. An argument sometimes has a wider open type, so the run selects the
-method. Then the call fits also the methods of the name for the other values of this type. An operation takes only values of exact types.
+method. Then the call fits also the methods of the name for the other values of this type. An operation takes only values of exact types, but a struct that is called
+can be in a place of the type `Any`.
 """
 function make_random_call(generator, variables, callee, depth)
     generator.call_count -= 1
@@ -277,6 +279,10 @@ function make_random_call(generator, variables, callee, depth)
         type == wider_type && return value
         push!(generator.helpers, wider_type)
         return "$(name_helper(wider_type))($value)"
+    end
+    if callee.name == "::" && !is_open_type(generator, callee.result_type) && (generator.can_add_helpers || "Any" in generator.helpers) && rand(generator.random) < 0.4
+        push!(generator.helpers, "Any")
+        return "($(write_call("::", ["$(name_helper("Any"))($(first(arguments)))"; arguments[2:end]]))::$(callee.result_type))"
     end
     return write_call(callee.name, arguments)
 end
