@@ -536,7 +536,8 @@ typedef struct {
 //   FAULT_TYPE                                         the address of the value, and the number of the type that it needs, below 0 for a condition
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
-//   FAULT_LANGUAGE_LIMIT                               nothing, because the machine has the text of the reason
+//   FAULT_LANGUAGE_LIMIT                               the address of a called value whose method depends on the types in a tuple, or 0 when the
+//                                                      machine has the text of the reason
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
 //                                                      the value, whose print is the text of the fault
 //   FAULT_NO_NUMBER, FAULT_OVERFLOW                    the same: the text of the exception is the reason

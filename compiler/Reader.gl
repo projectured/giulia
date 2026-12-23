@@ -515,8 +515,9 @@ function check_maintained_type!(reading::Reading, node::Node)
     end
 end
 
-# A method of a function of the language accepts only structs and abstract types of the program at one place or more. So no edit changes what a
-# call means whose values are all of types of the language, such as `1 + 2` or `values[1]`.
+# A method of a function of the language accepts only structs and abstract types of the program, or functions, at one place or more. So no edit changes what a
+# call means whose values are all of types of the language, such as `1 + 2` or `values[1]`. A comparison with one value, such as `==(x)`, has no meaning in the
+# language, so a method with one argument can accept each type.
 function check_language_method!(reading::Reading, node::Node)
     if node.name == NAME_DECLARE
         check_value_method!(reading, node)
@@ -533,15 +534,15 @@ function check_language_method!(reading::Reading, node::Node)
         end
     end
     name = get_method_name(names, node.name)
-    if !has_own_place
-        add_error!(reading, node.line, combine_texts(["the method of `", name, "` needs an argument that takes only structs and abstract types of the program, ",
-            "so that a call with only types of the language keeps its meaning"]))
+    if !has_own_place && !(count == 1 && is_comparison_name(node.name))
+        add_error!(reading, node.line, combine_texts(["the method of `", name, "` needs an argument that takes only structs and abstract types of the program, or ",
+            "`Function`, so that a call with only types of the language keeps its meaning"]))
     end
     if node.name >= FIRST_SIGN && node.name <= LAST_SIGN && count != 0 && !is_operator_count(node.name, count)
         needed = "two arguments"
         if node.name == NAME_NOT
             needed = "one argument"
-        elseif node.name == NAME_MINUS
+        elseif is_operator_count(node.name, 1)
             needed = "one or two arguments"
         end
         add_error!(reading, node.line, combine_texts(["a method of `", name, "` has ", needed, ", as the operator"]))
@@ -558,8 +559,8 @@ function check_value_method!(reading::Reading, node::Node)
     if called.kind == NODE_TYPED_NAME
         type = called.children[1]
     end
-    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || !is_written_own_type(reading.names, type, Node[]) ||
-       has_named_node(get_type_parameters(node), type.name)
+    if type.kind != NODE_NAME && type.kind != NODE_PARAMETERS || type.name == NAME_UNION || type.name == NAME_FUNCTION_TYPE ||
+       !is_written_own_type(reading.names, type, Node[]) || has_named_node(get_type_parameters(node), type.name)
         add_error!(reading, node.line, "a method of the call of a value needs a struct or an abstract type of the program as the type of the value")
     end
 end
@@ -574,7 +575,7 @@ function has_named_node(nodes::Vector{Node}, name::Int)
 end
 
 # Whether a written type is a struct or an abstract type of the program, also with braces, or a union of such types. A type parameter is one when its limit
-# is.
+# is. `Function` counts as one, because each function that is a value comes from a program, and the language has an operation for none.
 function is_written_own_type(names::TextTable, type::Node, parameters::Vector{Node})::Bool
     if type.kind == NODE_NAME
         for parameter in parameters
@@ -582,7 +583,7 @@ function is_written_own_type(names::TextTable, type::Node, parameters::Vector{No
                 return is_written_own_type(names, parameter.children[1], parameters)
             end
         end
-        return is_own_type(names, type.name)
+        return is_own_type(names, type.name) || type.name == NAME_FUNCTION_TYPE
     elseif type.kind != NODE_PARAMETERS
         return false
     elseif type.name != NAME_UNION
@@ -611,12 +612,17 @@ function is_own_type(names::TextTable, type::Int)::Bool
     return !is_address_type(names, type) && !is_vector_type(names, type) && (!has_braces(names, type) || is_own_type(names, get_type_family(names, type)))
 end
 
-# Whether an operator takes a number of values.
+# Whether an operator takes a number of values. With one value, a comparison is a call of a method of the program, such as the `==(x)` that gives a test.
 function is_operator_count(name::Int, count::Int)
     if name == NAME_NOT
         return count == 1
     end
-    return count == 2 || name == NAME_MINUS && count == 1
+    return count == 2 || count == 1 && (name == NAME_MINUS || is_comparison_name(name))
+end
+
+# Whether a name is one of the comparisons that a program can write methods of: `==`, `!=`, `<`, `<=`, `>` and `>=`.
+function is_comparison_name(name::Int)
+    return name == NAME_EQUAL || name == NAME_NOT_EQUAL || name >= NAME_LESS && name <= NAME_GREATER_EQUAL
 end
 
 # Whether a program can write methods of a function of the language: of an operator, of a type that changes a value into it, of each function
@@ -1646,7 +1652,7 @@ function check_call!(reader::PathReader, node::Node, assigned::Vector{Bool})
             add_code_error!(reader.reading, node, "`!` needs one value")
         end
     elseif is_operator(node.name)
-        if count != 2 && !(node.name == NAME_MINUS && count == 1)
+        if !is_operator_count(node.name, count)
             add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs two values"]))
         end
     elseif node.name >= FIRST_SIGN && node.name <= LAST_SIGN

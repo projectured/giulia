@@ -969,14 +969,16 @@ _Noreturn static RARE void refuse_count(char **table, int64_t operation, int64_t
     case OPERATION_MULTIPLY: takes_value = is_julia_number(table, first, types) || is_julia_text(table, first, types); break;
     case OPERATION_READ: takes_value = kind == VALUE_ARRAY || is_number_kind(kind) || kind == VALUE_CHAR; break;
     case OPERATION_PUSH: takes_value = kind == VALUE_ARRAY || count == 1; break;
+    // `==(x)` gives a function in Julia, for each `x`.
+    case OPERATION_EQUAL: case OPERATION_NOT_EQUAL: case OPERATION_LESS: case OPERATION_LESS_EQUAL: case OPERATION_GREATER: case OPERATION_GREATER_EQUAL:
     case OPERATION_CHANGE: takes_value = true; break;
     default: takes_value = kind == VALUE_ARRAY;
     }
     char name[TYPE_NAME_ROOM];
     write_type_name(table, name, first);
     const char *function = operation == OPERATION_CHANGE ? "Symbol" : operation_names[operation];
-    snprintf(fault_text, sizeof fault_text, takes_value ? "Giulia has no `%s` of `%s` with %d values yet, and Julia has one" :
-             "no method fits the call %s(%s, ...) with %d values", function, name, (int)count);
+    snprintf(fault_text, sizeof fault_text, takes_value ? "Giulia has no `%s` of `%s` with %d %s yet, and Julia has one" :
+             "no method fits the call %s(%s, ...) with %d %s", function, name, (int)count, count == 1 ? "value" : "values");
     stop(table, takes_value ? FAULT_LANGUAGE_LIMIT : FAULT_METHOD, 0, 0);
 }
 
