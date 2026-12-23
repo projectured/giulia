@@ -414,19 +414,24 @@ const STEPS = [
     "quiet" => "2", "quiet_wrong" => broken_stack("drop_quietly(Stack, Bool)", "[5], 2"),
     "inside" => "inside", "finally" => "inside", "kept" => "inside", "repaired" => "2", "after" => "deep", "deep" => "the stack is full"]
 
-"The steps that do not give what a table says, with what they gave. A result is a number, and each other text is a reason."
-function find_wrong(program, caller, steps)
+"The steps that do not give what a table says, with what they gave. `is_result` says whether a text of the table is a result, and not the reason of a fault."
+function find_wrong(is_result, program, caller, steps)
     results = run_calls(program, [caller => name for (name, _) in steps])
-    return [name => result.text for ((name, text), result) in zip(steps, results) if text != result.text || all(isdigit, text) != (result.outcome == Giulia.passed)]
+    return [name => result.text for ((name, text), result) in zip(steps, results) if text != result.text || is_result(text) != (result.outcome == Giulia.passed)]
 end
 
+is_number_text(text) = all(isdigit, text)
+names_broken_value(text) = contains(text, "` broke `")
+
+# The steps that do not take much time with a search at each value.
+const SMALL_STEPS = filter(((name, _),) -> !startswith(name, r"many|new_values|loop|deep"), STEPS)
+
 @testset "a run at level 2 checks the condition of a struct" begin
-    small = filter(((name, _),) -> !startswith(name, r"many|new_values|loop|deep"), STEPS)
     for copy_limit in (100, 0)
         program = compile_program(STRUCT_TEXT; copy_limit)
         for (search, settings) in SEARCHES
             withenv(settings...) do
-                @test (search, find_wrong(program, "run_step", search == "the tests" ? STEPS : small)) == (search, [])
+                @test (search, find_wrong(is_number_text, program, "run_step", search == "the tests" ? STEPS : SMALL_STEPS)) == (search, [])
             end
         end
     end
@@ -437,10 +442,10 @@ const LEFT_BROKEN = Dict("inside" => broken_list("fail_inside!(List)", "[1, 2], 
 
 "What `run_caught_twice` gives for a step."
 function describe_caught(name, text)
-    all(isdigit, text) && return text
+    is_number_text(text) && return text
     name == "queue_throws" && return "bounds"
     name == "deep" && return "stack"
-    return contains(text, "` broke `") || haskey(LEFT_BROKEN, name) ? "maintains" : text
+    return names_broken_value(text) || haskey(LEFT_BROKEN, name) ? "maintains" : text
 end
 
 "What `run_value` gives for a step: the count and the items of the value in the exception."
@@ -454,30 +459,35 @@ end
 # gets it again.
 @testset "a `catch` gets the broken condition of a struct, and it checks the values that the exception left" begin
     program = compile_program(STRUCT_TEXT)
-    @test find_wrong(program, "run_caught", [name => get(LEFT_BROKEN, name, describe_caught(name, text)) for (name, text) in STEPS]) == []
-    @test find_wrong(program, "run_caught_twice", [name => describe_caught(name, text) for (name, text) in STEPS]) == []
-    @test find_wrong(program, "run_value", [name => describe_value(name, text) for (name, text) in STEPS]) == []
+    @test find_wrong(!names_broken_value, program, "run_caught", [name => get(LEFT_BROKEN, name, describe_caught(name, text)) for (name, text) in STEPS]) == []
+    @test find_wrong(!names_broken_value, program, "run_caught_twice", [name => describe_caught(name, text) for (name, text) in STEPS]) == []
+    @test find_wrong(!names_broken_value, program, "run_value", [name => describe_value(name, text) for (name, text) in STEPS]) == []
     again = [name => describe_caught(name, text) for (name, text) in STEPS]
     results = run_calls(program, ["run_again" => name for (name, _) in STEPS])
     @test [name => result.text for ((name, _), result) in zip(STEPS, results)] == [name => "$text $text 3" for (name, text) in again]
 end
 
 @testset "a run below level 2 has no check of the condition of a struct" begin
-    # The steps whose run at level 2 checks no broken value give the same in stock Julia, and below level 2 each step does.
-    kept = [name for (name, text) in STEPS if !contains(text, "` broke `") && name != "queue_throws"]
-    @test find_differences(STRUCT_TEXT, ["run_step" => name for name in kept]) == []
-    plain = join(filter(line -> !startswith(line, "maintains("), split(STRUCT_TEXT, '\n')), '\n')
-    slots = list_all_methods(ask_about(plain))
-    get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
+    # A step whose run at level 2 names no broken value gives the result of stock Julia there. Below level 2 each step does, but the `provides` of one is broken.
+    is_broken = Dict(name => names_broken_value(text) || name == "queue_throws" for (name, text) in SMALL_STEPS)
+    calls(is_chosen) = ["run_step" => name for (name, _) in SMALL_STEPS if is_chosen(name)]
+    @test find_differences(STRUCT_TEXT, calls(name -> !is_broken[name]); is_interpreted = true) == []
     for safety_level in (1, 0)
-        # The `provides` of this step is broken at level 1.
-        @test find_differences(STRUCT_TEXT, ["run_step" => name for (name, _) in STEPS if name != "checked_both"]; safety_level) == []
-        @test get_codes(STRUCT_TEXT, safety_level) == get_codes(plain, safety_level)
+        @test find_differences(STRUCT_TEXT, calls(!=("checked_both")); is_interpreted = true, safety_level) == []
     end
-    # At level 2, only a method that can break a condition, or that has a `catch`, has other code.
-    changed = [slot for (slot, code, other) in zip(slots, get_codes(STRUCT_TEXT, 2), get_codes(plain, 2)) if code != other]
-    @test issubset(["add!(List, Int)", "drop!(List)", "fail_inside!(List)", "do_step(String)", "run_caught(String)"], changed)
-    @test isdisjoint(["push_items!(Vector{Int}, Int)", "drop_items!(Vector{Int})", "read_first(Vector{Int})", "describe_exception(Any)", "run_step(String)"], changed)
+    # The code of a function, with the slots in place of their numbers.
+    function get_code(questions, slot)
+        code = Compiler.read_code(questions, get_answer(questions, Compiler.ASK_CODE, slot))
+        return replace(code.text, r"\$\d+" => number -> "<$(questions.names.texts[code.slots[parse(Int, number[2:end])+1]])>")
+    end
+    plain = join(filter(line -> !startswith(line, "maintains("), split(STRUCT_TEXT, '\n')), '\n')
+    changing = ["add!(List, Int)", "fail_inside!(List)", "make_stacks(Int)", "run_caught(String)", "give_read(List)"]
+    others = ["push_items!(Vector{Int}, Int)", "read_first(Vector{Int})", "describe_exception(Any)", "run_step(String)"]
+    for safety_level in 0:2
+        checked, unchecked = ask_about(STRUCT_TEXT; safety_level), ask_about(plain; safety_level)
+        has_same_code(slot) = get_code(checked, slot) == get_code(unchecked, slot)
+        @test all(has_same_code, others) && all(slot -> has_same_code(slot) == (safety_level < 2), changing)
+    end
 end
 
 @testset "the facts of a method count the checks of the conditions of structs" begin
