@@ -324,6 +324,18 @@ end
         end
     end
 
+    @testset "an open name in the body and in the conditions of a method" begin
+        with_commands() do ask, _, _
+            # The source has the function that the open name means. Each method comes with this function in its use, so the answer names what is missing.
+            texts = ["b(Int)" => make_function("b", "size_of(x)"), "c(Int)" => make_function("c", "x"; first_line = "    requires(size_of(x) > 0)\n")]
+            ask("set", "main"; input = join(last.(texts), "\n")), ask("branch", "alice", "main"), ask("set", "alice"; input = make_function("size_of", "x"))
+            for (place, (slot, _)) in enumerate(texts)
+                @test read_report(ask("merge", "alice", "main", "--only", slot)) ==
+                      make_report(; only = [slot => "from alice"], missing_things = ["size_of(Int)" => [slot]], with_used = 1, still_open = 3 - place)
+            end
+        end
+    end
+
     @testset "a name that means two things" begin
         with_commands() do ask, show, _
             make_call(name) = make_function("f", "$name()")

@@ -252,7 +252,12 @@ function choose_side_part!(merge::Merge, item::Int, part::Int, content::String)
         return ""
     elseif thing.content == ""
         return source
-    elseif get_version(merge, item, 0, PART_CONTENT) == "" || source == target || has_only_new_names(merge, item, part, source, true)
+    elseif get_version(merge, item, 0, PART_CONTENT) == "" || source == target || is_unchanged(merge, item, part, source)
+        return target
+    elseif is_unchanged(merge, item, part, target)
+        # As for a content, an open name gets the thing that it has in the source, although this is no edit.
+        return source
+    elseif has_only_new_names(merge, item, part, source, true)
         return target
     elseif has_only_new_names(merge, item, part, target, false)
         return source
