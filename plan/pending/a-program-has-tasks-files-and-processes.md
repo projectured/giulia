@@ -922,6 +922,23 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 | 2 | `lock(owned) do … end` | 11 ns | 24 ns | |
 | 2 | `yield` to another task and back | 82 ns | 473 ns | |
 
+Facts of the merge with `main` 98a46cec, on 2026-12-23
+
+- **The new forms of `main` work in a task without a change of the compiler:** a text with values, `Vector{Task}(undef, count)`, `end` in an index, a loop with a step, and two kinds of numbers. A test compares them
+  with stock Julia.
+- **An address 0 has two meanings in the report of a failed test.** `#undef` is an element that the program did not write, as in Julia. `no value` is the result of a function that gave none. The first one always
+  lies inside of a value, and the second one is always the whole value, so the place says which one it is.
+- **A second value in the line of an `@async` is an error in each place.** The parser found it only at the end of a statement. In `if @async f(x) g(x)`, it read `g(x)` as the block of the `if`, and Julia gives both
+  values to the macro. The comparison `reader` found it.
+- **Three faults of `main` that the comparisons found are repaired here:** the report of a failed test crashed when only one of two runs wrote a text into an array; a keyword behind a `.`, as in `Base.module` or
+  `range.end`, counted as the start or the end of a block in a function that the reader refuses; and the tests could not print an exception below `Signed` in stock Julia.
+
+For the merge with `giulia profile`, agreed with its session on 2026-12-23
+
+- A sample that comes while `is_switching` is true returns before it changes the start time in `runtime/Samples.c`. The next sample then gets the time of this one, so the shares stay right.
+- `get_entry_stack` must be right between a switch and the next call of the machine. The entries in `runtime/Samples.c` write the word of the process directly, and they need the same change as `MAKE_ENTRY`.
+- `test/ProfileTest.jl` gets a program with some switches, because it checks the list of the calls after each instruction. A sleep needs nothing: the timer counts processor time.
+
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.
 

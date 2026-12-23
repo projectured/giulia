@@ -253,6 +253,19 @@ function describe_in_julia(exception, program_module::Module)
     end
 end
 
+"""
+Give each struct below `Signed`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the language shows. The print of
+Julia for these three types stops for a struct, because it reads the digits or the characters of the value.
+"""
+function define_struct_prints(program_module::Module)
+    for name in Base.invokelatest(names, program_module; all = true)
+        Base.invokelatest(isdefined, program_module, name) || continue
+        type = Base.invokelatest(getglobal, program_module, name)
+        type isa DataType && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program_module || continue
+        Core.eval(program_module, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
+    end
+end
+
 "Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler."
 function define_in_julia(text::String; known = nothing, is_interpreted = false)
     program_module = add_language_functions!(Module(:Program))
@@ -263,6 +276,7 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false)
         end
     end
     foreach(expression -> Core.eval(program_module, add_condition_checks(expression)), Meta.parseall(text).args)
+    define_struct_prints(program_module)
     return program_module
 end
 

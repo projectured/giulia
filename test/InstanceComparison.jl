@@ -67,22 +67,10 @@ function make_instance_model(text, applied, value_kinds)
     Core.eval(program, :(crash() = throw($(CrashException()))))
     foreach(applied -> Core.eval(program, Meta.parse(applied)), applied)
     names = Base.invokelatest(list_global_names, program, Symbol[])
-    define_struct_prints(program, names)
+    define_struct_prints(program)
     model = InstanceModel(program, names, Dict{Symbol,Any}(), String[], copy(applied), value_kinds, Dict{Vector{UInt8},Any}())
     model.state[:program] = Core.eval(program, :(BranchProgram("main")))
     return model
-end
-
-"""
-Give each struct below `Signed`, `AbstractString` or `AbstractChar` the print of a struct, such as `Money(3)`, which the instance shows. The print of
-Julia for these three types stops for a struct, because it reads the digits or the characters of the value.
-"""
-function define_struct_prints(program, names)
-    for name in names
-        type = Base.invokelatest(getglobal, program, name)
-        type isa DataType && isstructtype(type) && type <: Union{Signed,AbstractString,AbstractChar} && parentmodule(type) === program || continue
-        Core.eval(program, :(Base.show(io::IO, value::$type) = Base.show_default(io, value)))
-    end
 end
 
 "The names of the globals of a module, without those of `known`. The caller reads them in the newest world, which has the names that it made."

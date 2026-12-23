@@ -189,10 +189,17 @@ function is_block_end(token::Token)
                                            token.name == NAME_CATCH || token.name == NAME_FINALLY)
 end
 
+# Whether the next token is a keyword behind a `.`, which is a name there, as in `range.end` or `Base.module`.
+function is_keyword_as_name(parser::Parser)
+    return parser.tokens[parser.place].kind == TOKEN_KEYWORD && parser.place > 1 && is_sign(parser.tokens[parser.place - 1], NAME_DOT)
+end
+
 # Whether the next tokens start a construct that ends with its own `end`.
 function is_block_start(parser::Parser)
     token = parser.tokens[parser.place]
-    if token.kind == TOKEN_NAME && (token.name == NAME_ABSTRACT || token.name == NAME_PRIMITIVE)
+    if is_keyword_as_name(parser)
+        return false
+    elseif token.kind == TOKEN_NAME && (token.name == NAME_ABSTRACT || token.name == NAME_PRIMITIVE)
         next = parser.tokens[parser.place + 1]
         return next.kind == TOKEN_NAME && next.name == NAME_TYPE
     end
@@ -217,7 +224,7 @@ function skip_block!(parser::Parser)
             brackets = brackets + 1
         elseif is_sign(token, NAME_RIGHT_BRACKET)
             brackets = brackets - 1
-        elseif brackets == 0 && is_keyword(token, NAME_END)
+        elseif brackets == 0 && is_keyword(token, NAME_END) && !is_keyword_as_name(parser)
             depth = depth - 1
         end
         if !parser.has_fault
@@ -232,7 +239,7 @@ end
 # Go over the rest of a statement, with the brackets and the blocks in it.
 function skip_statement!(parser::Parser)
     depth = 0
-    while depth > 0 || !is_statement_end(parser.tokens[parser.place])
+    while depth > 0 || !is_statement_end(parser.tokens[parser.place]) || is_keyword_as_name(parser)
         token = parser.tokens[parser.place]
         if token.kind == TOKEN_END_OF_TEXT || token.kind == TOKEN_FAULT
             fail!(parser, "a bracket has no end")
@@ -1559,6 +1566,18 @@ function parse_macro_call!(parser::Parser)::Node
     return finish_other(parser, start, NOT_IN_LANGUAGE)
 end
 
+# Whether the line has one more value after the value of an `@async`. Julia gives all values of the line to the macro, also in the condition of an `if`,
+# after which a block can start in the same line. In a list, a `for` belongs to the list.
+function has_other_value(parser::Parser, is_in_list::Bool)
+    token = parser.tokens[parser.place]
+    if token.kind == TOKEN_SIGN
+        return get_bracket_step(token) == 1 || token.name == NAME_NOT || token.name == NAME_AT || token.name == NAME_DOLLAR || is_bracket_space(parser)
+    elseif token.kind == TOKEN_KEYWORD
+        return !is_block_end(token) && !(token.name == NAME_FOR && is_in_list)
+    end
+    return token.kind == TOKEN_NAME || token.kind >= TOKEN_INTEGER && token.kind <= TOKEN_TEXT
+end
+
 # A call of `@async`, whose child is the closure without arguments that the task runs. As in Julia, a value after a space goes on to the end of its line, over
 # each `,`, also in parentheses. In parentheses directly behind the name, the value ends with them.
 function parse_async!(parser::Parser)::Node
@@ -1593,13 +1612,13 @@ function parse_async!(parser::Parser)::Node
     parser.is_in_brackets = true
     block = make_value_block(parse_expression!(parser, true))
     closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), block])
-    has_other_value = is_bracket_space(parser)
-    if has_other_value
+    has_other = has_other_value(parser, parentheses > 0 || was_in_brackets)
+    if has_other
         skip_statement!(parser)
     end
     parser.parentheses = parentheses
     parser.is_in_brackets = was_in_brackets
-    if has_other_value
+    if has_other
         return finish_other(parser, start, ASYNC_FORM)
     end
     return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
