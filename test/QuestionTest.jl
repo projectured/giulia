@@ -2855,6 +2855,16 @@ const OPEN_SHAPES = """
         "function compare_pairs(pair::Tuple{Int,Any}, other::Tuple{Int,Any})\n return pair === other\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function compare_open_pair(value::Any, pair::Tuple{Int,Any})\n return value === pair\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function get_pair_number(pair::Tuple{Int,Any})\n return objectid(pair)\nend" => (Compiler.STEP_OPEN_USE, "objectid"),
+        # The type of a tuple with names is exact also with a part of an open type, but the run finds this part. The same holds for a tuple that holds such a tuple.
+        "function open_names(value::Any)\n if value isa @NamedTuple{a, b::Int}\n  return value.b\n end\n return 0\nend" => (Compiler.STEP_OPEN_USE, "NamedTuple{:a,:b,Tuple{Any,Int}}"),
+        "function open_typed_names(value::Any)\n names = value::@NamedTuple{a::Int, b::Union{Int,Nothing}}\n return names.a\nend" =>
+            (Compiler.STEP_OPEN_USE, "NamedTuple{:a,:b,Tuple{Int,Union{Nothing,Int}}}"),
+        "function open_inner_names(value::Any)\n names = value::@NamedTuple{a::Int, b::@NamedTuple{c, d::Int}}\n return names.a\nend" =>
+            (Compiler.STEP_OPEN_USE, "NamedTuple{:a,:b,Tuple{Int,NamedTuple{:c,:d,Tuple{Any,Int}}}}"),
+        "function open_pair_of_names(value::Any)\n if value isa Tuple{@NamedTuple{a, b::Int}, Int}\n  return value[2]\n end\n return 0\nend" =>
+            (Compiler.STEP_OPEN_USE, "Tuple{NamedTuple{:a,:b,Tuple{Any,Int}},Int}"),
+        "function compare_names(value::Any, names::@NamedTuple{a, b::Int})\n return value === names\nend" => (Compiler.STEP_OPEN_USE, "==="),
+        "function compare_inner_names(names::Tuple{Int, @NamedTuple{a, b::Int}}, value::Any)\n return names === value\nend" => (Compiler.STEP_OPEN_USE, "==="),
         "function list_open(text::String, count::Int)\n return Any[text, count]\nend" => (Compiler.STEP_BOX, "Int"),
         "function make_shapes(box::Box)\n return Shape[box]\nend" => (Compiler.STEP_BOX, "Box"),
         "function list_union(size::Float64)\n return Union{Float64,Nothing}[nothing, size]\nend" => (Compiler.STEP_BOX, "Float64"),
@@ -2898,6 +2908,8 @@ const OPEN_SHAPES = """
         "function read_pair(value::Any)\n if value isa Tuple{Int,Int}\n  return value[1] + value[2]\n end\n return 0\nend",
         "function pass_part(value::Any, pair::Tuple{Int,Any})\n if value isa Tuple{Int,Any}\n  return nothing\n end\n return pair[2]\nend",
         "function compare_exact_pair(value::Any, pair::Tuple{Int,String})\n return value === pair || pair === (1, \"a\")\nend",
+        "function read_names(value::Any, names::@NamedTuple{a::Int, b::Int})\n if value isa @NamedTuple{a::Int, b::Int}\n  names = value\n end\n return names.a\nend",
+        "function test_names(value::Any, names::@NamedTuple{a, b::Int})\n if value isa @NamedTuple{a, b::Int}\n  return nothing\n end\n return names.a\nend",
         "function read_weak(reference::WeakRef)\n return reference.value\nend",
         # The value of a `with` is in a box each time, as an exception. So this cost depends on no type of the run when the scoped value has an exact type.
         "function set_level(count::Int)\n return with(() -> read_level() + count, LEVEL => count + 1)\nend",

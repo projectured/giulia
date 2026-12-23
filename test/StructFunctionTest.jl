@@ -243,6 +243,26 @@ find_call_errors(body) = [message for (_, _, message) in find_errors(ask_about("
     body = "again = f(circle, shape, plain, either, mixed, other)\n    shape(\"a\")\n    return again"
     @test find_call_errors(body) == ["f(Circle, Shape, Plain, Either, Union{Nothing,Circle}, Any) calls itself and has no written result type",
                                      "there is no ::(Shape, String); the methods for this value are ::(Shape, Int)"]
+    # The call of a struct makes a value when its method reads a field with a tuple of an open type, as the call of a function does.
+    reads(type) = [message for (_, _, message) in find_errors(ask_about("""
+        abstract type Shape end
+        mutable struct Box <: Shape
+            part::$type
+        end
+        mutable struct Reader
+            name::String
+        end
+        function (reader::Reader)(shape::Shape)
+            part = shape.part
+            return 1
+        end
+        function f(reader::Reader, box::Box)
+            declares(makes_nothing)
+            return reader(box)
+        end
+        """))]
+    @test reads("Int") == []
+    @test reads("Tuple{Any,Int}") == ["::(Reader, Shape) can make a value, and the method declares `makes_nothing`"]
     @test Compiler.show_function_types("there is no ::(Circle, String); the methods are ::(Shape), Vector{::(Box{Int}, Int)} and x::(a)") ==
           "there is no (::Circle)(String); the methods are (::Shape)(), Vector{(::Box{Int})(Int)} and x::(a)"
 end
