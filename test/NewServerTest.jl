@@ -672,7 +672,7 @@ end
                 return g(1) === 1
             end
             """
-        wrong_body = "function f(x::Int)::Union{Nothing,Int}\n return x + true\nend\n"
+        wrong_body = "function f(x::Int)::Union{Nothing,Int}\n return x + :a\nend\n"
         # No value of a type with an error can exist, so the entries of a method with such an argument have no code.
         wrong_type = "struct Wrong\n self::Wrong\nend\nfunction f(x::Wrong)::Int\n return 1\nend\nfunction f(x::Int)::Int\n return x\nend\n"
         for (program, count, slot) in ((wrong_body * callers, 2, "f(Int)"), (wrong_type * callers, 3, "Wrong"))
@@ -2310,10 +2310,11 @@ end
             end
             return ask("explain", "main", test)
         end
-        for (test, programs, _) in OPEN_VALUE_CASES
+        for (test, programs, expected) in OPEN_VALUE_CASES
             julia_answer = with_server(server -> explain_case((arguments...; input = "") -> ask_server(server, arguments...; input).text, test, programs))
             answer = mktempdir(folder -> with_new_server(send -> explain_case((arguments...; input = "") -> last(send(arguments...; input)), test, programs), folder))
             @test answer == julia_answer
+            @test read_difference(answer) == expected
         end
     end
 

@@ -581,6 +581,11 @@ static float raise_single(char **table, float x, int64_t n) {
     return compute_single_power(x, n);
 }
 
+static double compute_float_rest(char **table, double x, double y) {
+    (void)table;
+    return compute_remainder(x, y);
+}
+
 // A whole number with `bits` bits. Julia gives 1 and -1 to a negative exponent too, and ends the run for each other number.
 static int64_t raise_whole(char **table, int64_t x, int64_t n, int64_t bits) {
     if (n >= 0) return compute_whole_power(x, n);
@@ -1795,6 +1800,7 @@ MAKE_ENTRY(rethrow, "");
 MAKE_ENTRY(make_backtrace, "");
 MAKE_ENTRY(set_scoped_value, "");
 MAKE_ENTRY(leave_scoped_values, "");
+MAKE_ENTRY(compute_float_rest, "");
 MAKE_ENTRY(allocate_in_pages, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
@@ -1813,6 +1819,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
                      .move_bytes = memmove,
                      .make_undefined_array = enter_make_undefined_array,
+                     .compute_float_rest = enter_compute_float_rest,
                      .region = region, .leave = leave};
 }
 

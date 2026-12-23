@@ -75,6 +75,45 @@ function is_subtype(program::Program, type::Int, other::Int)::Bool
     return has_number(find_supertypes(program, type), other)
 end
 
+# The type of numbers to which a value of the type `found` changes in a place of the type `type`, as `convert` of Julia does, or 0 when it does not change.
+# A place is a field, an element of an array, or the result of a method with a written type. A number, a `Bool` and a `Char` change into each of these types,
+# also in a place that takes `nothing` too.
+function find_placed_type(program::Program, found::Int, type::Int)
+    if type == 0 || !(is_real_type(found) || found == NAME_CHAR) || is_subtype(program, found, type)
+        return 0
+    end
+    needed = 0
+    for member in get_member_types(program.names, type)
+        if member != NAME_NOTHING_TYPE && needed != 0
+            return 0
+        elseif member != NAME_NOTHING_TYPE
+            needed = member
+        end
+    end
+    if is_real_type(needed) || needed == NAME_CHAR
+        return needed
+    end
+    return 0
+end
+
+# Whether a place of a type takes a value of the type `found`, which can change there.
+function fits_place(program::Program, found::Int, type::Int)
+    return is_subtype(program, found, type) || find_placed_type(program, found, type) != 0
+end
+
+# Whether the fields of a struct take values of some types, one for each field.
+function fits_places(program::Program, types::Vector{Int}, field_types::Vector{Int})
+    if length(types) != length(field_types)
+        return false
+    end
+    for index in 1:length(types)
+        if !fits_place(program, types[index], field_types[index])
+            return false
+        end
+    end
+    return true
+end
+
 # The type of a variable that gets values of two types, or 0 when it can have no type: the wider of two types, or a type with `Nothing`. Two functions
 # have the type `Function`, because no program can write the type of a closure. Two tuples join part by part. Two other types give 0, because the language takes no
 # union that a variable makes.

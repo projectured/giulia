@@ -1,7 +1,28 @@
 # The compiler accepts its own source. Its own machine code then compiles this source too, and gives the same as Julia, which runs the
 # source itself. The first test uses the run process, so a fault of the machine code ends only this process.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("LanguageRun", "LanguageText", "NewServerUse")
+
+"""
+Compile a program with the machine code that the build of the server made. A function of the compiler has the same text for LLVM there when its slots have the
+numbers of the server, so only the other functions need LLVM. Return the program, and how many blocks came from the server.
+"""
+function compile_with_server_blocks(text)
+    build = dirname(get_server_program())
+    slot_numbers = Dict{String,Int}(slot => parse(Int, number) for (number, slot) in split.(readlines(joinpath(build, "slots")), ' '; limit = 2))
+    # A new slot gets the number after the count of the slots, so each number up to the last one of the server needs a slot.
+    foreach(number -> slot_numbers["no slot $number"] = number, setdiff(1:maximum(values(slot_numbers)), values(slot_numbers)))
+    server_count = 0
+    program = compile_program(text, slot_numbers) do llvm_text
+        path = joinpath(build, "blocks", bytes2hex(Giulia.sha256(llvm_text)))
+        isfile(path) || return make_stored_block(llvm_text)
+        server_count += 1
+        # The build keeps the code alone. The last two bytes are a table of the calls that has no rows in its two parts.
+        code = read(path)
+        return [reinterpret(UInt8, [length(code)]); code; 0x00; 0x00]
+    end
+    return program, server_count
+end
 
 # Compiles a whole program. The result holds the errors, and the text for LLVM of each function.
 const COMPILE_TEXT = """
@@ -30,8 +51,10 @@ const COMPILE_TEXT = """
     """
 
 @testset "the compiler compiles itself" begin
-    program = compile_program(CompilerInJulia.SOURCE * COMPILE_TEXT)
+    program, server_count = compile_with_server_blocks(CompilerInJulia.SOURCE * COMPILE_TEXT)
     @test find_errors(program.questions) == []
+    # The functions that differ are those that reach the store, which only the server has.
+    @test server_count > 0.8 * length(program.offsets)
     # The last text has errors.
     texts = [CompilerInJulia.SOURCE, LANGUAGE_PROGRAM, "struct A\nx::\nend\nfunction f()\n return 1 +\nend\nfunction g()\nreturn h()\nend"]
     julia_module = Core.eval(CompilerInJulia, Expr(:toplevel, Meta.parse(COMPILE_TEXT), :(compile_text)))

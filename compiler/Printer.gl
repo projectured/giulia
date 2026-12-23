@@ -691,6 +691,29 @@ function measure_list_start!(printer::Printer, nodes::Vector{Node}, first::Int, 
     return size
 end
 
+# The number of the letters after a part of a range up to the first place for a new line. No new line can start beside a `:`, so this place is in a later
+# part or behind the range.
+function measure_range_rest!(printer::Printer, parts::Vector{Node}, index::Int, rest::Int)::Int
+    if index == length(parts)
+        return rest
+    end
+    part = parts[index + 1]
+    if is_operation(part)
+        # The place is behind the operator, and a `(` stands before the operation.
+        size = 3 + ncodeunits(get_text(printer.names, part.name))
+        if is_one_piece(part.children[1])
+            size = size + measure_value!(printer, part.children[1])
+        end
+        return size
+    elseif is_one_piece(part)
+        return 1 + measure_value!(printer, part) + measure_range_rest!(printer, parts, index + 1, rest)
+    elseif part.kind == NODE_CALL
+        name = get_printed_name(printer.names, part.name)
+        return 1 + ncodeunits(name) + measure_list_start!(printer, part.children, 1, measure_range_rest!(printer, parts, index + 1, rest))
+    end
+    return 2
+end
+
 # Whether no new line can start in the text of a value.
 function is_one_piece(node::Node)::Bool
     if length(node.children) == 0 || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_JOINED_TEXT
@@ -1024,7 +1047,7 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     right = node.children[2]
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
-            print_value!(printer, node.children[index], takes_rest(node.children[index]), 1)
+            print_value!(printer, node.children[index], takes_rest(node.children[index]), measure_range_rest!(printer, node.children, index, rest))
             print!(printer, ":")
         end
         last = node.children[length(node.children)]
