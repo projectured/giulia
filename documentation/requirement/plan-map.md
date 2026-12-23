@@ -141,7 +141,7 @@ those of `main`.
 | in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-29 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 3,657 of the 15,812 methods of the editor, which is 23.1 %. |
 | `weak-references` | C4 | Part 1 of 5 is done: `WeakRef(x)` and `@noinline`. It lands next. |
 | `waiting-calls` | C3 | Parts 1 to 3 are on `main`: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, and a `StackOverflowError` for a full stack. Part 4, the list of the calls that waited, is done on the branch. |
-| `scoped-values` | C4 | In work: part 2 of 5, a value that holds inside one call and in all calls below it. |
+| `scoped-values` | C4 | Done: part 2 of 5, a value that holds inside one call and in all calls below it. |
 | `keyword-calls` | Operations 3 | Done: calls with keywords that select their method when the program runs, and `invoke`. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
 | `restrictions` | Restrictions 1 | Part 1 of 4, the probe, is on `main`. Parts 2 and 3 are done on the branch: the text and the store, and the rule with its errors. Part 4, the proof with random programs, is in work. |

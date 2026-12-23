@@ -563,6 +563,7 @@ const SCOPED_PROGRAM = """
         # Only `test_first` reads the first value of DEPTH, and no code holds a copy of it.
         answer = ask("set"; input = "const DEPTH = ScopedValue(2)")
         @test count_runs(answer) == 1 && contains(answer, "\"compiled_count\": 1") && find_problems(answer) == ["test_first()"]
+        @test ask("explain", "test_first()") |> contains(""""first_difference": {"call": "first DEPTH()", "place": "result", "before": "1", "now": "2", "callers": [{"call": "read_depth()", "expression": "DEPTH[]"}, {"call": "test_first()", "expression": "read_depth()"}]}""")
         answer = ask("set"; input = "const NAMES = ScopedValue{Union{Vector{String}, Nothing, Int}}(nothing)")
         @test count_runs(answer) == 0 && find_problems(answer) == ["test_first()"]
         answer = ask("set"; input = "const DEPTH = ScopedValue(1.5)")
@@ -570,7 +571,14 @@ const SCOPED_PROGRAM = """
                                            "test_with()" => "`+` needs two numbers of one type, it gets Float64 and Int", "test_with()" => "the scoped value DEPTH needs Float64, the value gives Int"]
         answer = ask("set"; input = "const DEPTH = 1")
         @test find_messages_of(answer) == ["read_depth()" => "DEPTH is no type", "test_with()" => "DEPTH is no scoped value"]
+        # A call in a `with` is another call when the value of the `with` changed. The report compares what the calls with the same values give.
+        ask("set"; input = "const DEPTH = ScopedValue(1)")
+        ask("set"; input = replace(SCOPED_PROGRAM, "DEPTH => 6" => "DEPTH => 5"))
+        @test ask("explain", "test_with()") |> contains(""""first_difference": {"call": "test_with()", "place": "result", "before": "true", "now": "false", "callers": []}, "last_calls": [{"call": "closure 1 of test_with()()", "result": "6"}]""")
+        ask("set"; input = replace(SCOPED_PROGRAM, "push!(names, name)" => "push!(names, name)\n            push!(names, name)"))
+        @test ask("explain", "test_names()") |> contains(""""first_difference": {"call": "add_name!(\\\"a\\\")", "place": "length(a Vector{String} in the memory)", "before": "1", "now": "2""")
         # The results from before are still in the store.
+        ask("set"; input = SCOPED_PROGRAM)
         answer = ask("set"; input = "const DEPTH = ScopedValue{Int}(1)")
         @test contains(answer, "\"errors\": []") && contains(answer, "\"passed\": 4") && count_runs(answer) == 0
         ask("rename", "DEPTH", "LEVEL")
@@ -596,5 +604,99 @@ end
         value, cause = read_fact("add_name!(String)", "reads_only")
         @test (value, find_steps(cause)) == ("unknown", ["`NAMES[]` gives an object that the compiler does not know"])
         @test read_fact("read_depth()", "reads_only")[1] == read_fact("test_with()", "reads_only")[1] == read_fact("test_other()", "same_result")[1] == "yes"
+    end
+end
+
+const SCOPED_STEP_PROGRAM = """
+    struct State
+        position::Int
+        depth::Int
+    end
+
+    const LIMIT = ScopedValue(100)
+
+    const DEPTH = ScopedValue(0)
+
+    const NAMES = ScopedValue{Union{Vector{String}, Nothing}}(nothing)
+
+    function get_depth()
+        return DEPTH[]
+    end
+
+    function wrap(x::Int)
+        limit = LIMIT[]
+        if limit === nothing || x < limit
+            return x
+        end
+        return 0
+    end
+
+    function make_state()
+        return State(0, 0)
+    end
+
+    function advance(state::State)
+        return with(() -> State(wrap(state.position + 2), get_depth()), DEPTH => state.position + 1)
+    end
+
+    function count_names(names::Vector{String})::Int
+        found = String[]
+        try
+            with(NAMES => found, DEPTH => 3) do
+                for name in names
+                    list = NAMES[]
+                    list isa Vector{String} && push!(list, name)
+                    length(names) >= DEPTH[] && error("many names")
+                end
+            end
+        catch exception
+            return 100 + 10 * length(found) + DEPTH[]
+        end
+        return length(found)
+    end
+    """
+
+@testset "a program that runs, an instance and an executable have scoped values" begin
+    mktempdir() do folder
+        with_new_server(folder) do send
+            set(text) = @test contains(last(send("set", "main"; input = text)), "\"errors\": []")
+            set(SCOPED_STEP_PROGRAM)
+            process = open(ignorestatus(`$(joinpath(folder, "giulia")) run main 1`))
+            try
+                @test contains(readline(process), "\"first DEPTH()\", \"first LIMIT()\"")
+                read_edit_line() = (while is_state((line = readline(process);)) end; match(r"\"changed\".*(?=})", line).match)
+                "The position and the depth of the next state."
+                read_state() = parse.(Int, match(r"\"position\": (\d+), \"depth\": (\d+)", readline(process)).captures)
+                @test [read_state() for _ in 1:3] == [[0, 0], [2, 1], [4, 3]]
+                # An edit of a first value reaches the steps after it, also when the type changes. Each step gives DEPTH its own value.
+                set("const LIMIT = ScopedValue(4)")
+                @test read_edit_line() == "\"changed\": [\"first LIMIT()\"]"
+                read_state()
+                @test sort!([read_state() for _ in 1:2]) == [[0, 3], [2, 1]]
+                set("const LIMIT = ScopedValue{Union{Int, Nothing}}(nothing)")
+                @test contains(read_edit_line(), "\"first LIMIT()\"")
+                position = first(read_state())
+                @test [read_state() for _ in 1:9] == [[position + 2step, position + 2step - 1] for step in 1:9]
+            finally
+                kill(process)
+                wait(process)
+            end
+
+            send("start", "main", "a")
+            evaluate(code) = match(r"\"(?:value|message|reason)\": \"(.*?)\"[,}]", last(send("evaluate", "a", "-"; input = code)))[1]
+            @test evaluate("inner = with(() -> (() -> DEPTH[]), DEPTH => 7)\nwith(inner, DEPTH => 8) + inner()") == "8"
+            @test evaluate("with(DEPTH => 5) do\n    return get_depth() + DEPTH[]\nend") == "10"
+            @test evaluate("depth = 9\nwith(() -> error(\"no\"), DEPTH => depth)") == "no"
+            @test evaluate("get_depth()") == "0"
+            @test evaluate("count_names([\"a\", \"b\", \"c\"])") == "110"
+            @test evaluate("DEPTH") == "DEPTH is a scoped value; `DEPTH[]` is its value"
+            set("const DEPTH = ScopedValue(4)")
+            send("update", "a")
+            @test evaluate("get_depth() + inner()") == "8"
+
+            path = joinpath(folder, "count-names")
+            @test first(send("build", "main", "count_names(Vector{String})", path)) == 0
+            @test [run(ignorestatus(`$path $names`)).exitcode for names in (["a", "b"], ["a", "b", "c", "d"])] == [2, 114]
+        end
     end
 end

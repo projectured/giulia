@@ -1162,14 +1162,29 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
       976 kB with it and 4,268 kB without it, and a test has a limit of 2,048 kB.
     - **A limit that the random graphs found:** the start of the memory of a value is also the end of the value before it, and the end of a value counts. So a variable can keep the dead value right before its own.
       With a search at each new value, this occurred in 2 of 428 graphs, and with the settings of the tests in none of 400. [memory.md](../../documentation/package/runtime/memory.md) names it.
-- [ ] **Part 2: scoped values.** *Done when* random programs with nested `with`s, exceptions and closures give the result of stock Julia, an edit of a first value repeats only the tests that read it, both servers give the same answers,
+- [x] **Part 2: scoped values.** *Done when* random programs with nested `with`s, exceptions and closures give the result of stock Julia, an edit of a first value repeats only the tests that read it, both servers give the same answers,
   and measure 7 holds. *Needs* part 2 of [the closures](a-call-selects-its-method-when-the-program-runs.md#the-parts).
+  - **Built on 2026-12-23,** as "How it is built" of section 18 says, with [decision 159](../../documentation/design/architecture-decisions.md#159-a-scoped-value-has-its-first-value-in-a-method-and-the-run-takes-back-what-a-with-set).
+    What the work found:
+    - **A copy of the first value in the code of a reader was the first form, and it broke "repeats only the tests that read it".** A test whose `with` always sets the value ran again, because the code of its
+      reader changed. Now no code holds a copy. This costs about 0.6 ns for each read of a first value.
+    - **Measure 7 holds:** a read in a `with` takes 0.24 to 0.66 ns, a read of the first value 0.85 ns, and a `with` with one value about 6 ns. Stock Julia needs about 18 to 22 ns, 7 ns and 16 ns
+      ([scoped-value-measures.jl](../../probe/scoped-value-measures.jl)).
+    - **The comparison `scopes`** has random programs with nested `with`s, exceptions and closures, at two safety levels, with a frequent and a rare search.
+      80 rounds with 1,600 programs and 4,800 calls gave no difference from stock Julia. The random edits of the comparison `questions` have scoped values too.
+    - **Three rules of the run process were broken by hand,** one at a time: the list goes back after an exception, the search marks the values of the list, and the search marks the values that a `with` replaced.
+      The tests found each one. The first memory test did not find the last two, because the closure of the `with` still held the value, so the test makes the value in a function of its own.
+    - **The report of a fault** compares the values that a `with` gave, so it names the method whose `with` changed. An edit of a first value is named as the call `first DEPTH()`.
+    - **A program that runs, an instance and an executable** need no rule of their own. A program takes an edit of a first value and of its type between two steps.
+    - **A fact of a method:** the array or the struct of a scoped value can also be an argument of the method, and the compiler does not know whether it is. So the fact "reads only" of a method that changes such a
+      value is unknown, and a method can still declare it.
+    - **Open:** a random program does not leave a `try` with a `finally` by a `return`, a `break` or a `continue` in a method with closures. This has a fault on `main` that part 4 of step 3 corrects.
 - [ ] **Part 3: `iterate`, `Pair`, `hash` and `isequal`.** *Done when* each rule of "Loops, pairs and `hash`" has a test, and equal values have equal hashes for 10,000 random pairs of values. *Needs* part 3 of
   [the type parameters](a-call-selects-its-method-when-the-program-runs.md#the-parts-of-step-4), the plain tuples, which are part 6.1 of step 2 of [plan A](the-language-gets-the-values-of-julia.md), and the own methods of
   `==`, which are step 2 of [the operations](an-operation-is-a-call-of-a-function.md).
 - [ ] **Part 4: `Dict`, `IdDict`, `Set` and `IdSet`.** *Done when* 10,000 random series of edits, also in loops, give the result of a dictionary with the same order in stock Julia, and measure 8 holds. *Needs* part 3.
 - [ ] **Part 5: the rest and the proof.** After the JSON editor ([the order](a-call-selects-its-method-when-the-program-runs.md#what-goes-first-while-many-sessions-work)). `WeakKeyDict`, which the editor uses for one field;
-  the report of a fault that compares the values of a `with`; and all parts of this step in the random programs of the comparisons.
+  and all parts of this step in the random programs of the comparisons.
 
 **What waits for which part:**
 

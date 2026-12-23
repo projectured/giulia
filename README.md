@@ -117,7 +117,8 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | A `StackOverflowError` for a full stack, and the program goes on at its `catch` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, part 3 |
 | ⬜ | The list of the calls that waited, and the report of a fault with exceptions | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 3, parts 4 to 6 |
 | ✅ | `@noinline`, for a function whose code no caller copies | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 1 |
-| ⬜ | Scoped values and dictionaries | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 2 to 5 |
+| ✅ | Scoped values: `const DEPTH = ScopedValue(0)`, `DEPTH[]` and `with(DEPTH => 1) do` … `end` | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, part 2 |
+| ⬜ | Dictionaries and sets | [the memory](plan/pending/the-program-gets-its-memory-back.md), step 4, parts 3 to 5 |
 | ⬜ | Macros, as a program of their own. An edit of a macro repeats only the work that used it | [the macros](plan/pending/the-macros-are-a-program-of-their-own.md) |
 | 🔶 | A program opens a window with the C library SDL2 and draws, and a test shows it without a screen. It uses the forms of Julia for an address, which are `Ptr{T}` and `C_NULL`, and the names of the types of C, such as `Cint`. Open: `unsafe_load`, `unsafe_store!`, `unsafe_string` and `Ref` | [the window](plan/pending/a-program-opens-a-window.md) |
 

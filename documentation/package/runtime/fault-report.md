@@ -80,6 +80,9 @@ A value of `Any`, of an abstract type or of a union can have another type in eac
 - **The call of a closure** is a call of its own, such as `closure 1 of make_adder(Int)(4)`. A place in the variables of the closure is the name of the variable, such
   as `limit`, also when the closure and its method share it. The expression comes from the text of the method. A value whose type is that of a closure or of a
   function prints only this type.
+- **The read of a first value** is a call of its own, `first DEPTH()`, so an edit of a first value is named as such. Two calls in a `with` belong together only when the scoped values
+  that a `with` of one of the two runs gave a value are equal too. So after an edit of a value in a `with`, the report names the method with this `with`, and the calls below it have
+  no partner.
 - **An expression with a closure of many lines**, such as a call with a `do` block, ends after the first line of the closure: `each(numbers) do number::Int …`.
 - **A function that calls a value can call each value whose code ran.** The text of `cell.compute(2)` names no slot. So the server takes the functions with such a call from
   their local facts, and gives traced code to them and to the code of each value that the run called. The callers, the writes and the last calls are then complete.
