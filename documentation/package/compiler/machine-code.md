@@ -666,9 +666,10 @@ over a call. The attribute `"no-realign-stack"` of each function forbids this. L
 
 ## The code for two machines
 
-The store keeps the code for two machines. The tests and the programs that run use the code of the processor of this machine. The server in the
-language, a seed and an executable use the code of each x86-64 processor
-([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). LLVM makes both from the same text, and the key of a
+The store keeps the code for two machines. The tests, the programs that run and an executable use the code of the processor of this machine. The server in the
+language, a seed and an executable of a build with `--processor x86-64` use the code of each x86-64 processor
+([decision 83](../../design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor),
+[decision 183](../../design/architecture-decisions.md#183-a-build-makes-code-for-the-processor-of-the-machine)). LLVM makes both from the same text, and the key of a
 block holds the machine.
 
 ## Copies of small functions

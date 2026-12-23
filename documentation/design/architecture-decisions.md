@@ -1035,7 +1035,7 @@ arguments of the command line. The function gives the exit code.
 
 ## 67. An executable has the same form of code as the tests
 
-**Built in [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **The owner.** A call goes through the program table, as in a test. LLVM makes the code again for each x86-64 processor, from the same text.
+**Built in [Build.gl](../../server/Build.gl)** by step 2 of the same plan. **The owner.** A call goes through the program table, as in a test. The code is also for the same processor ([decision 183](#183-a-build-makes-code-for-the-processor-of-the-machine)).
 
 - **Why:** the tests check the form of code that people run, and a second build compiles only what changed.
 - **Rejected:** direct calls. Each proof must then cover two forms of code. [Decision 161](#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process) makes one exception.
@@ -1279,6 +1279,7 @@ runs, and the one of each x86-64 processor for the code of the server and of a s
 - **Why:** a seed in git must run on each x86-64 processor, and the server can then copy its own code into a seed. Step 2 of the plan measured the difference:
   the compiler compiled its source in 0.113 s with the general code, and in 0.110 s with the code for this processor.
 - **Rejected:** the code of this processor for the server of a store. `write-seed` would then compile the whole server again.
+- **An executable is another case:** [decision 183](#183-a-build-makes-code-for-the-processor-of-the-machine) gives it the code of this processor.
 
 ## 84. Only the server in the language writes a seed or an executable
 
@@ -4100,7 +4101,7 @@ corrections. The other points are proposals of the assistant in the work on the 
 **Built** in step 3 of [a program prints values and reads numbers](../../plan/done/a-program-prints-values-and-reads-numbers.md) ([Summary.gl](../../compiler/Summary.gl),
 [LlvmOperation.gl](../../compiler/LlvmOperation.gl), [Machine.c](../../runtime/Machine.c), [Output.c](../../runtime/Output.c), [ProgramOutput.gl](../../server/ProgramOutput.gl)).
 **The owner** approved the proposals P2 to P6 of the plan on 2026-12-22: the values of a print are those of a text, a test can print without a statement, each call writes at once, and only
-`evaluate` and `explain` show the output. The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-print) has the rules.
+`evaluate` and `explain` show the output. For an executable, [decision 182](#182-an-executable-keeps-its-output-in-the-buffer-of-the-c-library) replaces "each call writes at once". The other points are proposals of the assistant in the work on the step. [language.md](../package/compiler/language.md#a-print) has the rules.
 
 - **One more value of a fact.** `FACT_ONLY_PRINTS` is a no of `no_outside_effect` and of `same_result` that only a print makes. The check of a test reads it, and each other rule reads it as a no. A
   C function in the same method gives the no of before, which is stronger. So the error of a test names the C function, also when the test prints first.
@@ -4114,7 +4115,7 @@ corrections. The other points are proposals of the assistant in the work on the 
 - **An error of the output ends an executable** with a reason, and no `catch` takes it. A full disk is no fault of the program, and `IOError` does not exist before
   [the plan of the files](../../plan/pending/a-program-has-tasks-files-and-processes.md).
 - **A test that declares `outside_effect` and only prints gets a warning,** as each `declares` that the compiler does not need.
-- **Rejected:** a print as an effect also in a test, no effect at all, and a buffer. [The plan](../../plan/done/a-program-prints-values-and-reads-numbers.md#2-what-is-decided) has the reasons.
+- **Rejected:** a print as an effect also in a test, and no effect at all. [The plan](../../plan/done/a-program-prints-values-and-reads-numbers.md#2-what-is-decided) has the reasons.
 - **Cost:** two names of the language, one entry of the machine, and 10 kB of memory for each instance. A program with an own function `print` or `println` gets an error with this version of
   Giulia, and a `rename` of the function repairs it.
 - **Shown by:** [PrintTest.jl](../../test/PrintTest.jl), which has a test for each place of the text and each kind of method, and compares an executable with stock Julia. The random programs of
@@ -4166,6 +4167,40 @@ of a method of the library, and the rule for the own methods of an operation get
 - **Shown by:** [ShortFormTest.jl](../../test/ShortFormTest.jl), which compares the methods of the library, as text without type parameters, with those of stock Julia; the texts in
   [ReaderComparisonTest.jl](../../test/ReaderComparisonTest.jl) and [PrinterTest.jl](../../test/PrinterTest.jl); the edits in [OperationServerTest.jl](../../test/OperationServerTest.jl); and the comparisons `operations` and `language`,
   which have own comparisons with one value and own operations on functions.
+
+## 182. An executable keeps its output in the buffer of the C library
+
+**Built in [Executable.c](../../runtime/Executable.c)** for [section 23.1](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md#231-a-buffer-for-the-output-of-an-executable)
+of the plan of the measures. **The owner** approved the buffer on 2026-12-23. **The rules are proposals.** A `print` puts its text into the buffer of `stdout`, and the C library writes it in blocks of 64 kB.
+A terminal gets each text at once. [executable.md](../package/runtime/executable.md#the-output) has the table of the moments when the buffer goes out.
+
+- **Why:** a call of the system for each line needs more time than the program. The towers of Hanoi with 20 disks print 1,048,575 lines. A program in C needs 48 ms with a buffer, and 238 ms with a call of the
+  system for each line.
+- **The buffer of the C library, and not one of our own:** the lines of the program and of a C function such as `puts` then keep the order of their calls.
+- **The text goes out before each wait** of the program: for a time, and for its tasks. A reader then sees all that the program printed before it waits.
+- **The text also goes out at a signal** that ends the process, such as `SIGTERM` or a crash. A program in C loses it there. An error is the time when a person needs the last lines most. The writer
+  takes no lock and no memory there, and it does not wait for a reader.
+- **A test, `evaluate` and `explain` have no such buffer.** Their text lies in shared memory and needs no call of the system.
+- **Rejected:** a call of the system for each print, because of its time. **Rejected:** a buffer also at a terminal, because a person then sees the lines late.
+- **Cost:** `SIGKILL` loses the text in the buffer. A C function that calls `write` for the standard output itself can write before an older text of the program.
+- **Shown by:** "an executable keeps its output in a buffer when no terminal reads it" in [PrintTest.jl](../../test/PrintTest.jl), with a case for each moment of the table.
+
+## 183. A build makes code for the processor of the machine
+
+**Built in [Build.gl](../../server/Build.gl) and [Processor.c](../../runtime/Processor.c)** for
+[section 23.2](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md#232-code-for-the-processor-of-this-machine) of the plan of the measures. **The owner, 2026-12-23:** "we should
+compile for the native CPU by default unless a different is asked for". **The option and the check are proposals.** `giulia build` makes the code for this processor, and `--processor x86-64` makes it for each
+x86-64 processor.
+
+- **The tests run this code too.** So the tests check the code that people run, and a build takes the blocks of the tests from the store.
+- **The file names the instruction sets that its code can use,** and the run process compares them with those of its processor. Without the check, a run on an older processor ends at some later time with
+  `SIGILL`, and nobody knows the reason. The check names the missing sets and the option.
+- **A table of our own, and not the list of LLVM:** an executable has no LLVM, so the run process must ask the processor itself. The build asks with the same function, so both use one table. A test compares it
+  with the list of LLVM on each machine that runs the tests, and it fails for a set that is in neither the table nor the list of the test.
+- **The check asks for all sets of the processor of the build,** also when the program does not use them. LLVM does not say which ones it used.
+- **Rejected:** a comparison of the names of the processors, because a newer processor has another name and runs the code. **Rejected:** both codes in one file, because each file gets larger.
+- **Cost:** the bytes of a file depend on the machine of the build, and a person who gives a file to others must know the option.
+- **Shown by:** "a build makes code for the processor of this machine, and with --processor x86-64 for each one" in [BuildTest.jl](../../test/BuildTest.jl).
 
 ## Open decisions
 

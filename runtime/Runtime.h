@@ -573,6 +573,8 @@ void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
 void set_output(TakeOutput *take_output, void (*finish)(bool is_signal));
 void finish_output(bool is_signal);
+int64_t read_instruction_sets(void);
+int write_instruction_sets(int64_t sets, char *text, size_t room);
 void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
 void report_searches(void);

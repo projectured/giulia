@@ -30,6 +30,7 @@ typedef struct {
     int64_t source_size;
     int64_t condition_size;             // the bytes of the conditions, behind the source
     int64_t text_type, array_type;      // the numbers of the types of the arguments, or 0 when the function takes none
+    int64_t instruction_sets;           // those of the processor that the code is for, or 0 for the code of each x86-64 processor
 } ExecutableHeader;
 
 // A condition or a declaration that the code checks, as the build writes it: the kind of its fault, its first number, and the sizes of the
@@ -257,6 +258,17 @@ static char *describe_method_fault(int file, int64_t place, int64_t size, int64_
     return NULL;
 }
 
+// Ends the process when the code of the file can use an instruction that this processor does not have.
+static void check_processor(int64_t needed) {
+    int64_t missing = needed & ~read_instruction_sets();
+    if (!missing) return;
+    char names[400], reason[600];
+    write_instruction_sets(missing, names, sizeof names);
+    int size = snprintf(reason, sizeof reason, "this processor does not have %s, and the code of this file is for the processor of the machine that built it; "
+                        "`giulia build` with `--processor x86-64` makes a file for each x86-64 processor", names);
+    stop_run(reason, size);
+}
+
 // Runs the program behind the end of this file with the arguments of the command line, and ends the process with the exit code that the start
 // function gives. Returns only when the file has no program.
 void run_executable(int argument_count, char **arguments) {
@@ -284,6 +296,7 @@ void run_executable(int argument_count, char **arguments) {
     executable.file = file;
     executable.source_place = lseek(file, 0, SEEK_CUR);
     executable.source_size = header.source_size;
+    check_processor(header.instruction_sets);
     prepare_calls(find_region_size());
     prepare_output();
     take_interrupts();

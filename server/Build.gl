@@ -1,15 +1,16 @@
 # `giulia build`: an executable file from a function of the program of a branch. The file is the small run process that `giulia` carries, and then the
-# machine code of the function and of each function that it reaches, for each x86-64 processor. The run process starts this function when it finds the
-# mark at its end.
+# machine code of the function and of each function that it reaches, for the processor of this machine or for each x86-64 processor. The run process starts
+# this function when it finds the mark at its end.
 #
 # The parts of the file:
 #   the run process   the bytes of the small run process, which hold only the code of a run. A small build leaves out the names for a debugger.
 #   the list          64-bit numbers: the highest slot, the number of blocks, the start slot, the place of the code that calls the start function in the code,
-#                     the form, the place and the size of the code in the file, the size of the source, and the size of the conditions; then a slot and a
-#                     place for each block
+#                     the form, the place and the size of the code in the file, the size of the source, the size of the conditions, the numbers of the types of the
+#                     arguments, and the instruction sets of the processor that the code is for; then a slot and a place for each block
 #   the names         the names of the types and of the blocks of methods that the function reaches, as the program of the build shows them, for the texts
 #                     of the run
-#   the source        lines with the branch, the number of the program, the start function, the version of LLVM and the safety level
+#   the source        lines with the branch, the number of the program, the start function, the version of LLVM, the safety level and
+#                     the processor
 #   the conditions    each condition that the code checks: the kind of its fault, its first number, the sizes of its reason and of the name of the result,
 #                     and the two texts. The reason has the names of the program of the build, as the server writes it.
 #   the code          from a full page on: the blocks in the order of their slots, and then the code that calls the start function
@@ -39,6 +40,7 @@ struct Executable
     function_count::Int
     compiled_count::Int                      # the functions whose code this build made
     libraries::Vector{String}
+    processor::String                        # the processor that the code is for, as LLVM names it
     fault::String
 end
 
@@ -46,6 +48,7 @@ end
 struct BuildOptions
     level::Int                               # the safety level, or `PROCESS_LEVEL`
     is_small::Bool                           # the file has no names for a debugger
+    is_general::Bool                         # the code is for each x86-64 processor
 end
 
 # `giulia build`, at a safety level or at that of the process. A build below level 2 runs the tests at its level first, and its answer has their results. It
@@ -60,7 +63,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
         tests = find_test_answer(bound, make_test_request(true, level, ANSWER_LIMIT)).value
     end
     use_safety_level!(bound, level)
-    executable = make_executable(bound, branch, number, function_text, options.is_small)
+    executable = make_executable(bound, branch, number, function_text, options)
     if executable.fault != ""
         refuse_request(store, executable.fault)
     end
@@ -74,6 +77,7 @@ function answer_build(store::Store, branch::String, function_text::String, path:
     write_number_field!(writer, "size", length(executable.bytes))
     write_texts_field!(writer, "libraries", executable.libraries)
     write_number_field!(writer, "safety", get_safety_level(bound.program))
+    write_text_field!(writer, "processor", executable.processor)
     if is_tested
         write_key!(writer, "tests")
         write_made_value!(writer, tests)
@@ -83,11 +87,12 @@ function answer_build(store::Store, branch::String, function_text::String, path:
 end
 
 function refuse_executable(reason::String)
-    return Executable(UInt8[], 0, 0, String[], reason)
+    return Executable(UInt8[], 0, 0, String[], "", reason)
 end
 
-# The executable that starts with a function of a program. The same program, function and `is_small` give the same bytes.
-function make_executable(bound::BoundProgram, branch::String, number::Int, function_text::String, is_small::Bool)
+# The executable that starts with a function of a program. The same program, function, options and processor give the same
+# bytes.
+function make_executable(bound::BoundProgram, branch::String, number::Int, function_text::String, options::BuildOptions)
     program = bound.program
     names = program.names
     start = find_entry_slot(bound, function_text)
@@ -120,19 +125,26 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         end
     end
     reached = find_reached_slots(program, ASK_DIRECT_CODE, starts)
-    image = make_code_image(program, reached, [signature], get_general_target(program.store.store))
+    target = get_local_target(program.store.store)
+    instruction_sets = 0
+    if options.is_general
+        target = get_general_target(program.store.store)
+    else
+        instruction_sets = ccall((:read_instruction_sets, RUNTIME), Int, ())
+    end
+    image = make_code_image(program, reached, [signature], target)
     if image.fault != ""
         return refuse_executable(image.fault)
     end
     level = make_number_text(get_safety_level(program))
     source = combine_texts(["branch ", branch, "\nprogram ", make_number_text(number), "\nfunction ", shown, "\nllvm ", check_llvm_version(0), "\nsafety ", level,
-                            "\n"])
+                            "\nprocessor ", target.processor.name, "\n"])
     conditions = make_condition_table(bound, reached, image.slot_numbers)
     # An executable prints for the person itself, so it gets the names that the program shows, with those of the methods for a selection that stops.
     slot_names = UInt8[]
     append_slot_names!(slot_names, make_shown_names(bound, reached, image.slot_numbers))
     bytes = read_run_process()
-    if is_small
+    if options.is_small
         bytes = remove_debugger_names(bytes)
     end
     list_place = length(bytes)
@@ -142,9 +154,9 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
         text_type = image.slot_numbers[2]
         array_type = image.slot_numbers[3]
     end
-    code_place = round_to_page(list_place + 11 * 8 + 16 * length(image.numbers) + length(slot_names) + ncodeunits(source) + length(conditions))
+    code_place = round_to_page(list_place + 12 * 8 + 16 * length(image.numbers) + length(slot_names) + ncodeunits(source) + length(conditions))
     for word in [image.largest, length(image.numbers), image.slot_numbers[1], image.callers[1], form, code_place, length(image.code), ncodeunits(source),
-                 length(conditions), text_type, array_type]
+                 length(conditions), text_type, array_type, instruction_sets]
         append_word!(bytes, word)
     end
     for index in 1:length(image.numbers)
@@ -160,7 +172,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
     append_bytes!(bytes, image.code)
     append_word!(bytes, list_place)
     append_text!(bytes, EXECUTABLE_MARK)
-    return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), "")
+    return Executable(bytes, length(image.numbers), length(image.compiled), list_libraries(program, reached), target.processor.name, "")
 end
 
 # The conditions and the declarations that the code of the functions in some slots checks, in the form of the file. `slot_numbers` has the

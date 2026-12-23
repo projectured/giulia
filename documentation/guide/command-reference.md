@@ -46,7 +46,7 @@ of the edits by text. The server in Julia, which serves only the tests and the c
 | `giulia branch-settings <branch> [git=<repository>:<branch>:<folder>]` | shows the settings of a branch, or lets a git branch follow it ([below](#a-git-branch-that-follows)); `git=` takes the setting away |
 | `giulia collect` | deletes what no branch, no file in git and no process needs |
 | `giulia write-seed <branch> <folder>` | writes the seed of a branch into a folder |
-| `giulia build <branch> <function> <file> [--small] [--safety <level>]` | writes a file that runs a function with the arguments of its command line; with `--small`, the file is smaller and has no names for a debugger |
+| `giulia build <branch> <function> <file> [--processor x86-64] [--small] [--safety <level>]` | writes a file that runs a function with the arguments of its command line, for the processor of this machine; with `--processor x86-64`, it runs on each x86-64 processor; with `--small`, it is smaller and has no names for a debugger |
 
 ## The safety level
 
@@ -74,6 +74,19 @@ share: the caller broke `0 <= part && part <= whole` of `get_share(Int, Int)`
 share: made from program 2 of main
 ```
 
+## The processor of an executable
+
+An executable has code for the processor of the machine that builds it. `--processor x86-64` makes code for each x86-64 processor. Use it for a file that other
+people get. `--processor native` is the same as no option. The option can stand at each place after the command.
+
+```
+$ giulia build main 'count_words(Vector{String})' count-words --processor x86-64
+{"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 17, "size": 229025, "libraries": ["libc.so.6"], "safety": 2, "processor": "x86-64"}
+```
+
+A file on a processor that does not have the instructions of its code ends with the exit code 1, and names what is missing
+([executable.md](../package/runtime/executable.md#the-processor)).
+
 ## A small executable
 
 An executable has the names of the C functions of its run process. A debugger and a profiler show these names, for example after a crash in a C library.
@@ -81,9 +94,9 @@ An executable has the names of the C functions of its run process. A debugger an
 
 ```
 $ giulia build main 'count_words(Vector{String})' count-words
-{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 12, "size": 154593, "libraries": ["libc.so.6"], "safety": 2}
+{"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 17, "size": 229025, "libraries": ["libc.so.6"], "safety": 2, "processor": "znver5"}
 $ giulia build main 'count_words(Vector{String})' count-words --small
-{"program": 2, "file": "/home/…/count-words", "functions": 12, "compiled": 0, "size": 138209, "libraries": ["libc.so.6"], "safety": 2}
+{"program": 2, "file": "/home/…/count-words", "functions": 17, "compiled": 0, "size": 204449, "libraries": ["libc.so.6"], "safety": 2, "processor": "znver5"}
 ```
 
 Both files run the same code, and each run ends with the same lines. The option can stand at each place after the command.

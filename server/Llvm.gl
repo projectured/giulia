@@ -86,9 +86,12 @@ function find_processor()
     return Processor(name, take_llvm_message!(ccall((:LLVMGetHostCPUFeatures, LLVM), Int, ())))
 end
 
+const GENERAL_PROCESSOR = "x86-64"           # the name in LLVM of what each x86-64 processor has
+const NATIVE_PROCESSOR = "native"            # stands for the processor of this machine
+
 # The kind of each x86-64 processor, for code that must run on other machines too.
 function make_general_processor()
-    return Processor("x86-64", "")
+    return Processor(GENERAL_PROCESSOR, "")
 end
 
 # The LLVM object that makes machine code for a processor, and the size and the place of each value in memory for it.

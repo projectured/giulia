@@ -1354,8 +1354,8 @@ the parts of a text have the same form. **The owner approved the change on 2026-
 **The owner, 2026-12-23,** after the comparison with Julia and C: "we can have a buffer if that helps. Also, we should compile for the native CPU by default unless a different is asked for. As for the check in the
 loop, we should think about that". The points below are proposals of the assistant. **The owner approved them on the same day:** "yes, build the buffer and native code, probe the page read".
 
-- [ ] The buffer (23.1).
-- [ ] The native code (23.2).
+- [x] The buffer (23.1). [Section 23.4](#234-the-buffer-and-the-native-code-as-built) has the results.
+- [x] The native code (23.2).
 - [ ] The probe of the read of a page (23.3). It changes nothing in the product, and the owner decides after it.
 
 ### 23.1 A buffer for the output of an executable
@@ -1401,3 +1401,37 @@ In a loop that turns 2 to 7 numbers of an array around, as in [Fannkuch.gl](../.
 
 **The proposal:** the read of a page in the code of an executable, and the count in the code of the tests. The two kinds of code already differ in the calls of open types
 ([decision 161](../../documentation/design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). First a probe in Giulia, with all programs of the measure.
+
+### 23.4 The buffer and the native code, as built
+
+Decisions [182](../../documentation/design/architecture-decisions.md#182-an-executable-keeps-its-output-in-the-buffer-of-the-c-library) and
+[183](../../documentation/design/architecture-decisions.md#183-a-build-makes-code-for-the-processor-of-the-machine) have the rules.
+
+**The towers of Hanoi with 20 disks,** 1,048,575 lines, the least of 11 runs in turns on 2026-12-23, on 4 cores of a machine with other work. All programs have code for this processor. The time of a file of
+Giulia and of C has its start in it, and Julia runs in a warm process:
+
+| Program | Into a file | Into `/dev/null` |
+|---|---|---|
+| Giulia, a call of the system for each line | 207 ms | 119 ms |
+| **Giulia with the buffer** | **30 ms** | **27 ms** |
+| C with `printf` and its buffer | 46 ms | 43 ms |
+| C, a call of the system for each line | 219 ms | 126 ms |
+| Julia, as it prints without a word | 149 ms | 158 ms |
+
+**Native code against x86-64 code,** the least of 21 runs in turns: `MatrixProduct` needs 9 to 10 % less time, `Quicksort` 3 % less, and the other eight programs of the measure stay within 1.5 %. The instructions
+of a round fall much more: `GrownArray` 29 %, `MatrixProduct` 22 %, `Quicksort` 14 %, `Mandelbrot` 14 %, `Bodies` 12 %. So a count of instructions is no measure for the gain of vector code.
+
+**Against Julia with code for the same processor,** the least of 3 to 7 runs in turns: `Fibonacci` 0.7, `BinaryTree` 0.4, `TextWork` 0.4, `Shapes` and `GrownArray` about 0.9, `Bodies` 1.0, `Mandelbrot` 1.1,
+`Quicksort` 1.2, `MatrixProduct` 1.2 and `Fannkuch` 1.4 times the time of Julia. The medians of `Shapes` and `GrownArray` move much, because the times of Julia depend on when it searches for free memory.
+
+**What the work showed:**
+
+- **A build takes the blocks of the tests.** In the test of the option, the build makes 8 of 14 functions, and the tests gave the other 6. A function with a call of an open type has another code in a test, so
+  the build makes it itself.
+- **The text goes out also at a signal.** This is more than 23.1 says: `SIGTERM`, `SIGHUP`, `abort` and a crash write the buffer. Only `SIGKILL` loses it.
+- **The start of a file has 5 % more instructions,** 168,707 to 177,323. The run process uses 8 more functions of the C library for the buffer, and the loader looks up each name. This is about 2 µs of the 213 µs
+  from the start to the end of a file. The check of the processor asks `cpuid` eleven times, and it costs almost nothing in this count.
+- **The first build of the compiler has 6.8 % more instructions,** and its file is 1.2 % larger, because LLVM works more for the vectors of this processor.
+- **A measuring script must take away the variables of the tests.** `Setup.jl` sets `GIULIA_SEARCH_EACH` and two others. With them, `TextWork` needed 14 times its time.
+- **The records** of the exact run can have the native code or the code for each x86-64 processor. With native code, 8 rows get better and 7 get worse. The table already holds for one processor only, so native code
+  costs no comparison. **The owner decides.**
