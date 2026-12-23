@@ -12,7 +12,7 @@ digraph plan_map_progress {
   A [label="A · values, library\n1 of 6 done", group=A];
   D [label="D · fields by name\n2 of 6 done", group=D];
   J [label="Operations\n4 of 7 done", group=J];
-  E [label="E · tasks and files\n1 of 7 done", group=E];
+  E [label="E · tasks and files\n2 of 7 done", group=E];
   W [label="Window, C libraries\n3 of 4 done", group=W];
   H [label="Struct as a function,\nfirst item of a list\n2 of 3 done", group=H];
   P [label="Port of the editor\n0 of 6 done", group=P];
@@ -38,6 +38,7 @@ digraph plan_map_progress {
 
   // done, and on main
   node [style="rounded,filled", fillcolor="#cfe8cf", color="#4f7f4f", fontsize=10, width=1.45];
+  E2 [label="2 · tasks on\none thread", group=E];
   H2 [label="2 · a struct\nas a function", group=H];
   W3 [label="3 · memory of C", group=W];
   F7 [label="7 · allocation", group=F];
@@ -106,7 +107,6 @@ digraph plan_map_progress {
 
   // done only on a branch
   node [style="rounded,filled,dashed", fillcolor="#e9f5e2", color="#4f7f4f", penwidth=1];
-  E2 [label="2 · tasks on\none thread\n(done on a branch)", group=E];
   R2 [label="2 · set on\na function\n(done on a branch)", group=R];
 
   // in work on a branch
