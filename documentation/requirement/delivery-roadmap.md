@@ -140,7 +140,8 @@ The five plans of the language serve one goal: the port of the projectured edito
 its steps need. The plan of the compiler and the plan of the system without Julia serve the second goal: the system is developed in itself.
 
 [The roadmap](../../plan/pending/the-roadmap.md) puts the work into nine stages, which stand in three lines. The owner approved them on 2026-12-19
-and 2026-12-20, and took stage 3 out on 2026-12-22: the run process stays in C.
+and 2026-12-20, and took stage 3 out on 2026-12-22: the run process stays in C. A plain part of it, such as the print, moves into Giulia when a step of a plan changes this part
+([the rule](../../plan/pending/the-roadmap.md#54-the-run-process)).
 
 | Stages | At their end |
 | --- | --- |
@@ -158,4 +159,4 @@ Git stays the text form of a program, and a second way between two stores.
 - The exchange of programs with the public: a place where a person finds a library, a proof of who made a version, and protection.
 - The disk space of a store, which nobody measured.
 - The simulation IDE, which stage 6 of the roadmap names after the editor.
-- The run process as a program of Giulia ([the reasons](../../plan/pending/the-roadmap.md#54-the-run-process)).
+- The parts of the run process that stay in C: the memory with its search, the tasks, the exceptions and the start ([the reasons](../../plan/pending/the-roadmap.md#54-the-run-process)).
