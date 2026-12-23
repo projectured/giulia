@@ -820,6 +820,9 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
         take_token!(parser)
         if token.name == NAME_COLON && parser.parentheses == 0 && parser.tokens[parser.place].kind == TOKEN_NEW_LINE
             return fail!(parser, "a new line can not be after the `:` of a range")
+        elseif token.name == NAME_COLON && (is_sign(get_token(parser), NAME_LESS) || is_sign(get_token(parser), NAME_GREATER)) && is_adjacent(parser)
+            # Julia takes `:<` and `:>` for a wrong `<:` and `>:`.
+            return fail!(parser, combine_texts(["write the value after the `:` of a range in parentheses, as `1:(", get_text(parser.names, get_token(parser).name), "(x))`"]))
         end
         skip_new_lines!(parser)
         was_in_question = parser.is_in_question
