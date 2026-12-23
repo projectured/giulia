@@ -6,7 +6,8 @@
 
 #include "Runtime.h"
 #include <string.h>
-#include <sys/random.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 typedef unsigned __int128 uint128;
 
@@ -79,10 +80,11 @@ static void set_random_words(RandomState *state, const uint64_t *words) {
     state->split = words[0] + 3 * words[1] + 5 * words[2] + 7 * words[3];
 }
 
-// The state with numbers of the system.
+// The state with numbers of the system. `getrandom` of the C library can block all signals for a moment, and then a process that stops after each
+// instruction ends. So this calls the system itself.
 void start_random_state(RandomState *state) {
     uint64_t words[4];
-    if (getrandom(words, sizeof words, 0) != sizeof words) fail("the system gave no random numbers");
+    if (syscall(SYS_getrandom, words, sizeof words, 0) != sizeof words) fail("the system gave no random numbers");
     set_random_words(state, words);
 }
 
