@@ -308,6 +308,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
     facts = make_local_facts(0, 0)
     if tree.kind != NODE_FUNCTION
         facts.is_known = false
+        facts.kept = find_selected_facts(program, slot)
         return facts
     end
     checker = check_function(program, slot, tree)
@@ -2500,6 +2501,12 @@ function check_called_summary!(checker::FunctionChecker, statement::Node, user::
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change the memory of the run"]))
     elseif has_outside_effect(summary)
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can have an effect outside of the program"]))
+    elseif summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_UNKNOWN && checker.obstacle == 0 && has_slot_start(program.names, facts.slots[step], SELECT_SLOT_START)
+        # The function has a set, because the call only reads. So the set can have the other word too.
+        call = get_inner_slot(program.names, facts.slots[step])
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether the call ", get_text(program.names, call),
+            " has an effect outside of the program; the function `", get_text(program.names, find_function_name(program, call)), "` can keep `",
+            NO_OUTSIDE_EFFECT_WORD, "` too"]))
     elseif summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_UNKNOWN && checker.obstacle == 0
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether ", method,
             " has an effect outside of the program; the method can declare `", NO_OUTSIDE_EFFECT_WORD, "`"]))

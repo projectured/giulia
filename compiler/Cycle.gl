@@ -6,21 +6,29 @@
 
 # The methods that the function in a slot calls, one in each line, in the order of their texts: the called slots of its body that have a body
 # of their own. A slot whose code the compiler makes from the slot itself, such as that of a C function or of a type, calls nothing, and is no
-# call.
+# call. A call that selects its method is one only when the set of the function has `ends`: then it calls each method that the run can select. Without this word
+# nobody knows that the call ends, so the answer about a cycle through it changes nothing.
 function compute_calls(program::Program, slot::Int)
     names = program.names
-    if has_made_code(names, slot)
-        return ""
-    end
-    body = ask(program, ASK_BODY, slot)
-    if program.needed != 0 || body == ""
-        return ""
-    end
     texts = String[]
-    for text in read_called_texts(body)
-        if !has_made_code(names, get_number!(names, text))
-            push!(texts, text)
+    if has_ending_methods(program, slot)
+        for method in find_possible_methods(program, get_inner_slot(names, slot))
+            push!(texts, get_text(names, method))
         end
+    elseif !has_made_code(names, slot)
+        body = ask(program, ASK_BODY, slot)
+        if program.needed != 0 || body == ""
+            return ""
+        end
+        for text in read_called_texts(body)
+            called = get_number!(names, text)
+            if !has_made_code(names, called) || has_ending_methods(program, called)
+                push!(texts, text)
+            end
+        end
+    end
+    if program.needed != 0
+        return ""
     end
     sort_texts!(texts)
     lines = String[]
@@ -30,6 +38,11 @@ function compute_calls(program::Program, slot::Int)
         end
     end
     return join_texts(lines, "\n")
+end
+
+# Whether a slot is that of a call that selects its method, and each method keeps `ends`.
+function has_ending_methods(program::Program, slot::Int)
+    return has_fact(find_selected_facts(program, slot), FACT_ENDS)
 end
 
 # The calls of each method of a group: one block for each method, with the slot of the method in its first line, and the methods that it calls in

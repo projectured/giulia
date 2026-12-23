@@ -2661,10 +2661,11 @@ end
 function add_winner_warning!(checker::FunctionChecker, node::Node, call::Int, start::String)
     program = checker.program
     names = program.names
-    slot = find_slot_without_winner(program, call)
-    if slot == 0
+    found = ask(program, ASK_SELECTION, make_selection_slot(names, SELECT_SLOT_START, call))
+    if found == ""
         return
     end
+    slot = get_number!(names, found)
     texts = String[]
     for method in read_lines(program, ask(program, ASK_SELECTION, slot))
         push!(texts, get_text(names, get_shown_method(names, method)))

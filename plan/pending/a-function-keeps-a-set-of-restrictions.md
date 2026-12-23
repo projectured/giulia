@@ -437,6 +437,10 @@ so each caller keeps its answer. Without `ends` in the set, the call is unknown 
 - [x] **Part 2:** the check of the line, and the rule of a method with the set of its function.
   A call can leave out an argument with a default value. The code of this call is made by the compiler, and a call that selects its method can reach it. So the rule
   also looks at each default value: "…, and in the default value of `count`, …". The own `keeps` of a method has this rule too, so there is one rule.
-- [ ] **Part 3:** the call that selects its method, and the cycles.
+- [x] **Part 3:** the call that selects its method, and the cycles.
+  The slot in the graph of the calls calls each method that the run can select for the types of the call, and not each method of the function: then a call whose types can not
+  come back to the caller is in no cycle.
+  The check of a caller read the list of the methods, because it looks for two methods without a winner, so a new method ran it again, also without a set. This search has its own
+  answer now, `ASK_SELECTION` of the slot `select f(T)`, so a new method runs the check of a caller again only when the result type or the warning changes.
 - [ ] **Part 4:** the server and the tools: `show`, `explain --facts`, `compare`, a merge, and stock Julia.
 - [ ] **Part 5:** the proof: the comparisons `questions` and `conditions` give sets to functions; the measures, the documents and the seed.

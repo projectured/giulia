@@ -141,6 +141,22 @@ function find_function_facts(program::Program, name::Int)
     return facts
 end
 
+# The facts that a call such as `select area(Shape)` keeps, each as a bit: those of the set of its function, because each method that the run can select
+# keeps them. There are two exceptions. The call itself is the step that breaks `exact_types`. And it throws an exception when no method fits, or when two fit
+# and none of them accepts fewer types.
+function find_selected_facts(program::Program, slot::Int)
+    selected = 0
+    if has_slot_start(program.names, slot, SELECT_SLOT_START)
+        facts = find_function_facts(program, find_function_name(program, get_inner_slot(program.names, slot)))
+        for fact in 1:FACT_COUNT
+            if has_fact(facts, fact) && fact != FACT_EXACT_TYPES && fact != FACT_THROWS_NOTHING
+                selected = selected | get_fact_bit(fact)
+            end
+        end
+    end
+    return selected
+end
+
 # Whether the line of a function has a set. A function without a set costs one input. The name of a function that the compiler makes has a space, as in
 # `default area`, and such a function has no line.
 function has_set(program::Program, name::Int)
@@ -479,6 +495,8 @@ function describe_way(names::TextTable, parts::Vector{CausePart}, fact::Int)
     count = length(parts)
     if count == 1 && is_open_call(names, parts[1].step)
         return ": it is the call of a value, whose code the run finds"
+    elseif count == 1 && fact == FACT_ENDS && has_slot_start(names, parts[1].step.name, SELECT_SLOT_START)
+        return ": it selects its method when the program runs, and one that it can select is in the same cycle of calls"
     elseif count == 1 && fact == FACT_ENDS
         return combine_texts([": ", describe_method(names, parts[1].step.name), " is in the same cycle of calls"])
     elseif count == 1 && fact == FACT_THROWS_NOTHING

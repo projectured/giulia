@@ -1845,6 +1845,58 @@ end
     @test read_fact("use_twice(Box)", FACT_NO_OUTSIDE_EFFECT) == read_fact("use_twice(Box)", FACT_SAME_RESULT) == (FACT_YES, nothing)
 end
 
+@testset "a new method of a function with a set runs the rule of no caller again" begin
+    source = """
+        const Quiet = restrictions(no_outside_effect, reads_only)
+        abstract type Shape end
+        struct Box <: Shape
+            size::Int
+        end
+        struct Circle <: Shape
+            size::Int
+        end
+        struct Group <: Shape
+            items::Vector{Shape}
+        end
+        keeps(describe, Quiet, ends)
+        function describe(shape::Box)
+            return shape.size
+        end
+        keeps(use, Quiet, ends)
+        function use(shape::Shape)
+            return describe(shape)
+        end
+        function use_twice(shape::Shape)
+            keeps(Quiet, ends)
+            return use(shape) + use(shape)
+        end
+        """
+    program = ask_about(source)
+    list_methods_with_errors() = [slot for slot in list_all_methods(program) if !isempty(Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot)).error_nodes)]
+    "Give a slot another text, and return the methods whose bodies and whose rules the compiler computed again, and the methods with an error."
+    function edit(slot, text)
+        empty!(program.computed)
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
+        Compiler.update_program!(program)
+        list_computed(kind) = sort!([program.names.texts[question.name] for question in program.questions[program.computed] if question.kind == kind])
+        return (; bodies = list_computed(Compiler.ASK_BODY), rules = list_computed(Compiler.ASK_FUNCTION), errors = list_methods_with_errors())
+    end
+    alone(slot, errors...) = (; bodies = [slot], rules = [slot], errors = collect(String, errors))
+    @test isempty(list_methods_with_errors())
+    # A new method that keeps the set, one that breaks it, and one that is in a cycle of calls through the selection.
+    @test edit("describe(Circle)", "function describe(shape::Circle)\n return shape.size * 3\nend") == alone("describe(Circle)")
+    @test edit("describe(Circle)", "function describe(shape::Circle)\n GC.gc()\n return 1\nend") == alone("describe(Circle)", "describe(Circle)")
+    @test edit("describe(Circle)", "") == (; bodies = ["describe(Circle)"], rules = ["describe(Circle)"], errors = String[])
+    added = edit("describe(Group)", "function describe(shape::Group)::Int\n return use(shape.items[1])\nend")
+    @test added.bodies == ["describe(Group)"] && added.errors == ["describe(Group)", "use(Shape)"]
+    @test get_answer(program, Compiler.ASK_CYCLES, "module") == "describe(Group)\nselect describe(Shape)\nselect use(Shape)\nuse(Shape)"
+    # The set of the function changes: no body is checked again. Without `ends` in the set, nobody knows that the call ends, and no cycle has the call.
+    changed = edit("keeps describe", "keeps(describe, Quiet)")
+    @test isempty(changed.bodies) && changed.errors == ["use(Shape)"] && get_answer(program, Compiler.ASK_CYCLES, "module") == ""
+    changed = edit("keeps describe", "")
+    @test isempty(changed.bodies) && changed.errors == ["use(Shape)"]
+end
+
 @testset "the promises of a cycle of calls come after its values" begin
     source = """
         abstract type Shape end

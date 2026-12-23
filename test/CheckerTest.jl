@@ -1013,6 +1013,51 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
                                              "the compiler can not say that this call ends: other(Int) is in the same cycle of calls")])
     end
 
+    @testset "a call that selects its method keeps the set of the function" begin
+        shapes = "abstract type Shape end\nmutable struct Box <: Shape\n size::Int\nend\nmutable struct Group <: Shape\n items::Vector{Shape}\nend\n" *
+                 "function describe(shape::Box)\n return shape.size\nend\n"
+        method(words) = "function f(shape::Shape)\n keeps($words)\n return describe(shape)\nend\n"
+        keeps(word, name = "f(Shape)") = "`$name` keeps `$word`, and "
+        selects = "it selects its method when the program runs"
+        four = "no_outside_effect, reads_only, ends, same_result"
+        @test find_check_errors("keeps(describe, $four)\n" * shapes * method(four)) == Dict()
+        # The call can find no method that fits, and it is the step that selects.
+        @test find_check_errors("keeps(describe, $four, throws_nothing, exact_types)\n" * shapes * method("throws_nothing, exact_types")) ==
+              Dict("f(Shape)" => [(3, keeps("throws_nothing") * "this call can throw an exception: $selects"),
+                                  (3, keeps("exact_types") * "the call describe(Shape) selects its method when the program runs")])
+        # A word that the set does not have is still unknown.
+        @test find_check_errors("keeps(describe, no_outside_effect)\n" * shapes * method("no_outside_effect, reads_only")) ==
+              Dict("f(Shape)" => [(3, keeps("reads_only") * "the compiler can not say what this call changes: $selects")])
+        # A call with keywords, and one that leaves them out.
+        scale = "function scale(shape::Box; times::Int = 1)\n return shape.size * times\nend\nfunction f(shape::Shape)\n keeps($four)\n return scale(shape; times = 3) + scale(shape)\nend\n"
+        @test find_check_errors("keeps(scale, $four)\n" * shapes * scale) == Dict()
+        # The result of a method that only reads can be its argument.
+        pick = "function pick(shape::Box)\n return shape\nend\nfunction f(shape::Shape)\n keeps(reads_only)\n found = pick(shape)\n if found isa Box\n  found.size = 3\n end\n return 1\nend\n"
+        @test find_check_errors("keeps(pick, reads_only)\n" * shapes * pick) == Dict("f(Shape)" => [(5, keeps("reads_only") * "this assignment changes shape")])
+        # A condition can have such a call.
+        condition(words) = "keeps(describe, $words)\n" * shapes * "function f(shape::Shape)\n requires(describe(shape) > 0)\n return 1\nend\n"
+        @test find_check_errors(condition(four)) == Dict()
+        @test find_check_errors(condition("reads_only")) ==
+              Dict("f(Shape)" => [(2, "a `requires` only reads, and the compiler can not say whether the call describe(Shape) has an effect outside of the program; " *
+                                      "the function `describe` can keep `no_outside_effect` too")])
+        # The call reaches each method that the run can select. So a method that calls its own function through it is in a cycle, and does not keep `ends`.
+        group = "function describe(shape::Group)::Int\n return describe(shape.items[1])\nend\n"
+        in_cycle = "the compiler can not say that this call ends: $selects, and one that it can select is in the same cycle of calls"
+        of_function = "`describe(Group)` keeps `ends`, which the function `describe` keeps, and "
+        @test find_check_errors("keeps(describe, $four)\n" * shapes * group * method(four)) == Dict("describe(Group)" => [(2, of_function * in_cycle)])
+        @test find_check_errors("keeps(describe, no_outside_effect, reads_only, same_result)\n" * shapes * group * method("no_outside_effect, reads_only, same_result")) == Dict()
+        through = "function describe(shape::Group)::Int\n return measure(shape)\nend\nfunction measure(shape::Group)::Int\n keeps(ends)\n return describe(shape.items[1])\nend\n"
+        @test find_check_errors("keeps(describe, ends)\n" * shapes * through) ==
+              Dict("describe(Group)" => [(2, of_function * "the compiler can not say that this call ends: measure(Group) is in the same cycle of calls")],
+                   "measure(Group)" => [(3, keeps("ends", "measure(Group)") * in_cycle)])
+        # The measure of the method changes nothing here.
+        measured = replace(group, "::Int\n" => "::Int\n declares(ends, measure = length(shape.items))\n")
+        @test find_check_errors("keeps(describe, ends)\n" * shapes * measured) == Dict("describe(Group)" => [(3, of_function * in_cycle)])
+        # The types say that the call can not come back to the method.
+        items = "abstract type Item end\nstruct Leaf <: Item\n size::Int\nend\nfunction describe(item::Leaf)\n return item.size\nend\n"
+        @test find_check_errors("keeps(describe, ends)\n" * items * replace(shapes, "Vector{Shape}" => "Vector{Item}") * group) == Dict()
+    end
+
     @testset "an operation of a struct counts for a set as each other call" begin
         card = "const LIBC = \"libc.so.6\"\nstruct Card\n number::Int\nend\n"
         order(effect) = "function Base.isless(left::Card, right::Card)\n$effect return left.number < right.number\nend\n"
