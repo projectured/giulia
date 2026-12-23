@@ -294,6 +294,8 @@ end
     @test print_text(generic) == generic
     @test print_text("function Base.:(==)(x::Box{ T },y::Box{S}) where T where S<:Item\n return x.value==y.value;end") ==
           "function Base.:(==)(x::Box{T}, y::Box{S}) where {S<:Item, T}\n    return x.value == y.value\nend\n"
+    @test print_text("function(limit::AtLeast)( value::Int,more::Int=2;k::Int )::Bool\n return value>=limit.bound;end; @noinline function (::Box{ Int })( )\n return 1;end") ==
+          "function (limit::AtLeast)(value::Int, more::Int = 2; k::Int)::Bool\n    return value >= limit.bound\nend\n\n@noinline function (::Box{Int})()\n    return 1\nend\n"
     @test print_text("mutable struct Pair{K,V <: Item}<:Base{K , V}; first::K ; end; abstract type Base{K,V<:Any}end;const Cell=Box{ Any }") ==
           "mutable struct Pair{K, V<:Item} <: Base{K,V}\n    first::K\nend\n\nabstract type Base{K, V} end\n\nconst Cell = Box{Any}\n"
     # A long signature with type parameters has a place for a new line, and no line is too long.

@@ -114,6 +114,61 @@ find_edit_counts(answer) = Tuple(parse.(Int, match(r"\"compiled_count\": (\d+), 
         end
     end
 
+    @testset "a method of the call of a struct" begin
+        with_both_servers() do ask
+            set(input) = ask("set"; input)
+            @test contains(set("""
+                struct AtLeast
+                    bound::Int
+                end
+                struct Shift
+                    distance::Int
+                end
+                function count_values(test, values::Vector{Int})
+                    count = 0
+                    for value in values
+                        if test(value)::Bool
+                            count = count + 1
+                        end
+                    end
+                    return count
+                end
+                function test_closure()
+                    return count_values(value::Int -> value == 1, [1, 2]) == 1
+                end
+                function test_other()
+                    return Shift(1).distance == 1
+                end
+                """), "\"passed\": 2")
+            answer = set("function (limit::AtLeast)(value::Int)\n    return value >= limit.bound\nend\nfunction test_known()\n    return AtLeast(2)(2)\nend\n" *
+                         "function test_open()\n    return count_values(AtLeast(2), [1, 2, 3]) == 2\nend")
+            @test contains(answer, "\"passed\": 4")
+            # Only the tests that ran the method run again.
+            answer = set("function (limit::AtLeast)(value::Int)\n    return value > limit.bound\nend")
+            @test find_edit_counts(answer)[2] == 2 && contains(answer, "\"test\": \"test_known()\", \"outcome\": \"failed\"")
+            @test contains(ask("explain", "test_known"), "AtLeast(2)(2)")
+            # The method of another struct is not a part of the programs of these tests.
+            @test last(find_edit_counts(set("function (shift::Shift)(value::Int, more::String = \"a, b\")\n    return value + shift.distance\nend"))) == 0
+            @test contains(ask("show", "(::AtLeast)(Int)"), "function (limit::AtLeast)(value::Int)\\n    return value > limit.bound\\nend")
+            uses = ask("uses", "(::AtLeast)(Int)")
+            @test contains(uses, "test_known()") && !contains(uses, "test_other()")
+            @test contains(ask("uses", "AtLeast"), "(::AtLeast)(Int)")
+            # The method stands beside its struct, and a new name of the struct is the new name in the method.
+            ask("move", "Shift", "shift.gl")
+            set("function (shift::Shift)()\n    return shift.distance\nend")
+            @test contains(ask("show", "shift.gl"), "function (shift::Shift)()")
+            ask("rename", "AtLeast", "Limit")
+            @test contains(ask("show", "(::Limit)(Int)"), "function (limit::Limit)(value::Int)")
+            answer = set("function f(limit::Limit)\n    return limit(\"a\")\nend")
+            @test contains(answer, "there is no (::Limit)(String); the methods for this value are (::Limit)(Int)")
+            ask("delete", "f")
+            ask("delete", "(::Limit)(Int)")
+            @test contains(ask("show", "test_known"), "a call needs a function, Limit gives Limit")
+            ask("undo")
+            ask("test")
+        end
+    end
+
     @testset "the report of a fault goes through a function that the language or a default value makes" begin
         with_both_servers() do ask
             ask("set"; input = """

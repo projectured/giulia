@@ -126,20 +126,22 @@ the code belongs to a method of the program, and not to a place in a text as tha
 
 ### The design of step 2 in the code
 
-Written on 2026-12-23, before the code. These choices are proposals of the assistant.
+Written on 2026-12-23, and changed on the same day when the code showed a simpler model. These choices are proposals of the assistant.
 
-- **Inside the compiler, the slot is `value AtLeast(Int)`, and each answer shows `(::AtLeast)(Int)`.** Section 4 gave the slot the text of Julia. But the functions that read a slot search its first `(`, such as
-  `get_slot_types` and `find_function_name`, and eight more places do it with `find_byte`. A hidden word before the name is the form that `called width(Any)`, `select width(Any)` and `first DEPTH()` have
-  already, so these functions stay as they are. The name of the function is then `value AtLeast`, and a constructor keeps `AtLeast(Int)`.
-- **The called value is the first argument of the method.** Its code gets the value and then the arguments, as the code of a closure does. The tree of the method keeps the name and the type of the value apart from the list of the
-  arguments, because the count of the arguments is that of the call.
-- **The methods of a value are those of its struct and of each type above it.** So `(shape::Shape)(x)` holds for a `Circle`. The selection compares the type of the value as a first type, by the rule for each other argument.
-- **`find_value_call_type!` of [ClosureCheck.gl](../../compiler/ClosureCheck.gl) gets one case more.** Today a struct is an error there: "a call needs a function". With a method, the call is a call with exact types, and without one the error stays.
-- **The description of a struct with methods names its entries `called …`,** in the list that closures and functions have at the end of their descriptions. Such an entry is `called value AtLeast(Any)`. A struct without a method has the
+- **The call of a struct is a call of the function `::` of the language, and the struct is its first value.** So `limit(5)` has the slot `::(AtLeast, Int)`, and `function (limit::AtLeast)(value::Int)` is a method of `::`,
+  as `function Base.length(stack::Stack)` is a method of `length`. Julia does the same: the called value is the first type of the signature of each method. The selection, the default values, the keywords, the conditions, the facts,
+  the call with open values and the copy of a small method need no rule of their own.
+- **Each answer shows `(::AtLeast)(Int)`,** and a command takes this form. No program can write the name `::`, so it meets no other function. A constructor keeps `AtLeast(Int)`.
+- **Section 4 gave the method to its struct, and here it belongs to `::`.** What a person sees is the same: the method stands beside its struct, a new name of the struct changes only its text, `uses AtLeast` finds the methods, and
+  `uses (::AtLeast)(Int)` finds the calls. What differs is the list of the methods: one list for `::`, and not one for each struct. So the first method of a struct asks again for the selection of each other call of a struct. The answers stay, so nothing
+  else compiles. The functions of the language have the same cost since [decision 143](../../documentation/design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs).
+  **Rejected:** one list for each struct. A call of a `Shape` must then find the methods of each struct below `Shape`, and each rule of the selection gets a second form.
+- **A value of an own abstract type selects as each other open value.** `shape(1)` of a `shape::Shape` calls `select ::(Shape, Int)`, so its result has a known type, and the check finds a call that no method can take. Section 4 wanted the
+  description of the type there. Only a value that can also be a closure or a function with a name, such as one of the type `Any` or `Function`, uses the description.
+- **The description of a struct with methods names its entries `called ::(AtLeast, Any)`,** one for each count of values, in the list that closures and functions have at the end of their descriptions. A struct without a method has the
   description of today, so a program without this form has the same code.
-
-**Other branches in the same files.** `exact-types` writes the methods with type parameters, and gives `get_method_types`, which this step uses. `small-forms` has the largest change of the parser. So this step starts with the parts that no other
-branch changes, and it changes the parser after `small-forms` is on `main`.
+- **The type of the value is one struct or one abstract type of the program.** Stock Julia refuses `Any` and `Function` there: "cannot add methods to builtin function". It takes a union and `Vector{Int}`, and the language refuses both, by rule P1
+  of the operations.
 
 ## 5. The short forms
 

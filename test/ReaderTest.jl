@@ -142,7 +142,7 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         for signature in ("f(x::Int...)",)
             @test is_rejected("function $signature\n return 1\nend", 1, "`name::Type`")
         end
-        for signature in ("(x::Int)", "f(x::Int) where {T}::Int")
+        for signature in ("f(x::Int) where {T}::Int",)
             @test is_rejected("function $signature\n return 1\nend", 1, "write a function as")
         end
         for (signature, message) in ("Base.f()" => "`f` of Julia takes no method of a program here; a program can write methods of `length`", "Base.error(x::Row)" => "`error` of Julia takes no method",
@@ -174,6 +174,20 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
                           "Base.:(==)(x::Row, y::Row)", "Base.:-(x::Row)", "Base.:-(x::Int, y::Row)", "Base.:!(x::Row)", "Base.isless(x::Row, y::Row)", "Base.Int(x::Row)", "Base.Bool(x::Row)", "Base.String(x::Row)",
                           "Base.length(x::Row; is_deep::Bool = false)")
             @test isempty(find_read_errors("function $signature\n return 1\nend"))
+        end
+        # A method of the call of a value belongs to one struct or to one abstract type of the program.
+        for signature in ("(x::Row)()", "(x::Row)(y::Int)", "(::Row)(y, z::Int = 1; k::Bool = false)", "(x::Box{Int})(y)::Bool", "((x::Row))(y)", "(x::Shape)(y, x2)")
+            @test isempty(find_read_errors("function $signature\n return true\nend"))
+        end
+        for (signature, message) in ("(x::Int)(y)" => "needs a struct or an abstract type of the program", "(x::Any)(y)" => "needs a struct or an abstract type of the program",
+                                     "(f::Function)(y)" => "needs a struct or an abstract type of the program", "(x::Vector{Row})(y)" => "needs a struct or an abstract type of the program",
+                                     "(x::Union{Row,Shape})(y)" => "needs a struct or an abstract type of the program", "(x::T)(y) where {T<:Row}" => "needs a struct or an abstract type of the program",
+                                     "(x::Row)" => "write a method of the call of a value as", "(x::Int)" => "write a method of the call of a value as", "(Row)(y)" => "write a method of the call of a value as",
+                                     "(x::Row = Row(1))(y)" => "write a method of the call of a value as", "(x::Row, y)(z)" => "write a method of the call of a value as",
+                                     "(x::Row,)(y)" => "write a method of the call of a value as", "(; x::Row)(y)" => "write a method of the call of a value as",
+                                     "(x::Row)(y)(z)" => "write a method of the call of a value as", "Base.:(::)(x::Row)" => "write a method of a function of the language as",
+                                     "(x::Row)(x::Int)" => "two arguments")
+            @test is_rejected("function $signature\n return 1\nend", 1, message)
         end
         # Julia reads `:==` as `:=` and `=`, so an operator with `=` at its start needs the parentheses.
         for (name, function_name) in ("Base.:(==)" => "==", "Base.:(+)" => "+", "Base.:+" => "+", "Base.:!=" => "!=", "Base.length" => "length", "Base.:length" => "length", "Base.:(length)" => "length")

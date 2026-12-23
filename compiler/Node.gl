@@ -266,6 +266,11 @@ function calls_method(node::Node)
                                 node.kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_PAIR)
 end
 
+# Whether a node is a method of the call of a value, such as `function (limit::AtLeast)(value::Int)`. The value is its first argument.
+function is_value_method(node::Node)
+    return node.kind == NODE_FUNCTION && node.name == NAME_DECLARE
+end
+
 # Whether a closure is in a node.
 function has_closure(node::Node)::Bool
     if node.kind == NODE_CLOSURE

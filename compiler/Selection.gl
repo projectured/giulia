@@ -318,6 +318,9 @@ function make_default_tree(program::Program, slot::Int)
         push!(arguments, make_node(NODE_TYPED_NAME, name, [make_node(NODE_NAME, types[index], Node[])]))
         push!(values, make_node(NODE_KEYWORD, given[index], [make_node(NODE_NAME, name, Node[])]))
     end
+    if is_value_method(tree)
+        return make_made_function(tree, arguments, statements, make_node(NODE_VALUE_CALL, 0, values))
+    end
     return make_made_function(tree, arguments, statements, make_node(NODE_CALL, tree.name, values))
 end
 
@@ -328,14 +331,26 @@ end
 # it: the block `methods f(T)` with the methods that can fit, and the two entries `open f(M)` and `boxed f(M)` of each such method. A
 # `hasmethod` with `typeof` of a value of an open type reads the block `has f(T)`, which has the form of `methods f(T)` without the entries.
 #
-# The call of a value whose type the caller does not know calls an entry `called f(Any)` of the function `f`, or an entry `called Closure {1, f(Int)}(Any)`
-# of a closure. The description of the type of the value names them, one for each count of arguments. None of the six has a definition.
+# The call of a value whose type the caller does not know calls an entry `called f(Any)` of the function `f`, an entry `called Closure {1, f(Int)}(Any)`
+# of a closure, or an entry `called ::(AtLeast, Any)` of a struct. The description of the type of the value names them, one for each count of arguments. None of
+# the six has a definition.
 const SELECT_SLOT_START = "select "
 const METHODS_SLOT_START = "methods "
 const OPEN_SLOT_START = "open "
 const BOXED_SLOT_START = "boxed "
 const HAS_SLOT_START = "has "
 const CALLED_SLOT_START = "called "
+
+# The number of the types in a slot that are those of a called value and not of an argument: 1 for `::(AtLeast, Int)` and for `default ::(AtLeast)`, and 0 for
+# a slot of another function.
+function count_called_values(names::TextTable, slot::Int)
+    text = get_text(names, slot)
+    place = find_slot_byte(text, 40)
+    if place > 2 && has_text_at(text, place - 2, VALUE_SLOT_START)
+        return 1
+    end
+    return 0
+end
 
 function is_selection_slot(names::TextTable, slot::Int)
     text = get_text(names, slot)

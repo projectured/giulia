@@ -1231,7 +1231,7 @@ end
 # The slot of the call of a value whose code the run finds, in the steps of a method. No text can have this name, so nothing is known about it.
 const OPEN_CALL_SLOT = "the call of a value"
 
-# The call of a closure gets the closure as its first value.
+# The call of a closure gets the closure as its first value, and a method of a struct gets the struct.
 function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     if node.name != 0
         return add_value_steps!(facts, checker, node.children[2])
@@ -1241,7 +1241,9 @@ function add_value_call_steps!(facts::LocalFacts, checker::FunctionChecker, node
         push!(arguments, add_value_steps!(facts, checker, child))
     end
     slot = get_number!(checker.program.names, OPEN_CALL_SLOT)
-    if node.target != 0
+    if node.target != 0 && !is_closure_slot(checker.program.names, checker.called_slots[node.target])
+        return add_method_call_step!(facts, checker, node, node.children, list_value_types(node.children), arguments)
+    elseif node.target != 0
         # The types in the slot are those of the values behind the closure.
         slot = checker.called_slots[node.target]
         values = list_call_values(node)
