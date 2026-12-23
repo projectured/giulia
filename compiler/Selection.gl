@@ -544,10 +544,18 @@ function find_possible_methods(program::Program, call::Int)::Vector{Int}
         end
     end
     constructor = find_general_constructor(program, call, possible)
-    if constructor != 0
-        push!(possible, constructor)
+    if constructor == 0
+        return possible
     end
-    return possible
+    kept = Int[]
+    for method in possible
+        # In Julia, a type in braces has only the second default constructor.
+        if !is_exact_constructor(program, method)
+            push!(kept, method)
+        end
+    end
+    push!(kept, constructor)
+    return kept
 end
 
 # The slot `new Row(Any, Any)`, with `Any` for each field: the second default constructor of Julia, which changes each value into the type of its field. A

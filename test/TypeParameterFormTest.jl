@@ -569,11 +569,40 @@ function make_form_program(definitions, calls)
     return text, runs
 end
 
+# The default constructor of a type in braces takes a value of an open type and changes it into the type of the field, also beside a method with more arguments.
+const CONSTRUCTOR_FORMS = """
+    mutable struct Marked{T}
+        value::T
+        count::Int
+    end
+    function Marked{T}(values::Vector{T}, count::Int, value::T) where {T}
+        return Marked{T}(open_value(value), count + length(values))
+    end
+    function open_value(value)::Any
+        return value
+    end
+    function use_int(value)::String
+        marked = Marked{Int}(value, 2)
+        return join_texts([make_number_text(marked.value), make_number_text(marked.count)], " ")
+    end
+    function use_float(value, count)::String
+        marked = Marked{Float64}(value, count)
+        return join_texts([string(marked.value), make_number_text(marked.count)], " ")
+    end
+    function use_method(value::T)::String where {T}
+        marked = Marked{T}([value], 5, value)
+        return make_number_text(marked.count)
+    end
+    """
+const CONSTRUCTOR_CALLS = ["use_int(3)", "use_int(3.0)", "use_int(3.5)", "use_int(\"x\")", "use_float(3, 2)", "use_float(2.5, UInt8(7))", "use_float(\"x\", 2)", "use_method(3)",
+                           "use_method(\"x\")"]
+
 @testset "$name" for (name, definitions, calls) in (("type parameters in the types of tuples with names", NAMED_FORMS, NAMED_CALLS),
                                                     ("the call of a value and the read of a field in an exact code", VALUE_FORMS, VALUE_CALLS),
                                                     ("operations with values of open types in an exact code", OPERATION_FORMS, OPERATION_CALLS),
                                                     ("the comparison with one value, the opposite of a function and the parts of a text in an exact code", TEST_FORMS, TEST_CALLS),
-                                                    ("structs whose type parameter is the type of a closure", CLOSURE_FORMS, CLOSURE_CALLS))
+                                                    ("structs whose type parameter is the type of a closure", CLOSURE_FORMS, CLOSURE_CALLS),
+                                                    ("the default constructor of a type in braces with a value of an open type", CONSTRUCTOR_FORMS, CONSTRUCTOR_CALLS))
     text, runs = make_form_program(definitions, calls)
     @test find_errors(ask_about(text)) == []
     @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []

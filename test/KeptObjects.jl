@@ -82,9 +82,17 @@ function add_kept_check(expression)
     head, body = copy_texts(expression).args
     slot = describe_run_slot(expression.args[1])
     named_head, arguments = Giulia.name_each_argument(head)
+    names = first.(arguments)
+    call = Giulia.get_head_call(named_head)
+    if Meta.isexpr(call.args[1], :(::))
+        # The called value is the first argument of a method of a struct value.
+        called = length(call.args[1].args) == 1 ? gensym(:called) : call.args[1].args[1]
+        call.args[1] = Expr(:(::), called, last(call.args[1].args))
+        pushfirst!(names, called)
+    end
     start, result = gensym(:start), gensym(:result)
     return Expr(:function, named_head, quote
-        $start = $start_kept_call($slot, Any[$(first.(arguments)...)])
+        $start = $start_kept_call($slot, Any[$(names...)])
         $result = (() -> $body)()
         $check_kept_call($start, $(has_result(body) ? result : nothing))
         return $result
