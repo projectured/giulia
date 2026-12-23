@@ -37,7 +37,8 @@ The client finds the socket of the server beside its own file. It sends the argu
 ([Client.c](../../../runtime/Client.c)).
 
 - It makes a whole path from the folder of `save`, `load`, `write-seed` and `build`, because the server has another folder of work.
-- It reads its input only for `set`, or when the last argument is `-`.
+- It reads its input only for `set`, for `evaluate` with the code `-`, and for `merge` with the option `-`, which can stand at each place after the two branches. In each other
+  command, `-` is a name or a text.
 - The first byte of an answer is `0` for a good request and `1` for another one. The exit code of the client is then 0 or 1.
 - The first byte `r` says that this process must run a program. The client then is the program that runs.
 - Without an answer, the client prints `the server gave no answer` and ends with the exit code 100.

@@ -363,7 +363,7 @@ between two calls of `advance`.
   the programs.
 - **Cost:** the program stops when the server stops, because nobody then protects its code.
 - **No requests:** a program that runs follows its branch alone, so `giulia run` gets no command that runs code in it. The instances of
-  [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
+  [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) are for that: processes that wait for the requests of an agent.
 - **Shown by:** [ProgramRunTest.jl](../../test/ProgramRunTest.jl).
 
 ## 24. A program refuses an edit that changes a struct in its state
@@ -529,7 +529,7 @@ empty array, a broken condition, too much memory, and a missing C function end t
 
 ## 37. The code of a request runs in the instance, and a copy is the backup
 
-**Built in the server in the language**, by steps 4 and 5 of [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+**Built in the server in the language**, by steps 4 and 5 of [the-tools-of-an-agent-are-functions.md](../../plan/done/the-tools-of-an-agent-are-functions.md)
 ([instance.md](../package/runtime/instance.md)). **The rule:
 the owner. The way: a proposal, after an idea of the owner.** An instance is a process in which an agent runs code, as in a
 REPL. A request takes effect completely, or not at all. The process makes a copy of itself before each request. The copy
@@ -1113,7 +1113,7 @@ the file `hash` has the hash of all others.
 language. The server only writes their answers as JSON.
 
 - **Why:** of 10,492 steps in which agents read something, 31 % asked where a thing is used or defined. The compiler knows each use of each thing. So `uses` finds no comment, no other thing
-  with the same name, and no part of a longer word, which a search in files gives too. [The plan](../../plan/pending/the-tools-of-an-agent-are-functions.md) has the counts.
+  with the same name, and no part of a longer word, which a search in files gives too. [The plan](../../plan/done/the-tools-of-an-agent-are-functions.md) has the counts.
 - **Why in the compiler:** the code of an agent will call the same functions. With the server in Giulia, only the lines that write JSON change.
 - **The whole lines of a use,** and not only its place: an agent sees the arguments of a call, and needs no other request for them.
 - **The limit of 10,000 characters** is for the memory of the agent. The answer says how many entries it left out, so an agent never takes a part for the whole.
@@ -1301,7 +1301,7 @@ its part.
 
 ## 86. A request of an instance is a function
 
-**Built in the server in the language**, by steps 4 and 5 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md)
+**Built in the server in the language**, by steps 4 and 5 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md)
 ([Request.gl](../../compiler/Request.gl), [instance.md](../package/runtime/instance.md)). **That an instance is like a REPL: the owner. The form: a
 proposal.** The arguments of the function are the variables of the instance. Its result is the value of the last expression, with each new variable.
 
@@ -1312,7 +1312,7 @@ proposal.** The arguments of the function are the variables of the instance. Its
 
 ## 87. The tools are a program of their own
 
-**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in
+**Built** in step 6 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). **Few commands and the same functions in
 code, and the merge into the program of an instance: the owner. The form: a proposal.** The functions of the tools are a program of Giulia in the
 folder `tools/`, which a store keeps as the branch `tools`. An instance runs a stored merge of the program of its branch with this program. Each tool
 sends the words of its command to the server, which answers it with the code of the command.
@@ -1327,7 +1327,7 @@ sends the words of its command to the server, which answers it with the code of 
 
 ## 88. An edit by code waits for the end of the code
 
-**Built** in step 6 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or
+**Built** in step 6 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). **That a request takes effect completely, or
 not at all, and that an edit by code is merged as `set` merges it: the owner. The form: a proposal.** The copy of the holder holds the program that
 the code of a request changes in memory. When the code ends well, it stores one program and moves the branch, and then tells the instance to keep its
 new variables.
@@ -2655,7 +2655,7 @@ end
 
 ## 124. The answer of a request shows at most 10,000 bytes of the print of its value
 
-**Built** in step 7 of [the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
+**Built** in step 7 of [the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md) ([Print.c](../../runtime/Print.c),
 [instance.md](../package/runtime/instance.md)). **The owner, on proposals of the assistant**, on 2026-12-20: the bound, and then the cut in the
 server, so that the names of decision 114 stay as they are. The print of a value stays the print of `repr` in Julia. The answer of `evaluate` shows the whole print when it has at most 10,000 bytes. A longer print shows its first 5,000 bytes, ` ⋯ n bytes ⋯ `
 and its last 4,950 bytes, with whole UTF-8 characters.

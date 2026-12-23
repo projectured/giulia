@@ -82,10 +82,10 @@ Each row says what a user of Giulia gets, and its state on 2026-12-22. The plans
 | ✅ | `save` and `load`: a program goes into git as text, and comes back as the same definitions | [the bound database](plan/done/the-program-is-a-bound-database.md) |
 | ⬜ | A person reads the newest program and its history in git: the store commits each move of a branch to the git branch that it declares, with the reason. `giulia branches` lists the branches | [the common program](plan/pending/a-team-has-a-common-program.md), step 2 |
 | ⬜ | A branch declares what the tests must show before an edit or a merge moves it: nothing gets worse, or all tests pass | [the common program](plan/pending/a-team-has-a-common-program.md), step 3 |
-| ✅ | The queries `show`, `uses`, `list` and `compare`, and edits by text with the results of the tests in the answer | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 2 and 3 |
-| ✅ | `giulia run` and instances: a program stays open, an agent evaluates code in it, and it takes the edits of its branch. A changed struct with old values in memory still needs a new start | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), steps 4 and 5 |
-| ✅ | Code of an agent reads and changes the program, with the same functions as the commands | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 6 |
-| 🔶 | The proof, the measures and the comparison of the tools with text files. In a large program, agents need 42 % of the time and read 21 % more | [the tools of an agent](plan/pending/the-tools-of-an-agent-are-functions.md), step 7 |
+| ✅ | The queries `show`, `uses`, `list` and `compare`, and edits by text with the results of the tests in the answer | [the tools of an agent](plan/done/the-tools-of-an-agent-are-functions.md), steps 2 and 3 |
+| ✅ | `giulia run` and instances: a program stays open, an agent evaluates code in it, and it takes the edits of its branch. A changed struct with old values in memory still needs a new start | [the tools of an agent](plan/done/the-tools-of-an-agent-are-functions.md), steps 4 and 5 |
+| ✅ | Code of an agent reads and changes the program, with the same functions as the commands | [the tools of an agent](plan/done/the-tools-of-an-agent-are-functions.md), step 6 |
+| ✅ | The proof, the measures and the comparison of the tools with text files. In a large program, agents need 42 % of the time and read 21 % more | [the tools of an agent](plan/done/the-tools-of-an-agent-are-functions.md), step 7 |
 | ✅ | `giulia explain` names the first call that gives another result than in the last program where the test passed | [the compiler](plan/pending/the-compiler-compiles-itself.md), step 5 |
 | ✅ | The store keeps the version of each C library that a program uses | [the libraries](plan/done/the-store-keeps-the-version-of-each-library.md) |
 

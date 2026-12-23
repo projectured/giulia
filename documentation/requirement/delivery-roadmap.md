@@ -48,7 +48,8 @@ of the same plan).
 
 **The tools of an agent.** The queries `uses`, `list`, `compare` and `show`, the edits by text, the results of the tests in the answer of an
 edit, the instances with their update, and code of an agent that reads and changes the program through the variable `program`
-([the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md), steps 1 to 6).
+([the-tools-of-an-agent-are-functions.md](../../plan/done/the-tools-of-an-agent-are-functions.md)). In 100 runs of ten tasks in a program of 1.65 MB, agents solve each task with the
+tools and with text files. With the tools, they need 42 % of the time and read 21 % more text.
 
 **The conditions of a method.** A method says what it requires and what it provides. A broken condition ends the run, or a `catch` takes
 it as a `ConditionError`. The reason of the run names the condition, the side that broke it and its values. A condition only reads, and the text of a condition or the option `--safety` sets one of three levels of
@@ -91,8 +92,7 @@ Each line names the plan that carries it, and how far the plan is.
 
 | What | Plan | How far |
 | --- | --- | --- |
-| An agent changes the compiler with `giulia set`, and the server takes it | [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md) | 6 steps of 8. Step 7, the cycle of the compiler, waits for the plan without Julia and for the comparison of the tools. Step 8 is the proof. |
-| The proof, the measures and the comparison of the tools of an agent | [the-tools-of-an-agent-are-functions.md](../../plan/pending/the-tools-of-an-agent-are-functions.md) | All 7 steps. The comparison with agents is on the branch `agent-tasks`. |
+| An agent changes the compiler with `giulia set`, and the server takes it | [the-compiler-compiles-itself.md](../../plan/pending/the-compiler-compiles-itself.md) | 6 steps of 8. Step 7, the cycle of the compiler, waits for the plan without Julia. Step 8 is the proof. |
 | The tests and the server without Julia | [the-system-needs-no-julia.md](../../plan/pending/the-system-needs-no-julia.md) | 3 steps of 6 |
 | Exceptions, scoped values, dictionaries, the check before an update | [the-program-gets-its-memory-back.md](../../plan/pending/the-program-gets-its-memory-back.md) | 2 steps of 6; parts 1 to 4 of the 6 parts of step 3: `try`, `catch`, `finally`, `throw` and `rethrow()`, an exception for each fault of Julia, one for a full stack, and the list of the calls that waited; parts 1 and 2 of the 5 parts of step 4: `WeakRef`, `@noinline` and scoped values |
 | A call that selects its method in the run, closures, type parameters | [a-call-selects-its-method-when-the-program-runs.md](../../plan/pending/a-call-selects-its-method-when-the-program-runs.md) | step 1 of 6, the probe, and parts 1 to 5 of the six parts of step 2: abstract types, unions, `nothing`, the boxes, the selection of a method in the compiler, the calls that select when the program runs, the methods of a type, also inside their struct, `hasmethod`, the warning for two methods without a winner, an instance with open values, and the report of a fault with open values. Part 6, the random programs and the comparisons with stock Julia, is next. Parts 1 to 4 of the five parts of step 3: closures, functions as values, the call of a value, `value::Type`, the variables that a closure changes, and local functions. Part 5, the proof and the measures, is next. Part 1 of the six parts of step 4 gives the text of type parameters, of types in braces and of names for types; the checker refuses them until part 2. |

@@ -499,7 +499,7 @@ The owner took stage 3, the plain parts of the run process as a program of Giuli
 | Stage | Needs |
 |---|---|
 | 1 | closures and dictionaries for the tests (plans B and C); the search and `try` for the reads in a holder (steps 2 and 3 of plan C) |
-| 2 | stage 1; steps 2 to 7 of [the tools of an agent](the-tools-of-an-agent-are-functions.md) |
+| 2 | stage 1; steps 2 to 7 of [the tools of an agent](../done/the-tools-of-an-agent-are-functions.md) |
 | 4 | plans B, C and E as far as stage 4 names them; the instances, which only the server in the language has |
 | 5 | stage 4 and step 6 of plan E, for steps 4 to 6 of its plan. Steps 1 to 3 need no other plan: the copy of an instance of an agent, and the change of places. |
 | 6 | stages 4 and 5; the plans of the language; the switch, the last step of the plan of the port |

@@ -598,7 +598,7 @@ read_branch_program(folder, branch) = something(match(r"^# program (\d+)", last(
 read_program(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
 read_compiled(answer) = parse(Int, match(r"\"compiled\": (\d+)", answer)[1])
 
-# The instances: the limits of `plan/pending/the-tools-of-an-agent-are-functions.md`.
+# The instances: the limits of `plan/done/the-tools-of-an-agent-are-functions.md`.
 
 "Send code to an instance, and return the answer. A request that does not pass does not measure what it must."
 function evaluate_code(folder, instance, code)
