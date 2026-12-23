@@ -612,11 +612,11 @@ function find_change_number(change::String)
     return 0
 end
 
-# Whether a method says the change of its function too. It does not say the comment of the function.
+# Whether a method says the change of its function too. It does not say the comment and the set of the function.
 function is_said(bound::BoundProgram, changed::ChangedThings, changes::Vector{String}, said::NumberMap, place::Int)
     change = changes[place]
     index = changed.indices[place]
-    if change == "changed" || (change == "added" || change == "removed") && has_first_comment(bound, index, changed.befores[place])
+    if change == "changed" || (change == "added" || change == "removed") && has_changed_text(bound, index, changed.befores[place])
         return false
     end
     return find_value(said, index * CHANGE_ROOM + find_change_number(change)) != 0
@@ -635,13 +635,13 @@ function get_function(bound::BoundProgram, index::Int, before::StoredThing)
     return 0
 end
 
-# Whether the content of a thing starts with a comment.
-function has_first_comment(bound::BoundProgram, index::Int, before::StoredThing)
+# Whether the line of a function has a comment or a set of restrictions. A line that went away has those of the first program.
+function has_changed_text(bound::BoundProgram, index::Int, before::StoredThing)
     thing = load_thing!(bound, index)
     if thing.content != ""
-        return peek_byte(thing.content, 1) == 35
+        return has_function_text(thing)
     end
-    return peek_byte(before.content, 1) == 35
+    return has_stored_text(before)
 end
 
 function has_text(texts::Vector{String}, text::String)

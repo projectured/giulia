@@ -6,10 +6,11 @@ const NOT_IN_LANGUAGE = "this is not in the language"
 const IF_GIVES_NO_VALUE = "an `if` is a statement and gives no value"
 const TRY_GIVES_NO_VALUE = "a `try` is a statement and gives no value"
 const OPERATORS_ARE = "the operators are `+`, `-`, `*`, `/`, `^`, `<`, `>`, `<=`, `>=`, `==`, `!=`, `===`, `!==`, `isa`, `&&`, `||`, `!`, `&`, `|`, `<<` and `>>>`"
-const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function` and `const`"
+const TOP_LEVEL_HOLDS = "the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"
 const STRUCT_FORM = "write a struct as `struct Name`, `struct Name{T}` or `struct Name <: Supertype`, with one field in each line"
 const ABSTRACT_TYPE_FORM = "write an abstract type as `abstract type Name end`, `abstract type Name{T} end` or `abstract type Name <: Supertype end`"
 const CONSTANT_FORM = "write a constant as `const NAME = value`, where the value is a number, `true`, `false`, a character, a symbol, a text, a type or `restrictions(…)`"
+const FUNCTION_KEEPS_FORM = "write the restrictions of a function as `keeps(area, Algorithm, ends)`: its name first, then words of the language and names of sets"
 const KEEPS_FORM = "write the restrictions of a method as `keeps(Algorithm, ends)`, with words of the language and names of sets"
 const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(List, list -> list.count <= length(list.items))`, with the struct and one condition"
 const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets"
@@ -2287,6 +2288,9 @@ function parse_definition!(parser::Parser)::Node
         return finish_other(parser, start, NOINLINE_FORM)
     end
     node = parse_statement!(parser)
+    if node.kind == NODE_KEEPS || node.kind == NODE_OTHER && node.name == get_number!(parser.names, KEEPS_FORM)
+        return make_function_set(parser, start, node)
+    end
     is_short_method = node.kind == NODE_ASSIGNMENT && node.children[1].kind == NODE_OTHER && node.children[1].name == get_number!(parser.names, WHERE_OF_METHOD)
     if node.kind == NODE_CLOSURE || is_short_method
         return finish_other(parser, start, "write the function with `function`, `return` and `end`")
@@ -2312,6 +2316,19 @@ end
 # Whether a node can be a type: a name, or a name with braces.
 function is_type_node(node::Node)
     return node.kind == NODE_NAME || node.kind == NODE_PARAMETERS
+end
+
+# The line `keeps(area, Algorithm)` outside of a function is the line `function area end` with the set of the function `area`.
+function make_function_set(parser::Parser, start::Token, node::Node)
+    if node.kind != NODE_KEEPS || length(node.children) < 2
+        return finish_other(parser, start, FUNCTION_KEEPS_FORM)
+    end
+    names = Node[]
+    for index in 2:length(node.children)
+        push!(names, node.children[index])
+    end
+    set = Node(NODE_KEEPS, 0, names, names[1].first, node.last, names[1].line, 0, 0, 0)
+    return finish_node(parser, start, NODE_FUNCTION_NAME, node.children[1].name, [set])
 end
 
 function parse_documented!(parser::Parser)::Node

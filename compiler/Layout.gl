@@ -43,6 +43,11 @@ function compute_layout(program::Program, name::Int)
         layout.is_abstract = true
         check_restriction_set!(program, layout, tree.children[1], name)
         return write_layout(program, layout)
+    elseif has_function_set(tree)
+        layout = make_layout(false)
+        layout.is_abstract = true
+        check_restriction_set!(program, layout, tree.children[1], 0)
+        return write_layout(program, layout)
     elseif is_scoped_value(tree)
         return write_layout(program, make_scoped_layout(program, tree))
     elseif !is_type_definition(tree) && !is_type_name(tree)

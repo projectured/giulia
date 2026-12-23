@@ -218,6 +218,16 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
                 ask("set", "main", "one.gl"; input = method)
                 @test set_whole("const A = 1", "one.gl") == changes && show() == "# group one.gl\n\nconst A = 1\n\n# group two.gl$rest"
             end
+            # A set of restrictions shows the line too. A whole text without the line takes the set away, and a new method does not.
+            set_whole("# group one.gl\nconst A = 1\n# group two.gl\nkeeps(solve, ends)")
+            ask("set", "main", "one.gl"; input = method)
+            @test show() == "# group one.gl\n\nconst A = 1\n\n$method\n# group two.gl\n\nkeeps(solve, ends)\n"
+            @test set_whole("const A = 1", "one.gl") == ["removed solve(Int)"] && show() == "# group one.gl\n\nconst A = 1\n\n# group two.gl\n\nkeeps(solve, ends)\n"
+            with_set = "# group one.gl\n\nkeeps(solve, ends)\n\n$method"
+            @test "moved solve" in set_whole(with_set) && show() == with_set && set_whole(with_set) == []
+            @test set_whole(replace(with_set, "ends" => "reads_only")) == ["changed solve"]
+            @test set_whole("# group one.gl\n\n$method") == ["changed solve"]
+            @test show() == "# group one.gl\n\n$method"
         end
     end
 
@@ -255,8 +265,8 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test write_program(make_checked_program(checked.program)) == show()
             # The line of an error counts from the start of the text.
             @test set("const A = 1\n\n# group state.gl\nconst B = 2\n\nx = 1\n# group new.gl\n\ny = 2\n") ==
-                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function` and `const`"}, """ *
-                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function` and `const`"}]}"""
+                  """{"errors": [{"line": 6, "message": "`x = 1`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}, """ *
+                  """{"line": 9, "message": "`y = 2`: the top level holds only `struct`, `abstract type`, `maintains`, `function`, `const` and `keeps`"}]}"""
         end
     end
 

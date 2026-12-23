@@ -513,14 +513,15 @@ function list_named_results(merge::SmallMerge, bound::BoundProgram, given::Vecto
         end
         set_value!(shown, target, 1)
         if is_live(load_thing!(bound, target))
-            if is_definition(bound, target)
+            # A function whose line lost its comment or its set has no text of its own any more.
+            if is_definition(bound, target) || before.kind == NODE_FUNCTION_NAME && has_stored_text(before)
                 name = show_slot(bound, target)
             end
         elseif is_live(load_thing!(merge.source_bound, source))
             if is_definition(merge.source_bound, source)
                 name = show_slot(merge.source_bound, source)
             end
-        elseif before.content != "" && before.kind != NODE_FUNCTION_NAME && before.kind != KIND_GROUP
+        elseif before.content != "" && (before.kind != NODE_FUNCTION_NAME || has_stored_text(before)) && before.kind != KIND_GROUP
             name = show_changed_names(bound, list_edited_things(bound, PartChange[], String[]), get_thing_slot(bound, target))
         end
         if name != ""

@@ -190,9 +190,9 @@ function compute_body(program::Program, slot::Int)
 end
 
 # The answer about the function in a slot: the answer of its body, or an answer with the errors of the rules that need facts and without code. A
-# method with a condition has such a rule: a condition only reads. The condition of a struct has it too. A method with a `declares`, also in a loop, and a test have the rule of a
-# declaration, which can also add a warning to the answer of the body. A method with a `keeps` has the rule of its set. The definition of a method with keywords has the errors of its body, which
-# is checked in the slot of the body.
+# method with a condition has such a rule: a condition only reads. The condition of a struct has it too. A method with a `declares`, also in a loop, and a
+# test have the rule of a declaration, which can also add a warning to the answer of the body. A method with a `keeps`, or of a function with a set, has the
+# rule of its restrictions. The definition of a method with keywords has the errors of its body, which is checked in the slot of the body.
 function compute_function(program::Program, slot::Int)
     requires(slot >= 1 && slot <= length(program.names.texts))
     body = ask(program, ASK_BODY, slot)
@@ -214,15 +214,17 @@ function compute_function(program::Program, slot::Int)
     end
     has_side_part = has_child_of_kind(tree_text, 3, NODE_REQUIRES, NODE_PROVIDES) || has_child_of_kind(tree_text, 3, NODE_KEEPS, NODE_KEEPS) ||
                     has_node_of_kind(tree_text, NODE_DECLARES)
-    is_struct_condition = has_slot_start(program.names, slot, MAINTAINS_SLOT_START)
-    if !has_side_part && !is_struct_condition && !has_empty_signature(program.names, slot)
+    function_name = find_function_name(program, slot)
+    is_struct_condition = function_name == NAME_MAINTAINS
+    is_restricted = has_set(program, function_name)
+    if !has_side_part && !is_struct_condition && !is_restricted && !has_empty_signature(program.names, slot)
         return body
     end
     tree = ask_tree(program, slot)
     is_test = is_test_method(program, slot, tree)
     if program.needed != 0 && length(program.circle) == 0
         return ""
-    elseif !has_side_part && !is_struct_condition && !is_test
+    elseif !has_side_part && !is_struct_condition && !is_restricted && !is_test
         return body
     end
     checker = check_function(program, slot, tree)
@@ -237,6 +239,11 @@ function compute_function(program::Program, slot::Int)
     if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
         check_declared_facts!(checker, is_test)
     end
+    is_blocked = checker.obstacle == 0 && is_restricted && !is_layout_valid(ask_layout(program, get_function_set_slot(program.names, function_name)))
+    if is_blocked
+        # An error in the line of the function stands there, and no method of the function can run before it is right.
+        checker.obstacle = get_function_set_slot(program.names, function_name)
+    end
     if program.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
         check_kept_facts!(checker)
     end
@@ -244,7 +251,7 @@ function compute_function(program::Program, slot::Int)
         return ""
     elseif program.needed != 0
         return body
-    elseif length(checker.error_nodes) > error_count
+    elseif is_blocked || length(checker.error_nodes) > error_count
         answer = FunctionAnswer(0, checker.error_nodes, checker.error_messages, checker.obstacle, checker.called_slots, make_function_code(),
                                 checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[], checker.value_slots)
         return write_function_answer(program, answer)
@@ -3094,10 +3101,11 @@ end
 function add_winner_warning!(checker::FunctionChecker, node::Node, call::Int, start::String)
     program = checker.program
     names = program.names
-    slot = find_slot_without_winner(program, call)
-    if slot == 0
+    found = ask(program, ASK_SELECTION, make_selection_slot(names, SELECT_SLOT_START, call))
+    if found == ""
         return
     end
+    slot = get_number!(names, found)
     texts = String[]
     for method in read_lines(program, ask(program, ASK_SELECTION, slot))
         push!(texts, get_text(names, get_shown_method(names, method)))

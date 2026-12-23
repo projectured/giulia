@@ -408,6 +408,33 @@ show_group(checked, name) = Giulia.show_text(checked, only(Giulia.find_things(ch
         end
     end
 
+    @testset "the set of a function merges apart from its comment and from its methods" begin
+        method = "function get_share(part::Int, whole::Int)\n    return div(part * 100, whole)\nend"
+        share = "# The share in percent.\nkeeps(get_share, ends)\n\n$method"
+        with_program(share) do store, edit
+            edit("a", "set"; input = "# The share.\nkeeps(get_share, ends)"), edit("a", "set"; input = replace(method, "part * 100" => "100 * part"))
+            edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, ends, reads_only)"), edit("b", "set"; input = replace(method, "::Int" => "::Bool", "part * 100" => "1"))
+            @test describe(() -> merge_branch!(store, "b", "a")) == []
+            @test contains(show(store, "a"), "# The share.\nkeeps(get_share, ends, reads_only)\n") && contains(show(store, "a"), "100 * part") && contains(show(store, "a"), "part::Bool")
+        end
+        with_program(share) do store, edit
+            edit("a", "set"; input = "# The share in percent.\nkeeps(get_share, ends, reads_only)")
+            edit("b", "set"; input = "# The share in percent.\nfunction get_share end")
+            @test [(conflict.slot, conflict.part) for conflict in describe(() -> merge_branch!(store, "b", "a"))] == [("get_share", "keeps")]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions("# The share in percent.\nkeeps(get_share, reads_only)", []))
+            @test contains(show(store, "a"), "\nkeeps(get_share, reads_only)\n")
+        end
+        with_program(share) do store, edit
+            # One branch deletes the function, and the other one gives it another set.
+            edit("a", "delete", "get_share"), edit("b", "set"; input = "# The share in percent.\nkeeps(get_share, reads_only)")
+            # The conflict shows the set, so the text of the agent can bring it back.
+            line = "# The share in percent.\nkeeps(get_share, reads_only)"
+            @test describe(() -> merge_branch!(store, "b", "a")) == [(slot = "get_share", part = "content", from = line, into = nothing)]
+            merge_branch!(store, "b", "a"; resolutions = Resolutions(line, []))
+            @test contains(show(store, "a"), line)
+        end
+    end
+
     @testset "one branch deletes what the other one uses" begin
         with_program(EXAMPLE) do store, edit
             edit("a", "delete", "wrap")
@@ -601,7 +628,7 @@ end
 
 # A small round. The comparison `merges` of `run-comparisons.jl` does the large rounds, with new seeds.
 @testset "random edits, requests from older programs and merges keep the rules" begin
-    counts = compare_merges(MersenneTwister(4), 200)
+    counts = compare_merges(MersenneTwister(13), 200)
     @test counts[:requests] > 17 && counts[:stopped_requests] > 1 && counts[:merges] > 17 && counts[:decisions] > 3
 end
 

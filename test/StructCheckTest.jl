@@ -608,6 +608,27 @@ end
     # The constant with a flag for each array that only goes to methods.
     get_flags(slot) = get_answer(questions, Compiler.ASK_CHANGED_READS, slot)
     @test [get_flags(slot) for slot in ("give_read(List)", "give_drop!(List)", "give_drop_open!(Any)", "drop!(List)", "read_first(Vector{Int})")] == ["00", "11", "11", "", ""]
+    # A call that selects its method when the program runs can change the array, unless the set of the function says that each method only reads.
+    make_selecting_text(line) = """
+        mutable struct List
+            items::Vector{Int}
+            count::Int
+        end
+        maintains(List, list -> list.count <= length(list.items))
+        $line
+        function measure(items::Vector{Int}, unit::Int)
+            return length(items) * unit
+        end
+        function measure(items::Vector{Int}, unit::String)
+            return length(items) + ncodeunits(unit)
+        end
+        function measure_list(list::List, unit::Any)
+            measure(list.items, unit)
+            return nothing
+        end
+        """
+    get_selecting_flags(line) = get_answer(ask_about(make_selecting_text(line)), Compiler.ASK_CHANGED_READS, "measure_list(List, Any)")
+    @test (get_selecting_flags(""), get_selecting_flags("keeps(measure, reads_only)")) == ("11", "00")
 end
 
 const GIVEN_TEXT = TEXT_FUNCTIONS * """

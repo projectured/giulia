@@ -167,6 +167,27 @@ function check_set(program, slot)
     return isempty(broken) ? :kept : :broken, length(broken) == expected
 end
 
+"""
+Whether a function has a call that selects its method and whose function has a set, and whether each method that the call can select has the facts of the
+set. A method with an error, or one that needs such a method, can not run.
+"""
+function check_selected_facts(program, slot)
+    has_facts, is_right = false, true
+    for called in Compiler.read_called_texts(get_answer(program, Compiler.ASK_BODY, slot))
+        number = Compiler.get_number!(program.names, called)
+        facts = Compiler.find_selected_facts(program, number)
+        facts == 0 && continue
+        has_facts = true
+        for method in Compiler.find_possible_methods(program, Compiler.get_inner_slot(program.names, number))
+            name = program.names.texts[method]
+            get_answer(program, Compiler.ASK_CODE, name) == "" && continue
+            summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, name))
+            is_right &= all(fact -> !Compiler.has_fact(facts, fact) || summary.values[fact] == Compiler.FACT_YES && summary.promises[fact] == 0, 1:Compiler.FACT_COUNT)
+        end
+    end
+    return has_facts, is_right
+end
+
 "The errors of a function: the node and the message of each one."
 function get_function_errors(program, slot)
     answer = Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, slot))
@@ -387,6 +408,21 @@ choose_restrictions(random, sets) = unique(rand(random) < 0.4 && !isempty(sets) 
 "A set of restrictions with a random number. It can hold a set with a smaller number, so no set holds itself."
 make_set_definition(random, number = rand(random, 1:SET_COUNT)) = "const Set$number = restrictions($(join(choose_restrictions(random, 1:number - 1), ", ")))"
 
+"The line of a function with a set. Most lines are of `read_source`, whose calls in the ring select their methods."
+make_function_set(random) =
+    "keeps($(rand(random) < 0.5 ? "read_source" : rand(random) < 0.7 ? "r$(rand(random, 1:RING_SIZE))" : "p$(rand(random, 1:PLAIN_SIZE))"), $(join(choose_restrictions(random, 1:SET_COUNT), ", ")))"
+
+"""
+A method of `read_source`, which gives its number, has an effect outside of the program, or calls a function of the ring or a plain one. So a cycle of calls can go
+through a call that selects its method.
+"""
+function make_source_definition(random)
+    type, field = rand(random, (("Fixed", "number"), ("Scaled", "scale")))
+    value = rand(random, ("source.$field", "source.$field", "get_parent()", "r$(rand(random, 1:RING_SIZE))(Int[], Tally(0, 0), source.$field - 1)",
+                          "p$(rand(random, 1:PLAIN_SIZE))(Int[], Tally(0, 0), source.$field - 1)"))
+    return "function read_source(source::$type)::Int\n return $value\nend"
+end
+
 "A `while` that counts down. It can have a measure, which can call a plain function: this call can make a cycle of calls."
 function make_count_loop(random)
     chance = rand(random)
@@ -445,7 +481,10 @@ function make_scope_definitions(random)
         """
 end
 
-"The programs whose definitions the edits take. The same name has another type in each one. Each program has the functions of the ring and some plain functions."
+"""
+The programs whose definitions the edits take. The same name has another type in each one. Each program has the functions of the ring, some plain functions, and
+two functions with a set.
+"""
 function make_programs(random)
     function make_definitions()
         definitions = read_definitions(first(make_language_program(random)) * C_PROGRAM * OPEN_PROGRAM * make_scope_definitions(random))
@@ -454,13 +493,14 @@ function make_programs(random)
         append!(definitions, (only(read_definitions(make_ring_definition(random, "r$number"))) for number in 1:RING_SIZE))
         append!(definitions, (only(read_definitions(make_set_definition(random, number))) for number in 1:SET_COUNT))
         rand(random) < 0.7 && push!(definitions, only(read_definitions(make_tally_condition(random))))
+        append!(definitions, (only(read_definitions(make_function_set(random))) for _ in 1:2))
         return Dict(get_slot(definition) => definition for definition in definitions)
     end
     return [make_definitions() for _ in 1:8]
 end
 
 """
-Make random edits of a program, of the compiler and of its setting. After each edit, compare each answer and its record with those
+Make random edits of a program, of the compiler and of its setting. The first program has definitions of all kinds. After each edit, compare each answer and its record with those
 of an empty program. Return how many answers were compared, and how many edits gave a difference. Return also what the edits gave the facts
 to do: the edits that changed the cycles of calls, and as sums over the edits the functions, those in a cycle, those that can change an
 argument, those with an effect outside of the program, those that only print, those about which nothing is known, and those whose declaration gives
@@ -471,7 +511,8 @@ return the functions that can give another result, those whose declaration gives
 outside of the program", which is 0. For the fact "throws nothing", return the functions that throw nothing, and those whose declaration gives a yes and a no.
 For the fact "makes nothing", return the functions that make no value, those that can make one, and those with a yes that comes from
 their declaration. For the fact "keeps nothing", return the functions after which nothing keeps an object of an argument, and the others.
-For the sets, return the functions that keep their set and those that break it. For the fact "exact types", return the functions with it, and those with a
+For the sets, return the functions that keep their set and those that break it, and
+those with a call that selects its method and has the facts of a set. For the fact "exact types", return the functions with it, and those with a
 step of their own against it. For the condition of the tally, return the functions with a step that can break it. A rule that does not agree with the facts, a code that
 does not agree with the exact types, and steps that do not agree with the text of a function count as a difference.
 """
@@ -481,10 +522,11 @@ function compare_questions(random, edit_count)
     declared_yes, declared_no, field_changes, declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends = 0, 0, 0, 0, 0, 0, 0, 0, 0
     other_results, declared_same, unordered, throw_nothing, declared_nothing, declared_throws, prints = 0, 0, 0, 0, 0, 0, 0
     make_nothing, make_values, declared_makes, keep_nothing, keep_objects, fresh_results, other_values, unknown_results = 0, 0, 0, 0, 0, 0, 0, 0
-    set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0)
+    set_counts = Dict(:kept => 0, :broken => 0, :exact => 0, :open => 0, :selected => 0)
     can_break = 0
     programs = make_programs(random)
     set_copy_limit!(questions, limit)        # new questions take the settings of the environment, and a test file can have one
+    Giulia.set_program!(questions, Giulia.Program(rand(random, programs)))
     try
         for _ in 1:edit_count
             choice = rand(random)
@@ -502,7 +544,8 @@ function compare_questions(random, edit_count)
             elseif choice < 0.8
                 definitions = copy(questions.known.definitions)
                 chance = rand(random)
-                text = chance < 0.15 ? make_set_definition(random) : chance < 0.35 ? make_plain_definition(random) : chance < 0.45 ? make_tally_condition(random) :
+                text = chance < 0.1 ? make_set_definition(random) : chance < 0.25 ? make_function_set(random) : chance < 0.35 ? make_source_definition(random) :
+                       chance < 0.45 ? make_plain_definition(random) : chance < 0.55 ? make_tally_condition(random) :
                        make_ring_definition(random, "r$(rand(random, 1:RING_SIZE))")
                 definition = only(read_definitions(text))
                 definitions[get_slot(definition)] = definition
@@ -514,7 +557,8 @@ function compare_questions(random, edit_count)
                         delete!(definitions, rand(random, sort!(collect(keys(definitions)))))
                     else
                         # No function calls the condition of a struct.
-                        known = filter(((slot, definition),) -> !(definition isa Union{Giulia.ConstantDefinition,Giulia.AbstractTypeDefinition} || startswith(slot, "maintains(")), definitions)
+                        known = filter(((slot, definition),) -> !(definition isa Union{Giulia.ConstantDefinition,Giulia.AbstractTypeDefinition,Giulia.FunctionName} ||
+                                                                  startswith(slot, "maintains(")), definitions)
                         definition = only(read_definitions(make_random_definition(random, Giulia.Program(known); operation_chance = 0.2)))
                         definitions[get_slot(definition)] = definition
                     end
@@ -562,6 +606,10 @@ function compare_questions(random, edit_count)
                 kind === nothing || (set_counts[kind] += 1)
                 is_right || println("The rule of the set of $slot does not agree with the facts: $(get_function_errors(questions.program, slot))")
                 different += !is_right
+                has_facts, is_right = check_selected_facts(questions.program, slot)
+                set_counts[:selected] += has_facts
+                is_right || println("A method that $slot can select does not have a fact of the set of its function")
+                different += !is_right
                 kind, is_right = check_exact_types(questions.program, slot)
                 kind === nothing || (set_counts[kind] += 1)
                 is_right || println("The code of $slot does not agree with its exact types: $kind, $(list_open_steps(questions.program, slot))\n$(questions.known.definitions[slot].text)")
@@ -581,7 +629,8 @@ function compare_questions(random, edit_count)
     return (; answers, different, cycle_edits, functions, in_cycles, changes, effects, prints, unknown, declared_yes, declared_no, field_changes,
             declared_reads, declared_writes, ended, not_ended, declared_ends, loop_ends, other_results, declared_same, unordered,
             throw_nothing, declared_nothing, declared_throws, make_nothing, make_values, declared_makes, keep_nothing, keep_objects,
-            fresh_results, other_values, unknown_results, kept = set_counts[:kept], broken = set_counts[:broken], exact = set_counts[:exact], open_steps = set_counts[:open], can_break)
+            fresh_results, other_values, unknown_results, kept = set_counts[:kept], broken = set_counts[:broken], selected = set_counts[:selected],
+            exact = set_counts[:exact], open_steps = set_counts[:open], can_break)
 end
 
 set_copy_limit!((; program), limit) =

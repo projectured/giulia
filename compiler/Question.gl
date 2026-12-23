@@ -22,7 +22,8 @@ const ASK_CALLER = 15                        # the text for LLVM of the code tha
 const ASK_TRACED_CODE = 16                   # as `ASK_CODE`, for a traced run; it copies no function
 const ASK_NAME_ROLE = 17                     # what the name of a thing says to an answer: "", `ROLE_TEST` or `ROLE_OTHER`
 const ASK_REQUEST = 18                       # the answer about the code of a request, whose text `make_request_text` gives
-const ASK_SELECTION = 19                     # the methods that fit the slot of a call best, one in each line: one wins, and none says that no method fits
+const ASK_SELECTION = 19                     # the methods that fit the slot of a call best, one in each line: one wins, and none says that no method fits;
+                                             # for a call with open values, the first list of types without a winner
 const ASK_LOCAL_FACTS = 20                   # what the body of a method does with the values that can hold an object, without the methods that it calls
 const ASK_SUMMARY = 21                       # which arguments a method can change, which ones its result can hold, and whether it has an effect outside
 const ASK_BODY = 22                          # the types, the calls, the errors and the text for LLVM of the function in a slot, from the check of its body

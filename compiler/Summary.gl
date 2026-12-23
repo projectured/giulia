@@ -410,6 +410,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
     facts = make_local_facts(0, 0)
     if tree.kind != NODE_FUNCTION
         facts.is_known = false
+        facts.kept = find_selected_facts(program, slot)
         return facts
     end
     checker = check_function(program, slot, tree)
@@ -445,7 +446,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         facts.is_known = false
         return facts
     end
-    facts.kept = find_kept_facts(program, tree.children[3])
+    facts.kept = find_method_facts(program, slot, tree)
     add_all_steps!(facts, checker)
     return facts
 end
@@ -3689,6 +3690,8 @@ function check_called_summary!(checker::FunctionChecker, statement::Node, user::
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can change the memory of the run"]))
     elseif has_outside_effect(summary)
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, ", method, " can have an effect outside of the program"]))
+    elseif has_slot_start(program.names, facts.slots[step], SELECT_SLOT_START)
+        check_selected_summary!(checker, node, user, get_inner_slot(program.names, facts.slots[step]), summary)
     elseif summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_UNKNOWN && checker.obstacle == 0
         insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether ", method,
             " has an effect outside of the program; the method can declare `", NO_OUTSIDE_EFFECT_WORD, "`"]))
@@ -3696,6 +3699,22 @@ function check_called_summary!(checker::FunctionChecker, statement::Node, user::
         insert_check_error!(checker, node, combine_texts(["a ", user, " ends, and the compiler can not say that ", method, " ends"]))
     elseif is_maintained_condition(checker.tree) && summary.values[FACT_SAME_RESULT] != FACT_YES && summary.values[FACT_SAME_RESULT] != FACT_DECLARED_YES && checker.obstacle == 0
         insert_check_error!(checker, node, combine_texts(["a ", user, " gives the same result each time, and ", method, describe_no(FACT_SAME_RESULT, true)]))
+    end
+end
+
+# A call that selects its method only reads, because the set of its function has this word. The set can have the two other words of a condition too.
+function check_selected_summary!(checker::FunctionChecker, node::Node, user::String, call::Int, summary::Summary)
+    names = checker.program.names
+    if checker.obstacle != 0
+        return
+    end
+    name = get_text(names, find_function_name(checker.program, call))
+    if summary.values[FACT_NO_OUTSIDE_EFFECT] != FACT_YES
+        insert_check_error!(checker, node, combine_texts(["a ", user, " only reads, and the compiler can not say whether the call ", get_text(names, call),
+            " has an effect outside of the program; the function `", name, "` can keep `", NO_OUTSIDE_EFFECT_WORD, "` too"]))
+    elseif summary.values[FACT_ENDS] != FACT_YES
+        insert_check_error!(checker, node, combine_texts(["a ", user, " ends, and the compiler can not say that the call ", get_text(names, call),
+            " ends; the function `", name, "` can keep `", ENDS_WORD, "` too"]))
     end
 end
 
