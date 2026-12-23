@@ -456,7 +456,7 @@ _Noreturn __attribute__((visibility("hidden"))) void read_limit_page(void);
 #define MAKE_OPEN_ENTRY(function, start) \
     __attribute__((visibility("hidden"))) extern __typeof__(function) enter_##function; \
     __asm__(".pushsection giulia_entries,\"ax\",@progbits\n.type enter_" #function ", @function\nenter_" #function ":\n" start \
-            "\tmovq %rsp, entry_stack(%rip)\n\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp end_of_stack\n.popsection\n")
+            "\tmovq %rsp, entry_stack(%rip)\n\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp .Lend_of_stack\n.popsection\n")
 
 // A function of the machine that calls itself for the values in a value does this check before such a call.
 static void check_stack(void) {
@@ -1622,12 +1622,12 @@ MAKE_ENTRY(compute_object_number, "");
 MAKE_ENTRY(select_method, "");
 MAKE_ENTRY(is_same_value, "");
 MAKE_ENTRY(has_method, "");
-// The entries jump to `end_of_stack`. It lies in the middle of them and is a name that no other file sees, so more of the jumps are short.
+// The entries jump to `.Lend_of_stack`. It lies in the middle of them and is a name that the assembler keeps for itself, so more of the jumps are short.
 __asm__(".pushsection giulia_entries,\"ax\",@progbits\n"
         ".globl read_limit_page\n"
         ".type read_limit_page, @function\n"
         "read_limit_page:\n"
-        "end_of_stack:\n"
+        ".Lend_of_stack:\n"
         "\tmovq limit_page(%rip), %rax\n"
         "full_stack_access:\n"
         "\tmovb (%rax), %al\n"

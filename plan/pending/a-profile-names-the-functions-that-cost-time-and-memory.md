@@ -272,11 +272,11 @@ no sample of it. So `BinaryTree` differed by up to 3.4 points. Now `perf` takes 
 - **The code of a made slot,** such as that of a selection, counts for the method that called it.
 - **`memcmp` counts for the machine,** because the code calls it through the machine.
 - **The process writes the entry of a C function at its first call.** The first form had 2,048 entries in the file `giulia`. The exact run showed that they made the file 18 % larger.
-- **The small run process of an executable pays almost nothing:** one test at the start and at the end of a run, and one write in each search for free memory, together 352 bytes in the file. The first form needed one more page of 4 KB in each
+- **The small run process of an executable pays almost nothing:** one test at the start and at the end of a run, and one write in each search for free memory, together about 150 bytes in the file. The first form needed one more page of 4 KB in each
   executable. Only the process of a profile changes the handlers of the signals and the table of the machine now.
 - **The table of the calls lost some rows.** Code of a second function in a block starts with a row that has no call, and the server dropped it when the row before it had no call either. The compiler had this in 10 of 1,063 places. A sample there could get
   the name of the helper before it. The server keeps these rows now.
 - **A tail call is missing in the lists,** as in the list of a fault: the function that made it does not wait any more.
-- **The small run process has no names for a debugger any more.** They took 14,136 bytes in each executable. So `giulia` has 354,424 bytes against 360,904 on `main`, and the small run process 125,208 against 138,992, although the profile
-  adds about 10,000 bytes to `giulia`. This is a commit of its own and no part of the profile. Without it, `giulia` is 2.8 % larger than its record.
+- **The size of `giulia`.** With `main` of 2026-12-23, 10:30, and the branch `measures`, `giulia` has 383,096 bytes against 369,136 on `main`, which is 3.8 % more. The small run process has 147,376 bytes against 147,224, and each executable
+  keeps its size, because the bytes stay in the last page. **Rejected: to leave the names for a debugger out of the small run process.** The owner decided on 2026-12-23 that only an option of a build does this.
 - **The step needs a new seed at its land.** A changed run process gives each block another key, so a clone with the old seed compiles the whole server one more time. The clone test then goes over its limit.
