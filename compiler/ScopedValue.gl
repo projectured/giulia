@@ -39,7 +39,7 @@ end
 # Whether a name is that of a scoped value. A type in braces and a name of the language have no definition.
 function is_scoped_name(program::Program, name::Int)
     names = program.names
-    if is_language_name(name) || is_vector_type(names, name) || is_union_type(names, name) || is_address_type(names, name)
+    if is_language_name(name) || has_braces(names, name)
         return false
     end
     return is_scoped_value(ask_tree(program, name))

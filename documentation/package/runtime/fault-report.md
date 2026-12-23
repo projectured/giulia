@@ -102,6 +102,9 @@ and their arguments. The field `expression` of such a call is `null`, because th
              {"call": "test_same()", "expression": "make_colors() == [Color(1)]"}]}
 ```
 
+The function behind a call with keywords calls the one with the body of the method, such as `grow(1, 5, 0)` for `grow(size; by, more)`. This call has the
+value of each keyword, and its expressions are those of the definition.
+
 ## The bounds of a traced run
 
 | Bound | Value |

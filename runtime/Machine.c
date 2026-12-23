@@ -207,6 +207,8 @@ static void leave_throws(char **table, int64_t kind, const char *exception) {
     }
 }
 
+_Noreturn static void stop_selection(char **table, int64_t methods_slot, int64_t first, int64_t second);
+
 // The name of the type of a value of an open type, as the program shows it, in a text that lives until the next call.
 static const char *get_type_name(char **table, int64_t value) {
     static char *name;
@@ -362,6 +364,7 @@ _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t
 // Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
+    if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
     if (kind == FAULT_CALL) {
         write_call_reason(table, first, second);
         kind = FAULT_METHOD;

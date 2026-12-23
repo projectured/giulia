@@ -71,6 +71,7 @@ The table follows the order of [server/groups](../../../server/groups). The last
 | [Token.gl](../../../compiler/Token.gl), [Node.gl](../../../compiler/Node.gl), [FloatBits.gl](../../../compiler/FloatBits.gl), [Type.gl](../../../compiler/Type.gl), [Note.gl](../../../compiler/Note.gl), [Parser.gl](../../../compiler/Parser.gl) | a text to tokens; a tree and its text; the bits of a written float, exactly rounded, which the compiler computes with whole numbers; a type as a name, with the arrays and the unions; the comments and the spelling of the numbers, which stand beside the tree; tokens to trees |
 | [JuliaNames.gl](../../../compiler/JuliaNames.gl) | the names that Julia has already |
 | [Reader.gl](../../../compiler/Reader.gl) | the rules of one definition alone; a definition of each method inside a struct, and the text of each definition |
+| [TypeParameter.gl](../../../compiler/TypeParameter.gl) | the type parameters of a definition, the types in braces, and the slot of a method with type parameters |
 | [Printer.gl](../../../compiler/Printer.gl) | a tree and its notes to a text. It decides each line end and each space of a content. |
 | [Field.gl](../../../compiler/Field.gl), [Question.gl](../../../compiler/Question.gl) | the parts of an answer; the questions, the records, and the way of an edit |
 | [Layout.gl](../../../compiler/Layout.gl) | the answers about structs and abstract types |
@@ -108,6 +109,6 @@ The table follows the order of [server/groups](../../../server/groups). The last
 ## Limits of today
 
 - A text that names no group goes into the group `main.gl`. The compiler has no other rule for the group of a new thing.
-- The compiler uses no macros and no type parameters, because the language has none yet
+- The compiler uses no macros and no type parameters, because the language has no macros, and the checker does not know type parameters yet
   ([language.md](language.md#what-the-language-does-not-have)). So its files repeat some code for each type of element.
 - The limits of the language, of the merge and of the questions stand in the documents of these parts.

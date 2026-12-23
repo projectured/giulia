@@ -31,7 +31,7 @@
 #   servers    300 commands: the server in the language gives the answers of the server in Julia
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
 #   instances  15 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
-#   small-merges 60 steps in the server in the language: edits, merges of single functions and full merges give what a plain model says, with a slow
+#   small-merges 60 steps in the server in the language: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow
 #              search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects
 #              gives the same answers
 #   kills      about 90 kills of a process of a holder, each before one of its system calls: the agent gets one answer, the store has the whole edit or
@@ -88,8 +88,8 @@ const START_OF_PROCESS = "--rounds"
 const IS_PROCESS = first(ARGS, 1) == [START_OF_PROCESS]
 # Julia never frees the modules that a round makes, so a process ends after at most this many rounds.
 const ROUNDS_OF_A_PROCESS = 5
-# A round of these kinds has a server with the whole compiler, and it tests changed compilers.
-find_process_count(kind::String) = find_process_count(kind in ("reports", "harmless") ? 2 * MEMORY_OF_A_PROCESS : MEMORY_OF_A_PROCESS)
+# A round of these kinds has a server with the whole compiler, and it tests changed compilers. Its process takes up to 5.2 GB.
+find_process_count(kind::String) = find_process_count(kind in ("reports", "harmless") ? 5 * MEMORY_OF_A_PROCESS : MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws found a difference."
 function run_round(compare, seed)

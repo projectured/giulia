@@ -120,7 +120,10 @@ get_answer_text(questions::Questions, slot::String) = questions.program.answers.
 
 find_name(questions::Questions, name::Int) = name == 0 ? nothing : questions.program.names.texts[name]
 
-"The answer about the definition in a slot, as a check. An abstract type and a scoped value have the check of a struct, and each other constant that of a struct without errors."
+"""
+The answer about the definition in a slot, as a check. An abstract type has the check of a struct, and so has a constant, which has an answer only
+when it is a name for a type or a scoped value.
+"""
 function make_check(questions::Questions, slot::String)
     (; program) = questions
     definition = questions.known.definitions[slot]
@@ -170,12 +173,14 @@ is_selection_slot(slot::String) =
                                           Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START))
 
 """
-The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran.
-`select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
+The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran, and
+with the keywords of the call. `select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
 """
 function make_selected_name(select::String, type_slots)
     call = select[findfirst(' ', select)+1:end]
-    return string(Compiler.SELECTED_NAME_START, call[1:findfirst('(', call)], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "), ")")
+    keywords = Compiler.find_slot_byte(call, Int(';'))
+    return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "),
+                  keywords == 0 ? ")" : call[keywords:end])
 end
 
 is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START)
@@ -189,10 +194,10 @@ is_made_slot(slot::String) = is_c_slot(slot) || is_type_slot(slot) || is_selecti
 
 """
 Whether the compiler makes the tree of a slot: a method of the language, a method of default values, a slot with keywords, the code of a closure, or the
-first value of a scoped value.
+first value of a scoped value. A slot behind a call with values of open types has none.
 """
-has_made_tree(slot::String) = is_closure_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) ||
-    startswith(slot, Compiler.LANGUAGE_SLOT_START) || startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
+has_made_tree(slot::String) = is_closure_slot(slot) || startswith(slot, Compiler.FIRST_SLOT_START) || startswith(slot, Compiler.LANGUAGE_SLOT_START) ||
+    startswith(slot, Compiler.DEFAULT_SLOT_START) || !is_c_slot(slot) && !is_selection_slot(slot) && Compiler.find_slot_byte(slot, Int(';')) != 0
 
 "Whether a slot is that of the code of a closure."
 is_closure_slot(slot::String) = startswith(slot, Compiler.CLOSURE_TYPE_START)

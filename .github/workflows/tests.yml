@@ -39,7 +39,7 @@ jobs:
           # A job works for about 75 s before its tests, and GitHub runs 20 jobs at a time. So at most eight jobs share the comparisons: each one,
           # with the longest first, goes to the job with the least time. `times` has the seconds of the long ones on GitHub, and a wrong number
           # makes the jobs only less equal.
-          times=' proof 266 executables 189 again 185 collect 179 language 154 conditions 114 '
+          times=' proof 265 collect 235 harmless 200 again 185 executables 180 language 157 memory 152 builds 140 reports 117 questions 116 programs 107 store 106 '
           share_kinds() {
             for kind in $kinds; do
               if [[ "$times" =~ \ $kind\ ([0-9]+) ]]; then echo "${BASH_REMATCH[1]} $kind"; else echo "80 $kind"; fi

@@ -9,6 +9,7 @@ compiler/Note.gl
 compiler/Parser.gl
 compiler/JuliaNames.gl
 compiler/Reader.gl
+compiler/TypeParameter.gl
 compiler/Printer.gl
 compiler/Field.gl
 compiler/Question.gl
@@ -69,6 +70,7 @@ server/TestRun.gl
 server/ShowAnswer.gl
 server/EditAnswer.gl
 server/MergeAnswer.gl
+server/MergeReport.gl
 server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl

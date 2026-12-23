@@ -982,6 +982,118 @@ const OPEN_TUPLES = TUPLE_FUNCTIONS * """
     end
 end
 
+# ------------------------------------------------------------------------------------------------------------------------- the keywords and `invoke`
+
+const TUPLES_AND_KEYWORDS = TUPLE_FUNCTIONS * """
+    # The declared type of the keyword has parts of exact types, so the run tests each part that can have another type.
+    function add_pair(value::Int; pair::Tuple{Int,Int} = (1, 2))
+        return value + pair[1] * 10 + pair[2] * 100
+    end
+    function add_pair(value::String; pair::Tuple{Int,Any} = (3, value))
+        return pair[1]
+    end
+    function describe(pair::Tuple{Int,Any}; times::Int = 2)
+        return show(pair[1] * times)
+    end
+    @noinline function describe(pair::Tuple{String,Any}; times::Int = 3, other::Union{Nothing,Tuple{Int,Int}} = nothing)
+        if other === nothing
+            return join_texts([pair[1], show(times)], " ")
+        end
+        return show(other[1] + times)
+    end
+    # Only the first method has a keyword, so a call with one never selects by the types in the tuple.
+    function mark(value; size::Int = 1)
+        return size
+    end
+    function mark(pair::Tuple{Int,Int})
+        return 0
+    end
+    function pick(pair::Tuple{Any,Any})
+        return "two values"
+    end
+    function pick(pair::Tuple{Int,Int})
+        return "two numbers"
+    end
+    function join_two(first::Int, second)
+        return "a number"
+    end
+    function join_two(first, second::Tuple{Any,Int})
+        return "a pair with a number"
+    end
+    function join_two(first::String, second::Tuple{Int,Int})
+        return "two numbers"
+    end
+    # Keep the place of each value in the order of the run.
+    function note!(places::Vector{Int}, place::Int)
+        push!(places, place)
+        return place
+    end
+
+    function run_keywords(text::String)
+        known = (4, 5)
+        open = (hide(4), 5)
+        return join_texts([show(add_pair(1)), show(add_pair(1; pair = known)), show(add_pair(1; pair = open)), show(add_pair(1; pair = hide(known))),
+            show(add_pair(text)), show(add_pair(text; pair = (hide(7), hide(text)))), show(add_pair(hide(1); pair = open)),
+            show(add_pair(hide(text); pair = (6, text)))], " ")
+    end
+    function run_values(text::String)
+        return join_texts([describe((4, text)), describe((4, hide(text)); times = 5), describe((text, 1)), describe((text, 1); times = 5, other = (6, 7)),
+            describe((text, 1); other = hide((6, 7))), describe((text, 1); other = hide(nothing))], " ")
+    end
+    function run_selection(text::String)
+        value = hide((1, 2))
+        return join_texts([show(mark(value; size = 5)), show(mark((1, 2))), show(mark((1, 2); size = 6))], " ")
+    end
+    function run_invoke(text::String)
+        known = (1, 2)
+        open = (hide(1), 2)
+        first = hide(text)
+        return join_texts([pick(known), invoke(pick, Tuple{Tuple{Any,Any}}, known), invoke(pick, Tuple{Tuple{Any,Any}}, open),
+            invoke(pick, Tuple{Tuple{Int,Int}}, open), invoke(pick, Tuple{Tuple{Int,Int}}, hide(known)), invoke(pick, Tuple{typeof(known)}, hide(known)),
+            invoke(join_two, Tuple{typeof(first), Tuple{Any,Int}}, first, known), invoke(join_two, Tuple{typeof(first), Tuple{Any,Int}}, first, hide(known)),
+            invoke(join_two, Tuple{typeof(first), Tuple{Int,Int}}, first, open),
+            invoke(describe, Tuple{Tuple{Int,Any}}, open; times = 7)], ", ")
+    end
+    function fail_keyword(text::String)
+        return show(add_pair(1; pair = (hide(text), 2)))
+    end
+    function fail_open_keyword(text::String)
+        return show(add_pair(1; pair = hide((1, text))))
+    end
+    function fail_union(text::String)
+        return describe((text, 1); other = hide((1, text)))
+    end
+    function fail_selected_keyword(text::String)
+        return show(add_pair(hide(1); pair = (3, hide(text))))
+    end
+    function fail_invoke(text::String)
+        return invoke(pick, Tuple{Tuple{Int,Int}}, (1, hide(text)))
+    end
+    function fail_open_invoke(text::String)
+        return invoke(pick, Tuple{Tuple{Any,Any}}, hide((1, 2, text)))
+    end
+    function fail_selected_invoke(text::String)
+        first = hide(1.5)
+        return invoke(join_two, Tuple{typeof(first), Tuple{Any,Any}}, first, (1, 2))
+    end
+    # The run computes each value before it tests one.
+    function run_order(text::String)
+        places = Int[]
+        try
+            invoke(join_two, Tuple{Any,Tuple{Any,Int}}, hide((note!(places, 1), text)), (note!(places, 2), hide(text)))
+        catch
+            push!(places, 3)
+        end
+        return show(places[1] * 100 + places[2] * 10 + places[3])
+    end
+    """
+
+@testset "tuples with keywords and with invoke" begin
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
+        @test find_differences(TUPLES_AND_KEYWORDS, make_calls(TUPLES_AND_KEYWORDS); copy_limit) == []
+    end
+end
+
 # ------------------------------------------------------------------------------------------------------------------------------------- the errors
 
 const CHECKED_FUNCTIONS = """
@@ -1008,6 +1120,12 @@ const CHECKED_FUNCTIONS = """
     end
     function wide(pair::Tuple{Any,Any})
         return 3
+    end
+    function named(pair::Tuple{Int,Int}; size::Int = 1)
+        return size
+    end
+    function named(value)
+        return 4
     end
     function drop(x::Int)
     end
@@ -1044,7 +1162,10 @@ const GOOD_BODIES = [
     "value = get_open(1)\nif value isa Tuple{Int,Any}\nreturn value\nend\nreturn (1, 2)" => "Tuple{Int,Any}",
     "value = nothing\nif x > 1\nvalue = (1, x)\nend\nreturn value" => "Union{Nothing,Tuple{Int,Int}}",
     "value = (x, nothing)\nif x > 1\nvalue = (1, \"a\")\nend\nreturn value" => "Tuple{Int,Union{Nothing,String}}",
-    "return use((x, \"a\"))" => "Int"]
+    "return use((x, \"a\"))" => "Int",
+    "return named((x, 1); size = 2)" => "Int",
+    "return invoke(wide, Tuple{Tuple{Any,Any}}, (x, get_open(1)))" => "Int",
+    "return invoke(use, Tuple{Tuple{Int,Int}}, get_open(1))" => "Int"]
 
 const WRONG_BODIES = [
     "return (x, 1)[3]" => ["the value gives Tuple{Int,Int}, which has no part 3"],
@@ -1071,6 +1192,19 @@ const WRONG_BODIES = [
     "return wide(get_open(1))" =>
         ["only the run knows whether wide(Any) fits wide(Tuple{Any,Any}), and a call selects no method by the types in a tuple yet; " *
          "test value 1 with `isa Tuple{Any,Any}` first"],
+    "return named(get_open(1); size = 2)" =>
+        ["only the run knows whether named(Any) fits named(Tuple{Int,Int}), and a call selects no method by the types in a tuple yet; " *
+         "test value 1 with `isa Tuple{Int,Int}` first"],
+    "return named((x, 1.5); size = 2)" => ["named(Any) has no keyword size"],
+    "value = get_open(1)\nreturn invoke(wide, Tuple{typeof(value)}, value)" =>
+        ["only the run knows whether wide(Any) fits wide(Tuple{Any,Any}), and a call selects no method by the types in a tuple yet; " *
+         "test value 1 with `isa Tuple{Any,Any}` first"],
+    "value = get_open(1)\nreturn hasmethod(wide, Tuple{typeof(value)})" =>
+        ["only the run knows whether wide(Any) fits wide(Tuple{Any,Any}), and a call selects no method by the types in a tuple yet; " *
+         "test value 1 with `isa Tuple{Any,Any}` first"],
+    "pair = (1, get_open(1))\nreturn invoke(wide, Tuple{typeof(pair)}, pair)" =>
+        ["typeof needs a tuple whose parts have exact types, pair gives Tuple{Int,Any}; the type of such a tuple is not in the language yet"],
+    "return invoke(use, Tuple{Tuple{Int,Int}}, (1, \"a\"))" => ["the `invoke` needs Tuple{Int,Int} here, the value gives Tuple{Int,String}"],
     "g = use\nreturn g((1, 2))" =>
         ["use has methods that differ only in the types of tuples, so the call of it as a value is not in the language yet; write a closure that " *
          "calls it, such as `value::Type -> use(value)`"],
