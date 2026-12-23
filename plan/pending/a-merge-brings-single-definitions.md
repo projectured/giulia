@@ -684,5 +684,8 @@ reasons, and [git.md](../../documentation/package/server/git.md#where-a-definiti
 - A definition can look moved when a store loads the target of a small merge first, and its source in a later command.
 - The server in Julia does not know the file, as proposal 12 says.
 
+**What an older server does with the two new tables:** it skips them, and their rows stay. It saves a program without the file `origins`, so another clone does not get these
+entries, and a later merge there starts from an older version. It refuses to load a commit that has the file. Both tables name only programs of `saves`, which each `collect` keeps.
+
 **The comparison `git-merges`** is new ([GitMergeComparison.jl](../../test/GitMergeComparison.jl)). Two servers have two branches each, and exchange them through git. A
 third server has all four. Each merge must give the same answer and the same program in both ways, with a `collect` before 20 % of the commands.
