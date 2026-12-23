@@ -140,7 +140,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 136 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 139 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -157,6 +157,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `make_text` | gives a text with the bytes of an array |
 | `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
 | `print_parts` | gives the text of some values to the output of the process ([A text from values](#a-text-from-values)) |
+| `parse_number` | writes the number in a text to the frame of the caller. Without such a number it throws the exception of `parse`, or says so to a `tryparse` ([A number from a text](#a-number-from-a-text)) |
 | `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
 | `compare` | says whether two rows of bytes are equal |
 | `find_c_function` | gives the address of a C function, or ends the run |
@@ -481,6 +482,17 @@ of the machine, which computes the size, takes the memory and writes the bytes.
   [FloatText.c](../../../runtime/FloatText.c) for a float, as the print of an answer does.
 - **A `print` or a `println` writes the same row** and calls `print_parts`, with a word that says if a new line follows. The entry makes the text in memory of the C library, so a print
   makes no value and starts no search. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
+
+## A number from a text
+
+`parse(T, text)` and `tryparse(T, text)` call the entry `parse_number` of the machine with the kind of the number, as in a part of a text, and the count of its bits. The
+entry writes the bytes of the number to the start of the row for the parts of a text, so each method with such a call has a row for at least one part.
+
+- **`parse`** loads the number from there. When the text has no such number, the entry does not come back: it throws the exception, with the fault `FAULT_NO_NUMBER` or `FAULT_OVERFLOW`.
+- **`tryparse`** puts the number into a box, or takes the box of `nothing`.
+- **[NumberText.c](../../../runtime/NumberText.c) reads the text.** A decimal number with at most 19 digits and without a space goes a short way, with eight digits in one step. A float then needs
+  one operation with two exact numbers, or one product with the first 64 bits of a power of five, from the table of [FloatText.c](../../../runtime/FloatText.c). When this product can not decide
+  the last bit, `strtod_l` of the C library reads the text.
 
 ## Arguments
 

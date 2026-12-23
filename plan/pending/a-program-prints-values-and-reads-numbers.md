@@ -1,7 +1,7 @@
 # A program prints values and reads numbers
 
 > **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals P1 to P7. The owner added `tryparse` on the same day. Step 1 is
-> done, and step 2 on 2026-12-23. Step 3 starts when step 2 is on `main`, and step 4 when step 3 is on `main`.
+> done, and steps 2 and 3 on 2026-12-23. On 2026-12-23, the owner let step 4 start before step 3 is on `main`.
 > Each step goes to `main` and to GitHub when all its tests pass (the owner, 2026-12-22 and 2026-12-23).
 
 ## 1. The goal
@@ -296,6 +296,30 @@ also need a new seed.
 - [ ] **Step 4: `parse` and `tryparse`, and the proof.** Section 5.4.
   *Done when* 10,000 random texts for each type, half of them wrong, give the number, the exception with the same `msg`, or the `nothing` of stock Julia; and the program of section 1 comes into
   the repository as `test/HanoiProgram.gl`. Its executable gives the output of stock Julia for 1 to 10 disks. The report of the step has the measures of section 7.
+  *Built on 2026-12-23.* The new seed and the run of all tests on it are open.
+  [Decision 176](../../documentation/design/architecture-decisions.md#176-the-run-process-reads-a-number-from-a-text-as-julia-does) has the design, and
+  [NumberTextTest.jl](../../test/NumberTextTest.jl) the tests. It uses the fixed numbers 139 for the entry of the machine, 91 for the helper, and 36 and 37 for the faults, because other
+  branches have the numbers before them.
+
+  Facts of the work:
+
+  - The Julia of this machine and v1.14.0-beta2 read numbers with `base/parse.jl` and `base/parsers/`, and not with `strtod`, as section 5.4 says. The results are the same, but Julia is
+    faster than the C library. So the run process got a short way too.
+  - The short way for floats gave the bits of `strtod` and `strtof` in each of 8.9 million random reads.
+  - `isspace` of Julia accepts some characters with too many bytes, such as `"\xe0\x80\xa0"`, so `parse` accepts them too.
+
+  [number-text-times.jl](../../probe/number-text-times.jl) gave these times on 2026-12-23, one run on 2 cores beside other jobs:
+
+  | Call | Text | Julia, ns | First code, ns | Now, ns | Now against Julia |
+  |---|---|---|---|---|---|
+  | `parse(Int, text)` | a random `Int` | 8.3 | 26.0 | 8.2 | 1.00 |
+  | `parse(Int, text)` | from 0 to 999 | 4.7 | 8.5 | 5.9 | 1.26 |
+  | `tryparse(Int, text)` | a random `Int` | 8.8 | 26.7 | 9.7 | 1.10 |
+  | `tryparse(Int, text)` | a random `Int` and an `x` | 8.9 | 29.5 | 15.4 | 1.73 |
+  | `parse(Float64, text)` | at most 3 digits after the point | 9.9 | 40.0 | 10.4 | 1.05 |
+  | `parse(Float64, text)` | 16 or 17 digits | 15.5 | 52.8 | 16.8 | 1.08 |
+
+  The measure 2 holds. For the measure 4, the towers of Hanoi with 20 disks print 1,048,575 lines to `/dev/null` in 0.12 s, the best of 5 runs. Julia needs 0.24 s with its start.
 
 ## 7. The measures
 
