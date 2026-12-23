@@ -1305,6 +1305,8 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
                     return [1, 2]
                 elseif kind == 4
                     return Holder(Box(4, 5))
+                elseif kind == 5
+                    return DomainError(-1, "far")
                 end
                 return 7
             end
@@ -1313,8 +1315,10 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             ask_json(send, "start", "main", "a")
             describe(answer) = get(answer, "value", get(answer, "reason", answer))
             evaluate(codes...) = [describe(ask_json(send, "evaluate", "a", code)) for code in codes]
-            evaluate(("value$kind = make_value($kind)" for kind in 1:5)...)
-            sizes = ["value1.size", "value2.size", "value3.size", "value4.size", "value5.size", "value1.size === 2"]
+            evaluate(("value$kind = make_value($kind)" for kind in 1:6)...)
+            # `DomainError` is a struct of the language, and no request before this one looks for a field by its name.
+            @test evaluate("value5.msg", "value5.size") == ["\"far\"", "a value of DomainError has no field size"]
+            sizes = ["value1.size", "value2.size", "value3.size", "value4.size", "value6.size", "value1.size === 2"]
             @test evaluate(sizes...) == ["2", "1.5", "the language does not have the field size of Vector{Int64}", "a value of Holder has no field size",
                                          "a value of Int64 has no field size", "true"]
             @test evaluate("value4.item = value1\nvalue4.item.weight", "value4.item = value2", "value4") ==
