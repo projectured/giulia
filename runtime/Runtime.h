@@ -64,7 +64,7 @@ enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
     int64_t size;                       // of a struct or a box, or of one element of an array
-    int64_t calls_place;                // the place in bytes of the list of calls of the type of a function, or 0; only the code reads the list
+    int64_t calls_place;                // the place in bytes of the list of the calls of a value of the type, or 0; only the code reads the list
     int64_t place_count;
     int64_t places[];                   // the places of the pointers in a struct, or in one element
 } TypeDescription;
@@ -346,6 +346,11 @@ typedef struct {
     void (*write_field)(char **table, int64_t slot, char *value, char *new_value);
     // The part of an open tuple with the name `name`, which is a symbol, as a value of an open type. The run ends when no part has the name.
     char *(*take_named_part)(char **table, const Tuple *tuple, const Text *name);
+    // The code of a method that declares `makes_nothing` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that the run
+    // took for its values until now. A search for free memory does not change the number.
+    int64_t (*count_memory)(char **table);
+    // `unsafe_string` uses the last one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
+    Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
     // Only the process uses the rest.
     Text **names;                       // those of the program that runs, which the print reads
     Text **field_names;
@@ -383,7 +388,7 @@ enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAU
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
              FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_ARGUMENT, FAULT_UNDEFINED,
-             FAULT_FIELD, FAULT_FIELD_LIMIT };
+             FAULT_FIELD, FAULT_FIELD_LIMIT, FAULT_NULL_ADDRESS };
 enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT };      // the step 0 of a loop, and a count of elements that is negative or too large
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
@@ -391,8 +396,8 @@ enum BadArgument { ARGUMENT_STEP = 1, ARGUMENT_COUNT };      // the step 0 of a 
 // `DECLARATION_ARGUMENT_UNIT` times the place of the argument that the run changed, or 0.
 #define CONDITION_PLACE_UNIT ((int64_t)1 << 32)
 enum { DECLARATION_ARGUMENT_UNIT = 256 };
-// The numbers of the facts that a method gives the same result each time and that no exception leaves it, as in `compiler/Summary.gl`.
-enum { FACT_SAME_RESULT = 4, FACT_THROWS_NOTHING = 5 };
+// The numbers of the facts that a method gives the same result each time, that no exception leaves it and that it makes no value, as in `compiler/Summary.gl`.
+enum { FACT_SAME_RESULT = 4, FACT_THROWS_NOTHING = 5, FACT_MAKES_NOTHING = 7 };
 
 // Why the last run ended, as data: the kind of the fault, two numbers, a text, and the calls that waited. The text is that of `error`, the value of a broken
 // `provides`, or what a fault of the language says. Whoever shows the fault writes its reason from this data, with the names of the program that it has.
@@ -429,6 +434,8 @@ const char *get_code(Program *program, int64_t offset);
 void prepare_calls(size_t memory_size);
 enum Outcome call_function(Program *program, int64_t caller_offset, int64_t slot, void *result, const void *arguments, int64_t time_limit);
 bool was_stack_full(void);
+// Each run after this one calls the function before its code starts, and at each way out of the run.
+void follow_runs(void (*follow)(const Program *program, bool is_start));
 int64_t read_processor_time(void);
 
 Machine make_machine(size_t size, void (*leave)(void));
@@ -444,9 +451,23 @@ bool has_type_name(char **table, const char *value, const char *type_name);
 void set_stack_limit(const char *page, const char *limit);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
+// The stack pointer at the start of the last function of the machine that the code called, where the return address lies.
+extern const char *const *entry_stack;
+bool is_searching(void);
+typedef void *FindCFunction(char **table, int64_t slot, const char *library, const char *name);
+__attribute__((visibility("hidden"))) FindCFunction find_c_function;
+// After this, the code asks `find` for the address of a C function, and calls `compare` in place of `memcmp` and `move` in place of `memmove`.
+void replace_c_functions(FindCFunction *find, int (*compare)(const void *bytes, const void *other, size_t count),
+                         void *(*move)(void *target, const void *source, size_t count));
 void start_run(Program *program, const char *stack_end);
 void prepare_walk(const Program *program, const char *start_code, const char *stack_end);
 AddWaitingCalls add_waiting_calls;
+// The calls that wait at a sample. The innermost call is the first one, with the number 0 when the run is in the code of its function. Of a deeper list, only
+// the first `SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS` calls and the last ones are here. `count` is the count of all calls.
+enum { SAMPLED_CALL_LIMIT = 1000, LAST_SAMPLED_CALLS = 100 };
+typedef struct { int32_t slot, call; } SampledCall;
+typedef struct { int64_t count; SampledCall calls[SAMPLED_CALL_LIMIT]; } SampledCalls;
+bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_waiting, const char *const *stack);
 void forget_frames(void);
 void keep_region(void);
 void search_kept_region(Program *program);

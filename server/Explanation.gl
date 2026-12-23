@@ -142,7 +142,7 @@ function make_traced_program(bound::BoundProgram, used::Vector{Int})
     end
     # The descriptions and the blocks of methods that the code of the functions that ran can read.
     data = String[]
-    for slot in find_reached_slots(bound.program, used)
+    for slot in find_reached_slots(bound.program, ASK_CODE, used)
         if is_data_slot(bound.program.names, slot)
             push!(data, get_text(bound.program.names, slot))
         end
@@ -822,7 +822,7 @@ end
 
 # A call with the values of its arguments, as the program wrote it.
 function describe_call(bound::BoundProgram, call::TracedCall)
-    return combine_texts([get_called_name(get_text(bound.program.names, call.slot)), call.arguments])
+    return show_call(get_text(bound.program.names, call.slot), call.arguments)
 end
 
 # The text of the expression that a function computes in a call, on one line, with at most 100 characters. It is "" when the function ended before its first

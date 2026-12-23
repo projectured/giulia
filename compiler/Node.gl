@@ -262,7 +262,41 @@ end
 function gives_no_value(node::Node)
     name = node.name
     return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
-                                      name == NAME_THROW || name == NAME_RETHROW)
+                                      name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE)
+end
+
+# Whether a statement throws an exception and does nothing else.
+function is_throw(node::Node)
+    return node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW)
+end
+
+# The first statement of a block from which a run leaves the block only by an exception: the last statement throws, and this one and each one after it have no
+# jump to another place. Without such a statement, the number after the last one.
+function find_leaving_statement(block::Node)
+    count = length(block.children)
+    if count == 0 || !is_throw(block.children[count])
+        return count + 1
+    end
+    first = count
+    while first > 1 && !has_jump(block.children[first - 1])
+        first = first - 1
+    end
+    return first
+end
+
+# Whether a `return`, a `break` or a `continue` is in a node, outside the closures in it.
+function has_jump(node::Node)::Bool
+    if node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE
+        return true
+    elseif node.kind == NODE_CLOSURE
+        return false
+    end
+    for child in node.children
+        if has_jump(child)
+            return true
+        end
+    end
+    return false
 end
 
 # Whether the checker found that the code of a node calls a method: a call, or a form of the language with a value of the program, such as `stack[1]`
@@ -271,6 +305,11 @@ end
 function calls_method(node::Node)
     return node.target != 0 && (node.kind == NODE_INDEX || node.kind == NODE_EMPTY_ARRAY ||
                                 node.kind == NODE_CALL && node.name != NAME_HASMETHOD && node.name != NAME_PAIR)
+end
+
+# Whether a node is a method of the call of a value, such as `function (limit::AtLeast)(value::Int)`. The value is its first argument.
+function is_value_method(node::Node)
+    return node.kind == NODE_FUNCTION && node.name == NAME_DECLARE
 end
 
 # Whether a closure is in a node.

@@ -15,7 +15,8 @@
 #   reader     11,000 texts: the reader and the parser of Julia accept the same ones, and give the same tree
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
-#              of stock Julia gives
+#              of stock Julia gives; each method that makes no value declares it, and a run ends when the method made one; and in these programs and
+#              in 20 programs of objects, the result and the arguments hold after each call only what the summary of the method says
 #   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
 #              the limits of each type among them
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
@@ -75,7 +76,7 @@ const COMPARISONS = Dict(
     "collect" => (; helper = "SystemComparison", short = 24, night = 900, compare = random -> compare_with_twin(random, 300)),
     "reader" => (; helper = "LanguageComparison", short = 32, night = 1000, compare = random -> compare_random_texts(random, 1000)),
     "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
-    "language" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_language_programs(random, 20)),
+    "language" => (; helper = "LanguageComparison", short = 16, night = 500, compare = random -> compare_language_programs(random, 20)),
     "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),

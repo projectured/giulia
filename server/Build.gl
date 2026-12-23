@@ -119,7 +119,7 @@ function make_executable(bound::BoundProgram, branch::String, number::Int, funct
             push!(starts, slot)
         end
     end
-    reached = find_reached_slots(program, starts)
+    reached = find_reached_slots(program, ASK_DIRECT_CODE, starts)
     image = make_code_image(program, reached, [signature], get_general_target(program.store.store))
     if image.fault != ""
         return refuse_executable(image.fault)
@@ -186,6 +186,9 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         end
         if tree.kind == NODE_FUNCTION && has_active_throws(program, tree)
             push!(active, FACT_THROWS_NOTHING)
+        end
+        if tree.kind == NODE_FUNCTION && has_active_makes(program, tree)
+            push!(active, FACT_MAKES_NOTHING)
         end
         for declared in active
             definition = show_definition(bound, find_code_thing(bound, slot))
@@ -292,8 +295,9 @@ end
 # The errors in the functions that a function reaches, with the errors of the function itself.
 function list_reached_faults(bound::BoundProgram, start::Int)
     reached = Fault[]
+    made = make_made_callers()
     for fault in list_faults(bound)
-        if fault.is_function && can_reach(bound, start, fault.slot)
+        if fault.is_function && can_reach(bound, made, start, fault.slot)
             push!(reached, fault)
         end
     end
@@ -302,7 +306,7 @@ end
 
 # Whether a run of a function can reach another one, directly or through other functions, or is this function. The search goes from the called function to its
 # callers, and to the functions that can select it when they run.
-function can_reach(bound::BoundProgram, slot::Int, called::Int)
+function can_reach(bound::BoundProgram, made::MadeCallers, slot::Int, called::Int)
     seen = make_number_map()
     set_value!(seen, called, 1)
     waiting = [called]
@@ -311,7 +315,7 @@ function can_reach(bound::BoundProgram, slot::Int, called::Int)
         if next == slot
             return true
         end
-        for caller in list_reaching_callers(bound, next)
+        for caller in list_reaching_callers(bound, made, next)
             if find_value(seen, caller) == 0
                 set_value!(seen, caller, 1)
                 push!(waiting, caller)
@@ -326,7 +330,7 @@ function list_libraries(program::Program, slots::Vector{Int})
     names = program.names
     libraries = String[]
     for slot in slots
-        if is_c_slot(names, slot)
+        if is_c_slot(names, slot) && !is_memory_slot(slot)
             library = ask_tree(program, get_number!(names, get_c_library(names, slot)))
             if is_library_constant(library)
                 name = get_text(names, library.children[1].name)

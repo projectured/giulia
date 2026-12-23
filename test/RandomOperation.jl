@@ -14,9 +14,19 @@ is_comparison_name(name) = name in COMPARISON_NAMES
 "The name of a function in the definition of a method: with `Base.` for a function of the language that takes own methods."
 write_method_name(name, language_names) = is_operator_name(name) ? "Base.:($name)" : name in language_names ? "Base.$name" : name
 
+"""
+The name and the arguments of a method. The name `::` stands for the call of a value, as in `(a1::S1)(a2::Int)`, where the value is the first argument.
+"""
+function write_method_head(name, language_names, arguments)
+    name == "::" || return "$(write_method_name(name, language_names))($arguments)"
+    called, others = split("$arguments, ", ", "; limit = 2)
+    return "($called)($(chopsuffix(others, ", ")))"
+end
+
 "A call of a function or an operator with some values, as a value that a `.` or a `[` can follow."
 function write_call(name, values, keywords = "")
     name == "getindex" && return "$(first(values))[$(join(values[2:end], ", "))]"
+    name == "::" && return "$(first(values))($(join(values[2:end], ", ")))"
     name == "setindex!" && return "$(values[1])[$(join(values[3:end], ", "))] = $(values[2])"
     is_operator_name(name) || return "$name($(join(values, ", "))$keywords)"
     return length(values) == 1 ? "($name($(only(values))))" : "($(values[1]) $name $(values[2]))"

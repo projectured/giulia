@@ -64,7 +64,8 @@ store/giulia load library library                # into the branch `library`
 store/giulia merge library main
 ```
 
-[command-reference.md](command-reference.md) lists each command. [agent-tools.md](../design/agent-tools.md) says how an agent works with them.
+The file [example/cart.gl](../../example/cart.gl) of the clone is a small program for a first try. [command-reference.md](command-reference.md) lists each command.
+[agent-guide.md](agent-guide.md) is the text that an agent reads before it works with them, and [agent-tools.md](../design/agent-tools.md) says why they have their form.
 
 ## Stop a server
 

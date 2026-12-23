@@ -213,6 +213,8 @@ A round removes one cost. It has the same parts each time:
 | Round | Measure | Before | After | Commit |
 |---|---|---|---|---|
 | 1, 2026-12-22 | the size of a file that only gives a number | 151,643 bytes | 114,779 bytes | the text of an operator stands in its entry of the table |
+| 2, 2026-12-23 | instructions of a round of `Shapes` and `GrownArray` | 117,379 and 1,503,297 | 26,175 and 662,054 | on the branch `measures`, section 21 |
+| 3, 2026-12-23 | memory of `Shapes`, `GrownArray`, `TextWork` and `BinaryTree` | 266 to 268 MB | 66, 67, 66 and 102 MB | on the branch `measures`, section 22 |
 
 **Round 1** came early, because the report of the searches (18.4) made each executable 8,536 bytes larger: two segments of the file were almost full,
 and each took one more page. The table `operators` had a pointer to the text of each of its 1,318 operators, and each pointer needs 24 bytes in
@@ -974,3 +976,270 @@ that landed made the exact run. The session that keeps the order of the lands as
 - **The time:** 70 s from its start to its end on 4 cores without a compile of the package, and 44 s on 8 cores with the form before.
 - **The counter chooses the processors by its process number.** With the first ones for each command, all servers of a job with 8 cores would use the same 4.
 - **The gain is the wait:** a session can make the exact run before its turn, beside the checks of the branch that lands.
+
+## 20. What the probes for step 7 found
+
+Made on 2026-12-22, on the commit 5ad9f10b, for the question of the owner which changes can improve the numbers against Julia. Nothing of it is in the
+product. [program-losses.jl](../../probe/program-losses.jl) builds the programs with a changed server, and
+[compare-executables.jl](../../probe/compare-executables.jl) runs the executables in turns with stock Julia.
+[program-losses.patch](../../probe/program-losses.patch) has all changes of the probes for this commit. The least of 3 to 5 runs counts. Other sessions
+loaded the machine, so a time has an error of about 5 %, and the times of Julia for `GrownArray` and `Shapes` moved more. The instructions are exact.
+
+### 20.1 Each change alone
+
+| Change | Gain | Cost and limits |
+|---|---|---|
+| **A call with an open value compares the type numbers in its code** and calls the method. With one method that takes all types, it compares nothing. | `Shapes` 5.5 to 1.9 µs, `GrownArray` 101 to 65 µs, with 77 % and 55 % fewer instructions | 128 more bytes in `Shapes`, and 640 fewer in `GrownArray`. The run process stays the way for each other case. |
+| **Alias notes (TBAA)** for the header of an array, elements, fields, and words of the machine | `Fannkuch` 14 % less time, the others up to 3 % | text for each load and store |
+| **A copy of a small function holds its own copies,** and LLVM decides which ones it puts in place | `Mandelbrot` 15 %, `MatrixProduct` 10 %, `Fannkuch` about 10 % less time | without a limit, only for small programs. The compiler as a program: limit 20 gives 1.7 % fewer instructions and 0.5 % more size, limit 40 gives 5 % and 76 %, limit 80 gives 5 % and 323 % |
+| **One counter of passes for each function,** in place of one for each `while` loop | `Quicksort` 10 % and `Fannkuch` 7 % fewer instructions, 2 to 3 % less time | without any check, `Quicksort` needs 12 % and `Fannkuch` 18 % less time, and both are as fast as Julia |
+| **A search after 64 MB** in place of 256 MB | 67 MB in place of 262 MB, the same times | the compiler as a program needs 31 % more instructions, because many of its values live |
+| **A search after 8 MB** | 10 MB in place of 262 MB, `GrownArray` and `Shapes` 14 to 20 % less time, because the pages stay in the cache | `BinaryTree` 19 % more time |
+| **Code for the processor of this machine** in an executable | `MatrixProduct` 7 %, the others 0 to 3 % less time | the executable runs only on such a processor. Stock Julia has this advantage in each comparison |
+
+A limit that follows the memory in use solves the problem of the compiler: a search after 32 times the bytes that live, at least 8 MB and at most 256 MB.
+The compiler then keeps its numbers, and `BinaryTree` needs 85 MB and 3.3 % more instructions. With at least 64 MB, no small program needs more than about
+2 % more instructions.
+
+### 20.2 All changes together
+
+Without the code for this processor, and with a search after 64 MB. The columns with Julia divide by the time of stock Julia in the same minutes.
+
+| Program | Now, µs | With the changes, µs | Now / Julia | With the changes / Julia |
+|---|---|---|---|---|
+| `Fibonacci` | 18.6 | 17.8 | 0.69 | 0.66 |
+| `BinaryTree` | 410 | 438 | 0.36 | 0.38 |
+| `TextWork` | 31.7 | 31.5 | 0.35 | 0.34 |
+| `Bodies` | 19.4 | 19.3 | 1.04 | 1.03 |
+| `Quicksort` | 268 | 279 | 1.18 | 1.23 |
+| `MatrixProduct` | 22.2 | 20.7 | 1.18 | 1.10 |
+| `Mandelbrot` | 128 | 109 | 1.26 | 1.06 |
+| `Fannkuch` | 87.4 | 66.4 | 1.46 | 1.11 |
+| `GrownArray` | 101 | 70.5 | 2.07 | 1.44 |
+| `Shapes` | 5.5 | 1.9 | 2.83 | 0.99 |
+
+With a search after 8 MB, `GrownArray` is at 1.16 and `Shapes` at 0.79. All variants gave the same results as the executables of now.
+
+### 20.3 What did not help
+
+- **A larger limit for the copies alone.** With 40 nodes in place of 20, `Mandelbrot` needs two times the time: the copy of a larger function calls its own
+  small functions through the table.
+- **The pass IRCE of LLVM after the others.** `MatrixProduct` needs 26 % fewer instructions, but 30 % more time.
+- **The compiler as a program** gains almost nothing from the changes of the code: between 1 % more and 5 % fewer instructions. In a profile, the search
+  and the correction of the pointers after a move are about 20 % of its time, the copies of memory 7 %, and the clear of pages 7 %.
+
+### 20.4 The order that these numbers suggest
+
+1. The direct calls. They have the largest gain, and also a program of an agent with abstract types gets it.
+2. The limit of the search that follows the memory in use.
+3. The alias notes.
+4. The copies that hold copies, with the limit of now.
+5. A cheaper check in a `while` loop. It needs a new idea, because one counter for each function gives only a small part of the possible gain.
+
+Each one is a land of its own with the exact run. The direct calls change what `select f(T)` depends on: its code then names the methods, so an edit that
+adds a method makes this code again. The probe did not measure this cost for an edit.
+
+## 21. Round 2: direct calls
+
+Built on 2026-12-22 and 2026-12-23, after the word of the owner: "yes, build the direct calls, then the memory limit". The owner approved the land and the push of this round and of
+round 3 on 2026-12-23, with the exception to decision 67 and with the two rows of section 22.2 that are above 2 %.
+
+### 21.1 The design
+
+[Decision 161](../../documentation/design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process) has the rule, the
+alternatives and the cost. The facts that decided it:
+
+- **It makes an exception to decision 67 of the owner:** an executable has the same form of code as the tests. The calls go through the program table as before. Only the slot
+  `select f(T)` has a second form, which finds the method itself. The question to the owner did not name this, so the report of the round must.
+- **The tests keep the old form.** A test records which method won for which types, and a new method runs again only the tests whose selection it changes. Direct code has no record.
+- **A new kind of question, `ASK_DIRECT_CODE`,** gives the second form. `giulia build` and the seed ask it. Tests, `giulia run`, instances and `explain` do not.
+- **`collect` keeps the direct code of a program after a build,** as it keeps the other code of an executable. Without this, the next build made it again.
+- **A keyword and a written type of an `invoke` get no test.** `main` got both for calls with values of open types after this round was built, so the merge has this rule and its tests.
+- **`giulia run` keeps the old form.** It takes a new program while it runs, and it names the changed slots with the answers of the tests. A program that runs there does not get the gain.
+
+### 21.2 The numbers
+
+One call in a loop over 1,000 values, with [open-call-limit.jl](../../probe/open-call-limit.jl). The machine was loaded, and the instructions are exact.
+
+| Methods | Run process, values in a random order | Direct code, values in a random order | Run process, one type | Direct code, one type |
+|---|---|---|---|---|
+| 2 | 12.1 ns, 174 instructions | 1.1 ns, 19 | 7.5 ns, 174 | 1.0 ns, 20 |
+| 8 | 14.3 ns, 174 | 1.4 ns, 23 | 7.6 ns, 175 | 1.0 ns, 24 |
+| 32 | 15.1 ns, 176 | 1.8 ns, 24 | 7.7 ns, 176 | 1.4 ns, 25 |
+
+LLVM makes one jump from the tests of the types, so 32 tests need as much time as 4. The limit of 32 bounds the work of the compiler, and not the time of a call.
+
+The exact run, against the records of `main`:
+
+| Row | Before | After | Change |
+|---|---|---|---|
+| `Shapes`, instructions of a round | 117,379 | 26,175 | 78 % fewer |
+| `GrownArray`, instructions of a round | 1,503,297 | 662,054 | 56 % fewer |
+| the size of `GrownArray` and `Shapes` as files | 136,417 and 137,249 bytes | 135,777 and 137,313 bytes | 640 fewer and 64 more |
+| the size of the compiler as a file | 1,138,657 bytes | 1,160,161 bytes | 1.9 % more |
+| a build without an edit | 625.5 million | 637.6 million | 1.9 % more |
+| the first build of the compiler, and a build after an edit | 75,484 and 705.5 million | 76,780 and 717.5 million | 1.7 % more |
+| the compiler as a file compiles its source | 8,358 million | 8,467 million | 1.3 % more |
+| `load` of 10,000 functions | 35,473 million | 35,673 million | 0.6 % more |
+| from an edit to its results, all functions reach the edited one | 62.85 million | 63.18 million | 0.5 % more |
+
+Most of the losses come from the new source of the compiler: it has 8 more functions, and the rows of the compiler compile its own source. Each loss is below the 2 % of one land.
+
+The time in turns with stock Julia: `Shapes` 5.42 to 1.77 µs, and Julia needs 1.23 µs. `GrownArray` 108 to 73 µs, and Julia needs 46 µs. In the probe of section 20 Julia needed 1.9 µs for
+`Shapes`, so the ratio of this program to Julia moves between 1.0 and 1.4.
+
+### 21.3 The checks
+
+- **Tests:** two new test sets in [LanguageTest.jl](../../test/LanguageTest.jl) with a program for each form of the call: 85 calls, with and without copies of small functions, in both forms, and each
+  gives the result of stock Julia. "the language" compares the whole program of the language in both forms too. After the merge with `main` the program also has a call with a keyword and
+  an `invoke` with a written type, so it has 115 calls.
+- **Random comparisons:** `language` 40 rounds, `memory` 24, `questions` 8, `store` 8, `executables` 8 and `builds` 8, with no difference. `language` and `memory` take one of the two forms by chance for each
+  program, and `questions` compares the kept answers of both.
+- **Test files:** LanguageTest, QuestionTest, BuildTest, NewServerTest, InstanceTest, ProgramRunTest, ExplanationTest, TestRunTest, SeedTest, OperationServerTest, MeasureProgramTest, NamesTest and
+  DocumentationTest pass. The complete run waits for the land.
+
+## 22. Round 3: the limit of the search follows the live values
+
+Built on 2026-12-23, after the same word of the owner. [Decision 162](../../documentation/design/architecture-decisions.md#162-the-next-search-starts-after-32-times-the-bytes-that-live-from-64-mb-to-256-mb)
+has the rule and the alternatives.
+
+### 22.1 What the work found
+
+The rule of section 20 was not enough: a search after 32 times the live bytes, from 64 MB to 256 MB. It needs the live bytes of the last search, and before the first search nobody knows them. A run of the
+compiler that takes 64 to 256 MB then has a search that it did not have, at a time when almost all of its memory lives. The table has the instructions against the records of `main`. The direct calls of
+section 21 are in each column.
+
+| Row | First search at 256 MB | At 128 MB | At 64 MB | At 64 and 128 MB, each gives up | **At 64 MB, gives up** |
+|---|---|---|---|---|---|
+| a build without an edit | +2.4 % | +9.3 % | +4.1 % | +5.9 % | **+2.5 %** |
+| a build after an edit of one function | +2.1 % | +8.8 % | +3.3 % | +5.7 % | **+2.2 %** |
+| the compiler as a file compiles its source | +1.4 % | +2.8 % | +2.5 % | +2.0 % | **+1.7 %** |
+
+So the first search gives up when more than 2 MB live. A bound of 1 MB costs the same, and with 0.5 MB `BinaryTree` keeps its 268 MB.
+
+### 22.2 The numbers
+
+The complete exact run with both rounds, against the records of `main`:
+
+| Row | Before | After | Change |
+|---|---|---|---|
+| memory of the work of `Shapes`, `GrownArray`, `TextWork` | 266 to 267 MB | 66 to 67 MB | 75 % less |
+| memory of the work of `BinaryTree` | 268 MB | 102 MB | 62 % less |
+| `BinaryTree`, instructions of a round | 8.07 million | 8.22 million | 1.9 % more |
+| `GrownArray`, instructions of a round | 1,503,297 | 669,762 | 55 % fewer |
+| `Shapes`, instructions of a round | 117,379 | 26,276 | 78 % fewer |
+| **a build without an edit** | 625.5 million | 641.2 million | **2.5 % more** |
+| **a build after an edit of one function** | 705.5 million | 721.7 million | **2.3 % more** |
+| the size of the compiler as a file | 1,138,657 bytes | 1,158,945 bytes | 1.8 % more |
+| the compiler as a file compiles its source | 8,358 million | 8,491 million | 1.6 % more |
+| an edit of 100 definitions by code | 1,268 million | 1,282 million | 1.1 % more |
+| the edits of an agent, five rows | | | 0.4 to 0.8 % more |
+
+Two rows are above the 2 % that one land can lose without a question. The memory limit has 0.2 % of it, and the direct calls the rest. These rows also move with each change of the text of the server,
+also of code that a build does not run: with the old text of `Collect.gl`, a build without an edit needed 644.3 million, and with the new one 641.2 million.
+
+The time in turns with stock Julia, the least of 3 runs: `Shapes` 6.3 to 1.9 µs with Julia at 1.7 µs, `GrownArray` 124 to 65 µs with Julia at 45 µs, `TextWork` 30 to 31 µs with Julia at 108 µs. For
+`BinaryTree`, 4 runs in turns gave 922 ms before and 952 ms after as the least time, with 27 % fewer page faults. It has 25 searches in place of 6, and the longest one needs 4.0 ms in place of 7.1 ms.
+
+**The checks:** BuildTest, LanguageTest, InstanceTest, HolderTest, ProgramRunTest, QuestionTest, SelfCompileTest, NamesTest and DocumentationTest pass. The random comparisons `memory` with 12 rounds,
+`language` with 12, `executables` with 6, `instances` with 6 and `store` with 4 give no difference. The four programs give the same number with the old and the new executable.
+
+### 22.3 A row that is not exact
+
+"from an edit of an older program to its results, 1 edits by others, instructions" has two values: 427.6 million and 464 million, which is 9 % more. All five samples of one run have the same one. Both came
+with a first search after 256 MB and with one after 64 MB: 427.6 in 7 runs, and 464 in 6 runs of this evening. So `exact` can stop a branch that changed nothing. The cause is not known. The row with 20 edits by others had
+the smaller value in each run.
+
+### 22.4 What is missing: a profile with names
+
+The work of this evening needed three questions that no tool of the project answers: which part of a search costs the time, why a build needs 0.5 % more after a change of code that it does not run, and what the two states of 22.3 do differently.
+`perf` takes samples of the server and of an executable, but it shows only addresses, and the code has no frame pointers, so it can not follow the calls. The owner asked for the tools in the same evening.
+The owner ordered such a tool on 2026-12-23: [the plan of the profile](a-profile-names-the-functions-that-cost-time-and-memory.md). Its command `giulia profile` needs no frame pointers.
+
+### 22.5 The land together with the profile
+
+**The owner, 2026-12-23:** rounds 2 and 3 land together with steps 1 and 2 of the profile, with `giulia` 3.8 % larger. The joined branch also has the small forms and `main` a5459ec6.
+
+The exact run on it shows two rows above 2 % that no branch had alone. The memory of the compiler as a file is 3.9 % more, and the memory of the work of `CompilerRounds` 5.8 % more. The cause is the place of the last search
+for free memory. The compiler of `small-forms` and the new one, each with the source of both:
+
+| Compiler | Source of `small-forms` | Its own new source, 0.7 % larger |
+|---|---|---|
+| of `small-forms` | 383,708 kB | 393,692 kB |
+| of this branch | 383,464 kB | 393,964 kB |
+
+Each of these runs has 5 searches. With 60 more small functions in the old source, both compilers need 376 MB. So the number follows the text that the compiler reads, and the new compiler needs 0.1 % more for the same text.
+
+**The owner, 2026-12-23,** approved a limit for three rows of this land, against the records of `main` just before it: the largest memory of the compiler 8 % more, the memory of the work of `CompilerRounds` 8 % more, and the seed in
+git 3 % more. The land asks again when a row is over its limit, or when another row is more than 2 % worse than before.
+
+**The exact run of the land,** on fad9ff86 with all branches before this one: the largest memory of the compiler is 0.7 % more, the memory of `CompilerRounds` 1.6 %, the seed 1.3 % and `giulia` 2.5 %. So all are inside the limits.
+**The owner, 2026-12-23,** accepted two more rows:
+
+- A round of `GrownArray` needs 3.3 % more instructions, 560,016 to 578,246. The earlier first search costs this: with a first search after 256 MB, the row is at 560,855. The program uses 75 % less memory.
+- A rename of a function with 1,000 callers needs 11 % more than its record. This land does not change it: six runs before it have the mean 2,259,751, and six runs with it 2,244,276. The row moves by about 4 % between runs.
+
+### 22.6 The first profile of the programs
+
+**The owner** asked for a profile of the programs of the measures on 2026-12-23. `giulia profile` ran each of the eleven programs with the code of the tests, about 1,000 samples each.
+
+| Program | Code | Machine | Search | The method with the most time of its own |
+|---|---|---|---|---|
+| `Shapes` | 25 % | 72 % | 4 % | `run_shapes`, 100 % |
+| `GrownArray` | 31 % | 46 % | 23 % | `run_grown_array`, 95 % |
+| `TextWork` | 56 % | 38 % | 6 % | `make_digit_text`, 74 % |
+| `BinaryTree` | 93 % | 3 % | 4 % | `count_nodes`, 72 % |
+| the six others without a compiler | 100 % | 0 % | 0 % | one loop each, 67 to 100 % |
+| the compiler compiles its source, 8 rounds | 63 % | 24 % | 13 % | `append_text!`, 16 % |
+
+The 72 % of `Shapes` are the selections of the tests. An executable has direct code there.
+
+The compiler with no search, 2,104 samples:
+
+- **39 % of the time builds texts byte by byte:** `get_text_part` 12 %, `append_text!` 8 %, `make_text` 8 %, `append_filled!` 5 %, `join_texts` 3 % and `append_number!` 3 %. Each has a loop with a `push!` for one byte. **An idea:** one copy
+  for all bytes of a text. The probe of 22.8 shows no gain.
+- **13 % looks for names in the table of texts:** `find_place` 7 % and `compute_text_hash` 6 %.
+- **4 % is `find_line_stop`** in [Note.gl](../../compiler/Note.gl). For each construct it goes through all comments up to the end of the text. The comments are in order, so **an idea:** it can stop at the first one behind its limit. The probe of 22.8 shows a gain.
+
+A profile of one round with its five searches gave 14 % to `append_filled!`, because a search came in it. With 8 rounds it has 4 %, and with no search 5 %. The requests of the server have no profile before step 4 of
+[the plan of the profile](a-profile-names-the-functions-that-cost-time-and-memory.md).
+
+### 22.7 The checks of the joined branch
+
+On f5c68ade, which has the final seed of 3,473 functions, all 61 test files pass, and eight comparisons find no difference: `language`, `memory`, `scopes`, `queues`, `executables`, `questions`, `servers` and `builds`.
+
+**A round of `questions` needs up to 4.6 GB.** The largest memory without files of the process, read four times in each second:
+
+| Run | Limit of the collector of Julia | Largest memory | Time |
+|---|---|---|---|
+| seeds 1001 to 1003 | that of the job, 7 GB | 4,159 MB | 115 s |
+| seeds 1006 and 1007 | 2,250 MB | 4,618 MB | 84 s |
+| seed 1007 | that of the job, 7 GB | 4,618 MB | 48 s |
+
+The limit does not change the memory, so it is not free memory that Julia did not give back yet. **A guess, not measured:** a round changes functions of the compiler and makes machine code for them again, and the process keeps the code of each
+change, because Julia does not free the modules. **Open, for a round after the land:** find what the memory is, and let a round use less of it.
+
+### 22.8 The probe of two ideas of the profile
+
+**The owner** asked for this probe on 2026-12-23. Each compiler is a file that `giulia build` made, with the source of f9dd5614 and the changes of its row. Each one compiles the same source, that of f9dd5614. The processor time is the least
+one of 15 runs in turns, on a machine with other work, so a difference of 2 % says nothing.
+
+| Compiler | Instructions | Processor time | Largest memory |
+|---|---|---|---|
+| f9dd5614 | 8,423 M | 733 ms | 391.6 MB |
+| the search for comments ends early | −8.9 % | −5.2 % | −0.1 % |
+| and the texts get their size first | −8.0 % | −7.0 % | +3.7 % |
+| and `append_text!` and `get_text_part` are functions of the machine | −8.1 % | −6.0 % | +3.3 % |
+
+The first three compilers write the same text for LLVM, byte for byte. The last one gives other code to these two functions, so its text differs.
+
+- **The early end gives all of the gain.** `find_line_stop` in [Note.gl](../../compiler/Note.gl) returns at the first comment that starts at `limit` or behind it. The comments are in the order of the text, so no later one can count. Without this end, the work
+  grows with the square of the number of comments. So a text with one definition gains little; this is not measured.
+- **The size first gives nothing.** It needs 1 % more instructions than the early end alone, and 3.7 % more memory. The copies in the machine change this by 0.2 %. Both changes are out.
+
+**The owner, 2026-12-23:** the early end gets a branch of its own after the land of `measures`. The steps:
+
+- [ ] Make the branch from `main` when `measures` is there, and change `find_line_stop`.
+- [ ] Add a test of a text with comments before the limit, at it and behind it. Run the reader and printer tests and the comparisons `reader` and `printer`.
+- [ ] Measure an edit of one function too, because the probe measured only the source of the compiler.
+- [ ] Make the seed and the exact run, and ask the owner before the land.

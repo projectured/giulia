@@ -1,6 +1,6 @@
 # Compares each part of the language with stock Julia, also where a run ends with an error.
 
-load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
+load_helpers("KeptObjects", "LanguageComparison", "LanguageRun", "LanguageText", "NumberComparison")
 
 # The functions of the exceptions, which get each text that `throw_for_text` knows.
 const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "run_finally_return", "run_finally_loop", "run_rethrow",
@@ -10,7 +10,7 @@ const EXCEPTION_FUNCTIONS = ["run_catch", "run_changed_in_try", "run_finally", "
 # The faults that `cause_fault` knows. The print of the exceptions of the second list differs from Julia, because a field of them is not in the
 # language yet.
 const FAULTS = ["text", "chär", "character", "divide", "rem", "smallest", "sqrt", "root", "power", "empty", "queue", "zero", "point", "bytes",
-                "field", "open field", "other field", "new field", "union field", "new union field", "missing", "library", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
+                "field", "open field", "other field", "new field", "union field", "new union field", "missing", "library", "null", "count", "error", "none", "requires", "provides", "arguments", "name", "wheel", "bolt", "nothing", "small", "last"]
 const FAULTS_WITH_MISSING_FIELD = ["index", "write", "Int8", "UInt8", "UInt64", "UInt32", "Int32", "wide", "half", "single", "round", "minus", "method", "two"]
 const MADE_EXCEPTIONS = ["string index", "divide", "stack", "domain", "argument", "keyword", "field", "error"]
 
@@ -48,7 +48,7 @@ const get_language_program = OncePerProcess(() -> compile_program(LANGUAGE_PROGR
 
 @testset "the language" begin
     calls = make_language_calls()
-    for program in (get_language_program(), compile_program(LANGUAGE_PROGRAM; copy_limit = 0))
+    for program in (get_language_program(), compile_program(LANGUAGE_PROGRAM; copy_limit = 0), compile_program(LANGUAGE_PROGRAM; is_direct = true))
         @test find_differences(program, LANGUAGE_PROGRAM, calls) == []
     end
 end
@@ -597,6 +597,227 @@ end
     @test result.outcome == Giulia.stopped
     @test result.text == "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, " *
                          "and none of them accepts fewer types"
+end
+
+# Each function has another form of the call with a value of an open type: one method for all values, a type without a method, two places, a union, a default
+# method, an abstract type at a place, two methods without a winner, results of more than one type, methods that never come back, no result, a keyword,
+# and an `invoke` with a written type.
+const DIRECT_PROGRAM = """
+    abstract type Shape end
+    abstract type Round <: Shape end
+    struct Circle <: Round
+        radius::Int
+    end
+    struct Oval <: Round
+        width::Int
+        height::Int
+    end
+    struct Square <: Shape
+        side::Float64
+    end
+    struct Dot <: Shape
+    end
+    mutable struct Counter <: Shape
+        count::Int
+    end
+
+    function count_all(shape::Shape)
+        return 1
+    end
+
+    function measure(shape::Circle)
+        return shape.radius
+    end
+    function measure(shape::Oval)
+        return shape.width * shape.height
+    end
+    function measure(shape::Counter)
+        return shape.count
+    end
+
+    function meet(first::Shape, second::Shape)
+        return 1
+    end
+    function meet(first::Circle, second::Circle)
+        return first.radius * second.radius
+    end
+    function meet(first::Square, second::Shape)
+        return 2
+    end
+    function meet(first::Square, second::Dot)
+        return 3
+    end
+
+    function group(shape::Union{Circle,Dot})
+        return 1
+    end
+    function group(shape::Union{Square,Oval})
+        return 2
+    end
+    function group(shape)
+        return 3
+    end
+
+    function bend(shape::Round)
+        return 1
+    end
+    function bend(shape::Circle)
+        return 2
+    end
+    function bend(shape::Shape)
+        return 3
+    end
+
+    function join(first::Circle, second::Shape)
+        return 1
+    end
+    function join(first::Shape, second::Circle)
+        return 2
+    end
+    function join(first::Dot, second::Dot)
+        return 3
+    end
+
+    function change(shape::Circle)
+        return shape.radius
+    end
+    function change(shape::Square)
+        return shape
+    end
+    function change(shape::Dot)
+        return nothing
+    end
+    function change(shape::Oval)
+        return shape.width < shape.height
+    end
+
+    function check(shape::Circle)
+        return shape.radius
+    end
+    function check(shape::Dot)
+        error("a dot")
+    end
+    function check(shape::Shape)
+        error("no circle")
+    end
+
+    function raise!(shape::Counter)
+        shape.count = shape.count + 1
+        return
+    end
+    function raise!(shape::Shape)
+        return
+    end
+
+    function scale(shape::Circle; times::Int = 2)
+        return shape.radius * times
+    end
+    function scale(shape::Shape; times::Int = 4)
+        return times
+    end
+    function scale(shape::Dot)
+        return 0
+    end
+
+    function get_shape(text::String, place::Int)::Shape
+        shapes = Shape[]
+        push!(shapes, Circle(3))
+        push!(shapes, Oval(4, 5))
+        push!(shapes, Square(2.5))
+        push!(shapes, Dot())
+        push!(shapes, Counter(7))
+        return shapes[Int(codeunit(text, place)) - 48]
+    end
+
+    function run_count_all(text::String)
+        return make_number_text(count_all(get_shape(text, 1)))
+    end
+
+    function run_measure(text::String)
+        return make_number_text(measure(get_shape(text, 1)))
+    end
+
+    function run_group(text::String)
+        return make_number_text(group(get_shape(text, 1)))
+    end
+
+    function run_bend(text::String)
+        return make_number_text(bend(get_shape(text, 1)))
+    end
+
+    function run_check(text::String)
+        return make_number_text(check(get_shape(text, 1)))
+    end
+
+    function run_meet(text::String)
+        return make_number_text(meet(get_shape(text, 1), get_shape(text, 2)))
+    end
+
+    function run_join(text::String)
+        return make_number_text(join(get_shape(text, 1), get_shape(text, 2)))
+    end
+
+    function run_change(text::String)
+        value = change(get_shape(text, 1))
+        if value isa Int
+            return make_number_text(value)
+        elseif value isa Bool
+            return "a Bool"
+        elseif value === nothing
+            return "nothing"
+        end
+        return "a square"
+    end
+
+    function run_raise(text::String)
+        shape = get_shape(text, 1)
+        raise!(shape)
+        if shape isa Counter
+            return make_number_text(shape.count)
+        end
+        return "no counter"
+    end
+
+    function run_scale(text::String)
+        shape = get_shape(text, 1)
+        return combine_texts([make_number_text(scale(shape)), " ", make_number_text(scale(shape; times = 5))])
+    end
+
+    function run_written(text::String)
+        first = get_shape(text, 1)
+        return make_number_text(invoke(meet, Tuple{typeof(first), Shape}, first, get_shape(text, 2)))
+    end
+    """
+
+@testset "direct code gives the results of stock Julia for each form of a call with a value of an open type" begin
+    calls = ["run_$name" => "$place" for name in ("count_all", "measure", "group", "bend", "check", "change", "raise", "scale") for place in 1:5]
+    append!(calls, ["run_$name" => "$first$second" for name in ("meet", "join", "written") for first in 1:5 for second in 1:5])
+    for (copy_limit, is_direct) in ((Compiler.COPY_LIMIT, false), (0, true), (Compiler.COPY_LIMIT, true))
+        @test find_differences(TEXT_FUNCTIONS * DIRECT_PROGRAM, calls; copy_limit, is_direct) == []
+    end
+end
+
+# The lists of types that direct code tests, and the method for the values that they leave. With "", the run process selects the method for them.
+@testset "direct code tests a list of types only when one method surely wins for it" begin
+    program = ask_about(TEXT_FUNCTIONS * DIRECT_PROGRAM)
+    function describe_calls(slot)
+        direct = Compiler.find_direct_calls(program, Compiler.get_number!(program.names, slot))
+        get_text(number) = number == 0 ? "" : program.names.texts[number]
+        return Dict(get_text(tested) => get_text(method) for (tested, method) in zip(direct.slots, direct.methods)), get_text(direct.last_method)
+    end
+    take_alone(slots...) = Dict(slot => slot for slot in slots)
+    @test describe_calls("count_all(Shape)") == (Dict(), "count_all(Shape)")
+    @test describe_calls("measure(Shape)") == (take_alone("measure(Circle)", "measure(Oval)", "measure(Counter)"), "")
+    @test describe_calls("meet(Shape, Shape)") == (Dict("meet(Circle, Circle)" => "meet(Circle, Circle)", "meet(Square, Dot)" => "meet(Square, Dot)"), "")
+    @test describe_calls("bend(Shape)") == (take_alone("bend(Circle)"), "")
+    @test describe_calls("join(Shape, Shape)") == (take_alone("join(Dot, Dot)"), "")
+    @test describe_calls("raise!(Shape)") == (take_alone("raise!(Counter)"), "raise!(Shape)")
+    @test describe_calls("scale(Shape; times::Int)") == (take_alone("scale(Circle; times::Int)"), "scale(Shape; times::Int)")
+    @test describe_calls("meet(Shape, ::Shape)") == (Dict("meet(Square, ::Shape)" => "meet(Square, Shape)"), "meet(Shape, Shape)")
+    tested, last_method = describe_calls("group(Shape)")
+    @test sort!(collect(keys(tested))) == ["group(Circle)", "group(Dot)", "group(Oval)", "group(Square)"]
+    @test last_method == "group(Any)"
+    @test all(tested["group($type)"] == tested["group($other)"] for (type, other) in (("Circle", "Dot"), ("Oval", "Square")))
 end
 
 @testset "a broken condition ends the run, as in stock Julia" begin
@@ -1417,6 +1638,12 @@ end
     @test filter(has_line, ["Int", "UInt8", "Float32", "Float64", "Ptr{UInt8}", "Ptr{Nothing}", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}", "Ptr{Row}"]) ==
           ["Float32", "Float64", "Ptr{Float64}", "Ptr{Ptr{Float32}}", "Ptr{Point}", "Ptr{Shape}"]
     @test has_line("Int"; result = "Float64") && has_line("Int"; result = "Ptr{Shape}") && !has_line("Int"; result = "Ptr{Row}")
+    # An array goes to C also as an address without a type, and then its elements count.
+    function has_array_line(type)
+        program = ask_about(replace(text, "(TYPE,)" => "(Ptr{Cvoid},)", "TYPE" => type, "RESULT" => "Int"))
+        return contains(get_answer(program, Compiler.ASK_CODE, "use_value($type)"), "\n  $(Compiler.C_FLOAT_LINE)\n")
+    end
+    @test filter(has_array_line, ["Vector{Int}", "Vector{Point}", "Vector{Row}", "Vector{Ptr{Shape}}"]) == ["Vector{Point}", "Vector{Ptr{Shape}}"]
     # A function with a copy of the small one has the line too. A function that only calls it has none.
     @test has_line("Float64"; slot = "use_later") && !has_line("Float64"; slot = "use_later", copy_limit = 0)
 end
@@ -1825,6 +2052,318 @@ const C_SOURCE = """
     @test (get_codes() .== codes) == [false, true, true]
 end
 
+"""
+Random structs of C with the text of their C functions and of the functions of the language. For each one, C writes `count` values, C and the
+program compute the same number of all fields, and the program writes the values in the other order to another place, where C compares them.
+"""
+function write_random_structs(random, struct_count, count)
+    numbers = ["Int8" => "int8_t", "Int16" => "int16_t", "Int32" => "int32_t", "Int" => "int64_t", "UInt8" => "uint8_t", "UInt16" => "uint16_t",
+               "UInt32" => "uint32_t", "UInt64" => "uint64_t", "Float32" => "float", "Float64" => "double", "Ptr{Cvoid}" => "void *"]
+    c_text, text = IOBuffer(), IOBuffer()
+    print(c_text, "#include <stdint.h>\n#include <stdlib.h>\nstatic uint64_t next(uint64_t *state) { *state = *state * 6364136223846793005u + 1442695040888963407u; return *state >> 7; }\n")
+    for (type, c_type) in numbers
+        name = replace(c_type, " *" => "_address")
+        value = startswith(type, "Float") ? "(int16_t)next(state) / 4.0" : "next(state)"
+        bits = startswith(type, "Float") ? "(int64_t)(value * 4)" : "(int64_t)value"
+        print(c_text, "static void fill_$name($c_type *place, uint64_t *state) { *place = ($c_type)($value); }\n",
+              "static uint64_t mix_$name(uint64_t sum, $c_type value) { return sum * 31 + (uint64_t)$bits; }\n")
+        julia_bits = startswith(type, "Float") ? "Int(value * $type(4))" : type == "UInt64" ? "reinterpret(Int, value)" : type == "Ptr{Cvoid}" ? "Int(value)" : "Int(value)"
+        print(text, "function mix(sum::Int, value::$type)\n    return sum * 31 + $julia_bits\nend\n")
+    end
+    for index in 1:struct_count
+        fields = map(1:rand(random, 1:7)) do _
+            index > 1 && rand(random) < 0.2 && return (other = rand(random, 1:(index - 1)); "S$other" => "S$other")
+            return rand(random, numbers)
+        end
+        c_name(c_type) = replace(c_type, " *" => "_address")
+        print(c_text, "typedef struct { ", join("$c_type f$place; " for (place, (_, c_type)) in enumerate(fields)), "} S$index;\n",
+              "static void fill_S$index(S$index *place, uint64_t *state) { ", join("fill_$(c_name(c_type))(&place->f$place, state); " for (place, (_, c_type)) in enumerate(fields)), "}\n",
+              "static uint64_t mix_S$index(uint64_t sum, S$index value) { ", join("sum = mix_$(c_name(c_type))(sum, value.f$place); " for (place, (_, c_type)) in enumerate(fields)), "return sum; }\n",
+              "S$index *make_$index(int64_t count) { S$index *values = calloc(2 * count, sizeof(S$index)); uint64_t state = $index; ",
+              "for (int64_t i = 0; i < count; i++) fill_S$index(values + i, &state); return values; }\n",
+              "uint64_t sum_$index(const S$index *values, int64_t count) { uint64_t sum = 0; for (int64_t i = 0; i < count; i++) sum = mix_S$index(sum, values[i]); return sum; }\n",
+              "int64_t compare_$index(const S$index *values, int64_t count) { int64_t same = 0; for (int64_t i = 0; i < count; i++) ",
+              "same += mix_S$index(0, values[i]) == mix_S$index(0, values[2 * count - 1 - i]); return same; }\n",
+              "int64_t size_$index(void) { return sizeof(S$index); }\n")
+        print(text, "struct S$index\n", join("    f$place::$type\n" for (place, (type, _)) in enumerate(fields)), "end\n",
+              "function mix(sum::Int, value::S$index)\n", join("    sum = mix(sum, value.f$place)\n" for place in eachindex(fields)), "    return sum\nend\n", """
+              function run_struct_$index(text::String)
+                  values = ccall((:make_$index, STRUCTS), Ptr{S$index}, (Int,), $count)
+                  sum = 0
+                  for index in 1:$count
+                      value = unsafe_load(values, index)
+                      sum = mix(sum, value)
+                      unsafe_store!(values, value, 2 * $count + 1 - index)
+                  end
+                  size = ccall((:size_$index, STRUCTS), Int, ())
+                  last = Ptr{S$index}(Ptr{Cvoid}(values) + size * ($count - 1))
+                  numbers = [sum, reinterpret(Int, ccall((:sum_$index, STRUCTS), UInt64, (Ptr{S$index}, Int), values, $count)),
+                             ccall((:compare_$index, STRUCTS), Int, (Ptr{S$index}, Int), values, $count), size, mix(0, unsafe_load(last)) - mix(0, unsafe_load(values, $count))]
+                  ccall((:free, LIBC), Cvoid, (Ptr{Cvoid},), values)
+                  parts = String[]
+                  for number in numbers
+                      push!(parts, make_number_text(number))
+                  end
+                  return join_texts(parts, ",")
+              end
+              """)
+    end
+    return String(take!(c_text)), String(take!(text))
+end
+
+# 25 types with 40 values each: C, the language and stock Julia have the same layout and the same values of 1,000 structs.
+@testset "a program and C exchange random plain structs" begin
+    folder = mktempdir()
+    c_text, text = write_random_structs(MersenneTwister(1), 25, 40)
+    write(joinpath(folder, "structs.c"), c_text)
+    library = joinpath(folder, "structs.so")
+    run(`cc -shared -fPIC -o $library $(joinpath(folder, "structs.c"))`)
+    program = TEXT_FUNCTIONS * "const LIBC = \"libc.so.6\"\nconst STRUCTS = \"$library\"\n" * text
+    calls = ["run_struct_$index" => "" for index in 1:25]
+    @test find_differences(program, calls; is_interpreted = true) == []
+    results = run_calls(compile_program(program), calls)
+    parts = [parse.(Int, split(result.text, ',')) for result in results]
+    @test all(((sum, sum_of_c, same, size, difference),) -> sum == sum_of_c && same == 40 && difference == 0, parts)
+    @test length(unique(size for (_, _, _, size, _) in parts)) > 8
+end
+
+@testset "a run that reads or writes the memory of C marks it, and a wrong address ends it" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        struct Mark
+        end
+        function run_wrong_read(text::String)
+            return make_number_text(unsafe_load(Ptr{Int}(C_NULL + 8)))
+        end
+        function run_wrong_write(text::String)
+            unsafe_store!(Ptr{Int}(C_NULL), 1)
+            return text
+        end
+        function run_wrong_text(text::String)
+            return unsafe_string(Ptr{UInt8}(C_NULL + 1))
+        end
+        # The write to the null address is a write, so the test before it stays, also in a caller that holds a copy of the function.
+        function write_when(is_wrong::Bool)
+            if is_wrong
+                unsafe_store!(Ptr{Int}(C_NULL), 1)
+            end
+            return 1
+        end
+        function run_rare_write(text::String)
+            return make_number_text(write_when(text == "write"))
+        end
+        function run_rare_read(text::String)
+            if text == "read"
+                return make_number_text(unsafe_load(Ptr{Int}(C_NULL)))
+            end
+            return "1"
+        end
+        # A value without data needs no memory. The run reaches the read and the write, so it marks them.
+        function run_empty(text::String)
+            unsafe_store!(Ptr{Mark}(C_NULL + 8), Mark(), 2)
+            if unsafe_load(Ptr{Mark}(C_NULL + 8)) === Mark()
+                return "same"
+            end
+            return "other"
+        end
+        function run_long_text(text::String)
+            count = 0 - 1
+            if text == "long"
+                count = 9223372036854775807
+            end
+            return unsafe_string(Ptr{UInt8}(ccall((:calloc, LIBC), Ptr{Cvoid}, (Csize_t, Csize_t), Csize_t(1), Csize_t(8))), count)
+        end
+        function run_none(text::String)
+            return text
+        end
+        """
+    rare_calls = ["run_rare_write" => "write", "run_rare_read" => "read", "run_rare_write" => "", "run_rare_read" => ""]
+    calls = ["run_wrong_read" => "", "run_wrong_write" => "", "run_wrong_text" => "", "run_empty" => "", "run_long_text" => "", "run_long_text" => "long", "run_none" => ""]
+    for copy_limit in (Compiler.COPY_LIMIT, 0)
+        program = compile_program(text; copy_limit)
+        @test [(result.outcome, result.text) for result in run_calls(program, rare_calls)] == [fill((Giulia.crashed, "signal 11"), 2); fill((Giulia.passed, "1"), 2)]
+        results = run_calls(program, calls)
+        @test [(result.outcome, result.text) for result in results] ==
+              [fill((Giulia.crashed, "signal 11"), 3); (Giulia.passed, "same"); fill((Giulia.stopped, "the run used 1073741824 bytes of memory"), 2); (Giulia.passed, "")]
+        @test [sort!(filter(startswith("unsafe_"), collect(result.used_slots))) for result in results[4:7]] ==
+              [["unsafe_load", "unsafe_store!"], ["unsafe_string"], ["unsafe_string"], String[]]
+    end
+    questions = ask_about(text)
+    @test ["unsafe_load", "unsafe_store!", "unsafe_string"] == Giulia.MEMORY_SLOTS
+    @test !any(slot -> Compiler.is_c_function_pure(questions, Compiler.get_number!(questions.names, slot)), Giulia.MEMORY_SLOTS)
+end
+
+@testset "a run at level 2 ends when a method that declares reaches a write of the memory of C" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        abstract type Place end
+        struct Full <: Place
+            address::Ptr{Int}
+        end
+        struct Empty <: Place
+        end
+        function clear(place::Full)
+            unsafe_store!(place.address, 0)
+            return unsafe_load(place.address)
+        end
+        function clear(place::Empty)
+            return 7
+        end
+        # Each call selects its method when the program runs, so the compiler can not say, and the declaration counts.
+        function clear_purely(place::Place)
+            declares(no_outside_effect)
+            return clear(place)
+        end
+        function clear_quietly(place::Place)
+            declares(reads_only)
+            return clear(place)
+        end
+        function make_place(text::String)::Place
+            if text == ""
+                return Empty()
+            end
+            return Full(ccall((:calloc, LIBC), Ptr{Int}, (Csize_t, Csize_t), Csize_t(1), Csize_t(8)))
+        end
+        function run_purely(text::String)
+            return make_number_text(clear_purely(make_place(text)))
+        end
+        function run_quietly(text::String)
+            return make_number_text(clear_quietly(make_place(text)))
+        end
+        function run_freely(text::String)
+            return make_number_text(clear_purely(Empty()) + clear(make_place(text)))
+        end
+        """
+    calls = [name => argument for name in ("run_purely", "run_quietly", "run_freely") for argument in ("", "full")]
+    ends = [(Giulia.passed, "7"), (Giulia.stopped, "`clear_purely(Place)` declares `no_outside_effect`, and its run called the C function `unsafe_store!`"),
+            (Giulia.passed, "7"), (Giulia.stopped, "`clear_quietly(Place)` declares `reads_only`, and its run changed the memory of the run with `unsafe_store!`"),
+            (Giulia.passed, "14"), (Giulia.passed, "7")]
+    for copy_limit in (100, 0)
+        @test [(result.outcome, result.text) for result in run_calls(compile_program(text; copy_limit), calls)] == ends
+        @test find_differences(text, calls; copy_limit) == []
+    end
+    # The levels 1 and 0 have no check.
+    @test [result.text for result in run_calls(compile_program(text; safety_level = 1), calls)] == ["7", "0", "7", "0", "14", "7"]
+end
+
+@testset "a run at level 2 ends when a method that declares `same_result` reads the memory of C" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        abstract type Place end
+        struct Full <: Place
+            address::Ptr{UInt8}
+        end
+        struct Empty <: Place
+        end
+        function read_number(place::Full)
+            return unsafe_load(Ptr{Int}(place.address))
+        end
+        function read_number(place::Empty)
+            return 7
+        end
+        function read_size(place::Full)
+            return ncodeunits(unsafe_string(place.address))
+        end
+        function read_size(place::Empty)
+            return 7
+        end
+        # Each call selects its method when the program runs, so the compiler can not say, and the declaration counts.
+        function read_same_number(place::Place)
+            declares(same_result)
+            return read_number(place)
+        end
+        function read_same_size(place::Place)
+            declares(same_result)
+            return read_size(place)
+        end
+        # A read is no effect outside of the program.
+        function read_purely(place::Place)
+            declares(no_outside_effect)
+            return read_number(place) + read_size(place)
+        end
+        function make_place(text::String)::Place
+            if text == ""
+                return Empty()
+            end
+            return Full(ccall((:calloc, LIBC), Ptr{UInt8}, (Csize_t, Csize_t), Csize_t(1), Csize_t(8)))
+        end
+        function run_number(text::String)
+            return make_number_text(read_same_number(make_place(text)))
+        end
+        function run_size(text::String)
+            return make_number_text(read_same_size(make_place(text)))
+        end
+        function run_purely(text::String)
+            return make_number_text(read_same_number(Empty()) + read_purely(make_place(text)))
+        end
+        """
+    calls = [name => argument for name in ("run_number", "run_size", "run_purely") for argument in ("", "full")]
+    broken(method, name) = (Giulia.stopped, "`$method(Place)` declares `same_result`, and its run called the function `$name`")
+    ends = [(Giulia.passed, "7"), broken("read_same_number", "unsafe_load"), (Giulia.passed, "7"), broken("read_same_size", "unsafe_string"),
+            (Giulia.passed, "21"), (Giulia.passed, "7")]
+    for copy_limit in (100, 0)
+        @test [(result.outcome, result.text) for result in run_calls(compile_program(text; copy_limit), calls)] == ends
+        @test find_differences(text, calls; copy_limit) == []
+    end
+end
+
+@testset "a run at level 2 counts the text of `unsafe_string` as a new value, and no struct that it reads from the memory of C" begin
+    text = TEXT_FUNCTIONS * """
+        const LIBC = "libc.so.6"
+        struct Row
+            count::Cint
+            next::Ptr{Row}
+        end
+        # A call that selects its method gives an address a box, and a struct that can change goes there as it is.
+        mutable struct Memory
+            rows::Ptr{Row}
+        end
+        abstract type Action end
+        struct Load <: Action
+        end
+        struct Store <: Action
+        end
+        struct ReadText <: Action
+        end
+        function act!(action::Load, memory::Memory)
+            return Int(unsafe_load(memory.rows, 2).count)
+        end
+        function act!(action::Store, memory::Memory)
+            row = unsafe_load(memory.rows)
+            unsafe_store!(memory.rows, Row(row.count + Cint(5), memory.rows), 2)
+            return Int(unsafe_load(unsafe_load(memory.rows, 2).next, 2).count)
+        end
+        function act!(action::ReadText, memory::Memory)
+            unsafe_store!(Ptr{UInt8}(memory.rows), UInt8(65))
+            return ncodeunits(unsafe_string(Ptr{UInt8}(memory.rows)))
+        end
+        # The compiler does not know the method that runs, so the declaration counts.
+        function act_only!(action::Action, memory::Memory)
+            declares(makes_nothing)
+            return act!(action, memory)
+        end
+        function find_action(text::String)::Action
+            if text == "load"
+                return Load()
+            elseif text == "store"
+                return Store()
+            end
+            return ReadText()
+        end
+        function run_action(text::String)
+            memory = Memory(ccall((:calloc, LIBC), Ptr{Row}, (Csize_t, Csize_t), Csize_t(2), Csize_t(16)))
+            return make_number_text(act_only!(find_action(text), memory))
+        end
+        """
+    calls = ["run_action" => action for action in ("load", "store", "text")]
+    ends = [(Giulia.passed, "0"), (Giulia.passed, "5"), (Giulia.stopped, "`act_only!(Action, Memory)` declares `makes_nothing`, and its run made a value")]
+    for copy_limit in (100, 0)
+        @test [(result.outcome, result.text) for result in run_calls(compile_program(text; copy_limit), calls)] == ends
+        # Stock Julia has no check, so only the calls that keep the declaration are the same there.
+        @test find_differences(text, calls[1:2]; copy_limit) == []
+    end
+end
+
 @testset "a run at level 2 ends when a method that declares `no_outside_effect` reaches a C function" begin
     text = TEXT_FUNCTIONS * """
         const LIBC = "libc.so.6"
@@ -2034,6 +2573,244 @@ end
         results = run_calls(compile_program(text; safety_level), calls)
         @test [(result.outcome, result.text) for result in results] == [passed(1:6...); passed(1:6...); passed(1:6...); passed(2:7...)]
     end
+end
+
+@testset "a run at level 2 ends when a method that declares `makes_nothing` made a value and comes back" begin
+    text = TEXT_FUNCTIONS * """
+        abstract type Action end
+        struct Read <: Action
+        end
+        struct Write <: Action
+        end
+        struct Collect <: Action
+        end
+        struct MakeArray <: Action
+        end
+        struct MakeText <: Action
+        end
+        struct MakeLarge <: Action
+        end
+        struct MakeAndCollect <: Action
+        end
+        struct Add <: Action
+        end
+        struct AddInRoom <: Action
+        end
+        struct Box <: Action
+        end
+        struct Catch <: Action
+        end
+        struct Refuse <: Action
+        end
+        struct Refused <: Exception
+            numbers::Vector{Int}
+        end
+        mutable struct Holder
+            value::Any
+        end
+        # A struct that can change goes to a call that selects its method as an address, and each other value gets a box there.
+        mutable struct State
+            numbers::Vector{Int}
+            holder::Holder
+        end
+        function act!(action::Read, state::State)
+            return state.numbers[1]
+        end
+        function act!(action::Write, state::State)
+            state.numbers[1] = 2
+            state.holder.value = nothing
+            return state.numbers[1]
+        end
+        function act!(action::Collect, state::State)
+            GC.gc()
+            return state.numbers[1]
+        end
+        function act!(action::MakeArray, state::State)
+            return length([1, 2]) + state.numbers[1]
+        end
+        function act!(action::MakeText, state::State)
+            return ncodeunits(make_number_text(state.numbers[1]))
+        end
+        # A value of this size has pages of its own, and it dies before the method ends.
+        function act!(action::MakeLarge, state::State)
+            return length(copy(make_numbers(3000)))
+        end
+        # The search for free memory gives the memory of the array back before the method ends.
+        function act!(action::MakeAndCollect, state::State)
+            count = length([1, 2])
+            GC.gc()
+            return count
+        end
+        function act!(action::Add, state::State)
+            count = length(state.numbers)
+            while length(state.numbers) < 4 * count + 16
+                push!(state.numbers, 1)
+            end
+            return state.numbers[1]
+        end
+        # The array has room for the element, so the run takes no memory.
+        function act!(action::AddInRoom, state::State)
+            pop!(state.numbers)
+            push!(state.numbers, 1)
+            return state.numbers[1]
+        end
+        function act!(action::Box, state::State)
+            state.holder.value = state.numbers[1]
+            return state.numbers[1]
+        end
+        function act!(action::Catch, state::State)
+            try
+                return state.numbers[100]
+            catch
+                return 7
+            end
+        end
+        # With another result type, the results of all methods would get a box, because the call selects its method when the program runs.
+        function act!(action::Refuse, state::State)::Int
+            throw(Refused([1, 2]))
+        end
+        function make_numbers(count::Int)
+            numbers = Int[]
+            for number in 1:count
+                push!(numbers, number)
+            end
+            return numbers
+        end
+        # The call of `act!` selects its method when the program runs, so the compiler can not say, and the declaration counts.
+        function act_only!(action::Action, state::State)
+            declares(makes_nothing)
+            return act!(action, state)
+        end
+        function act_with_condition!(action::Action, state::State)
+            requires(state.numbers[1] == 1)
+            provides(result -> result < 100)
+            declares(reads_only)
+            declares(makes_nothing)
+            return act!(action, state)
+        end
+        function act_two!(action::Action, state::State)
+            declares(makes_nothing)
+            if state.numbers[1] == 1
+                return act!(action, state)
+            end
+            return act_only!(action, state) + 1
+        end
+        function describe_action(action::Read, state::State)
+            return 5
+        end
+        function describe_action(action::Action, state::State)
+            return "an action"
+        end
+        function has_number(action::Action, state::State)
+            declares(makes_nothing)
+            return describe_action(action, state) isa Int
+        end
+        function find_action(text::String)::Action
+            actions = Action[]
+            push!(actions, Read())
+            push!(actions, Write())
+            push!(actions, Collect())
+            push!(actions, MakeArray())
+            push!(actions, MakeText())
+            push!(actions, MakeLarge())
+            push!(actions, MakeAndCollect())
+            push!(actions, Add())
+            push!(actions, AddInRoom())
+            push!(actions, Box())
+            push!(actions, Catch())
+            push!(actions, Refuse())
+            return actions[ncodeunits(text) + 1]
+        end
+        function make_state()
+            return State([1, 2], Holder(nothing))
+        end
+        function run_only(text::String)
+            return make_number_text(act_only!(find_action(text), make_state()))
+        end
+        function run_condition(text::String)
+            return make_number_text(act_with_condition!(find_action(text), make_state()))
+        end
+        function run_two(text::String)
+            return make_number_text(act_two!(find_action(text), make_state()))
+        end
+        # The methods give an `Int` and a `String`, so the number gets a box, and the text of the program is an address.
+        function run_mixed(text::String)
+            if has_number(find_action(text), make_state())
+                return "a number"
+            end
+            return "no number"
+        end
+        # An exception leaves the method, so the declaration says nothing about the values that the method made.
+        function run_caught(text::String)
+            try
+                return make_number_text(act_only!(find_action(text), make_state()))
+            catch exception
+                if exception isa Refused
+                    return make_number_text(length(exception.numbers))
+                end
+                return "other"
+            end
+        end
+        # The method that declares ended before the program makes a value.
+        function run_after(text::String)
+            state = make_state()
+            first = act_only!(Read(), state)
+            return make_number_text(first + act!(find_action(text), state))
+        end
+        """
+    kinds = [repeat("a", count) for count in 0:11]
+    values = ["1", "2", "1", "3", "1", "3000", "2", "1", "1", "1", "7"]
+    call_all(name) = [name => kind for kind in kinds]
+    outcomes(program, name) = [(result.outcome, result.text) for result in run_calls(program, call_all(name))]
+    passed(text) = (Giulia.passed, text)
+    broken(method) = (Giulia.stopped, "`$method(Action, State)` declares `makes_nothing`, and its run made a value")
+    refused = (Giulia.stopped, "Refused([1, 2])")
+    make_value = [false, false, false, true, true, true, true, true, false, true, true]
+    find_expected(method, values) = [is_made ? broken(method) : passed(value) for (is_made, value) in zip(make_value, values)]
+    searches = ("each value" => ("GIULIA_SEARCH_EACH" => "1", "GIULIA_MOVE_ALL" => "1", "GIULIA_CHECK_MEMORY" => "1"), "the tests" => (),
+                "none" => ("GIULIA_SEARCH_EACH" => nothing, "GIULIA_MOVE_ALL" => nothing, "GIULIA_CHECK_MEMORY" => nothing))
+    # A search for free memory changes no outcome, and a copy of a small function brings the code of its declaration.
+    for copy_limit in (100, 0)
+        program = compile_program(text; copy_limit)
+        for (_, settings) in searches
+            withenv(settings...) do
+                @test outcomes(program, "run_only") == [find_expected("act_only!", values); refused]
+                @test outcomes(program, "run_two") == [find_expected("act_two!", values); refused]
+                @test outcomes(program, "run_caught")[end] == passed("2")
+                # The declaration `reads_only` ends the run first, but not before the values are counted.
+                @test [first(outcome) for outcome in outcomes(program, "run_condition")] ==
+                      [index in (1,) ? Giulia.passed : Giulia.stopped for index in 1:12]
+            end
+        end
+        @test [first(outcome) for outcome in outcomes(program, "run_after")] == [fill(Giulia.passed, 11); Giulia.stopped]
+        @test outcomes(program, "run_mixed")[1:2] == [broken("has_number"), passed("no number")]
+    end
+    # The levels 1 and 0 have no check, and their code is that of a program without the declarations.
+    plain = replace(text, r"    declares\([a-z_]*\)\n" => "")
+    slots = ["act_only!(Action, State)", "act_two!(Action, State)", "act!(MakeArray, State)"]
+    get_codes(text, safety_level) = (questions = ask_about(text; safety_level); [get_answer(questions, Compiler.ASK_CODE, slot) for slot in slots])
+    for safety_level in (1, 0)
+        program = compile_program(text; safety_level)
+        @test outcomes(program, "run_only") == outcomes(program, "run_two") == [map(passed, values); refused]
+        @test get_codes(text, safety_level) == get_codes(plain, safety_level)
+    end
+    @test [contains(code, "@count_memory") for code in get_codes(text, 2)] == [true, true, false]
+    # Stock Julia has no check, so the calls that keep the declaration are the same there.
+    kept = [name => kind for name in ("run_only", "run_two", "run_caught") for (kind, is_made) in zip(kinds, make_value) if !is_made]
+    @test find_differences(text, kept) == []
+end
+
+# A small round. The comparison `language` of `run-comparisons.jl` does the large rounds, with new seeds.
+@testset "the result and the arguments hold after a call only what the summary of the method says" begin
+    counts = compare_kept_objects(MersenneTwister(1), 6)
+    @test counts.different == 0
+    @test counts.checked >= 200 && counts.results >= 100 && counts.kept >= 20 && counts.fresh >= 20
+    # The check finds a summary that misses what the result is, what it holds, or what an argument keeps.
+    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.given = 0).different > 0
+    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.held = 0).different > 0
+    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> foreach(empty!, (summary.keepers, summary.kept_objects))).different > 0
+    # It also finds a result that is not fresh.
+    @test compare_kept_objects(MersenneTwister(1), 2; change! = summary -> summary.values[Compiler.FACT_FRESH_RESULT] = Compiler.FACT_YES).different > 0
 end
 
 @testset "a `catch` and a `finally` make the declarations active that were active at the start of their `try`" begin

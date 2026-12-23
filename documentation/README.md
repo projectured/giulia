@@ -11,6 +11,7 @@ the question that it answers.
 | --- | --- |
 | know what Giulia is, in ten minutes | [concepts.md](design/concepts.md) |
 | write a program with Giulia | [setup-guide.md](guide/setup-guide.md), then [command-reference.md](guide/command-reference.md) and [language.md](package/compiler/language.md) |
+| let an agent write a program with Giulia | [the front page](../README.md#set-up-your-agents), which gives your agent the [agent-guide.md](guide/agent-guide.md) |
 | change Giulia | [orientation.md](guide/orientation.md) |
 | know what is built and what comes next | [delivery-roadmap.md](requirement/delivery-roadmap.md), and [plan-map.md](requirement/plan-map.md) for the pictures |
 
@@ -69,6 +70,7 @@ The folder [design/diagrams/](design/diagrams/) holds the pictures of these docu
 | [runtime/runtime.md](package/runtime/runtime.md) | design | What are the forms of the program `giulia`, and how do a test and a program run? |
 | [runtime/memory.md](package/runtime/memory.md) | design | Where do the values of a run lie, and how does the run get memory back? |
 | [runtime/fault-report.md](package/runtime/fault-report.md) | design | How does `explain` find the first call that gives something else? |
+| [runtime/profile.md](package/runtime/profile.md) | design | Which functions of a program need its time, and through which calls? |
 | [runtime/instance.md](package/runtime/instance.md) | design | How does a process keep the variables of an agent, so that a request takes effect completely or not at all? |
 | [runtime/executable.md](package/runtime/executable.md) | design | What is in the file that `giulia build` writes, and how does its run start and end? |
 | [server/server.md](package/server/server.md) | design | Which processes does the server in the language have, and how does a request go through them? |
@@ -94,6 +96,7 @@ The folder [design/diagrams/](design/diagrams/) holds the pictures of these docu
 | --- | --- | --- |
 | [orientation.md](guide/orientation.md) | procedure | I am new and want to change Giulia. What do I read, and in which order do I work? |
 | [setup-guide.md](guide/setup-guide.md) | procedure | What does a machine need, and how do I start a server and give the first commands? |
+| [agent-guide.md](guide/agent-guide.md) | procedure | I am an agent. How do I read, change, test and merge a program of Giulia, and what does the language not have? |
 | [command-reference.md](guide/command-reference.md) | reference | Which commands are there, and what is the form of each answer? |
 | [testing-guide.md](guide/testing-guide.md) | procedure | Which test do I run after a change, and what does each kind of test prove? |
 | [debugging-guide.md](guide/debugging-guide.md) | procedure | Something does not work. Where do I look? |

@@ -976,7 +976,9 @@ function check_declaration!(checker::FunctionChecker, statement::Node)
     is_writes = word == WRITES_WORD
     is_ends = word == ENDS_WORD
     is_throws = word == THROWS_WORD
-    if fact == 0
+    if word == FRESH_RESULT_WORD
+        add_check_error!(checker, statement, "a method can not declare that its result is fresh, because a wrong declaration breaks the memory; the compiler finds this fact itself")
+    elseif fact == 0
         add_check_error!(checker, statement, combine_texts(["`", word, "` is no fact that a method can declare"]))
     elseif is_writes && length(statement.children) == 0
         add_check_error!(checker, statement, "`writes` names what the method can change, as in `declares(writes, counter)`")
@@ -1027,7 +1029,7 @@ function check_written_place!(checker::FunctionChecker, value::Node)
             return
         elseif value.target < 1 || value.target > length(checker.tree.children[1].children)
             add_check_error!(checker, value, form)
-        elseif !can_hold_object(program, checker.variable_types[value.target])
+        elseif !can_change(program, checker.variable_types[value.target])
             add_check_error!(checker, value, combine_texts(["the argument ", get_text(names, value.name), " holds no value that can change"]))
         end
         return
@@ -1521,8 +1523,7 @@ end
 
 # Whether no path reaches the end of a statement that has no block.
 function ends_path(node::Node)
-    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE ||
-           node.kind == NODE_CALL && (node.name == NAME_ERROR || node.name == NAME_THROW || node.name == NAME_RETHROW)
+    return node.kind == NODE_RETURN || node.kind == NODE_BREAK || node.kind == NODE_CONTINUE || is_throw(node)
 end
 
 # Go over code that never runs. Its variables get their places without a type, because the next check of the function can find that the code runs.
@@ -2318,7 +2319,7 @@ end
 function find_open_method_type!(checker::FunctionChecker, node::Node, slot::Int, types::Vector{Int})
     program = checker.program
     names = program.names
-    if is_vector_type(names, types[1]) && ask(program, ASK_RESULT_TYPE, make_selection_slot(names, SELECT_SLOT_START, slot)) == NO_FUNCTION
+    if is_vector_type(names, types[1]) && !has_possible_method(program, slot)
         return NO_METHOD
     end
     user = combine_texts(["`", get_text(names, find_function_name(program, slot)), "`"])
@@ -2886,7 +2887,7 @@ function find_select_type!(checker::FunctionChecker, node::Node, call::Int)
     program = checker.program
     select = make_selection_slot(program.names, SELECT_SLOT_START, call)
     if checker.obstacle != 0
-        if length(find_possible_methods(program, call)) == 0
+        if !has_possible_method(program, call)
             add_missing_function!(checker, node, get_positional_slot(program.names, get_shown_call(program.names, call)))
         else
             add_call!(checker, node, select)
@@ -3056,6 +3057,8 @@ function find_language_call_type!(checker::FunctionChecker, node::Node)
     user = get_text(checker.program.names, node.name)
     if node.name == NAME_NEW
         return find_new_type!(checker, node)
+    elseif is_memory_slot(node.name)
+        return find_memory_type!(checker, node)
     elseif node.name == NAME_GC
         if length(node.children) == 1
             check_type_of!(checker, node.children[1], NAME_BOOL, user)

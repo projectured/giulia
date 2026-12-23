@@ -54,9 +54,9 @@ LanguageGenerator(random, structs, constants, functions, types, call_count, coun
 # The functions of the language that get own methods, with the numbers of their arguments. The object of the program is the first one.
 const OWN_FUNCTIONS = ["length" => 1:2, "getindex" => 1:3, "getindex" => 1:3, "setindex!" => 2:4, "setindex!" => 2:4, "isless" => 2:2, "isless" => 2:2, "isless" => 2:2,
                        "div" => 2:2, "rem" => 2:2, "xor" => 2:2, "copy" => 1:2, "push!" => 2:3, "pop!" => 1:1, "popfirst!" => 1:1, "sqrt" => 1:1, "round" => 1:1, "codeunit" => 2:2, "ncodeunits" => 1:1,
-                       "Int" => 1:1, "UInt8" => 1:1, "Float64" => 1:1, "Bool" => 1:1, "Char" => 1:1, "String" => 1:1, "Symbol" => 1:1]
+                       "Int" => 1:1, "UInt8" => 1:1, "Float64" => 1:1, "Bool" => 1:1, "Char" => 1:1, "String" => 1:1, "Symbol" => 1:1, fill("::" => 1:3, 10)...]
 
-write_own_name(name) = write_method_name(name, first.(OWN_FUNCTIONS))
+write_own_head(name, arguments) = write_method_head(name, first.(OWN_FUNCTIONS), arguments)
 
 is_array(type) = startswith(type, "Vector{")
 # An open type: `Any`, an abstract type, `NamedTuple`, or a union. A value of such a type is one pointer, and a call with it selects its method when the program runs.
@@ -440,10 +440,15 @@ function list_type_questions(generator, make_value_part)
     return questions
 end
 
-"Whether `===` compares two values of an exact type: the compiler compares no struct with a field of an open type."
-function has_identity(generator, type)
-    is_tuple(type) && return all(part -> is_open(part) || has_identity(generator, part), get_parts(type))
-    return !has_open_field(generator, type)
+"""
+Whether `===` compares two values of a tuple type or of a part of one: the compiler compares no struct with a field of an open type. A program can write a
+value of a struct in a part of an open type, and then the compiler knows its type. So each type below an open one counts.
+"""
+function has_identity(generator, type, seen = Set{String}())
+    type in seen && return true
+    push!(seen, type)
+    parts = is_tuple(type) ? get_parts(type) : is_open(type) ? list_types_below(generator, type) : return !has_open_field(generator, type)
+    return all(part -> has_identity(generator, part, seen), parts)
 end
 
 "Questions about tuples whose types the compiler knows: `==`, `===`, `isa` and `typeof`."
@@ -566,7 +571,8 @@ function make_operation(generator::LanguageGenerator)
     free_count = is_called || name == "getindex" ? count - 1 : name == "setindex!" ? count - 2 : 0
     default_count = free_count > 0 && has_chance(generator, 0.25) ? choose(generator, 1:free_count) : 0
     result_type = is_comparison_name(name) ? "Bool" : name == "setindex!" || is_called && has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
-    return LanguageFunction(name, argument_types, default_count, is_called && has_chance(generator, 0.2) ? make_keywords(generator) : LanguageKeyword[], result_type)
+    # The call of a value takes no keyword.
+    return LanguageFunction(name, argument_types, default_count, is_called && name != "::" && has_chance(generator, 0.2) ? make_keywords(generator) : LanguageKeyword[], result_type)
 end
 
 "The text of a new function. A default value uses the arguments and the keywords before it."
@@ -584,7 +590,7 @@ function make_function_text(generator, callee)
     can_always_fail = !occursin(r"^    return "m, body) || occursin("error(", body) && occursin(r" isa | [=!]== ", body)
     written = generator.converts_result || result_type != "" && can_always_fail ? "::$result_type" : ""
     push!(generator.functions, callee)
-    return "function $(write_own_name(name))($text)$written\n$(body)end\n"
+    return "function $(write_own_head(name, text))$written\n$(body)end\n"
 end
 
 """
@@ -621,7 +627,7 @@ function make_new_text(generator, index)
     text = make_arguments_text(before, callee, variables)
     body, _ = make_statements(before, variables, callee.result_type, 1, true, false)
     generator.count = before.count
-    return "function $(write_own_name(callee.name))($text)$(callee.result_type == "" ? "" : "::$(callee.result_type)")\n$(body)end\n"
+    return "function $(write_own_head(callee.name, text))$(callee.result_type == "" ? "" : "::$(callee.result_type)")\n$(body)end\n"
 end
 
 "A function that calls another one and describes its result, and also its arguments, because the call can change them."
@@ -724,7 +730,7 @@ function make_statements(generator, variables, result_type, depth, must_return, 
         elseif kind == 13 && generator.call_count > 0 && !isempty(generator.functions)
             # An operator and brackets give a value, so they are no statement of their own. `make_change` has the other ones.
             callee = choose(generator, generator.functions)
-            is_operator_name(callee.name) || callee.name in ("getindex", "setindex!") || push!(lines, "$indent$(make_call(generator, variables, callee, 2))\n")
+            is_operator_name(callee.name) || callee.name in ("getindex", "setindex!") || push!(lines, "$indent$(make_call(generator, variables, callee, 2; is_statement = true))\n")
         elseif kind == 14 && has_chance(generator, 0.1)
             push!(lines, "$(indent)error($(make_value(generator, variables, "String", 1)))\n")
             return join(lines), false
@@ -927,11 +933,16 @@ end
 A call that gives the arguments without a default value and some of the others, each keyword without a default value and some of the others,
 in a random order. The keywords come after a `;` or after a `,`.
 """
-function make_call(generator, variables, callee, depth)
+function make_call(generator, variables, callee, depth; is_statement = false)
     startswith(callee.name, 'h') && return make_selecting_call(generator, variables, callee, depth)
     generator.call_count -= 1
     count = length(callee.argument_types) - choose(generator, 0:callee.default_count)
     values = [make_value(generator, variables, argument, depth - 1) for argument in callee.argument_types[1:count]]
+    # The program finds the method of a struct in a place of the type `Any` when it runs.
+    if callee.name == "::" && callee.result_type != "" && is_exact(callee.result_type) && !is_tuple(callee.result_type) && has_chance(generator, 0.4)
+        call = write_call("::", ["as_$(make_tag("Any"))($(first(values)))"; values[2:end]])
+        return is_statement ? call : "($call::$(callee.result_type))"
+    end
     given = make_given_keywords(generator, variables, callee, depth)
     isempty(given) && return write_call(callee.name, values)
     separator = has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "

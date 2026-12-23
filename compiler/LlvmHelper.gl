@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 116 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 118 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -90,8 +90,13 @@
 #   113    find_field(table, slot, value)                gives the address of the field in a value of an open type, or throws a `FieldError`
 #   114    read_field(table, slot, value)                gives the value of the field, in a box when its type needs one
 #   115    write_field(table, slot, value, new_value)    writes a value of an open type into the field
-# The read of a part by its name uses the last one, where only the run knows the names or the name:
+# The read of a part by its name uses the next one, where only the run knows the names or the name:
 #   116    take_named_part(table, tuple, name)           gives the part of an open tuple with the symbol `name`, as a value of an open type, or ends the run
+# The code of a method that declares that it makes no value uses the next one:
+#   117    count_memory(table)                           gives the bytes that the run took for its values until now
+# `unsafe_string` uses the last one:
+#   118    copy_c_text(table, address, has_count, count, type)   gives a text with `count` bytes at an address of C, or with those before the first
+#                                                        byte 0, or ends the run for the null address
 # `runtime/Machine.c` has these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -137,7 +142,8 @@ const FAULT_ARGUMENT = 28                    # an argument that Julia refuses: `
 const FAULT_UNDEFINED = 29                   # an element of an array that the program reads before its first write
 const FAULT_FIELD = 30                       # a value whose type has no field with the name of a use: the number of the type, and the address of the symbol
 const FAULT_FIELD_LIMIT = 31                 # the use of a field that Julia allows and Giulia does not: 0 and 0, because the machine has the text
-const FAULT_KIND_COUNT = 31
+const FAULT_NULL_ADDRESS = 32                # `unsafe_string` of the null address
+const FAULT_KIND_COUNT = 32
 
 # The first number of `FAULT_ARGUMENT`. `runtime/Runtime.h` has the same numbers.
 const ARGUMENT_STEP = 1                      # the step 0 of a loop
@@ -239,7 +245,11 @@ const HELPER_FIND_FIELD = 65
 const HELPER_READ_FIELD = 66
 const HELPER_WRITE_FIELD = 67
 const HELPER_TAKE_NAMED_PART = 68
-const HELPER_COUNT = 68
+const HELPER_COUNT_MEMORY = 69
+const HELPER_CHECK_EFFECT = 70
+const HELPER_CHECK_READ = 71
+const HELPER_COPY_C_TEXT = 72
+const HELPER_COUNT = 72
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -251,7 +261,8 @@ function get_helper_name(helper::Int)
              "@compute_open_object_id", "@compute_content", "@throw", "@take_exception", "@llvm.stacksave.p0", "@llvm.eh.sjlj.setjmp",
              "@find_entry", "@make_tuple", "@find_part", "@take_part", "@llvm.memcpy.inline.p0.p0.i64", "@keep_calls", "@rethrow", "@make_backtrace",
              "@read_scoped_value", "@set_scoped_value", "@leave_scoped_values", "@drop_first", "@join_parts", "@find_last_character",
-             "@make_undefined_array", "@compute_float_rest", "@find_field", "@read_field", "@write_field", "@take_named_part"]
+             "@make_undefined_array", "@compute_float_rest", "@find_field", "@read_field", "@write_field", "@take_named_part",
+             "@count_memory", "@check_effect", "@check_read", "@copy_c_text"]
     return names[helper]
 end
 
@@ -443,6 +454,16 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_TAKE_NAMED_PART
         return combine_texts(["define internal ptr @take_named_part(ptr %table, ptr %tuple, i64 %name) alwaysinline #0 {\n", read_machine(116),
             "  %part = call ptr %f(ptr %table, ptr %tuple, i64 %name)\n  ret ptr %part\n}\n"])
+    elseif helper == HELPER_COUNT_MEMORY
+        return combine_texts(["define internal i64 @count_memory(ptr %table) alwaysinline #0 {\n", read_machine(117),
+            "  %count = call i64 %f(ptr %table)\n  ret i64 %count\n}\n"])
+    elseif helper == HELPER_CHECK_EFFECT
+        return write_effect_helper()
+    elseif helper == HELPER_CHECK_READ
+        return write_read_helper()
+    elseif helper == HELPER_COPY_C_TEXT
+        return combine_texts(["define internal ptr @copy_c_text(ptr %table, ptr %address, i1 %has_count, i64 %count, i64 %type) alwaysinline #0 {\n", read_machine(118),
+            "  %text = call ptr %f(ptr %table, ptr %address, i1 zeroext %has_count, i64 %count, i64 %type)\n  ret ptr %text\n}\n"])
     end
     return write_trace_helper(helper)
 end

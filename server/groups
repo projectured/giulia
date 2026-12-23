@@ -30,6 +30,7 @@ compiler/LlvmText.gl
 compiler/LlvmOperation.gl
 compiler/LlvmTuple.gl
 compiler/CFunction.gl
+compiler/CMemory.gl
 compiler/ScopedValue.gl
 compiler/Description.gl
 compiler/SelectionCode.gl
@@ -82,6 +83,7 @@ server/MergeReport.gl
 server/QueryAnswer.gl
 server/ProgramRun.gl
 server/Explanation.gl
+server/Profile.gl
 server/FactsAnswer.gl
 server/SavedOrigins.gl
 server/SaveAnswer.gl

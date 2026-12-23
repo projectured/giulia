@@ -2,7 +2,7 @@
 //
 // The code of a program does nothing for this list. Behind each block of code lies a table, which `server/CallTable.gl` writes and describes. It says for
 // each place in the code how many words lie between the stack pointer and the return address of the function, and for each call which one it is. So the
-// walk starts with a place in the code and the stack pointer there, and goes from each function to the one that called it.
+// walk starts with a place in the code and the stack pointer there, and goes from each function to the one that called it. A sample of a run is such a walk too.
 //
 //   the stack pointer at a call of g:   | locals of g | the place in f after the call | locals of f | the place in e after the call | …
 //                                       the distance ^                                the distance ^
@@ -20,9 +20,10 @@ typedef struct {
     const unsigned char *chain;
 } Frame;
 
-// The frames of some instructions, each at the index that its address gives. A deep recursion waits at the same few places.
+// The frames of some instructions, each at the index that its address gives. A deep recursion waits at the same few places. A sample can come while the
+// walk of a fault writes a frame, so the samples have frames of their own.
 enum { FRAME_COUNT = 1024 };
-static Frame frames[FRAME_COUNT];
+static Frame frames[FRAME_COUNT], sampled_frames[FRAME_COUNT];
 
 static struct {
     const Program *program;
@@ -38,7 +39,10 @@ void prepare_walk(const Program *program, const char *start_code, const char *st
 }
 
 // After this, another code file can have other code at an old address.
-void forget_frames(void) { memset(frames, 0, sizeof frames); }
+void forget_frames(void) {
+    memset(frames, 0, sizeof frames);
+    memset(sampled_frames, 0, sizeof sampled_frames);
+}
 
 static int64_t read_packed_number(const unsigned char **table) {
     int64_t number = 0;
@@ -91,8 +95,8 @@ static Frame read_frame(const char *instruction) {
     return frame;
 }
 
-static const Frame *find_frame(const char *instruction) {
-    Frame *frame = &frames[((uintptr_t)instruction ^ (uintptr_t)instruction >> 10) % FRAME_COUNT];
+static const Frame *find_frame(Frame *known, const char *instruction) {
+    Frame *frame = &known[((uintptr_t)instruction ^ (uintptr_t)instruction >> 10) % FRAME_COUNT];
     if (frame->instruction != instruction) *frame = read_frame(instruction);
     return frame;
 }
@@ -115,7 +119,7 @@ static void add_waiting_call(WaitingCalls *list, int64_t slot, int64_t call) {
 void add_waiting_calls(WaitingCalls *list, const char *instruction, bool is_waiting, const char *const *stack, const char *end) {
     if (!end) end = run.stack_end;
     for (;;) {
-        const Frame *frame = find_frame(instruction);
+        const Frame *frame = find_frame(frames, instruction);
         if (frame->distance < 0) return;
         if (is_waiting && frame->chain) {
             const unsigned char *chain = frame->chain;
@@ -142,4 +146,102 @@ int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers) {
         numbers[count++] = list->calls[index].call;
     }
     return count;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------ a sample
+
+// The function and the frame of an instruction in the code of a program that is no call. Two things are not in the row of the table before it:
+//
+// The table has no rows for the instructions that pop a register at the end of a function. Each of them takes one word from the stack, so the next row and the
+// number of these instructions before it give the distance.
+//
+// The copy of a small function that calls itself has code of its own in the block. The chain of each call there ends with this function. So the next chain
+// before the next such code names it.
+static Frame find_running_frame(const char *instruction) {
+    Frame frame = {.instruction = instruction, .distance = -1};
+    const char *block = find_block(instruction, &frame.slot);
+    if (!block) return frame;
+    int64_t offset = instruction - block, size;
+    memcpy(&size, block - sizeof size, sizeof size);
+    const unsigned char *table = (const unsigned char *)block + size;
+    int64_t row_place = 0;
+    bool is_behind = false;
+    for (int64_t count = read_packed_number(&table); count > 0; count--) {
+        row_place += read_packed_number(&table);
+        int64_t distance = read_packed_number(&table) - 1;
+        if (row_place <= offset) frame.distance = distance;
+        else if (!is_behind) {
+            is_behind = true;
+            const unsigned char *code = (const unsigned char *)instruction, *next = (const unsigned char *)block + row_place;
+            int64_t pop_count = 0;
+            for (; code < next; code++, pop_count++) {
+                if (*code == 0x41) code++;                      // the registers from `r8` on
+                if (*code < 0x58 || *code > 0x5f) break;
+            }
+            if (code == next && distance >= 0) frame.distance = distance + pop_count;
+        }
+    }
+    row_place = 0;
+    bool is_apart = false;              // in code behind that of the function of the block
+    int64_t slot = 0;                   // the function of this code, when a call named it
+    for (int64_t count = read_packed_number(&table); count > 0; count--) {
+        row_place += read_packed_number(&table);
+        int64_t copy_count = read_packed_number(&table), last_slot = 0;
+        for (int64_t index = 0; index < copy_count; index++) {
+            last_slot = read_packed_number(&table);
+            read_packed_number(&table);
+        }
+        int64_t call = read_packed_number(&table);
+        bool is_start = row_place > 0 && copy_count == 0 && call == 0;
+        if (row_place > offset && (is_start || slot)) break;
+        if (is_start) {
+            is_apart = true;
+            slot = 0;
+        } else if (is_apart && call == 0) slot = last_slot;
+    }
+    if (slot) frame.slot = slot;
+    return frame;
+}
+
+static void add_sampled_call(SampledCalls *list, int64_t slot, int64_t call) {
+    int64_t index = list->count < SAMPLED_CALL_LIMIT ? list->count : SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS + list->count % LAST_SAMPLED_CALLS;
+    list->calls[index] = (SampledCall){(int32_t)slot, (int32_t)call};
+    list->count++;
+}
+
+// Lists the calls that wait for an instruction, up to the start of the run. `instruction` and `stack` are those of `add_waiting_calls`. Gives false when the
+// walk does not come to the start, because a table knows no distance.
+bool list_sampled_calls(SampledCalls *list, const char *instruction, bool is_waiting, const char *const *stack) {
+    int64_t start_size;
+    memcpy(&start_size, run.start_code - sizeof start_size, sizeof start_size);
+    list->count = 0;
+    Frame running;
+    if (!is_waiting) running = find_running_frame(instruction);
+    for (;;) {
+        const Frame *frame = is_waiting ? find_frame(sampled_frames, instruction) : &running;
+        if (frame->distance < 0) return false;
+        if (!is_waiting) add_sampled_call(list, frame->slot, 0);
+        else if (frame->chain) {
+            const unsigned char *chain = frame->chain;
+            for (int64_t copy_count = read_packed_number(&chain); copy_count > 0; copy_count--) {
+                int64_t slot = read_packed_number(&chain);
+                add_sampled_call(list, slot, read_packed_number(&chain));
+            }
+            // A call of a made slot, and one in the code of a copy, has no number.
+            int64_t call = read_packed_number(&chain);
+            if (call != 0) add_sampled_call(list, frame->slot, call);
+        }
+        if (instruction >= run.start_code && instruction < run.start_code + start_size) break;
+        stack += frame->distance;
+        if ((const char *)stack >= run.stack_end) return false;
+        instruction = *stack++ - 1;
+        is_waiting = true;
+    }
+    if (list->count > SAMPLED_CALL_LIMIT) {
+        // The last calls lie in a ring, and their first one comes first in the list.
+        SampledCall last[LAST_SAMPLED_CALLS];
+        for (int64_t index = 0; index < LAST_SAMPLED_CALLS; index++) last[index] = list->calls[SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS + (list->count + index) % LAST_SAMPLED_CALLS];
+        memcpy(&list->calls[SAMPLED_CALL_LIMIT - LAST_SAMPLED_CALLS], last, sizeof last);
+    }
+    return true;
 }

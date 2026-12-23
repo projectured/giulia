@@ -1,7 +1,7 @@
 # A program opens a window
 
-> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 and 2 are done. Step 3 needs no other plan. Step 4 needs the type
-> parameters, which are step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
+> **Status (2026-12-22):** approved by the owner on 2026-12-22, with its proposals 1 to 7 (section 2). Steps 1 to 3 are done. Step 4 needs parts 1
+> and 2 of the type parameters, which are in step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
 
 ## 1. The goal
 
@@ -154,9 +154,10 @@ A `Bool` stays out of the memory of C, because a byte of C can hold another valu
 The store keeps the result of a test only when the result can not change without an edit. A test that reached a C function without the pure
 declaration runs each time.
 
-With proposal 1, a program gets each address from a C function. So a test that reads the memory of C reached such a function before, and it runs each time.
-No new rule is necessary, and no new part of the record of a test. The pure declaration of a function that gives an address stays a promise of the program, as
-today.
+Proposal 1 is not enough for a read of the memory of C, which step 3 found. `C_NULL + 8` is an address that no C function gave, and a C function with the pure
+declaration can give one too. A test that reads memory with such an address reached no C function that counts, so the store would keep its result. So each
+of `unsafe_load`, `unsafe_store!` and `unsafe_string` has a slot with its name, and this slot counts as that of a C function without the pure declaration. A test that reached one of
+them runs each time. The record of a test needs no new part for it.
 
 **A read of numbers from own bytes** needs no address. SDL writes an event into an array of 56 bytes, and `read_int32(event, 20)` makes a number from
 four of them. The 7 lines of the editor that use `pointer` for this get such a function in Julia first. This is the first way of section 3 of the port.
@@ -165,8 +166,7 @@ four of them. The 7 lines of the editor that use `pointer` for this get such a f
 
 - **A read or a write is one instruction,** without a check. The address can be at each byte, as in Julia.
 - **A wrong address** ends the run with the outcome `crashed`, as a fault in a C function does today. In an instance, the backup takes over.
-- **`unsafe_string(C_NULL)`** ends the run with the text of Julia. With part 2 of step 3 of
-  [the plan of the memory](the-program-gets-its-memory-back.md) it throws the `ArgumentError`.
+- **`unsafe_string(C_NULL)`** throws the `ArgumentError` of Julia.
 - **An address keeps no value alive.** An array that C keeps after the call needs `fix_address!`, as today
   ([memory.md](../../documentation/package/runtime/memory.md)).
 - **The layout of a plain struct** is the one that LLVM gives its fields, with the alignment of each field. On x86-64 this is the layout of C. A test compares
@@ -237,10 +237,28 @@ The number of steps is fixed. Each step ends with all tests green, a new seed wh
   - The server in Julia made the start code of a run without the struct behind an address of the state. An edit of this struct refuses no program that runs.
   - The state of `giulia run` found a fault that was older than this step: the server in the language read past the end of a list of sizes for a state with a
     `Symbol`. The list has a size for each type now, and a test runs such a state in both servers.
-- [ ] **Step 3: the memory of C.** Sections 5.3 and 5.4, plain structs, and the forms of step 3.
+- [x] **Step 3: the memory of C.** Sections 5.3 and 5.4, plain structs, and the forms of step 3.
   *Done when* a small C library and a program exchange 1,000 random plain structs with the values and the layout of stock Julia, `explain --facts` gives the
   table of section 5.4, a test shows that a read of a wrong address gives `crashed`, and measures 1 to 4 hold.
-- [ ] **Step 4: `Ref`.** Section 5.5. *Needs* step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md).
+  **Done on 2026-12-22** ([decision 147](../../documentation/design/architecture-decisions.md#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
+  Section 8 has the results of the measures. What the work found and decided, as proposals of the assistant:
+  - An address does not always come from C, as section 5.2 now says. So each of the three functions has a slot with its name, which counts as that of a C
+    function without the pure declaration.
+  - The 1,000 structs are 25 random types with 40 values each. C, the program and stock Julia agree about each value and about the layout.
+  - The code marks the slot at the start of the function that uses the memory, and not at each read. A mark in a loop stops the vector instructions of LLVM.
+  - `unsafe_store!` gives no value. Julia gives the address, and the editor does not use it.
+  - A read can give another value each time, so it is a no of the fact `same_result`, and a run at the safety level 2 ends when a method that declares
+    `same_result` reaches one. A read is no effect outside of the program.
+  - A count of `unsafe_string` that is negative, or that no memory can hold, ends the run as full memory does.
+  - The program of the window reads its events as a struct, `KeyEvent`, from the memory of C, and the text of an error of SDL with `unsafe_string`.
+  - LLVM takes a read or a write of the null address for code that never runs, and can remove the test before it. So each function that uses the memory of C has the attribute
+    `null_pointer_is_valid`.
+  - `unsafe_string` makes a new text. So it is a no of the fact `makes_nothing`, and its result is fresh.
+  - `explain` of a test that failed compares the calls of two runs. When a method gets an address of C as an argument, the two runs have different addresses. So the
+    report finds no first call that differs, and names the C functions that can give something else each time. This limit is older than this step, and this
+    plan does not remove it.
+- [ ] **Step 4: `Ref`.** Section 5.5. *Needs* parts 1 and 2 of step 4 of [the plan of the calls](a-call-selects-its-method-when-the-program-runs.md):
+  the type parameters in the text, and their exact types and codes.
   *Done when* the program of the window uses `Ref` for each rectangle and for each result of C, its pixels did not change, and measure 2 holds again.
 
 **The order with the branches.** The branches `closures` and `fault-exceptions` change the reader, the checker and the facts now. Step 1 touches none of these files.
@@ -258,6 +276,24 @@ The limits are proposals. "Julia" means the same program in Julia on the same ma
 | 4 | the time of `WindowTest` | 2 s |
 
 If a limit does not hold, the report names the cause, and the owner decides how to continue.
+
+The results after step 3, on 2026-12-22, beside other work on the machine. "Julia" is `julia -O2`:
+
+| | Result | Holds |
+|---|---|---|
+| 1 | 34 µs against 33 to 35 µs in Julia, median of 200. In an executable 159 µs, which is more than 4 times the time of Julia. | yes, but not in an executable |
+| 2 | 39 µs against 36 µs in Julia, which is 1.1 times. In an executable 45 µs against 40 µs, which is also 1.1 times. | yes |
+| 3 | Step 3 changed no byte of the 398 functions. Step 2 changed one of 382: `run_c_functions` has 88 bytes less, because step 2 removed the wrong check of `Int(address)`. | yes, with this exception |
+| 4 | 2.7 to 2.9 s alone with 8 cores, and 3.2 to 3.9 s in a run of all test files. The start of the server takes 1.9 s of it, as in each other test with a server. | no |
+
+The executable is slow in measure 1 because its code is for each x86-64 processor
+([decision 83](../../documentation/design/architecture-decisions.md#83-the-server-and-a-seed-have-the-code-of-each-x86-64-processor)). So its vector
+instructions work on 128 bits. A test and `giulia run` use the code for the processor of the machine, whose vector instructions work on more bits. Each loop
+over numbers has this difference, and not only a loop over the memory of C.
+
+The exact measures of the whole system, on 2026-12-23, against the branch before this one: the compiler as a file is 1.3 % larger, a build needs 1.1 % more instructions, and the
+compiler needs 0.55 % fewer for its own source. A round of `CompilerRounds` needs 4.3 % more, because one more search for free memory falls into the three rounds that the
+measure counts. Over 12 rounds it is 1.5 %, and on the same source the compiler needs 0.01 % more. The owner accepted the records on 2026-12-22 and 2026-12-23.
 
 ## 9. Not in this plan
 
