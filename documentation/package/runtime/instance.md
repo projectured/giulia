@@ -106,6 +106,22 @@ such an instance with all its variables.
 ([decision 113](../../design/architecture-decisions.md#113-a-request-runs-at-its-safety-level)). The instance keeps the level as a number of its start
 message and of its state, so each `evaluate` and `update` compiles at this level, and `instances` shows it in the field `safety`.
 
+## The tasks of a request
+
+A request ends with its first task. When another task of it can still run or wait then, the request fails, and the reason has the number of these tasks:
+
+```text
+push!(tasks, @async sleep(60))     {"outcome": "stopped", "reason": "1 task of the request did not end", …}
+```
+
+- **Why:** a task between two requests has no process that runs it, and a variable could hold a task that never ends. So a request waits for its tasks, and calls `close(timer)` for a timer with an interval.
+  Tasks that run between the requests are step 6 of [the plan of the tasks](../../../plan/pending/a-program-has-tasks-files-and-processes.md#10-background-tasks-in-an-instance).
+- **A task that nobody can wake** does not count. When a task did not end, the instance searches its memory, and such a task goes away.
+- **A task that no request started,** such as the value of `Task(f)`, stays in a variable, and a later request can start it. An update treats its function as each other closure. With scoped values of a `with`, it
+  counts as a task that did not end, because its values are those of the request.
+- **Without a backup,** a value that the failed request changed can hold such a task. Its `state` is then `:failed`, and its `exception` is `InterruptException()`.
+- **The task of the request** itself, which `current_task()` gives, is `:done` in the next request.
+
 ## Where a request differs from the REPL of Julia
 
 The comparison `instances` runs each request also in Julia, with the rules of the REPL, and compares the variables and the value. The first
@@ -353,7 +369,7 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
 - An update looks at the types of the structs, and not at the real values
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
 - The server keeps a row of 344 bytes for each instance that ended while a copy of it lives, or a copy of this copy.
-- An instance has one thread and no background tasks
+- An instance has one thread. A task of a request ends with its request, because an instance has no background tasks
   ([decision 60](../../design/architecture-decisions.md#60-an-instance-keeps-its-background-tasks) is planned).
 - When the copy of the holder dies after its word `KEEP`, the edit is in the branch, but the answer of the request is lost. The agent gets "a
   fault in the server: the process of the request ended with …". The number of the program in `show` tells whether the edit took effect.

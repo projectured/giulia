@@ -200,6 +200,10 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
             @test is_rejected("function $name(x::Row, y::Row)\n return true\nend", 1, "write a method of a function of the language as")
         end
         @test only(read_definitions("function Base. :( + )(x::Row, y::Row)\n return true\nend")).name == "+"
+        # A keyword behind a `.` is a name, so it starts and ends no block in a function that the reader goes over.
+        for name in ("Base.module", "Base.end"), body in ("return x", "return x.end + x.begin", "x.end = x.if\n return x")
+            @test is_rejected("function $name(x::Row)\n $body\nend\nfunction g()\n return 1\nend", 1, "write a method of a function of the language as")
+        end
         @test is_rejected("function f", 1, "an `end` is missing")
         @test only(read_definitions("function f\nend")) isa Giulia.FunctionName                 # a function without a method
         @test is_rejected("function f(x::Int, x::Bool)\n return 1\nend", 1, "two arguments")

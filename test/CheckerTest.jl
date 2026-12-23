@@ -1067,7 +1067,7 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         put = " group.items = items\n return 1"
         @test find_check_errors(group * method("f", "keeps_nothing", put)) == break_word("keeps_nothing", "an assignment puts a value into an argument")
         @test find_check_errors(group * method("put!", "", put) * method("f", "keeps_nothing", " put!(group, items)\n return 1")) ==
-              break_word("keeps_nothing", "this call can put an object of an argument into the result, into another argument or into C: in put!$types, an assignment puts a value into an argument")
+              break_word("keeps_nothing", "this call can put an object of an argument into the result, into another argument, into C or into a task: in put!$types, an assignment puts a value into an argument")
         @test find_check_errors(group * method("f", "keeps_nothing", " return items")) == break_word("keeps_nothing", "the result can be or hold an object of an argument")
         old = "the result can be a value that existed before the call"
         @test find_check_errors(group * method("f", "fresh_result", " return items")) == break_word("fresh_result", old)
@@ -1633,8 +1633,8 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         @test find_messages("ends, measure = low < high") == errors((5, "the measure needs Int, the value gives Bool"))
         # The measure follows the rule of a condition, and an error names the variables.
         @test find_messages("ends, measure = pop!(values)") == errors((5, "a measure only reads, `pop!` changes values"))
-        @test find_messages("ends, measure = wait(high)", "function wait(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n") ==
-              errors((5, "a measure ends, and the compiler can not say that wait(Int) ends"))
+        @test find_messages("ends, measure = pause(high)", "function pause(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend\n") ==
+              errors((5, "a measure ends, and the compiler can not say that pause(Int) ends"))
         @test find_check_messages("function take(count::Int)\n items = [count]\n while length(items) > 0\n  declares(ends, measure = pop!(items))\n end\n return 0\nend", "take(Int)") ==
               errors((4, "a measure only reads, `pop!` changes items"))
         # A condition can call a method with such a loop. A `declares` of the method stays apart from that of its loop.
@@ -1646,14 +1646,14 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         take(measure) = "function take(values::Vector{Int})\n count = 1\n empty = (items::Vector{Int}) -> begin\n  while length(items) > 0\n" *
                         "   declares(ends, measure = $measure)\n   count = count + pop!(items)\n  end\n  return () -> begin\n   while count > 0\n" *
                         "    declares(ends, measure = $(replace(measure, "items" => "values")))\n    count = count - 1\n   end\n  end\n end\n empty(values)\n return count\nend\n" *
-                        "function wait(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend"
+                        "function pause(count::Int)\n while count > 0\n  count = count - 1\n end\n return count\nend"
         for measure in ("count", "length(items)", "length(items) + count")
             @test find_check_messages(take(measure), "take(Vector{Int})") == NO_MESSAGES
         end
         @test find_check_messages(take("pop!(items)"), "take(Vector{Int})") ==
               errors((5, "a measure only reads, `pop!` changes items"), (10, "a measure only reads, `pop!` changes values"))
-        @test find_check_messages(take("wait(count)"), "take(Vector{Int})") == errors((5, "a measure ends, and the compiler can not say that wait(Int) ends"),
-                                                                                       (10, "a measure ends, and the compiler can not say that wait(Int) ends"))
+        @test find_check_messages(take("pause(count)"), "take(Vector{Int})") == errors((5, "a measure ends, and the compiler can not say that pause(Int) ends"),
+                                                                                       (10, "a measure ends, and the compiler can not say that pause(Int) ends"))
         @test find_check_messages(take("count > 0"), "take(Vector{Int})") == errors((5, "the measure needs Int, the value gives Bool"),
                                                                                      (10, "the measure needs Int, the value gives Bool"))
     end
