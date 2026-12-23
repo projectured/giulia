@@ -177,16 +177,17 @@ end
 # Give each branch with its program, its settings, its commits, and the number of its tests that pass and that do not. This runs no test, so it also counts the tests without
 # a kept result.
 function answer_branches(store::Store)
-    statement = prepare_statement(store.database, combine_texts([BRANCH_STATES, " ORDER BY branches.name"]))
-    states = BranchState[]
+    statement = prepare_statement(store.database, "SELECT name FROM branches ORDER BY name")
+    branches = String[]
     while next_row!(statement)
-        push!(states, read_branch_state(statement))
+        push!(branches, read_text_column(statement, 1))
     end
     writer = make_json_writer()
     open_object!(writer)
     write_key!(writer, "branches")
     open_list!(writer)
-    for state in states
+    for branch in branches
+        state = find_branch_state(store, branch)
         start_value!(writer)
         open_object!(writer)
         write_branch_state!(writer, store, state)

@@ -112,9 +112,12 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ branches
 
+# The query of `find_branch` and of `find_branch_state`. Each request needs the first one, and a second query would cost the time to prepare it.
+const FIND_BRANCH = "SELECT program, number FROM branches WHERE name = ?"
+
 # The program of a branch, or 0.
 function find_branch(store::Store, branch::String)
-    statement = prepare_query!(store, QUERY_BRANCH, "SELECT program FROM branches WHERE name = ?")
+    statement = prepare_query!(store, QUERY_BRANCH, FIND_BRANCH)
     bind_text!(statement, 1, branch)
     return take_number!(statement)
 end

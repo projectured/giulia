@@ -49,25 +49,28 @@ struct BranchState
     tests::String
 end
 
-# Gives a row for each branch, which `read_branch_state` reads.
-const BRANCH_STATES = "SELECT branches.name, branches.number, branches.program, IFNULL(git.value, ''), IFNULL(tests.value, '') FROM branches
-    LEFT JOIN branch_settings AS git ON git.branch = branches.number AND git.name = 'git'
-    LEFT JOIN branch_settings AS tests ON tests.branch = branches.number AND tests.name = 'tests'"
-
-function read_branch_state(statement::Int)
-    return BranchState(read_text_column(statement, 1), read_number_column(statement, 2), read_number_column(statement, 3), read_text_column(statement, 4),
-                       read_text_column(statement, 5))
-end
-
 function find_branch_state(store::Store, branch::String)
-    statement = prepare_query!(store, QUERY_BRANCH_STATE, combine_texts([BRANCH_STATES, " WHERE branches.name = ?"]))
+    statement = prepare_query!(store, QUERY_BRANCH, FIND_BRANCH)
     bind_text!(statement, 1, branch)
-    state = BranchState(branch, 0, 0, "", "")
-    if next_row!(statement)
-        state = read_branch_state(statement)
-        end_rows!(statement)
+    if !next_row!(statement)
+        return BranchState(branch, 0, 0, "", "")
     end
-    return state
+    program = read_number_column(statement, 1)
+    number = read_number_column(statement, 2)
+    end_rows!(statement)
+    git = ""
+    tests = ""
+    statement = prepare_query!(store, QUERY_BRANCH_SETTINGS, "SELECT name, value FROM branch_settings WHERE branch = ?")
+    bind_number!(statement, 1, number)
+    while next_row!(statement)
+        name = read_text_column(statement, 1)
+        if name == GIT_SETTING
+            git = read_text_column(statement, 2)
+        elseif name == TESTS_SETTING
+            tests = read_text_column(statement, 2)
+        end
+    end
+    return BranchState(branch, number, program, git, tests)
 end
 
 # The value of a setting of the branch with a number, or "".

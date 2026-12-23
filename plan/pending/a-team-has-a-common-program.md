@@ -655,7 +655,8 @@ Step 3 started on 2026-12-23, with the word of the owner, on the branch `branch-
 - **The setting** is a row of `branch_settings` with the name `tests` and the value `no-worse` or `all-pass`.
 - **A candidate has a row in the table `kept`,** with the reason `candidate <number of the branch>`. Section 3.1 has a new table `candidates` for it. The row in `kept` is needed in each case, because `collect` reads it, and it
   says all that the table would say. So no new table comes, and no request pays for the text of one more table.
-- **One query reads a branch with its two settings.** A move without a setting then prepares one query less than after step 2.
+- **Two small queries read a branch with its settings:** the one that each request has already, and one for the settings. One query with two joins needed about 90,000 instructions more in a rename, 4 %, because SQLite plans it in
+  each request.
 
 ### 11.2 A move of a branch with the setting
 
@@ -702,3 +703,5 @@ Step 3 started on 2026-12-23, with the word of the owner, on the branch `branch-
 - **14 faults that were put into the new code** are all found by `BranchRuleTest`. Five of them were missed at first. Four got a case, and one was in a condition that could never decide anything, so the condition is gone.
 - **With `no-worse`, no `move` of a definition is refused,** because it changes no result. The tests have a refused `move` only with `all-pass`, where a fault of before counts. Each other command has an edit that passes
   and one that is refused, for both values.
+- **A branch without the setting pays nothing that the measures show.** In a program of 10,000 functions, a rename needs 2.09 to 2.16 million instructions, and 2.09 to 2.18 million without this step. The `show`, `uses` and `list` requests
+  differ by less than two runs of one commit do.
