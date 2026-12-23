@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-23, 12:11. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 15:41. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 27 open plans in [plan/pending/](../../plan/pending/) have 156 steps: 57 are done and on `main`, and 99 are open. The port of the editor is a
+The 27 open plans in [plan/pending/](../../plan/pending/) have 156 steps: 61 are done and on `main`, and 95 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 11 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -22,6 +22,9 @@ Nobody works on these steps, and they wait for no other step:
 | Step | Plan |
 | --- | --- |
 | the probe that gives one program to stores with other random numbers, and finds each answer that differs | [the compiler names all](../../plan/pending/the-compiler-names-all-and-never-picks-one.md), step 1 |
+| the names of fields as values, such as `getfield(x, :title)`, `fieldnames(Label)` and `hasfield` | [a field is found by its name](../../plan/pending/a-field-is-found-by-its-name.md), step 3 |
+| a branch says what its tests must show before it moves | [a team has a common program](../../plan/pending/a-team-has-a-common-program.md), step 3 |
+| a server works with the newer data that another server wrote, and keeps what it does not know | [a store takes a new version](../../plan/pending/a-store-takes-a-new-version-of-giulia.md), step 2 |
 | the sets `condition` and `test`, which give the rules of conditions and of tests as sets | [the restrictions](../../plan/pending/a-function-keeps-a-set-of-restrictions.md), step 4 |
 
 Each other step is in work, or it waits for another step or for a decision of the owner.
@@ -132,17 +135,16 @@ those of `main`.
 | Branch | Step | State |
 | --- | --- | --- |
 | on `main` | B2, part 6.4 | Part 6.3 is done: the edits of a program with selections in the real server. Part 6.4 found that the compiler read too much of a type at each question. The repair is on `main`, and the compiler compiles itself with 37 % fewer instructions. The measures of time need a quiet machine and come next. |
-| `exact-types` | B4, part 2 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. The compiler reads and writes each form, and it answers a use with a message. Part 2, the exact types and their code, is in work. |
-| `tasks` | E2, part 2 of 2 | Part 1 is done: the compiler places the checks where a thread can change its task. Part 2, `@async`, the locks, the channels, the timers and the stop of a task, is in work. |
+| `exact-types` | B4, part 2 of 6 | Part 1 is done: the text of the type parameters, such as `struct Box{T}`, `where` and `Box{Int}(3)`. The compiler reads and writes each form. Part 2, the exact types and their code, is done on the branch: `Box{Int}` has a layout and code of its own. It lands after `function-restrictions`. |
+| `tasks` | E2 | Part 1 is on `main`: the compiler places the checks where a thread can change its task. Part 2 is done on the branch: `@async`, the locks, the channels, the timers and the stop of a task. It lands after `struct-functions`. |
 | on `main` | B3, part 5 of 5 | Parts 1 to 4 are done: the text and the code of closures, the variables that they share with local functions, and closures in an instance, in a request and in a report. Part 5, the proof, comes after the JSON editor. |
-| `named-tuples` | A2, part 6.3 | Part 6.1 is done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`. Part 6.3, the named tuples such as `(name = "a", count = 1)`, is done on the branch and lands after `open-fields`. Part 6.2, the tuples of each length, waits for part 3 of the type parameters. |
+| on `main` | A2, part 6.2 | Parts 6.1 and 6.3 are done: tuples with a known number of parts, such as `(a, b)` and `a, b = get_pair()`, and the named tuples such as `(name = "a", count = 1)`. Part 6.2, the tuples of each length, waits for part 3 of the type parameters. |
 | `struct-functions` | Struct as a function 2 | Step 1, `popfirst!`, is on `main`: it takes the first item out of a list, and the other items stay at their places. Step 2, a call of a value of a struct as a function, is done on the branch. It lands after `c-memory`. |
 | on `main`, in the folder `probe/` | A5, part 2 of 3 | The first half is done: 40 functions for arrays, for functions that take a function, and for the order. They give the same results as those of Julia, in Julia itself. The second half, the same comparison in Giulia, waits for the closures, the type parameters and the ranges. |
-| `open-fields` | D2 | Done: `x.a` where only the run knows the type of `x`. It is the next land of the language. |
 | on `main` | A4, part 2 of 5 | Part 1 is done: the small forms, such as `Item[a, b]`, `items[end]` and a loop with a step, and the types above the types of the language, such as `Integer` and `AbstractString`. |
 | in the repository of the editor | Port 1, part 3 of 3 | Built: a workflow of GitHub runs the converter each night, runs the tests that can run in both languages, and compares its report with that of the run before. The part is done after seven good days in a row, on 2026-12-29 at the earliest. Parts 1 and 2 are on `main` there: Giulia accepts 3,657 of the 15,812 methods of the editor, which is 23.1 %. |
 | on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
-| on `main` | Operations 5 | Step 4 is on `main`: an operation with two kinds of numbers, such as `1 + 2.5`. Step 5, operations with types that only the run knows, comes next. |
+| `open-operations` | Operations 5 | Step 4 is on `main`: an operation with two kinds of numbers, such as `1 + 2.5`. Step 5, operations with types that only the run knows, is built on the branch, and its tests run. |
 | `measures` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. Two gains of speed that this work found land after `open-fields`. |
 | `allocation-facts` | Facts 7 | Done: a summary says whether a call makes a value, and whether something keeps an argument. Each step that makes a value has an object of its own. It lands after `measures`. |
 | `fresh-result` | Facts 8 | Done: a summary says whether the result of a method is new, with no other reference to it. It holds `allocation-facts`, and both land together. |
@@ -150,10 +152,8 @@ those of `main`.
 | `profile` | Profile 2 | Done: the command `giulia profile`, which names the functions that cost the time of a program. It lands together with `measures`. |
 | `function-restrictions` | Restrictions 2 | Done: a set on a function, so that each method of the function keeps it, and a call that selects its method when the program runs can rely on it. It lands after `c-memory`. |
 | `c-memory` | Window 3 | Done: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The last tests run before the land. |
-| on `main` | Print 3 | Step 2 is on `main`: texts with values in them, such as `"$name"`. The option `--small` of `giulia build` for release versions comes first, and then step 3, `print` and `println`. |
-| `two-kinds-of-tables` | New version 1 | Done: the tables that never change, and the tables that the system computes again. |
-| `git-branch-follows` | Team 2 | Done: a git branch follows a branch of the store, so a person can read each state of the program as files. It is built on `two-kinds-of-tables` and lands after it. |
-| `small-merge-git` | Small merge 4 | Done: the file `origins` in git, so that a clone knows from where each definition came. It lands after `git-branch-follows`. |
+| `print-values-merge` | Print 3 | Step 2 is on `main`: texts with values in them, such as `"$name"`, and the option `--small` of `giulia build` for release versions. Step 3, `print` and `println`, is built on the branch, and its tests run. |
+| `small-merge-proof` | Small merge 5 | Step 4 is on `main`: the file `origins` in git, so that a clone knows from where each definition came. Step 5, the proof and the measures, is in work. Its measure of the time of a merge needs a quiet machine and runs on 2026-12-24. |
 | `compiler-tests` | No Julia 4 | In work: the tests of the compiler become a program of Giulia in the branch `tests` of the store. Part 1 of 7 is done, the tests of the reader. |
 
 ## How to change the map

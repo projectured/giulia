@@ -136,7 +136,7 @@ get_server_program()
 write(joinpath(RECORD, "runs.tsv"), "task\tway\toutcome\trequests\trequests with an error\tcharacters sent\tcharacters read\tseconds\tseconds of the model\n")
 println("The record is in $RECORD. The agent is $(OPTIONS.agent == "claude" ? "$(OPTIONS.model) with the effort $(OPTIONS.effort)" : "the script of the solution").")
 for way in CHOSEN_WAYS
-    println("The text of the way `$way` has $(length(read_way_text(way, OPTIONS.program)) + length(read_way_text("both", OPTIONS.program))) characters.")
+    println("The text of the way `$way` has $(length(make_way_text(way, OPTIONS.program))) characters.")
 end
 const TASKS = Dict(name => read_agent_task(name, OPTIONS.program) for name in CHOSEN_TASKS)
 # The folder of the stores is on the disk and not in the memory, because those of the large program have more than 1 GB together.
