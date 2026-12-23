@@ -2155,6 +2155,8 @@ fixed tests did not have: the slot above, a text that could not be read again af
 - **The limit in `#1<:Item` lost its start.** The compiler looks for the type of a keyword after `::`, and took the `:` of `<:` for it. So it read `tem` in place of `#1<:Item`, and an empty type in place of `#1<:T`,
   which stopped the compiler. The random comparison `texts` found it. A test now reads the types of each slot and makes the slot from them again.
 - **The checker made a list of the types in braces two times** for each `Vector{T}`. The compile of the fixed old source cost 0.52 % more for this reason, and 0.24 % more after the correction.
+- **The table of the parts of the compiler did not name the new file `TypeParameter.gl`,** so the command of the faults stopped. Only `FaultsTest` finds this, and the run on GitHub found it. A new file of the compiler needs
+  its part in `test/run-faults.jl`.
 - **Three faults of `main`** are not corrected here, because they have no type parameter. A line `function g end` that a text does not name can get the same place as a new thing, in 1 of 1,296 cases. A struct that a
   text of one group removes leaves its methods in other groups without an owner, and `show` writes `function ₀(x)`. And the printer does not break one form of a line of 100 letters and more.
 - **The frame of a function keeps its alignment on a processor with AVX-512.** LLVM keeps a register of 64 bytes over a call there, and the function then has a frame pointer, so the list of the calls that waited has no
