@@ -6,7 +6,7 @@ const NUMBERS_FILE = "numbers"
 
 struct SavedFile
     name::String
-    text::String
+    saved::SavedText
 end
 
 # The files of the program.
@@ -17,7 +17,11 @@ function print_files!(bound::BoundProgram)
     for group in groups
         push!(files, SavedFile(group.name, get_group_text!(bound, group.index, first_methods)))
     end
-    push!(files, SavedFile(NUMBERS_FILE, print_numbers(bound, groups)))
+    numbers = print_numbers(bound, groups)
+    if bound.saved_numbers.text != numbers
+        set_kept_text!(bound, bound.saved_numbers, numbers)
+    end
+    push!(files, SavedFile(NUMBERS_FILE, bound.saved_numbers))
     return files
 end
 
@@ -81,7 +85,7 @@ end
 
 function get_kept_text!(texts::Vector{SavedText}, index::Int)
     while length(texts) < index
-        push!(texts, SavedText("", "", "", "", "", 0, Int[], 0, ""))
+        push!(texts, make_saved_text())
     end
     return texts[index]
 end
@@ -90,10 +94,12 @@ function set_kept_text!(bound::BoundProgram, saved::SavedText, text::String)
     bound.last_text_version = bound.last_text_version + 1
     saved.version = bound.last_text_version
     saved.text = text
+    saved.sha256 = ""
+    saved.git_id = ""
 end
 
 # The text of the file of a group.
-function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{Int})
+function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{Int})::SavedText
     saved = get_kept_text!(bound.saved_texts, group)
     is_kept = saved.version != 0 && saved.content == load_thing!(bound, group).content
     sources = Int[]
@@ -108,12 +114,12 @@ function get_group_text!(bound::BoundProgram, group::Int, first_methods::Vector{
         end
     end
     if is_kept && has_same_numbers(saved.sources, sources)
-        return saved.text
+        return saved
     end
     saved.content = load_thing!(bound, group).content
     saved.sources = sources
     set_kept_text!(bound, saved, print_group(bound, group, things, true))
-    return saved.text
+    return saved
 end
 
 # Whether a thing of a group has a text in its file. A function without a comment that stands directly before its first method has none, and

@@ -46,9 +46,14 @@ end
             path = cp(get_runtime_path(), joinpath(folder, "giulia"))
             number = stat(path).inode
             @test build_runtime(path) == path && stat(path).inode == number
+            # This C compiler gives the finished run process as each file, so nothing is compiled here. The next test compiles the sources.
+            compiler = joinpath(mkdir(joinpath(folder, "compiler")), "cc")
+            write(compiler, "#!/bin/sh\nwhile [ \"\$1\" != -o ]; do shift; done\nexec cp $(get_runtime_path()) \"\$2\"\n")
+            chmod(compiler, 0o700)
             for other in ("#!/bin/sh\necho another version\n", "#!/bin/sh\nexit 1\n")
                 write(path, other)
-                @test readchomp(`$(build_runtime(path)) runtime-version`) == Giulia.compute_runtime_version()
+                withenv(() -> build_runtime(path), "PATH" => "$(dirname(compiler)):$(ENV["PATH"])")
+                @test readchomp(`$path runtime-version`) == Giulia.compute_runtime_version()
             end
         end
     end

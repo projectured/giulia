@@ -908,6 +908,12 @@ end
              # The checker knows that a tuple has a part with a written number.
              ("read_second(pair::Tuple{Int,Int})", "pair[2]", String[], 0),
              ("read_part(pair::Tuple{Int,Int}, i::Int)", "pair[i]", ["BoundsError"], step_throw),
+             ("read_width(size::@NamedTuple{width::Int,height::Int})", "size.width + size[2]", String[], 0),
+             ("read_named_part(size::@NamedTuple{width::Int,height::Int}, i::Int)", "size[i]", ["BoundsError"], step_throw),
+             ("read_height(size::@NamedTuple{width::Int,height::Int})", "getfield(size, :height)", String[], 0),
+             # The run finds the part, and Julia throws for a name that no part has.
+             ("read_chosen_part(size::@NamedTuple{width::Int,height::Int}, name::Symbol)", "getfield(size, name)", ["FieldError"], step_throw),
+             ("read_option(options::NamedTuple)", "options.width === 1", ["FieldError"], step_throw),
              # `typeof` of a value that can be a tuple has no result yet when the type of the tuple is open.
              ("is_number(value)", "typeof(value) === Int", ["ErrorException"], step_throw),
              ("is_box(kind::Kind)", "typeof(kind) === Box", String[], 0),
@@ -1130,6 +1136,9 @@ end
         function describe(shape::Circle)
             return 0
         end
+        function open_value(value)::Any
+            return value
+        end
         """ * join((texts[slot] for slot in slots), '\n'))
     yes, no, unknown, declared_yes = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN, Compiler.FACT_DECLARED_YES
     read_values(kind) = [Compiler.read_fact_value(get_answer(program, kind, slot)) for slot in slots]
@@ -1168,6 +1177,11 @@ end
     @test read_values(Compiler.ASK_SAME_RESULT)[6] == no
     @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_RUN_READ, "WeakRef")
     @test Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, "odd(Vector{Int}, Int)")).values[Compiler.FACT_READS_ONLY] == yes
+    # A field `value` that the run finds can be the one of a weak reference. The compiler can not say, and the declaration then gives a yes.
+    odd(line = "") = "function odd(values::Vector{Int}, count::Int)::Bool\n $line\n return open_value(values).value === nothing\nend"
+    @test edit("odd(Vector{Int}, Int)", odd())[1][6] == unknown
+    @test find_cause("odd(Vector{Int}, Int)") == (Compiler.STEP_OPEN_READ, "WeakRef")
+    @test edit("odd(Vector{Int}, Int)", odd("declares(same_result)"))[1][6] == declared_yes
 end
 
 @testset "a declaration of what a method changes counts where the compiler can not say" begin
@@ -1684,6 +1698,9 @@ const OPEN_SHAPES = """
         # A scoped value of an open type is a place of an open type for the value of a `with`.
         "function set_open_level(count::Int)\n return with(read_level, OPEN_LEVEL => count)\nend" => (Compiler.STEP_BOX, "Int"),
         "function call_with_level(compute::Function)\n return with(compute, LEVEL => 1)\nend" => (Compiler.STEP_SELECT, "the call of a value"),
+        # The run finds a field by its name when the compiler does not know the struct of the object.
+        "function read_open_field(object::Any)\n return object.size\nend" => (Compiler.STEP_OPEN_USE, "field size"),
+        "function set_open_field(object::Any, count::Int)\n object.value = count\nend" => (Compiler.STEP_OPEN_USE, "field value"),
         # The run of a method also runs its conditions.
         "function check_open(count::Int)\n requires(is_open(count))\n return count\nend" => (Compiler.STEP_BOX, "Int"),
         "function use_select(shape::Shape)\n return select(shape) + 1\nend" => (Compiler.STEP_SELECT, "select(Shape)"),
@@ -1694,6 +1711,9 @@ const OPEN_SHAPES = """
         "function hold_text(text::String, place::Place)\n place.value = text\n place.value = place\n place.value = nothing\n return Holder([1])\nend",
         # After a test with `isa`, the type is known, and a value of an open type goes on as it is.
         "function measure(shape::Shape)\n if shape isa Box\n  return describe(shape)\n end\n return 0\nend",
+        # A union with one struct says which field the use means.
+        "function read_union_field(object::Union{Nothing,Box})\n return object.size\nend",
+        "function set_union_field(object::Union{Nothing,Place}, text::String)\n object.value = text\nend",
         "function pass_open(value::Any)::Any\n other = value\n return other\nend",
         # A struct without a method of its own takes the value in the code of the caller.
         "function make_place(value::Any)\n return Place(value)\nend",

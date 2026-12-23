@@ -1,0 +1,239 @@
+# The commands `branch-settings` and `branches`: what a branch declares, and the state of each branch.
+
+# Show the settings of a branch, or give it the setting that `words` has, such as `git=/srv/shop.git:main:program`. An empty value takes the setting away.
+function answer_branch_settings(store::Store, branch::String, words::Vector{String})
+    get_branch_program(store, branch)
+    dropped_count = 0
+    if length(words) > 0
+        start = combine_texts([GIT_SETTING, "="])
+        if !starts_with(words[1], start)
+            refuse_request(store, combine_texts(["a branch has no setting ", words[1], "; it can have `git=<repository>:<branch>:<folder>`"]))
+        end
+        value = get_text_part(words[1], ncodeunits(start) + 1, ncodeunits(words[1]))
+        # No request moves the branch while its setting changes.
+        lock_branch!(store, branch, true)
+        number = get_branch_program(store, branch)
+        if value == ""
+            start_writing!(store)
+            dropped_count = drop_git_branch!(store, store.move.branch)
+            end_writing!(store)
+        else
+            dropped_count = set_git_branch!(store, branch, value)
+            make_waiting_commits!(store, store.move.branch, number, BoundProgram[])
+        end
+        end_move_lock!(store)
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_branch_state!(writer, store, find_branch_state(store, branch))
+    if dropped_count > 0
+        write_number_field!(writer, "dropped_commits", dropped_count)
+    end
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# Let a git branch follow a branch, whose lock this request has. Return the number of the commits that waited for another git branch. The same setting again changes
+# nothing, and the caller goes on with the list.
+function set_git_branch!(store::Store, branch::String, value::String)
+    number = store.move.branch
+    setting = check_git_setting(store, value)
+    text = write_git_setting(setting)
+    tip = GitTip(NO_COMMIT, "")
+    files = GitFiles(String[], String[])
+    try
+        tip = read_git_tip(setting)
+        files = list_git_files(setting, tip.commit)
+    catch exception
+        if exception isa GitFault
+            refuse_request(store, exception.reason)
+        end
+        rethrow()
+    end
+    if tip.folder != ""
+        refuse_request(store, combine_texts(["the folder ", tip.folder, " has the branch ", setting.branch, " open, and its files would look as if somebody changed them; ",
+                                             "take another branch, or a repository without files (`git init --bare`)"]))
+    end
+    if find_branch_setting(store, number, GIT_SETTING) == text && tip.commit != NO_COMMIT
+        return 0
+    end
+    check_other_settings(store, number, setting)
+    start_writing!(store)
+    program = get_branch_program(store, branch)
+    if length(files.names) > 0
+        programs = find_commit_programs(store, setting.prefix, tip.commit)
+        if length(programs) == 0 || !has_all_edits(store, program, programs)
+            refuse_request(store, combine_texts(["the branch ", setting.branch, " of ", setting.repository, " has a program that the branch ", branch, " does not have; bring it in with `giulia load <folder> <new branch> ",
+                                                 tip.commit, "`, and then `giulia merge <new branch> ", branch, "`"]))
+        end
+        if length(programs) == 1 && programs[1] == program
+            store.move.commit = tip.commit
+        end
+    end
+    dropped_count = drop_git_branch!(store, number)
+    statement = prepare_statement(store.database, "INSERT INTO branch_settings VALUES (?, ?, ?)")
+    bind_number!(statement, 1, number)
+    bind_text!(statement, 2, GIT_SETTING)
+    bind_text!(statement, 3, text)
+    run_statement!(statement)
+    write_known_git_branch!(store, number, tip.commit, "")
+    if store.move.commit == ""
+        store.move.source = combine_texts(["the program of the branch ", branch])
+        add_waiting_commit!(store, branch, program)
+    end
+    end_writing!(store)
+    return dropped_count
+end
+
+# Take the git branch of a branch away, with the commits that wait. Return their number. The git branch stays as it is.
+function drop_git_branch!(store::Store, number::Int)
+    entries = list_waiting_commits(store, number)
+    for entry in entries
+        delete_waiting_commit!(store, entry)
+    end
+    for command in ["DELETE FROM branch_settings WHERE branch = ? AND name = 'git'", "DELETE FROM git_branches WHERE branch = ?"]
+        statement = prepare_statement(store.database, command)
+        bind_number!(statement, 1, number)
+        run_statement!(statement)
+    end
+    return length(entries)
+end
+
+# The setting that a value means, with the whole path of the repository. The request ends when git can not use it.
+function check_git_setting(store::Store, value::String)
+    setting = read_git_setting(value)
+    if setting.repository == "" || setting.branch == ""
+        refuse_request(store, combine_texts(["the setting `git` is <repository>:<branch>:<folder>, and not ", value]))
+    end
+    folder = run_git(store, setting.repository, ["rev-parse", "--path-format=absolute", "--git-common-dir"], UInt8[])
+    if run_program(["git", "check-ref-format", combine_texts(["refs/heads/", setting.branch])], UInt8[]).code != 0
+        refuse_request(store, combine_texts([setting.branch, " is no name of a branch of git"]))
+    end
+    if !is_plain_folder(setting.prefix)
+        refuse_request(store, combine_texts([setting.prefix, " is no folder in a repository that can have a program"]))
+    end
+    return GitSetting(remove_line_end(folder), setting.branch, setting.prefix)
+end
+
+# Whether a program can be in a folder of a repository, which is "" or has a `/` at its end. A part that starts with `.` has no program files, and git gives a meaning
+# to the other characters.
+function is_plain_folder(prefix::String)
+    previous = 47
+    for index in 1:ncodeunits(prefix)
+        byte = get_byte(prefix, index)
+        if byte < 32 || find_byte("*?[]\\\"", byte) != 0 || previous == 47 && (byte == 46 || byte == 47)
+            return false
+        end
+        previous = byte
+    end
+    return true
+end
+
+# Refuse a git branch whose files another branch of the store writes.
+function check_other_settings(store::Store, number::Int, setting::GitSetting)
+    statement = prepare_statement(store.database, "SELECT branches.name, branch_settings.value FROM branch_settings JOIN branches ON branches.number = branch_settings.branch
+        WHERE branch_settings.branch != ? AND branch_settings.name = 'git'")
+    bind_number!(statement, 1, number)
+    names = String[]
+    values = String[]
+    while next_row!(statement)
+        push!(names, read_text_column(statement, 1))
+        push!(values, read_text_column(statement, 2))
+    end
+    for index in 1:length(names)
+        other = read_git_setting(values[index])
+        if other.repository == setting.repository && other.branch == setting.branch &&
+           (starts_with(other.prefix, setting.prefix) || starts_with(setting.prefix, other.prefix))
+            refuse_request(store, combine_texts(["the branch ", names[index], " has the setting git=", values[index], ", so it writes these files"]))
+        end
+    end
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the branches
+
+# A branch with its number and its program.
+struct BranchState
+    name::String
+    number::Int
+    program::Int
+end
+
+function find_branch_state(store::Store, branch::String)
+    return BranchState(branch, find_branch_number(store, branch), find_branch(store, branch))
+end
+
+# Give each branch with its program, its settings, its commits, and the number of its tests that pass and that do not. This runs no test, so it also counts the tests without
+# a kept result.
+function answer_branches(store::Store)
+    statement = prepare_statement(store.database, "SELECT name, number, program FROM branches ORDER BY name")
+    states = BranchState[]
+    while next_row!(statement)
+        push!(states, BranchState(read_text_column(statement, 1), read_number_column(statement, 2), read_number_column(statement, 3)))
+    end
+    writer = make_json_writer()
+    open_object!(writer)
+    write_key!(writer, "branches")
+    open_list!(writer)
+    for state in states
+        start_value!(writer)
+        open_object!(writer)
+        write_branch_state!(writer, store, state)
+        write_test_counts!(writer, open_program(store, state.program))
+        close_object!(writer)
+    end
+    close_list!(writer)
+    close_object!(writer)
+    return make_answer(true, writer)
+end
+
+# Write the program and the settings of a branch, the newest commit of its git branch, and the commits that wait.
+function write_branch_state!(writer::JsonWriter, store::Store, state::BranchState)
+    write_text_field!(writer, "branch", state.name)
+    write_number_field!(writer, "program", state.program)
+    write_key!(writer, "settings")
+    open_object!(writer)
+    value = find_branch_setting(store, state.number, GIT_SETTING)
+    if value != ""
+        write_text_field!(writer, GIT_SETTING, value)
+    end
+    close_object!(writer)
+    if value == ""
+        return
+    end
+    known = read_known_git_branch(store, state.number)
+    if known.newest != NO_COMMIT
+        write_text_field!(writer, "commit", known.newest)
+    end
+    count = count_waiting_commits(store, state.number)
+    if count > 0
+        write_waiting_field!(writer, count, known.fault)
+    end
+end
+
+# A test that reaches a definition with an error does not pass, as in the answer of `test`.
+function write_test_counts!(writer::JsonWriter, bound::BoundProgram)
+    program = bound.program
+    obstacles = find_obstacles(bound, list_faults(bound))
+    passed_count = 0
+    other_count = 0
+    open_count = 0
+    for test in list_tests(program)
+        outcome = OUTCOME_FAILED
+        if find_value(obstacles.error_slots, test) == 0
+            outcome = find_kept_result(program, test).outcome
+        end
+        if outcome == OUTCOME_PASSED
+            passed_count = passed_count + 1
+        elseif outcome < 0
+            open_count = open_count + 1
+        else
+            other_count = other_count + 1
+        end
+    end
+    write_key!(writer, "tests")
+    open_object!(writer)
+    write_number_field!(writer, "passed", passed_count)
+    write_number_field!(writer, "not_passed", other_count)
+    write_number_field!(writer, "without_result", open_count)
+    close_object!(writer)
+end

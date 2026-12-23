@@ -705,6 +705,32 @@ time. The endless loop of the check above needs no time measurement. All files n
 In the same runs, the tests of the calls with keywords came to `main`, and `LanguageTest` went from 6.2 to 10.3 % of the budget. So all files need 101.5 % again, with both parts of the
 room.
 
+**Room, third part (2026-12-23).** The branches of the calls with keywords, of the text with values, of the small forms and of the two kinds of numbers brought all files to 108.3 % of the budget
+in one run, and 113.8 % in another one with one process. A copy of `run-test-file.jl` counted the instructions of each set of tests, and showed work that no check needs. The
+same run with one process needs 101.7 % after the change:
+
+| File | Share before | Share after | Checks before | Checks after | What changed |
+|---|---|---|---|---|---|
+| `SelfCompileTest` | 7.2 % | 3.2 % | 16 | 17 | LLVM compiled the whole compiler again. Now the test takes the machine code from the build of the server, for about nine of ten functions. |
+| `LanguageTest` | 7.5 % | 5.4 % | 298 | 298 | It compiles each program one time for all checks with the same settings. |
+| `InstanceCommandTest` | 6.5 % | 4.6 % | 442 | 441 | Runs up to a time limit took 5 s, and take 2 s now. One request with a print without an end checks what two requests checked, and `collect` meets a request that waits for a file. |
+| `InstanceTest` | 3.1 % | 1.8 % | 3,061 | 4,435 | About 2,000 requests for a print have six texts. The check that the answer shows the whole text is a check of its own now. |
+| `TestRunTest` | 3.0 % | 1.9 % | 52 | 52 | The test of a run process with another version gets a C compiler that copies the finished file. |
+| `ExplanationTest` | 2.7 % | 1.6 % | 64 | 63 | Both this file and `NewServerTest` ran 24 cases in the server in Julia. |
+| `NewServerTest` | 6.6 % | 5.9 % | 555 | 575 | It checks the expected difference of the 24 cases too. |
+
+**All files need 95.3 % now.** This is the second complete run of the branch, with two processes, which is the run that the daily check takes. The first run after the build used
+120.0 %, because it also filled the cache of machine code of Julia. The shares after the change in the table are those of the run with one process.
+
+The shares before are those of the run with 108.3 %. `InstanceTest` and `NewServerTest` send kills at random times, so their numbers of checks and their shares change from run to run.
+
+- **`SelfCompileTest` finds the same faults.** With the same 14 random faults in `LlvmText`, `LlvmOperation`, `CodeText` and `Checker`, the old and the new test find the same 6 and miss the same 8.
+  With the code of `starts_with` in the function `is_before` of the server, the new test fails.
+- **It tests the code that the server has.** This code is for each processor of the kind x86-64, and the code of the old test was for the processor of the machine.
+- **`run-faults.jl` builds the server before the first fault.** Without this, a process with a fault in the compiler built a server with this fault into the folder `build`.
+- **A shorter time limit of the random programs won nothing,** because their tests seldom reach it.
+- **The random rounds that also exist as a comparison** need about 19 % of the budget together. They are the next way to 60 s, and a loss for a run on this machine.
+
 **What is open:**
 
 - **The way to 60 s,** or another number. The owner decides.

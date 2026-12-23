@@ -46,17 +46,21 @@ function make_random_definition(random, program; operation_chance = 0.0)
         # In some programs a struct and a function have the same name, which is an error.
         return "struct $(rand(random) < 0.05 ? "f" : rand(random, ("A", "B", "C")))\n" * join(" x$i::$(type())\n" for i in 1:rand(random, 0:2)) * "end"
     end
+    # A function with an argument of the type `Any` can find a field by its name.
+    argument_type() = rand(random) < 0.3 ? "Any" : type()
     is_operation = operation_chance > 0 && rand(random) < operation_chance
-    arguments = is_operation ? [rand(random, ("A", "B", "C")), rand(random) < 0.7 ? rand(random, ("A", "B", "C")) : type()] : [type() for _ in 1:rand(random, 0:1)]
+    arguments = is_operation ? [rand(random, ("A", "B", "C")), rand(random) < 0.7 ? rand(random, ("A", "B", "C")) : type()] : [argument_type() for _ in 1:rand(random, 0:1)]
     make_values(names, depth) = join((make_value(name.type, depth - 1) for name in names), ", ")
     function make_value(type, depth)
         type in arguments && return "a$(findfirst(==(type), arguments))"
+        type == "Any" && return make_value(rand(random, ("Int", "A", "B", "C")), depth)
         type == "Int" && return string(rand(random, 0:9))
         type == "Bool" && return rand(random, ("true", "(1 < 2)"))
         position = findfirst(definition -> definition.name == type, structs)
         return position === nothing || depth < 0 ? "1" : "$type($(make_values(structs[position].fields, depth)))"
     end
     function make_any_value()
+        "Any" in arguments && rand(random) < 0.5 && return "a$(findfirst(==("Any"), arguments)).x$(rand(random, 1:2))"
         operation_chance > 0 && rand(random) < operation_chance &&
             return write_call(rand(random, COMPARISON_NAMES), [make_value(rand(random, ("A", "B", "C")), 2) for _ in 1:2])
         choice = rand(random)
@@ -96,8 +100,10 @@ function make_narrower_method(random, program)
               for (place, argument) in enumerate(definition.arguments) for narrower in list_narrower_types(argument.type)]
     isempty(places) && return nothing
     definition, place, narrower = rand(random, places)
-    arguments = join(("$(argument.name)::$(index == place ? narrower : argument.type)" for (index, argument) in enumerate(definition.arguments)), ", ")
-    written = definition.result_type === nothing ? "" : "::$(definition.result_type)"
+    # A definition has the type of a tuple with names as the compiler has it.
+    write_type = Compiler.show_function_types
+    arguments = join(("$(argument.name)::$(write_type(index == place ? narrower : argument.type))" for (index, argument) in enumerate(definition.arguments)), ", ")
+    written = definition.result_type === nothing ? "" : "::$(write_type(definition.result_type))"
     body = replace(definition.text, r"^function [^\n]*\n" => ""; count = 1)
     # The conditions stay as they are, because a number there can be the level of the condition.
     conditions = match(r"^(\s*(requires|provides)\([^\n]*\n)*", body).match
@@ -107,7 +113,7 @@ end
 
 "A random program with tests of each function. Each test compares a call with the value that Julia gives, so it passes."
 function make_tested_program(random; condition_chance = 0.0, operation_chance = 0.0)
-    program = make_program(make_random_program(random; function_count = 12, condition_chance, operation_chance))
+    program = make_program(make_random_program(random; function_count = 12, condition_chance, operation_chance, has_open_fields = true))
     julia_module = load_in_julia(program)
     parts = [definition.text for (_, definition) in sort!(collect(program.definitions); by = first)]
     # The compiler has slots of its own too, such as `select f(T)`, which no test calls, and a condition makes the checker add the type `String` of its
@@ -165,7 +171,7 @@ function make_test(random, program, julia_module, name, slot, type)
     value = try
         Core.eval(julia_module, Meta.parse(call))
     catch exception
-        exception isa MethodError && return nothing
+        exception isa Union{MethodError,FieldError} && return nothing
         # A call that breaks a condition or a declaration stops in each system, so the test compares with any value of its type.
         exception isa Union{ConditionError,DeclarationError} || rethrow()
         type in ("Int", "Bool") && return "function $name()\n return $call == $(type == "Int" ? 0 : false)\nend"

@@ -161,8 +161,22 @@ function find_type_names(slots)
 end
 
 """
-Write names after the entries of a request of a run process, which keeps them beside its table for its print: their count, and the number and the
-text of each one.
+The names that a run process needs to find a field by its name, each with its number in the request: the name of now of the field of each slot
+`field X`, and with the number `-n` the names of the fields of the type with the slot number `n`. A run without a slot `field X` needs none. The
+caller holds the lock of the compiler.
+"""
+function find_field_names(program::Compiler.Program, slot_numbers::Dict{String,Int})
+    field_slots = filter(startswith(Compiler.FIELD_SLOT_START), collect(keys(slot_numbers)))
+    isempty(field_slots) && return Pair{Int,String}[]
+    get_name(text) = Compiler.get_number!(program.names, String(text))
+    fields = [slot_numbers[slot] => Compiler.find_slot_field_name(program, get_name(slot)) for slot in field_slots]
+    types = [-number => Compiler.make_field_names(program, get_name(chopprefix(slot, Compiler.TYPE_SLOT_START))) for (slot, number) in slot_numbers if is_type_slot(slot)]
+    return Pair{Int,String}[fields; types]
+end
+
+"""
+Write names after the entries of a request of a run process, which keeps them beside its table for its print and to find a field by its name: their
+count, and the number and the text of each one.
 """
 function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
     write(io, length(names))
@@ -170,23 +184,25 @@ function write_slot_names(io::IO, names::Vector{Pair{Int,String}})
 end
 is_selection_slot(slot::String) =
     any(start -> startswith(slot, start), (Compiler.SELECT_SLOT_START, Compiler.METHODS_SLOT_START, Compiler.OPEN_SLOT_START, Compiler.BOXED_SLOT_START,
-                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START))
+                                          Compiler.HAS_SLOT_START, Compiler.CALLED_SLOT_START, Compiler.FIELD_SLOT_START))
 
 """
 The name of a row of the table of selections in the record of a test: `selected f(M)`, with the type at each place of the call when it ran, and
-with the keywords of the call. `select` is the slot `select f(T)` of a call, or `has f(T)` of a `hasmethod`.
+with the keywords of the call, or `found size(Item)` for a field that the run found by its name. `select` is the slot `select f(T)` of a call, `has f(T)` of a `hasmethod`, or
+`field size`.
 """
 function make_selected_name(select::String, type_slots)
     call = select[findfirst(' ', select)+1:end]
+    startswith(select, Compiler.FIELD_SLOT_START) && return string(Compiler.FOUND_NAME_START, call, '(', chopprefix(only(type_slots), Compiler.TYPE_SLOT_START), ')')
     keywords = Compiler.find_slot_byte(call, Int(';'))
     return string(Compiler.SELECTED_NAME_START, call[1:Compiler.find_slot_byte(call, Int('('))], join((chopprefix(slot, Compiler.TYPE_SLOT_START) for slot in type_slots), ", "),
                   keywords == 0 ? ")" : call[keywords:end])
 end
 
 """
-Whether a name in the record of a test is no function that ran: `selected f(M)`, or `type Box` for a type whose description the run read.
+Whether a name in the record of a test is no function that ran: `selected f(M)`, `found size(Item)`, or `type Box` for a type whose description the run read.
 """
-is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START) || startswith(name, Compiler.TYPE_SLOT_START)
+is_selected_name(name::AbstractString) = startswith(name, Compiler.SELECTED_NAME_START) || startswith(name, Compiler.FOUND_NAME_START) || startswith(name, Compiler.TYPE_SLOT_START)
 
 """
 Whether a slot has no definition: a C function, the description of a type, a slot behind a call with values of open types, the default

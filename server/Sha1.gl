@@ -1,0 +1,59 @@
+# The hash function SHA-1, as the standard FIPS 180-4 describes it. Git names a file by this hash of its bytes, or by the SHA-256 in a repository that was made so.
+
+const SHA1_START_NUMBERS = "67452301efcdab8998badcfe10325476c3d2e1f0"
+const SHA1_ROUND_NUMBERS = "5a8279996ed9eba18f1bbcdcca62c1d6"         # one for each 20 rounds
+
+# Take 64 bytes into the 5 numbers of the hash. `words` has room for 80 numbers.
+function add_sha1_block!(hash::Vector{UInt64}, numbers::Vector{UInt64}, words::Vector{UInt64}, bytes::Vector{UInt8}, start::Int)
+    for index in 1:16
+        place = start + 4 * (index - 1)
+        words[index] = UInt64(bytes[place]) << 24 | UInt64(bytes[place + 1]) << 16 | UInt64(bytes[place + 2]) << 8 | UInt64(bytes[place + 3])
+    end
+    for index in 17:80
+        words[index] = turn_right(xor(xor(words[index - 3], words[index - 8]), xor(words[index - 14], words[index - 16])), 31)
+    end
+    a = hash[1]
+    b = hash[2]
+    c = hash[3]
+    d = hash[4]
+    e = hash[5]
+    for index in 1:80
+        part = div(index - 1, 20) + 1
+        choice = xor(xor(b, c), d)
+        if part == 1
+            choice = xor(b & c, xor(b, UInt64(LOW_BITS)) & d)
+        elseif part == 3
+            choice = xor(xor(b & c, b & d), c & d)
+        end
+        sum = (turn_right(a, 27) + choice + e + numbers[part] + words[index]) & UInt64(LOW_BITS)
+        e = d
+        d = c
+        c = turn_right(b, 2)
+        b = a
+        a = sum
+    end
+    hash[1] = (hash[1] + a) & UInt64(LOW_BITS)
+    hash[2] = (hash[2] + b) & UInt64(LOW_BITS)
+    hash[3] = (hash[3] + c) & UInt64(LOW_BITS)
+    hash[4] = (hash[4] + d) & UInt64(LOW_BITS)
+    hash[5] = (hash[5] + e) & UInt64(LOW_BITS)
+end
+
+# The hash of some bytes, with 40 digits.
+function compute_sha1(bytes::Vector{UInt8})
+    hash = read_hex_numbers(SHA1_START_NUMBERS)
+    numbers = read_hex_numbers(SHA1_ROUND_NUMBERS)
+    words = UInt64[]
+    for index in 1:80
+        push!(words, UInt64(0))
+    end
+    block_count = div(length(bytes), 64)
+    for block in 1:block_count
+        add_sha1_block!(hash, numbers, words, bytes, 64 * block - 63)
+    end
+    rest = make_last_hash_blocks(bytes)
+    for block in 1:div(length(rest), 64)
+        add_sha1_block!(hash, numbers, words, rest, 64 * block - 63)
+    end
+    return write_hash_digits(hash)
+end

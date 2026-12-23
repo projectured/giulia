@@ -235,7 +235,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
         append_word!(bytes, use.numbers[index])
         append_word!(bytes, use.places[index])
     end
-    append_slot_names!(bytes, make_type_names(program, reached, use.numbers))
+    append_slot_names!(bytes, make_run_names(program, reached, use.numbers, has_field_slot(program.names, reached)))
     for test in tests
         append_word!(bytes, find_value(numbers, test))
     end
@@ -274,7 +274,7 @@ function run_tests(program::Program, use::CodeUse, reached::Vector{Int}, tests::
     return results
 end
 
-# The names of the selections of a test, from the numbers of its rows between two places: the slot of `select`, the number of the types, and the types.
+# The names of the selections of a test, from the numbers of its rows between two places: the slot of the row, the number of the types, and the types.
 function read_selections(program::Program, slots::NumberMap, words::Vector{Int}, first::Int, after::Int)
     selections = Int[]
     place = first
