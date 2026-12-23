@@ -119,6 +119,8 @@ const OUTSIDE_PROGRAM = """
             throw(Refused(kind))
         elseif kind == 3
             return div(1, kind - 3)
+        elseif kind >= 7
+            return parse(Int8, string(kind * 18))
         end
         return kind
     end
@@ -175,10 +177,11 @@ const LOOP_DECLARATIONS = ("", "", "        declares(ends, measure = 20 - count)
                            "        declares(ends, measure = number - 2)\n")
 # What `use_throws` can declare about its exceptions, with the conditions before it. A small method with a measure is one whose call the exception leaves.
 const THROWS_DECLARATIONS = ("", "    declares(throws_nothing)\n", "    declares(throws, BoundsError)\n", "    declares(throws, Refused, DivideError)\n",
+                             "    declares(throws, OverflowError)\n",
                              "    declares(throws, Exception)\n", "    requires(kind != 4)\n    declares(throws_nothing)\n",
                              "    provides(result -> result != 5)\n    declares(throws, DivideError)\n",
                              "    declares(ends, measure = kind)\n", "    declares(ends, measure = kind)\n    declares(throws, Refused)\n")
-const THROWS_KINDS = (1, 2, 3, 4, 5, 6)
+const THROWS_KINDS = (1, 2, 3, 4, 5, 6, 7, 8)
 # What `use_shape` can declare about the values that it makes. A `provides` that the size 1 breaks ends the run before the check of the declaration, and the
 # check of `reads_only` takes no memory of the program.
 const MAKES_DECLARATIONS = ("", "    declares(makes_nothing)\n", "    declares(makes_nothing)\n", "    declares(reads_only)\n    declares(makes_nothing)\n",

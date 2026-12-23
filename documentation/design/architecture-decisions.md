@@ -4108,6 +4108,31 @@ corrections. The other points are proposals of the assistant in the work on the 
 - **Shown by:** [PrintTest.jl](../../test/PrintTest.jl), which has a test for each place of the text and each kind of method, and compares an executable with stock Julia. The random programs of
   [RandomLanguageProgram.jl](../../test/RandomLanguageProgram.jl) print: the comparison `executables` compares the output of a file with that of stock Julia, and `instances` the field `output`.
 
+## 176. The run process reads a number from a text as Julia does
+
+**Built** in step 4 of [a program prints values and reads numbers](../../plan/pending/a-program-prints-values-and-reads-numbers.md) ([NumberText.c](../../runtime/NumberText.c),
+[Checker.gl](../../compiler/Checker.gl), [LlvmOperation.gl](../../compiler/LlvmOperation.gl)).
+**The owner** approved the proposal P7 of the plan on 2026-12-22, that `parse` takes a written type of numbers and no `base`, and added `tryparse`. The other points are proposals of the
+assistant in the work on the step. [language.md](../package/compiler/language.md#a-number-from-a-text) has the rules.
+
+- **One function in C reads all ten types.** The code of a call gives it the kind and the count of the bits. So a new call adds few instructions to a program.
+- **The rules and the messages are those of `base/parse.jl`,** byte by byte, because a program can read the field `msg`. A test compares about 10,100 texts for each type with stock Julia.
+- **The message is the reason of the run.** An exception of `parse` that no `catch` takes ends a run with `invalid base 10 digit 'x' in "3x"`, and not with the print of the exception. The
+  run process knows such a message by its start, so the rule holds after a second throw too. An `ArgumentError` of the program with the same start gets this reason too.
+- **`tryparse` has the type `Union{Nothing,T}`,** as in Julia. Its number gets a box, so a method that declares `makes_nothing` can not call it.
+- **A short number has a short way.** The first code read a digit in each step and gave each float to `strtod_l`. It took 1.8 to 4.1 times the time of Julia, and the limit of the plan is 1.5. Julia
+  reads eight digits in one step, and takes a float from one product with a power of five. The run process does the same, with the table that the print of a float has. So the read needs no
+  table of its own.
+- **The C library reads what the short way can not decide:** a float with more than 19 digits, one with a form such as `0x1p3` or `inf`, one near the largest and the smallest floats, and one whose
+  last bit needs more than 64 bits of the power of five.
+- **Rejected:** functions of the library in the language, because an argument that is a type waits for the type parameters. A table of all powers of five with 128 bits, as in Julia: 10 kB for the
+  one text in 11 that the short way now gives to the C library.
+- **Cost:** three names of the language, one entry of the machine, two faults, and more bytes in the small run process of each executable
+  ([the plan](../../plan/pending/a-program-prints-values-and-reads-numbers.md#7-the-measures) has the number). The first float that needs a power of five makes the table, in about 2 ms.
+  A program with an own function `parse` or `tryparse` gets an error with this version of Giulia, and a `rename` of the function repairs it.
+- **Shown by:** [NumberTextTest.jl](../../test/NumberTextTest.jl). It also builds [the towers of Hanoi](../../test/HanoiProgram.gl) and compares the output for 1 to 10 disks with that of stock Julia.
+  The random programs of the comparisons call `parse` and `tryparse`, and the comparison `conditions` has a method that throws an `OverflowError`.
+
 ## Open decisions
 
 | Question | Used now |

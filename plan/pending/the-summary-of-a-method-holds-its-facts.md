@@ -2,9 +2,10 @@
 
 > **Status (2026-12-20):** written on the owner's direction of 2026-12-19, after step 4 of
 > [a method says what it requires and provides](../done/a-method-says-what-it-requires-and-provides.md). Approved by the owner on 2026-12-20
-> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and step 7 is done on the branch
-> `allocation-facts`. Step 8 is done on the branch `fresh-result`. The plan adds no fact to the list of the owner. The decisions
-> that section 2 marks as proposals are the assistant's, and the owner approved them with the plan.
+> ("approve the facts plan"). Steps 1 to 6 are on `main` since 2026-12-22 (25f4db7b), and steps 7 and 8 since
+> 2026-12-23, with the word of the owner for the land and for each worse record of more than 2 %. Step 9 is in work on the branch
+> `struct-conditions`. The plan adds no fact to the list of the owner. The decisions that section 2 marks as proposals are the
+> assistant's, and the owner approved them with the plan.
 
 ## 1. The goal
 
@@ -251,10 +252,10 @@ plan comes last.
 - [x] **Step 6: fact 3, faults.** *Done 2026-12-22 on the branch `facts`, with the four parts of
   [section 20](#20-step-6-the-design-in-the-work).* The kinds of faults are types of exceptions. Measure 3 does not hold for the smallest method. Value: grows with stage 4. Cost: each fault site.
   *Done when* each kind of fault has a test, and level 2 names the declaration of a method that gave a fault that it declared away.
-- [x] **Step 7: fact 6, allocation and references.** *Done 2026-12-23 on the branch `allocation-facts`, with the four parts of
+- [x] **Step 7: fact 6, allocation and references.** *Done 2026-12-23, on `main`, with the four parts of
   [section 21](#21-step-7-the-design-in-the-work).* Value: fact 11 needs it. Cost: small, from the summary of step 4.
   *Done when* each form that makes a value gives "allocates", and each way to keep an object gives "keeps a reference".
-- [x] **Step 8: fact 11, a fresh result.** *Done 2026-12-23 on the branch `fresh-result`, in [section 22](#22-step-8-the-design-in-the-work).* Value: the memory plans need it. Cost: the objects of made values.
+- [x] **Step 8: fact 11, a fresh result.** *Done 2026-12-23, on `main`, in [section 22](#22-step-8-the-design-in-the-work).* Value: the memory plans need it. Cost: the objects of made values.
   *Done when* the fact is exact for the methods of the compiler that make and give back an array or a struct, as `copy` does, and a count says how
   many methods are `unknown` because their made values are one object.
 - [ ] **Step 9: fact 9, an invariant of a struct.** Value: the first step toward dependent types. Cost: a new part of a struct, and its checks.

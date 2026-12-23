@@ -1,10 +1,10 @@
 # A program has tasks, files and processes
 
-> **Status (2026-12-20):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
+> **Status (2026-12-23):** approved by the owner, who decided its main points in a discussion on 2026-12-17. Step 1, the probe, is done: measures 1 to 4 hold, and
 > [section 18](#18-the-probe-of-step-1) has the numbers. The owner accepted its proposal on 2026-12-20: a check counts down a word of the thread. Part 1 of step 2, the checks,
 > is done and on `main` since 2026-12-20. The owner accepted one change of point 2 of section 6 with it: a function that calls no function has no check at
-> its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2 can start: the closures of plan B and the exceptions and scoped values of plan C, which it needs, are
-> built. It is the last of five language plans for the port of the projectured editor.
+> its start ([section 19](#19-the-checks-part-1-of-step-2)). Part 2 of step 2, the tasks on one thread, is done too: the owner approved its design on 2026-12-23
+> ([section 20](#20-the-tasks-on-one-thread-part-2-of-step-2)). Step 3, the deterministic tests, is next. It is the last of five language plans for the port of the projectured editor.
 
 ## 1. The goal
 
@@ -347,13 +347,13 @@ The number of steps is fixed. Each step ends with its tests green, the documents
   tasks in each state of section 10.
   *Done when* this plan has the numbers for measures 1 to 4 of section 14. **If one of them does not hold, the plan stops for a decision of the owner.**
   **Done on 2026-12-19** with [task-system.c](../../probe/task-system.c). Measures 1 to 4 hold. [Section 18](#18-the-probe-of-step-1) has the numbers.
-- [ ] **Step 2: tasks on one thread.** The checks, `@async`, locks, channels, timers and the stop of a task.
+- [x] **Step 2: tasks on one thread.** The checks, `@async`, locks, channels, timers and the stop of a task.
   *Done when* each part has a test that compares with stock Julia, and a loop without calls stops.
   *Needs* the closures of plan B, and the exceptions and scoped values of plan C, except for part 1.
   - [x] **Part 1: the checks.** The compiler places them, and the run process gets the word and the function that a check calls. [Section 19](#19-the-checks-part-1-of-step-2)
     has the design. **Done on 2026-12-20**, with a new seed in a commit of its own. The owner accepted the rule for the start of a function and the land on the
     same day.
-  - [ ] **Part 2:** `@async`, locks, channels, timers and the stop of a task. [Section 20](#20-the-tasks-on-one-thread-part-2-of-step-2) has the design and its six parts.
+  - [x] **Part 2:** `@async`, locks, channels, timers and the stop of a task. [Section 20](#20-the-tasks-on-one-thread-part-2-of-step-2) has the design and its six parts. **Done on 2026-12-23.**
 - [ ] **Step 3: the deterministic tests.** Section 9, but for processes and sockets: the order, the clock, the random numbers, files as inputs, the temporary folder, and the word for a function of the library that is an input.
   *Done when* the first part of the proof holds for tasks on one thread, and the rows of section 12 come from the real server.
   Reads and writes of files come in this step.
@@ -963,7 +963,8 @@ Facts of the merge with the memory of C (`c-memory` 146768eb) and the facts abou
   step that keeps an object now names its keeper, `KEEPER_C` or `KEEPER_TASK`.
 - **A wait counts as a step that makes values,** because the other tasks run in it, and the check at the safety level 2 counts all bytes that the run took.
 - **The function of a task lies in a place of an open type,** so a closure there gets a box. The facts name the task first, because it is the first value that the method makes.
-- The entries of the tasks in the machine are 119 to 132. The entries 133 to 135 are empty, and 136 is `print_parts`. The helpers of the tasks are 73 to 84, and `FAULT_WAIT` is 33.
+- The entries of the tasks in the machine are 119 to 132. The entries 133 to 135 are empty, and 136 is `print_parts`. The entries 137 and 138 are empty, and 139 is `parse_number`. The helpers of the tasks are 73 to
+  84, and `FAULT_WAIT` is 33.
 
 Facts of the merge with the structs that are functions and with the print, 2026-12-23. The rules are proposals of the assistant:
 
@@ -973,6 +974,32 @@ Facts of the merge with the structs that are functions and with the print, 2026-
 - **A print gives no other task a turn.** Stock Julia gives a turn when it prints into a pipe or a terminal, and none when it prints into a file. So the comparison with stock Julia prints into a file.
 - **The word of a test that can print is below 0** at the safety level 2. So each check before an effect asks whether the word is not 0.
 - **A request of the tests gets its input from a file.** The write into a pipe failed when a command ended without a read of its input, and one test of the server was then red. One test keeps the pipe.
+
+Facts of the merge with `parse` and `tryparse`, 2026-12-23:
+
+- **A `parse` without a number in a task fails this task** with the `ArgumentError` or the `OverflowError` of Julia. `fetch` gives it in a `TaskFailedException`, and `TaskTest` checks the texts.
+- **The run process keeps the message of the last `parse` that failed in one word,** `number_message` in `runtime/Machine.c`. This is right on one thread, because the exception copies the message at once. Step 5 needs
+  one word for each thread.
+
+The checks of the whole part, on 2026-12-23, with the code of all branches before this one:
+
+- All 65 test files pass. `TaskTest` needs 3.5 % of the budget of the test files, and `TaskLibraryTest` 1.1 %.
+- The comparisons `questions`, `conditions`, `instances` and `programs` show no difference in 8, 8, 8 and 24 rounds. In `servers`, the seeds 71003 and 71005 differ, and they differ in the same way without the tasks.
+- The exact measures against the state before the tasks (`instance-faults` 31b742a8):
+
+| The number | Before | With the tasks | More |
+| --- | --- | --- | --- |
+| the size of `giulia` | 422,600 bytes | 459,200 bytes | 8.7 % |
+| the file of a program that only gives a number | 168,027 bytes | 180,315 bytes | 7.3 % |
+| the same with `--small` | 151,643 bytes | 159,835 bytes | 5.4 % |
+| the start and the end of this file | 161,574 instructions | 166,875 instructions | 3.3 % |
+| the compiler as a file | 1,863,329 bytes | 1,923,105 bytes | 3.2 % |
+| the first build of the compiler | 117.6 billion instructions | 120.4 billion instructions | 2.3 % |
+| a build without an edit | 974 million instructions | 997 million instructions | 2.3 % |
+| the memory that a new instance has alone | 184 kB | 188 kB | 2.2 % |
+
+- **`giulia` does not export the names of the functions of the tasks,** because the server calls none of them. This makes the file one page smaller, and a `ccall` of a program does not find such a function.
+- **The start needs 5,301 more instructions,** because the run process uses 8 more functions of the C library, for a sleep, the timer and Ctrl-C, and the system finds each one at the start.
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.

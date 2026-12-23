@@ -455,7 +455,11 @@ function make_open_value(generator, variables, type, depth)
     end
     type == "Any" && depth > 0 && has_open_chance(generator) && return make_open_operation(generator, variables, depth)
     other = choose(generator, list_types_below(generator, type))
-    value = other == "Nothing" ? "nothing" : make_value(generator, variables, other, depth - 1)
+    # A number that can also be `nothing` comes from a text.
+    is_number = other in NUMBER_TYPES || other in FLOAT_TYPES
+    from_text = is_number && "Nothing" in list_types_below(generator, type) && has_chance(generator, 0.2)
+    value = from_text ? "tryparse($other, $(make_number_source(generator, other, part -> make_value(generator, variables, part, depth - 1))))" :
+            other == "Nothing" ? "nothing" : make_value(generator, variables, other, depth - 1)
     return has_chance(generator, 0.3) ? "as_$(make_tag(type))($value)" : value
 end
 
@@ -510,15 +514,14 @@ function list_type_questions(generator, make_value_part)
 end
 
 """
-Whether `===` compares two values of a type: the compiler compares no struct with a field of an open type. It can know the exact type of a value for a part of an open type,
-so each type below that one counts.
+Whether `===` compares two values of a tuple type or of a part of one: the compiler compares no struct with a field of an open type. A program can write a
+value of a struct in a part of an open type, and then the compiler knows its type. So each type below an open one counts.
 """
 function has_identity(generator, type, seen = Set{String}())
     type in seen && return true
     push!(seen, type)
-    is_tuple(type) && return all(part -> has_identity(generator, part, seen), get_parts(type))
-    is_open(type) && return all(other -> has_identity(generator, other, seen), list_types_below(generator, type))
-    return !has_open_field(generator, type)
+    parts = is_tuple(type) ? get_parts(type) : is_open(type) ? list_types_below(generator, type) : return !has_open_field(generator, type)
+    return all(part -> has_identity(generator, part, seen), parts)
 end
 
 "Questions about tuples whose types the compiler knows: `==`, `===`, `isa` and `typeof`."
@@ -1066,6 +1069,14 @@ function make_joined_text(generator, make_value_part)
     return "\"$text\""
 end
 
+"A text for `parse` and `tryparse`. Most often, it has a number of the type."
+function make_number_source(generator, type, make_value_part)
+    has_chance(generator, 0.03) && return make_value_part("String")
+    has_chance(generator, 0.03) && return "string($(make_value_part(choose(generator, [NUMBER_TYPES; FLOAT_TYPES]))))"
+    has_chance(generator, 0.7) && return "string($(make_value_part(type)))"
+    return repr(choose(generator, type in FLOAT_TYPES ? ("1.5", " -.5e2\n", "0x1p3", "Inf", "1e999", "1f0") : ("7", " +0012\n", "0x1f", "0b101", "127", "128", "1_0")))
+end
+
 "A call of `print` or `println` with zero to three values."
 function make_print(generator, variables)
     make_value_part(type) = make_value(generator, variables, type, 2)
@@ -1142,7 +1153,7 @@ function make_value(generator, variables, type, depth)
         push!(choices, () -> apply("xor", part(type), part(type)),
               () -> operate(part(type), choose(generator, ("<<", ">>>")), string(choose(generator, (0, 1, 3, 8, 40, -2, part("Int"))))),
               () -> apply(choose(generator, ("div", "rem")), part(type), type == "Int" ? string(choose(generator, (2, 3, 10, -1))) : "$type($(choose(generator, (2, 3, 10))))"),
-              () -> make_conversion(generator, type, part), () -> apply("-", part(type)),
+              () -> make_conversion(generator, type, part), () -> apply("-", part(type)), () -> "parse($type, $(make_number_source(generator, type, part)))",
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, "($(part("Int")) & 7)", "($(part("UInt16")) & 7)")))),
               () -> operate(part(type), choose(generator, ("<<", ">>>")), part(choose(generator, NUMBER_TYPES))))
         isempty(SMALLER_TYPES[type]) || append!(choices, fill(() -> write_mixed(("+", "-", "*", "&", "|")), 2))
@@ -1154,7 +1165,7 @@ function make_value(generator, variables, type, depth)
         append!(choices, fill(() -> operate(part(type), choose(generator, ("+", "-", "*", "/")), part(type)), 3))
         # An exponent from -63 to 63, because Julia computes a power with another exponent with `log` and `exp`.
         push!(choices, () -> make_literal(generator, type), () -> choose(generator, type == "Float64" ? ("Inf", "NaN") : ("Inf32", "NaN32")),
-              () -> make_conversion(generator, type, part), () -> apply("-", part(type)), () -> apply("round", part(type)),
+              () -> make_conversion(generator, type, part), () -> apply("-", part(type)), () -> "parse($type, $(make_number_source(generator, type, part)))", () -> apply("round", part(type)),
               () -> apply("sqrt", has_chance(generator, 0.9) ? (value = part(type); "$value * $value") : part(type)),
               () -> operate(part(type), "^", string(choose(generator, (0, 1, 2, 3, -1, -2, 5, -3, "rem($(part("Int")), 64)", "($(part("UInt8")) & 63)")))),
               () -> "reinterpret($type, $(part(type == "Float64" ? "UInt64" : "UInt32")))",
@@ -1186,7 +1197,8 @@ function make_value(generator, variables, type, depth)
                   () -> ((one, other) = shuffle(generator.random, REAL_TYPES); operate(part(one), choose(generator, ("<", "<=", ">", ">=", "==", "!=", "===", "!==")), part(other))))
         end
         add_comparisons!(choices, generator, part)
-        push!(choices, () -> operate(part("String"), choose(generator, ("==", "!=")), part("String")), () -> "is_before($(part("String")), $(part("String")))",
+        push!(choices, () -> (number = choose(generator, [NUMBER_TYPES; FLOAT_TYPES]); "(tryparse($number, $(make_number_source(generator, number, part))) $(choose(generator, ("===", "!=="))) nothing)"),
+              () -> operate(part("String"), choose(generator, ("==", "!=")), part("String")), () -> "is_before($(part("String")), $(part("String")))",
               () -> operate(part("Symbol"), choose(generator, ("==", "!=", "===", "!==")), part("Symbol")),
               () -> "($(part(choose(generator, ADDRESS_TYPES))) $(choose(generator, ("==", "!="))) $(part(choose(generator, ADDRESS_TYPES))))",
               () -> (address = choose(generator, ADDRESS_TYPES); "($(part(address)) $(choose(generator, ("===", "!=="))) $(part(address)))"))

@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 136 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 139 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -123,9 +123,12 @@
 #   133    compute_operation(table, operation, first, second, third, types)   gives the result as a value of an open type, or null
 #   134    test_operation(table, operation, first, second, types)             gives 0 or 1, or a number below 0
 #   135    convert_value(table, type, value, types)      gives a value of an open type as a value for a place with a type, or ends the run
-# `print` and `println` use the last one:
+# `print` and `println` use the next one:
 #   136    print_parts(table, parts, count, has_line_end)   gives the texts of the `count` values at `parts` to the output of the process, with a line
 #                                                        end after them when `has_line_end` is 1. It ends the run when `active_declaration` is above 0
+# `parse` and `tryparse` use the last one:
+#   139    parse_number(table, text, kind, bits, can_miss, word)   writes the number in a text to `word`, as a number of a `PART_` kind with `bits` bits.
+#                                                        It gives 1, and 0 for a text without such a number when `can_miss` is 1. Else it ends the run
 # `runtime/Machine.c`, `runtime/OpenOperation.h` and `runtime/Task.c` have these functions.
 #
 # A struct that can change, an array and a text is the address of its data. The 8 bytes before the data hold the number of the type,
@@ -174,7 +177,9 @@ const FAULT_FIELD = 30                       # a value whose type has no field w
 const FAULT_LANGUAGE_LIMIT = 31              # what Julia allows and Giulia does not, when only the run finds it: 0 and 0, because the machine has the text
 const FAULT_NULL_ADDRESS = 32                # `unsafe_string` of the null address
 const FAULT_WAIT = 33                        # each task waits for another one, so none can go on
-const FAULT_KIND_COUNT = 33
+const FAULT_NO_NUMBER = 36                   # a text that is no number of the type of a `parse`: 0 and 0, because the machine has the text
+const FAULT_OVERFLOW = 37                    # a text with a number that does not fit into the type of a `parse`: the same
+const FAULT_KIND_COUNT = 37
 
 const OPERATION_PLACE = 133                  # the first of the three functions for operations on values of open types
 
@@ -302,7 +307,8 @@ const HELPER_COMPUTE_OPERATION = 85           # the operations on values of open
 const HELPER_TEST_OPERATION = 86
 const HELPER_CONVERT_VALUE = 87
 const HELPER_PRINT_PARTS = 88
-const HELPER_COUNT = 88
+const HELPER_PARSE_NUMBER = 91               # the numbers 89 and 90 are empty
+const HELPER_COUNT = 91
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -318,7 +324,7 @@ function get_helper_name(helper::Int)
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
              "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
              "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@compute_operation", "@test_operation", "@convert_value",
-             "@print_parts"]
+             "@print_parts", "", "", "@parse_number"]
     return names[helper]
 end
 
@@ -534,6 +540,9 @@ function write_helper(helper::Int)::String
     elseif helper == HELPER_PRINT_PARTS
         return combine_texts(["define internal void @print_parts(ptr %table, ptr %parts, i64 %count, i64 %has_line_end) alwaysinline #0 {\n", read_machine(136),
             "  call void %f(ptr %table, ptr %parts, i64 %count, i64 %has_line_end)\n  ret void\n}\n"])
+    elseif helper == HELPER_PARSE_NUMBER
+        return combine_texts(["define internal i1 @parse_number(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 %can_miss, ptr %word) alwaysinline #0 {\n", read_machine(139),
+            "  %is_found = call i1 %f(ptr %table, ptr %text, i64 %kind, i64 %bits, i1 zeroext %can_miss, ptr %word)\n  ret i1 %is_found\n}\n"])
     end
     return write_trace_helper(helper)
 end

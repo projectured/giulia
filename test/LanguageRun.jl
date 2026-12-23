@@ -228,6 +228,9 @@ end
 "The reason for an index that is no number. The language prints a function by its type, and a closure has another name in Julia, so their names are not compared."
 describe_wrong_index(message) = occursin(r"typeof\(|var\"", message) ? "invalid index: " : message
 
+"The starts of the messages of `parse`."
+const NUMBER_MESSAGES = ("input string is empty", "premature end of integer", "invalid base ", "extra characters after whitespace", "overflow parsing ", "cannot parse ")
+
 "The start of the reason that the language gives for an exception of stock Julia."
 function describe_in_julia(exception, program_module::Module)
     exception isa ErrorException && return exception.msg
@@ -249,6 +252,8 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "invalid index: ") && return describe_wrong_index(replace(exception.msg, "$program_module." => ""))
     exception isa UndefRefError && return "the program reads an element "
     exception isa ArgumentError && startswith(exception.msg, "cannot convert NULL") && return "`unsafe_string` of the null address"
+    # The message of `parse` is the reason.
+    exception isa Union{ArgumentError,OverflowError} && any(start -> startswith(exception.msg, start), NUMBER_MESSAGES) && return exception.msg
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa TypeError && exception.func === :if && return "non-boolean ("
     exception isa TypeError && exception.func === :typeassert && return "the value has the type "

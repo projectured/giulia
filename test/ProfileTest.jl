@@ -229,7 +229,7 @@ const REPORT_PROGRAM = """
                 @test ncodeunits(answer) < 4096
             end
             @testset "a method that calls itself is in a list one time" begin
-                answer = profile("run_reports()", "--all")
+                answer = profile("run_reports()", "--all", "--time", "1")
                 @test contains(answer, r"{\"method\": \"make_report\(Int\)\", \"own\": \d+, \"with_calls\": (9\d|100)}")
                 @test contains(answer, r"{\"method\": \"count_words\(String\)\", \"expression\": \"find_word\(text, word\)\"}, " *
                                        r"{\"method\": \"make_report\(Int\)\", \"expression\": \"count_words\(make_line\(\)\)\"}, " *
