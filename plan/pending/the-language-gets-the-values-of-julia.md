@@ -1305,6 +1305,8 @@ sprint(showerror, NoLabel("b"))                 # "there is no label b"
 - **`IO` is an abstract type without fields that the compiler knows,** as `Exception`. So `mutable struct IOStream <: IO` of [plan E](a-program-has-tasks-files-and-processes.md) and an own type need nothing more.
 - **`write(io::IO, text::String)` is the one function that writes,** and it gives the count of the bytes. There is one method for each kind of `IO`: one of the language for `IOBuffer`, one of plan E for a file, and own ones. In
   Julia, `print(io, text)` calls the same method, so an own type of `IO` works in both.
+- **`write` is open for other values.** Its second argument can be a byte or a `Vector{UInt8}`, and an own type of `IO` can have such methods. `print` and `show` end only at the method with a text. Plan E adds
+  `write(path::String, text::String)` to the language, which writes a whole file. So the checker does not assume that the first argument is an `IO`.
 - **`IOBuffer()`** is a struct of the language that holds a `Vector{UInt8}`. The machine gets one function that adds the bytes of a text to such an array, because a loop in Giulia needs a step for each byte.
 - **`print(io, a, b)` writes the plain values that stand side by side with one `write`.** Julia calls `write` for each value. The bytes are the same, and only an own type of `IO` sees the difference.
 - **`IOContext(io, :limit => true)` and `get(io, :limit, false)`** are as in Julia. The default print needs them itself: `Float32[1.5]` prints its number without `f0`, and a value that holds itself gets the mark of Julia. The editor
