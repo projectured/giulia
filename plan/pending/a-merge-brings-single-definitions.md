@@ -719,7 +719,7 @@ The owner approved both on 2026-12-23.
 
 Each request to the store needs about 46,000 instructions more, about 5 µs. A request opens a connection of its own, and SQLite then reads the definitions of all tables and indexes. This step
 adds two tables and one index. The smallest requests show it, and the others change by less than 1 %. The start of the functions of the server at the slot 4,097 changes none of these rows: a
-branch with the slot 2,049 gives the same numbers.
+branch with the slot 2,049 gives the same numbers. The owner accepted the growth of the small read requests, up to 3 %, on 2026-12-23. The other way was to put the new data into tables that exist.
 
 **Row 12 and the branch `two-kinds-of-tables`.** That branch repairs two cases of a merge that starts from two programs. Its test of the function `far` expects one conflict,
 `far(Int)`, after a merge with `--known`. With row 12 the answer names two, `far` and `far(Int)`. A full merge in place of the one with `--known` gives the same two, with and
