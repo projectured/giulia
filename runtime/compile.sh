@@ -7,7 +7,8 @@
 # the code that `run_executable` reaches. It needs no exported names. `giulia` is `Main.c` and each other file but `ExecutableMain.c`, and
 # `ExecutableBytes.S` puts the small run process into it. The server calls functions of `giulia` by name, so `giulia` exports its names.
 #
-# The C compiler joins no two operations on floats into one, so a float has the same bits on each processor, as in Julia.
+# The C compiler joins no two operations on floats into one, so a float has the same bits on each processor, as in Julia. The code has no marks for the
+# shadow stack of the processor, because `Task.c` goes from the stack of one task to that of another one.
 #
 # The version of the run process is the SHA-256 of the files of this folder, in the order of the bytes of their names, and of the options of cc. So two C
 # compilers give one version, and `giulia runtime-version` prints it. The version is a part of the key of a block and of the result of a test.
@@ -21,7 +22,7 @@ folder=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 version=$({ cat "$folder"/*; printf '%s' "$*"; } | sha256sum | cut -c 1-64)
-options="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -ffp-contract=off -DRUNTIME_VERSION=\"$version\""
+options="-std=c11 -D_GNU_SOURCE -O2 -Wall -Wextra -ffp-contract=off -fcf-protection=none -DRUNTIME_VERSION=\"$version\""
 
 processes=""
 for source in "$folder"/*.c; do

@@ -89,7 +89,7 @@ static struct {
 static bool is_exception(int64_t kind) {
     switch ((enum FaultKind)kind) {
     case FAULT_DECLARES: case FAULT_MEMORY: case FAULT_UNKNOWN_FUNCTION: case FAULT_NOT_FIXED:
-    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: return false;
+    case FAULT_FLOAT_EXPONENT: case FAULT_NO_VALUE: case FAULT_WAIT: return false;
     default: return true;
     }
 }
@@ -110,7 +110,7 @@ static void leave_measures(Machine *machine, const Handler *handler) {
 //
 // A `with` writes the address of a value into the list of the run, and the address before goes into the list of the changes. The list has a place for each
 // slot that a program can have. Only the pages of the few slots of scoped values use memory.
-enum { SCOPED_ROOM = SLOT_LIMIT + 1, SCOPED_CHANGE_ROOM = 1 << 20 };
+enum { SCOPED_ROOM = SLOT_LIMIT + 1 };
 
 static ScopedValues main_scoped_values;
 
@@ -119,9 +119,11 @@ static void set_scoped_value(char **table, int64_t slot, char *value) {
     ScopedValues *scoped = get_machine(table)->scoped_values;
     if (!scoped->values) {
         scoped->values = map_memory(SCOPED_ROOM * sizeof *scoped->values + SCOPED_CHANGE_ROOM * sizeof *scoped->changes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
-        scoped->changes = (ScopedChange *)(scoped->values + SCOPED_ROOM);
+        scoped->first_changes = (ScopedChange *)(scoped->values + SCOPED_ROOM);
     }
-    if (scoped->change_count == SCOPED_CHANGE_ROOM) stop(table, FAULT_STACK, 0, 0);
+    // Only the first task has no changes of its own before its first `with`.
+    if (!scoped->changes) scoped->changes = scoped->first_changes;
+    if (scoped->change_count == scoped->change_room) stop(table, FAULT_STACK, 0, 0);
     scoped->changes[scoped->change_count] = (ScopedChange){value, scoped->values[slot], slot, __builtin_frame_address(0)};
     __atomic_signal_fence(__ATOMIC_SEQ_CST);
     scoped->change_count++;
@@ -334,6 +336,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         fault.first = fault.second = 0;
         break;
     }
+    case FAULT_WAIT: set_fault(sprintf(fault_text, "each task waits for another one")); break;
     case FAULT_NO_VALUE: set_fault(sprintf(fault_text, "the called function gives no value, and the place of its call needs one")); break;
     case FAULT_UNKNOWN_FUNCTION: set_fault(sprintf(fault_text, "the run called a function that the test did not call before")); break;
     case FAULT_NOT_FIXED: set_fault(sprintf(fault_text, "`free_address!` of a value that is not fixed")); break;
@@ -439,18 +442,23 @@ RARE const Handler *throw_full_stack(const Program *program, const char *instruc
 // entry reads the page without access at the end of the stack, and the handler of the signal throws the exception, before the function starts. So a
 // function of the machine stops in the middle of its work only when it needs more than the reserve. The functions of the machine call each other
 // without the entry. The process of a traced run sets no limit.
-__attribute__((used)) static const char *limit_page, *stack_limit;
+__attribute__((used)) static const char *stack_limit;
 
-void set_stack_limit(const char *page, const char *limit) {
-    limit_page = page;
-    stack_limit = limit;
+const char *const *get_entry_stack(void) { return entry_stack; }
+
+// Each function of the machine and each handler of a signal uses this stack from now on.
+void set_stack(const CallStack *stack, const char *const *entry) {
+    call_stack = stack;
+    stack_limit = stack->limit;
+    entry_stack = entry;
 }
 
 _Noreturn __attribute__((visibility("hidden"))) void read_limit_page(void);
 __asm__(".pushsection .text\n"
         ".type read_limit_page, @function\n"
         "read_limit_page:\n"
-        "\tmovq limit_page(%rip), %rax\n"
+        "\tmovq call_stack(%rip), %rax\n"
+        "\tmovq (%rax), %rax\n"
         "full_stack_access:\n"
         "\tmovb (%rax), %al\n"
         "\tud2\n"
@@ -458,6 +466,9 @@ __asm__(".pushsection .text\n"
 
 #define MAKE_ENTRY(function, start) \
     static __typeof__(function) function __attribute__((used)); \
+    MAKE_OUTER_ENTRY(function, start)
+// The same for a function of another file.
+#define MAKE_OUTER_ENTRY(function, start) \
     __attribute__((visibility("hidden"))) extern __typeof__(function) enter_##function; \
     __asm__(".pushsection .text\n.type enter_" #function ", @function\nenter_" #function ":\n" start \
             "\tmovq %rsp, entry_stack(%rip)\n\tcmpq stack_limit(%rip), %rsp\n\tjae " #function "\n\tjmp read_limit_page\n.popsection\n")
@@ -484,6 +495,13 @@ static void write_exponent_message(char *message, int64_t n) {
 // Ends the run at an exception that no `catch` took. The type of the exception and its fields give the fault, so an exception that a `catch` throws
 // again has the reason of its first throw. An exception of a type of the program, or with a text of the program, has its print as the reason.
 _Noreturn static void stop_at_exception(char **table, char *exception) {
+    // Of a task that failed, the reader looks for the exception inside of the task, and for the calls that waited there.
+    while (has_type_name(table, exception, "TaskFailedException")) {
+        const Task *task = *(const Task *const *)exception;
+        const Array *numbers = *(const Array *const *)task->backtrace;
+        read_call_numbers(&thrown_calls, (const int64_t *)numbers->elements);
+        exception = task->exception;
+    }
     const int64_t *fields = (const int64_t *)exception;
     if (has_type_name(table, exception, "ErrorException")) {
         end_run(table, FAULT_ERROR, fields[0], 0);
@@ -823,8 +841,9 @@ static char *take_part(char **table, const Tuple *tuple, int64_t index) {
 // The places of the types in the list of `take_exception`: the types that the compiler defines after `Exception`, in their order, and the types of
 // the values in them.
 enum ExceptionType { ERROR_EXCEPTION, BOUNDS_ERROR, STRING_INDEX_ERROR, DIVIDE_ERROR, INEXACT_ERROR, DOMAIN_ERROR, ARGUMENT_ERROR, METHOD_ERROR,
-                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TYPE_ERROR, TEXT_TYPE,
-                     INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE, NOTHING_TYPE };
+                     UNDEF_KEYWORD_ERROR, CODE_POINT_ERROR, INVALID_CHAR_ERROR, STACK_OVERFLOW_ERROR, CONDITION_ERROR, TYPE_ERROR, INTERRUPT_EXCEPTION,
+                     TASK_FAILED_EXCEPTION, TEXT_TYPE, INT_TYPE, FLOAT64_TYPE, FLOAT32_TYPE, NOTHING_TYPE,
+                     TASK_TYPE, BACKTRACE_TYPE, NUMBERS_TYPE };       // only the functions of the tasks need these three
 
 // Gives a value with one word or with two words. The words of the caller can be the only place that names a value, and the search for free
 // memory sees them in the stack.
@@ -929,15 +948,20 @@ static char *take_exception(char **table, const int64_t *types) {
     return machine->exception;
 }
 
-// Makes the value of `catch_backtrace()` from the list that its `catch` kept: a struct with an array of the numbers of `get_call_numbers`.
-static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
-    WaitingCalls all;
-    continue_calls(&all, calls, NULL);
-    int64_t numbers[WAITING_CALL_NUMBERS], count = get_call_numbers(&all, numbers);
+// Makes a struct with an array of the numbers of `get_call_numbers`.
+static char *make_call_list(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
+    int64_t numbers[WAITING_CALL_NUMBERS], count = get_call_numbers(calls, numbers);
     Array *array = (Array *)make_object(table, array_type, sizeof *array);
     *array = (Array){make_elements(table, array_type, count, sizeof *numbers), count, count};
     memcpy(array->elements, numbers, count * sizeof *numbers);
     return make_word(table, type, (int64_t)array);
+}
+
+// Makes the value of `catch_backtrace()` from the list that its `catch` kept.
+static char *make_backtrace(char **table, const WaitingCalls *calls, int64_t type, int64_t array_type) {
+    WaitingCalls all;
+    continue_calls(&all, calls, NULL);
+    return make_call_list(table, &all, type, array_type);
 }
 
 // The values whose address C keeps, from `fix_address!` until `free_address!`. A value that the program fixes two times needs two frees.
@@ -962,6 +986,58 @@ static void check_memory_change(char **table, const char *function_name) {
 static void check_same_result(char **table, const char *function_name) {
     int64_t declaration = get_machine(table)->active_declaration;
     if (declaration / CONDITION_PLACE_UNIT == FACT_SAME_RESULT) stop(table, FAULT_DECLARES, declaration, (int64_t)function_name);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- what the tasks need
+//
+// `Task.c` has the tasks.
+
+_Noreturn void stop_in_run(char **table, int64_t kind, int64_t first, int64_t second) { stop(table, kind, first, second); }
+
+_Noreturn void throw_in_run(char **table, char *exception) { throw_exception(table, exception); }
+
+_Noreturn void throw_error(char **table, const char *message) {
+    const int64_t *types = get_machine(table)->tasks->types;
+    throw_exception(table, make_word(table, types[ERROR_EXCEPTION], copy_message(table, types, message)));
+}
+
+_Noreturn void throw_task_failure(char **table, Task *task) {
+    throw_exception(table, make_word(table, get_machine(table)->tasks->types[TASK_FAILED_EXCEPTION], (int64_t)task));
+}
+
+// Each function of the tasks changes the memory of the run, and what a wait gives depends on the other tasks.
+void check_task_use(char **table, const char *function_name, bool is_wait) {
+    check_memory_change(table, function_name);
+    if (is_wait) check_same_result(table, function_name);
+}
+
+int64_t get_named_symbol(char **table, const char *name) { return find_named_symbol(table, name); }
+
+Task *make_task_object(char **table, const int64_t *types) {
+    char *nothing = make_object(table, types[NOTHING_TYPE], 0);
+    Task *task = (Task *)make_object(table, types[TASK_TYPE], sizeof *task);
+    *task = (Task){.state = find_named_symbol(table, "runnable"), .result = nothing, .exception = nothing};
+    return task;
+}
+
+// Keeps the last exception and the calls that waited at it as those of the task.
+void note_task_failure(char **table, Task *task) {
+    const int64_t *types = get_machine(table)->tasks->types;
+    task->result = task->exception = take_exception(table, types);
+    task->backtrace = make_call_list(table, &thrown_calls, types[BACKTRACE_TYPE], types[NUMBERS_TYPE]);
+}
+
+// Calls a function that is a value, without other values, as the code of a program does (`write_find_entry_helper` of `compiler/LlvmHelper.gl`).
+char *call_function_value(char **table, char *function) {
+    int32_t type = get_type(function);
+    const TypeDescription *description = (const TypeDescription *)table[type];
+    if (description->calls_place) {
+        const int64_t *calls = (const int64_t *)((const char *)description + description->calls_place);
+        for (int64_t index = 0; index < calls[0]; index++)
+            if (calls[1 + 2 * index] == 0) return ((char *(*)(char **, char *))table[calls[2 + 2 * index]])(table, function);
+    }
+    ((char *)table)[-type] = 1;
+    stop(table, FAULT_CALL, (int64_t)function, 0);
 }
 
 static void fix_address(char **table, char *value) {
@@ -1637,6 +1713,13 @@ MAKE_ENTRY(make_backtrace, "");
 MAKE_ENTRY(set_scoped_value, "");
 MAKE_ENTRY(leave_scoped_values, "");
 MAKE_ENTRY(allocate_in_pages, "");
+MAKE_OUTER_ENTRY(make_task, "");
+MAKE_OUTER_ENTRY(get_current_task, "");
+MAKE_OUTER_ENTRY(schedule_task, "");
+MAKE_OUTER_ENTRY(yield_task, "");
+MAKE_OUTER_ENTRY(wait_for_task, "");
+MAKE_OUTER_ENTRY(wait_for_notice, "");
+MAKE_OUTER_ENTRY(notify_tasks, "");
 
 // The region uses only the pages that a run writes. `leave` ends the run in its process, and it does not return.
 Machine make_machine(size_t size, void (*leave)(void)) {
@@ -1652,7 +1735,9 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_tuple = enter_make_tuple, .find_part = enter_find_part, .take_part = enter_take_part,
                      .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
-                     .region = region, .leave = leave};
+                     .make_task = enter_make_task, .get_current_task = enter_get_current_task, .schedule_task = enter_schedule_task, .yield_task = enter_yield_task,
+                     .wait_for_task = enter_wait_for_task, .wait_for_notice = enter_wait_for_notice, .notify_tasks = enter_notify_tasks,
+                     .tasks = &main_tasks, .region = region, .leave = leave};
 }
 
 // ------------------------------------------------------------------------------------------------------- the pages and the search for free memory
@@ -1669,8 +1754,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
 
 enum { PAGE_SIZE = 1 << 16, LARGE_SIZE = PAGE_SIZE / 4, FREE_PATTERN = 0xdb };
 enum { HELD_WORD_ROOM = 1 << 20 };     // the held words of `hold_words`
-// Two for each word of a stack of 16 MB, for each held word, and for the value of each change of a scoped value.
-enum { HELD_ROOM = (4 << 20) + 2 * HELD_WORD_ROOM + 2 * SCOPED_CHANGE_ROOM };
+enum { HELD_ROOM = 1 << 16 };          // the first size of the list of the held values, which grows with the stacks of the tasks
 static const int64_t SEARCH_SIZE = (int64_t)256 << 20;
 enum PageState { PAGE_UNUSED, PAGE_SMALL, PAGE_LARGE_FIRST, PAGE_LARGE_REST };
 
@@ -1708,11 +1792,11 @@ typedef struct {
     int64_t live_values;                // the values that the last search marked
     char **work;                        // the marked values whose pointers the search did not follow yet
     int64_t work_count;
-    char **held;                        // the values that the words of the stack point into
-    int64_t held_count;
+    char **held;                        // the values that the words of the stacks point into
+    int64_t held_count, held_room;
+    int64_t root_count;                 // the first ones of them, which live in each case; each other one is in the part of a task
     char *moved_next, *moved_end;       // the free part of the page that gets the moved values
     int64_t moved_page;
-    const char *stack_end;              // the highest address of the stack of the run
     const char *report_path;            // the setting `GIULIA_SEARCH_REPORT`: the file of the report about the searches, or NULL
     int64_t search_count;               // with a report: the searches since the start of the process
     int64_t longest_search;             // and the time of the longest one in ns
@@ -1807,6 +1891,12 @@ static char *find_value(char **table, const char *byte) {
 
 static void add_held_value(char *value) {
     if (!value) return;
+    if (memory.held_count == memory.held_room) {
+        size_t size = memory.held_room * sizeof *memory.held;
+        memory.held = mremap(memory.held, size, 2 * size, MREMAP_MAYMOVE);
+        if (memory.held == MAP_FAILED) fail("cannot get memory");
+        memory.held_room *= 2;
+    }
     memory.held[memory.held_count++] = value;
     memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
 }
@@ -1821,17 +1911,29 @@ static __attribute__((noinline)) void add_held_words(char **table, const void *s
     for (const char *const *word = start; count > 0; count--, word += step) add_held_word(table, *word);
 }
 
-// Reads each word of the stack from the frame of this function to the start of the run, each held word of `hold_words`, the exception of the last
-// throw, and the value of each `with` that waits. It runs before the marks of the last search go.
+void hold_task_words(char **table, const char *const *words, int64_t count, const ScopedChange *changes, int64_t change_count) {
+    add_held_words(table, words, count, 1);
+    add_held_words(table, changes, change_count, sizeof(ScopedChange) / sizeof(char *));
+}
+
+int64_t get_held_count(void) { return memory.held_count; }
+
+bool is_marked(const char *value) { return has_bit(memory.marks, get_mark_bit(value)); }
+
+// Reads each word of the stack from the frame of this function to the start of the task that runs, each held word of `hold_words`, the exception of the
+// last throw, the value of each `with` that waits, and the words of the other tasks. It runs before the marks of the last search go.
 static __attribute__((noinline)) void find_held_values(char **table) {
     volatile int64_t here = 0;
     const char *stack = (const char *)((uintptr_t)&here & -(uintptr_t)8);
     const Machine *machine = get_machine(table);
     memory.held_count = 0;
-    add_held_words(table, stack, (memory.stack_end - stack + 7) / 8, 1);
+    add_held_words(table, stack, (call_stack->end - stack + 7) / 8, 1);
     add_held_words(table, memory.held_words, memory.held_word_count, 1);
     add_held_words(table, &machine->exception, 1, 1);
     add_held_words(table, machine->scoped_values->changes, machine->scoped_values->change_count, sizeof(ScopedChange) / sizeof(char *));
+    find_task_values(table);
+    memory.root_count = memory.held_count;
+    list_task_values(table);
 }
 
 static void add_work(char *value) {
@@ -1923,7 +2025,9 @@ static void add_fixed_values(char **table) {
     }
 }
 
-static bool has_fields(const TypeDescription *description) { return description->kind == DESCRIPTION_STRUCT || description->kind == DESCRIPTION_WEAK; }
+static bool has_fields(const TypeDescription *description) {
+    return description->kind == DESCRIPTION_STRUCT || description->kind == DESCRIPTION_WEAK || description->kind == DESCRIPTION_TASK;
+}
 
 // A weak reference does not mark its value. Its page gets a sign, so that `empty_references` finds the reference without a list. The correction of
 // a reference in a shared page would write into the page, so its value does not move.
@@ -1942,6 +2046,12 @@ static RARE void follow_tuple(char **table, const char *tuple, bool is_shared) {
     TuplePart part = {.tuple = (const Tuple *)tuple};
     for (char **place; (place = find_next_pointer(table, &part));)
         if (is_value_in_pages(*place)) add_followed_value(*place, is_shared);
+}
+
+// A task that did not end lives, so the values that its stack holds live too.
+static RARE void follow_task(const Task *task) {
+    const TaskRecord *record = task->record;
+    for (int64_t index = 0; record && index < record->held_count; index++) add_work(memory.held[record->first_held + index]);
 }
 
 // Follows each pointer of each value in the work, and marks each value that it reaches.
@@ -1963,6 +2073,9 @@ static void follow_values(char **table) {
             step = description->size;
         } else if (description->kind == DESCRIPTION_STRUCT) {
             count = 1;
+        } else if (description->kind == DESCRIPTION_TASK) {
+            count = 1;
+            follow_task((const Task *)value);
         } else if (description->kind == DESCRIPTION_WEAK) {
             note_weak_reference(value, description, is_shared);
         } else if (description->kind == DESCRIPTION_ARRAY) {
@@ -2183,10 +2296,11 @@ static __attribute__((noinline)) void search_pages(char **table) {
         memory.pages[page].has_weak_reference = false;
     }
     memory.live_values = memory.work_count = 0;
-    for (int64_t index = 0; index < memory.held_count; index++) add_work(memory.held[index]);
+    for (int64_t index = 0; index < memory.root_count; index++) add_work(memory.held[index]);
     find_shared_pages();
     add_fixed_values(table);
     follow_values(table);
+    free_lost_tasks(table);
     empty_references(table);
     free_pages();
     if (empty_pages(table)) {
@@ -2423,6 +2537,7 @@ void prepare_pages(size_t size, void (*leave)(void)) {
     memory.pages = map_memory(memory.page_room * sizeof *memory.pages + 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.marks = map_memory(size / 64 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     memory.work = map_memory(size / 2 + 8, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);                          // a value has 16 bytes or more
+    memory.held_room = HELD_ROOM;
     memory.held = map_memory(HELD_ROOM * sizeof *memory.held, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_NORESERVE);
     machine.allocate = enter_allocate_in_pages;
     machine.next = machine.end = NULL;
@@ -2431,9 +2546,8 @@ void prepare_pages(size_t size, void (*leave)(void)) {
 // Each run after this one continues with all that the runs before it made: the values, the marks of the last search, and the fixed values.
 void keep_region(void) { is_region_kept = true; }
 
-// Gives the machine to a program, with its whole region free, or with what the runs of an instance made. `stack_end` is the highest address of
-// the stack of the run.
-void start_run(Program *program, const char *stack_end) {
+// Gives the machine to a program, with its whole region free, or with what the runs of an instance made. `stack` is that of the first task of the run.
+void start_run(Program *program, const CallStack *stack) {
     program->table[0] = (char *)&machine;
     machine.names = program->names;
     read_waiting_calls = program->add_waiting_calls;
@@ -2445,11 +2559,9 @@ void start_run(Program *program, const char *stack_end) {
     memset(machine.active_measures, 0, sizeof machine.active_measures);
     machine.active_throws = NULL;
     leave_scopes(machine.scoped_values, NULL);
+    start_tasks(&machine, stack);
     clear_fault();
-    if (is_region_kept && has_kept_run) {
-        memory.stack_end = stack_end;
-        return;
-    }
+    if (is_region_kept && has_kept_run) return;
     has_kept_run = is_region_kept;
     machine.checks_left = get_first_checks();
     if (!memory.is_used) {
@@ -2467,7 +2579,6 @@ void start_run(Program *program, const char *stack_end) {
         }
         memory.page_count = memory.free_page = memory.since = 0;
         memory.limit = memory.values_between_searches ? memory.values_between_searches : get_search_size();
-        memory.stack_end = stack_end;
         machine.next = machine.end = memory.room_end = NULL;
     }
     fixed_count = 0;
@@ -2479,7 +2590,7 @@ void start_run(Program *program, const char *stack_end) {
 // can have 8 bytes for each value, so its pages go back too.
 void search_kept_region(Program *program) {
     if (!memory.is_used || !has_kept_run) return;
-    memory.stack_end = NULL;
+    start_tasks(&machine, &(CallStack){.end = NULL});
     search_memory(program->table);
     give_back_pages(0);
     madvise(memory.work, memory.size / 2, MADV_DONTNEED);

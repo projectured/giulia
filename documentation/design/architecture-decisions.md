@@ -3450,6 +3450,36 @@ end
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
+## 169. The tasks of a program share one thread, and have the order of Julia
+
+> **Status:** a proposal of the assistant inside of the design that the owner approved on 2026-12-23 · **Read more:** [language.md](../package/compiler/language.md#tasks),
+> [tasks.md](../package/runtime/tasks.md)
+
+```julia
+first = @async begin
+    push!(log, "a")
+    yield()
+    push!(log, "c")
+end
+push!(log, "b")                      # with `wait(first)` after it, the log is always b, a, c
+```
+
+- **The tasks that can run stand in one line, and only a wait or an end continues the next one.** This is what stock Julia does with one thread, so a test compares the exact order of two programs and not only
+  their results. A task needs no lock around a step without a wait. **Rejected: a task gives way at a check after some time.** Then the order depends on the speed of the machine, and a test does not give the same
+  result each time.
+- **`Base.Condition` is a list in the run process,** and not a struct of the library. A stop takes a task out of the list in which it waits. With a list in the library, an `unlock` could wake a task that a stop
+  already took, and then no other task gets the lock. Locks, channels and events are code of the language on this one type.
+- **A task is an object, and its stack counts only while the object lives.** So a task that waits for something that nobody can give goes away, as in Julia. **Rejected: each stack keeps its values until the end of
+  the run,** because a program with many lost tasks then needs memory for each of them.
+- **The run ends when each task waits.** Stock Julia hangs. A test that hangs would end only at its time limit, with a reason that does not name the cause. No `catch` takes it, because the line is empty and no
+  task can go on.
+- **A task keeps the declarations of the method that makes it.** So `no_outside_effect` holds for all that a method starts, also after the method ended. It does not keep the measures: a task is no part of the
+  recursion of its maker.
+- **The compiler knows the functions of the tasks,** because a wait lets other code run. So the facts of a method name the wait as their cause. **Rejected: C functions with a declaration,** because no declaration
+  says that other tasks run.
+- **What differs from stock Julia:** `$` in an `@async`, `@lock`, `@sync` and `@spawn` are errors with a message, and a block without `return` gives no value.
+- **Shown by:** [TaskTest.jl](../../test/TaskTest.jl), with random programs in the order of stock Julia, also with a search at each check.
+
 ## Open decisions
 
 | Question | Used now |

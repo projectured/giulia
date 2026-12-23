@@ -21,6 +21,7 @@ const DESCRIPTION_TEXT = 3
 const DESCRIPTION_ABSTRACT = 4               # an abstract type, `Any` or a union: no value has it
 const DESCRIPTION_TUPLE = 5                  # the form of each tuple in the place of an open type; the size is that of the count of its parts
 const DESCRIPTION_WEAK = 6                   # `WeakRef`: the search for free memory does not follow its pointer
+const DESCRIPTION_TASK = 7                   # `Task`: the search for free memory also follows the stack of the task
 
 const IDENTITY_ADDRESS = 0                   # `===` compares two values by their addresses: a struct that can change, an array, or no value
 const IDENTITY_CONTENTS = 1                  # by their parts and by the values at their pointers: a number, `Nothing` and a struct that can not change
@@ -142,6 +143,8 @@ function compute_description(program::Program, slot::Int)
         llvm_type = layout.fields_type
         if type == NAME_WEAK_REFERENCE
             kind = DESCRIPTION_WEAK
+        elseif type == NAME_TASK
+            kind = DESCRIPTION_TASK
         end
         add_places!(program, places, type, llvm_type, "i32 0")
         if !layout.is_mutable

@@ -1717,6 +1717,8 @@ function check_place_value!(checker::FunctionChecker, node::Node, place::Node, t
         struct_type = place.children[1].type
         if field_type != 0 && !get_layout!(checker, struct_type).is_mutable
             add_check_error!(checker, node, combine_texts([get_text(names, struct_type), " is no `mutable struct`, so its fields can not change"]))
+        elseif field_type != 0 && struct_type == NAME_TASK
+            add_check_error!(checker, node, "a program can only read the fields of a Task; `schedule(task, exception; error = true)` ends its wait with an exception")
         end
         check_new_value!(checker, node, combine_texts(["field ", get_text(names, place.name)]), field_type, find_given_type!(checker, node, type, part), part)
     end
@@ -2488,6 +2490,8 @@ end
 function find_call_type!(checker::FunctionChecker, node::Node)
     if takes_methods(node.name)
         return find_language_method_type!(checker, node)
+    elseif is_task_name(node.name)
+        return find_task_call_type!(checker, node)
     elseif node.name >= FIRST_FUNCTION && node.name <= LAST_FUNCTION
         return find_language_call_type!(checker, node)
     elseif is_address_type(checker.program.names, node.name)
@@ -2689,7 +2693,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
     name = get_text(program.names, node.name)
     is_own = has_own_type(program.names, types)
     if length(node.children) > 0 && node.children[length(node.children)].kind == NODE_KEYWORD
-        if is_own && !has_number(types, 0)
+        if is_language_notify(program, node, types)
+            return find_wait_type!(checker, node, types)
+        elseif is_own && !has_number(types, 0)
             return find_keyword_call_type!(checker, node, types)
         elseif !is_own
             add_check_error!(checker, node, combine_texts(["`", name, "` takes a keyword only with a method of the program"]))
@@ -2716,7 +2722,9 @@ function find_language_method_type!(checker::FunctionChecker, node::Node)
         return NAME_BOOL
     end
     count = get_argument_count(node.name)
-    if node.name == NAME_BOOL
+    if is_wait_name(node.name)
+        return find_wait_type!(checker, node, types)
+    elseif node.name == NAME_BOOL
         add_check_error!(checker, node, "`Bool(x)` of a number is not in the language; write `x != 0`")
         return NAME_BOOL
     elseif node.name == NAME_ROUND

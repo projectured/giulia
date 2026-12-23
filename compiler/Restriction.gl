@@ -195,7 +195,7 @@ function add_restriction_error!(checker::FunctionChecker, fact::Int)
         end
     elseif value == FACT_DECLARED_YES && fact == FACT_ENDS
         problem = "this call ends only by the measures of the cycle of calls, which are a promise"
-    elseif is_call_step(step.kind)
+    elseif has_method_step(step.kind)
         problem = combine_texts([describe_called_break(checker, summary, fact), describe_way(names, parts, fact)])
     elseif step.kind == STEP_STORE && fact == FACT_READS_ONLY
         problem = combine_texts([describe_write(checker, node), " changes ", describe_changed_objects(checker, summary.causes[fact])])

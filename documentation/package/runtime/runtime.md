@@ -82,6 +82,7 @@ ends as `stack_full`, with the reason `the stack is full`.
   fields. A `catch` and a `finally` get it also when the stack has no room for one more call.
 - **A `catch` of a call near the end** can have too little stack for its own work. It then throws the next `StackOverflowError`, and a call before it gets
   that. So the last one or two `finally` of a recursion without end can miss a part of their work, as in stock Julia.
+- **A task** has a stack of its own with 4 MB for the program, and the same reserve and page ([tasks.md](tasks.md#the-stack)).
 
 How deep a program can call depends on the size of the frames in its machine code. So a run keeps the mark that its stack was full, also when a `catch` took
 the exception and the test passed, and both servers keep no result of such a test
@@ -249,6 +250,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Call.c](../../../runtime/Call.c) | calls a function on a stack of one size and with a time limit, and continues when the function breaks a limit |
 | [WaitingCalls.c](../../../runtime/WaitingCalls.c) | the list of the calls that waited when a run ended |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
+| [Task.c](../../../runtime/Task.c) | the tasks of a run: the line, the switch, the stacks, and the functions of the language for them ([tasks.md](tasks.md)) |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
 | [FunctionRun.c](../../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |

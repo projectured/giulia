@@ -733,7 +733,9 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
     requires(role != "")
     provides(result -> ncodeunits(result) > 0)
     text = get_text(program.names, name)
-    if !is_thing_number(text)
+    if text == "Condition"
+        return combine_texts([start, text, "; the condition on which tasks wait is `Base.Condition`"])
+    elseif !is_thing_number(text)
         return combine_texts([start, text])
     elseif !has_thing(program, name)
         return combine_texts([text, " was deleted"])

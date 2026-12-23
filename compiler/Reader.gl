@@ -485,7 +485,7 @@ function get_method_name(names::TextTable, name::Int)
     return combine_texts(["Base.", get_text(names, name)])
 end
 
-const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `copy`, `getindex`, `setindex!`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
+const LANGUAGE_METHODS_ARE = "a program can write methods of `length`, `push!`, `pop!`, `copy`, `getindex`, `setindex!`, `isless`, `div`, `rem`, `xor`, `sqrt`, `round`, `codeunit`, `ncodeunits`, `wait`, `fetch`, `notify`, of the operators but `===`, `!==`, `isa`, `&&` and `||`, and of the types `Int`, `Float64`, the other types of numbers, `Bool`, `Char`, `Symbol` and `String`"
 
 # A method of a function of the language accepts only structs and abstract types of the program at one place or more. So no edit changes what a
 # call means whose values are all of types of the language, such as `1 + 2` or `values[1]`.
@@ -573,7 +573,7 @@ function takes_methods(name::Int)
         return name == NAME_NOT || is_operator(name) && name != NAME_IDENTICAL && name != NAME_NOT_IDENTICAL && name != NAME_ISA && name != NAME_AND && name != NAME_OR
     end
     return is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_BOOL || name == NAME_STRING ||
-           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS
+           name >= NAME_LENGTH && name <= NAME_XOR || name >= NAME_SQRT && name <= NAME_ISLESS || is_wait_name(name)
 end
 
 # Without a written supertype, it is `Any`, so `<: Any` is the same definition.
@@ -691,8 +691,8 @@ function check_variable_name!(reading::Reading, name::Int, line::Int)
         add_error!(reading, line, combine_texts(["`", text, "` is the name of a thing, so it can not be a variable"]))
     elseif name >= NAME_VECTOR && name <= LAST_TYPE && name != NAME_NOTHING
         add_error!(reading, line, combine_texts(["`", text, "` is a part of a type, so it can not be a variable"]))
-    elseif name >= FIRST_C_TYPE && name <= LAST_C_TYPE
-        # The reader puts the type into the place of this name, so a variable with the name would have no use.
+    elseif name >= FIRST_C_TYPE && name <= LAST_C_TYPE || name == NAME_CONDITION
+        # The reader puts the type into the place of the name of a type of C, so a variable with the name would have no use.
         add_error!(reading, line, combine_texts(["`", text, "` is a type of the language, so it can not be a variable"]))
     elseif name >= FIRST_VALUE && name <= LAST_VALUE
         add_error!(reading, line, combine_texts(["`", text, "` is a value of the language, so it can not be a variable"]))
@@ -724,6 +724,9 @@ function check_typed_names!(reading::Reading, nodes::Vector{Node}, role::String)
             nodes[index] = Node(NODE_TYPED_NAME, 0, [make_node(NODE_NAME, NAME_INT, Node[])], node.first, node.last, node.line, 0, 0, 0)
         else
             check_name!(reading, typed.name, typed.line)
+            if role == "field" && typed.name == NAME_CONDITION
+                add_error!(reading, typed.line, "`Base.Condition` is a type of the language, so it can not be a field")
+            end
             for other in 1:(index - 1)
                 if get_argument(nodes[other]).name == typed.name
                     name = get_text(reading.names, typed.name)
@@ -1426,12 +1429,12 @@ function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool
 end
 
 # The keywords of a call: `size = 14` and `; size = 14` are the keyword `size` with the value 14, and `; size` has the value `size`. They
-# come after the other values, and only a method of the program takes them.
+# come after the other values, and only a method of the program, a `schedule` and a `notify` take them.
 function read_call_keywords!(reading::Reading, node::Node)
     has_keyword = false
     for index in 1:length(node.children)
         child = node.children[index]
-        if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_NAME
+        if child.kind == NODE_ASSIGNMENT && child.children[1].kind == NODE_NAME && child.children[1].name != NAME_CONDITION
             child = Node(NODE_KEYWORD, child.children[1].name, [child.children[2]], child.first, child.last, child.line, 0, 0, 0)
         elseif child.kind == NODE_KEYWORD && child.name != 0 && length(child.children) == 0
             child.children = [Node(NODE_NAME, child.name, Node[], child.first, child.last, child.line, 0, 0, 0)]
@@ -1440,7 +1443,7 @@ function read_call_keywords!(reading::Reading, node::Node)
         if child.kind == NODE_KEYWORD
             if child.name == 0
                 add_code_error!(reading, child, "write a keyword of a call as `name = value`")
-            elseif is_language_name(node.name) && (!takes_methods(node.name) || node.name >= FIRST_SIGN) || is_name_of_new(reading.names, node.name)
+            elseif is_language_name(node.name) && node.name != NAME_SCHEDULE && (!takes_methods(node.name) || node.name >= FIRST_SIGN) || is_name_of_new(reading.names, node.name)
                 add_code_error!(reading, child, combine_texts(["`", get_text(reading.names, node.name), "` takes no keyword"]))
             end
             for other in 1:(index - 1)
@@ -1680,6 +1683,11 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
     elseif node.name == NAME_GC
         if length(node.children) > 1
             add_code_error!(reader.reading, node, "`GC.gc` needs 0 or 1 values")
+        end
+    elseif is_task_name(node.name)
+        message = describe_task_values(node)
+        if message != ""
+            add_code_error!(reader.reading, node, message)
         end
     elseif count != 0 && count != length(node.children)
         add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs ", make_number_text(count), " values"]))

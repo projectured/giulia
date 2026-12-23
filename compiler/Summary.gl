@@ -21,12 +21,14 @@ const STEP_THROW = 13                        # an operation that can throw an ex
 const STEP_TRY = 14                          # a `try` with a `catch`; the target is the last step of its block
 const STEP_RETHROW = 15                      # `rethrow()`; the source is the step of the `try` of its `catch`
 const STEP_RUN_READ = 16                     # a read of a value that can differ between two equal calls without a write of the program; the slot is that
-                                             # of a scoped value, or 0 with `WeakRef`, the type that holds the value, as the source; the target, which
-                                             # can be 0, is an object from outside of the method that is no argument
+                                             # of a scoped value, or 0 with `WeakRef`, the type that holds the value, or a function of the tasks as the
+                                             # source; the target, which can be 0, is an object from outside of the method that is no argument
+const STEP_START = 17                        # a task gets the function that it will run; the slot is that of the function. The task works for the
+                                             # method that makes it, so only its effect outside of the program and its open types count here
 # The kinds from here on are the steps whose cost depends on a type that only the run knows. A method has one such step at most, the first one.
-const STEP_SELECT = 17                       # a call that selects its method when the program runs; the slot is that of the call
-const STEP_BOX = 18                          # a value gets a box in a place of an open type; the slot is the type of the value
-const STEP_OPEN_USE = 19                     # the run process says something about a type or finds the parts of a tuple; the slot is the function of the
+const STEP_SELECT = 18                       # a call that selects its method when the program runs; the slot is that of the call
+const STEP_BOX = 19                          # a value gets a box in a place of an open type; the slot is the type of the value
+const STEP_OPEN_USE = 20                     # the run process says something about a type or finds the parts of a tuple; the slot is the function of the
                                              # language that asks, or the type of the tuple
 
 # An object of the solution is an argument, the parts of an argument, or the objects that the method made. The object `n` is the bit `n - 1` of a
@@ -175,6 +177,11 @@ end
 # Whether a step is a call of a method: in the body, or in a condition or a measure.
 function is_call_step(kind::Int)
     return kind == STEP_CALL || kind == STEP_SIDE_CALL
+end
+
+# Whether a step has the summary of a method: a call, or the start of a task.
+function has_method_step(kind::Int)
+    return is_call_step(kind) || kind == STEP_START
 end
 
 # The value that a word of a `declares` gives its fact.
@@ -1268,7 +1275,9 @@ end
 function add_call_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     program = checker.program
     name = node.name
-    if name >= FIRST_FUNCTION && name <= LAST_FUNCTION && name != NAME_NEW
+    if is_task_name(name) || is_wait_name(name)
+        return add_task_steps!(facts, checker, node)
+    elseif name >= FIRST_FUNCTION && name <= LAST_FUNCTION && name != NAME_NEW
         return add_language_call_steps!(facts, checker, node)
     elseif (name >= FIRST_SIGN && name <= LAST_SIGN) || is_number_type(name) || name == NAME_CHAR || name == NAME_SYMBOL || name == NAME_STRING ||
            is_address_type(program.names, name)
@@ -1461,7 +1470,7 @@ end
 function read_called_summaries!(facts::LocalFacts, program::Program)
     called = Int[]
     for step in 1:length(facts.kinds)
-        if is_call_step(facts.kinds[step])
+        if has_method_step(facts.kinds[step])
             place = find_number_place(called, facts.slots[step])
             if place == 0
                 push!(called, facts.slots[step])
@@ -1951,6 +1960,12 @@ function add_promises!(solution::FactSolution, facts::LocalFacts, summaries::Vec
                     solution.promises[fact] = step
                 end
             end
+        elseif facts.kinds[step] == STEP_START
+            for fact in [FACT_NO_OUTSIDE_EFFECT, FACT_EXACT_TYPES]
+                if has_promise(summaries[facts.places[step]], fact) && solution.promises[fact] == 0
+                    solution.promises[fact] = step
+                end
+            end
         end
     end
     if solution.promises[FACT_READS_ONLY] == 0
@@ -2031,7 +2046,7 @@ function add_sorted_texts!(texts::Vector{String}, others::Vector{String})
 end
 
 # Find the first step that lets the compiler not say that the method ends: a `while` without a measure, a `for` over an array that its body can
-# change, a C function without the pure declaration, which can wait for the outside, and a call of a method that is not known to end, also in a
+# change, a C function without the pure declaration, which can wait for the outside, a wait for another task, and a call of a method that is not known to end, also in a
 # condition or in a measure. The methods of a cycle of calls without a measure start as not known to end, so each one stays so through its call of
 # another one. The objects of the solution are complete here, so the steps of a body say what the body can change.
 function find_end_cause!(solution::FactSolution, facts::LocalFacts, summaries::Vector{Summary})
@@ -2050,7 +2065,7 @@ function is_end_unknown(solution::FactSolution, facts::LocalFacts, summaries::Ve
     if kind == STEP_WHILE
         return facts.targets[step] == 0
     elseif kind == STEP_EFFECT
-        return facts.sources[step] == NAME_CCALL
+        return facts.sources[step] == NAME_CCALL || is_waiting_name(facts.sources[step])
     elseif is_call_step(kind)
         value = summaries[facts.places[step]].values[FACT_ENDS]
         return value != FACT_YES && value != FACT_DECLARED_YES
@@ -2095,6 +2110,10 @@ function apply_step!(solution::FactSolution, facts::LocalFacts, step::Int, summa
     elseif kind == STEP_SIDE_CALL
         # The run of the method also runs its conditions and measures, so the cost of such a call is a cost of the method.
         return apply_called_value!(solution, FACT_EXACT_TYPES, step, summaries[facts.places[step]].values[FACT_EXACT_TYPES])
+    elseif kind == STEP_START
+        values = summaries[facts.places[step]].values
+        is_changed = apply_called_value!(solution, FACT_NO_OUTSIDE_EFFECT, step, values[FACT_NO_OUTSIDE_EFFECT])
+        return apply_called_value!(solution, FACT_EXACT_TYPES, step, values[FACT_EXACT_TYPES]) || is_changed
     elseif kind >= STEP_SELECT
         return keep_no_cause!(solution, FACT_EXACT_TYPES, step)
     elseif kind == STEP_EFFECT
@@ -2142,7 +2161,8 @@ end
 
 # A function of the language with an effect. A C function without the pure declaration is an effect outside of the program, and it can give another
 # result each time. `GC.gc`, `fix_address!`, `free_address!` and `objectid` of a value that can change are writes of the memory of the run, and no
-# effect outside. Only `objectid` gives a value of this memory, a number that the run gave at the first ask.
+# effect outside. Only `objectid` gives a value of this memory, a number that the run gave at the first ask. The functions of the tasks change this memory too, and
+# what they give depends on the other tasks.
 function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
     if name == NAME_CCALL
         is_changed = keep_no_cause!(solution, FACT_NO_OUTSIDE_EFFECT, step)
@@ -2151,7 +2171,7 @@ function apply_effect!(solution::FactSolution, step::Int, name::Int)::Bool
     is_changed = !solution.changes_run
     solution.changes_run = true
     keep_change_cause!(solution, step)
-    if name == NAME_OBJECTID
+    if name == NAME_OBJECTID || is_task_name(name) || is_wait_name(name)
         is_changed = keep_no_cause!(solution, FACT_SAME_RESULT, step) || is_changed
     end
     return is_changed
@@ -2429,7 +2449,7 @@ function check_condition_reads!(checker::FunctionChecker, statement::Node, expre
     found = Summary[]                        # the summary of each call
     summaries = Summary[]                    # the same, with a summary that the solution can read for a call about which nothing is known
     for step in 1:length(facts.kinds)
-        if facts.kinds[step] == STEP_CALL
+        if facts.kinds[step] == STEP_CALL || facts.kinds[step] == STEP_START
             text = ask(program, ASK_SUMMARY, facts.slots[step])
             if program.needed != 0
                 return
@@ -2737,7 +2757,7 @@ function check_declared_writes!(checker::FunctionChecker)
     found = Summary[]                        # the summary of each call
     summaries = Summary[]                    # the same, with a summary that changes nothing for a call whose objects the compiler does not find
     for step in 1:length(facts.kinds)
-        if facts.kinds[step] == STEP_CALL
+        if facts.kinds[step] == STEP_CALL || facts.kinds[step] == STEP_START
             called = ask(program, ASK_SUMMARY, facts.slots[step])
             if program.needed != 0
                 return
@@ -2814,7 +2834,7 @@ function add_cause_error!(checker::FunctionChecker, fact::Int, step::Int, ending
     cause = combine_texts(["the method", describe_no(fact, false)])
     if step >= 1 && step <= length(facts.kinds)
         node = find_node(tree, facts.nodes[step])
-        if facts.kinds[step] == STEP_CALL
+        if facts.kinds[step] == STEP_CALL || facts.kinds[step] == STEP_START
             cause = combine_texts([get_text(names, facts.slots[step]), describe_no(fact, true)])
         elseif facts.slots[step] != 0
             cause = describe_no_step(names, facts.slots[step], fact)

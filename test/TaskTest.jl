@@ -1,0 +1,1144 @@
+# The tasks on one thread: the order, the values, the exceptions and the memory, compared with stock Julia.
+
+load_helpers("Example", "LanguageRun", "LanguageText")
+
+const TASK_TEXT = TEXT_FUNCTIONS * """
+    struct Point
+        x::Int
+        y::Float64
+    end
+    struct NotFound <: Exception
+        place::Int
+    end
+    mutable struct Event
+        is_free::Base.Condition
+        is_set::Bool
+        count::Int
+    end
+    function Base.wait(event::Event)
+        event.count = event.count + 1
+        while !event.is_set
+            wait(event.is_free)
+        end
+        return nothing
+    end
+    function Base.notify(event::Event)
+        event.is_set = true
+        return notify(event.is_free)
+    end
+    function Base.fetch(event::Event)
+        wait(event)
+        return event.count
+    end
+
+    const DEPTH = ScopedValue(0)
+    const NUMBERS = ScopedValue{Union{Vector{Int}, Nothing}}(nothing)
+
+    function show_number(number::Int)
+        return make_number_text(number)
+    end
+    function describe_state(state::Symbol)
+        if state === :done
+            return "done"
+        elseif state === :failed
+            return "failed"
+        elseif state === :runnable
+            return "runnable"
+        end
+        return "another symbol"
+    end
+    function describe(value)::String
+        if value isa Int
+            return show_number(value)
+        elseif value isa String
+            return value
+        elseif value === nothing
+            return "nothing"
+        elseif value isa Point
+            return combine_texts(["point", show_number(value.x)])
+        elseif value isa NotFound
+            return combine_texts(["place", show_number(value.place)])
+        elseif value isa ErrorException
+            return combine_texts(["error:", value.msg])
+        elseif value isa TaskFailedException
+            return combine_texts(["failed:", describe(value.task.exception)])
+        elseif value isa InterruptException
+            return "interrupt"
+        elseif value isa DivideError
+            return "division"
+        elseif value isa Symbol
+            return describe_state(value)
+        elseif value isa Bool
+            return show_number(Int(value))
+        end
+        return "another value"
+    end
+    function wait_all(tasks::Vector{Task})
+        for task in tasks
+            wait(task)
+        end
+        return
+    end
+
+    # ------------------------------------------------------------------------------------------------------------------- the order
+
+    function run_order(text::String)
+        log = String[]
+        first = @async begin
+            push!(log, "a1")
+            yield()
+            push!(log, "a2")
+            return 5
+        end
+        second = @async begin
+            push!(log, "b1")
+            wait(first)
+            push!(log, "b2")
+            return 6 + ncodeunits(text)
+        end
+        push!(log, "main")
+        push!(log, describe(fetch(second)))
+        push!(log, describe(fetch(first)))
+        return join_texts(log, " ")
+    end
+    # The program of the plan.
+    function run_shared(text::String)
+        total = 0
+        tasks = Task[]
+        for number in 1:20
+            push!(tasks, @async begin
+                yield()
+                total = total + number * ncodeunits(text)
+            end)
+        end
+        before = total
+        wait_all(tasks)
+        return join_texts([show_number(before), show_number(total)], " ")
+    end
+    function run_nested(text::String)
+        log = String[]
+        inner = Task[]
+        outer = Task[]
+        for index in 1:3
+            push!(outer, @async begin
+                push!(log, combine_texts(["o", show_number(index)]))
+                for part in 1:2
+                    push!(inner, @async push!(log, combine_texts(["i", show_number(index * 10 + part)])))
+                    yield()
+                end
+                push!(log, combine_texts(["e", show_number(index)]))
+            end)
+        end
+        wait_all(outer)
+        push!(log, "outer")
+        wait_all(inner)
+        return join_texts(log, " ")
+    end
+    function run_many_wait(text::String)
+        log = String[]
+        first = @async begin
+            yield()
+            yield()
+            push!(log, "first")
+        end
+        others = Task[]
+        for index in 1:4
+            push!(others, @async begin
+                wait(first)
+                push!(log, show_number(index))
+            end)
+        end
+        wait_all(others)
+        return join_texts(log, " ")
+    end
+    function run_condition(text::String)
+        log = String[]
+        condition = Base.Condition()
+        tasks = Task[]
+        for index in 1:5
+            push!(tasks, @async begin
+                value = wait(condition)
+                push!(log, combine_texts([show_number(index), describe(value)]))
+            end)
+        end
+        push!(log, show_number(notify(condition)))
+        yield()
+        push!(log, show_number(notify(condition, text; all = false)))
+        push!(log, show_number(notify(condition, 7; all = ncodeunits(text) == 1)))
+        yield()
+        push!(log, show_number(notify(condition, Point(3, 0.5))))
+        push!(log, show_number(notify(condition)))
+        wait_all(tasks)
+        return join_texts(log, " ")
+    end
+    function run_own_methods(text::String)
+        log = String[]
+        event = Event(Base.Condition(), false, 0)
+        tasks = [(@async begin
+            wait(event)
+            push!(log, "woke")
+        end), (@async push!(log, describe(fetch(event))))]
+        yield()
+        push!(log, show_number(notify(event)))
+        wait(event)
+        wait_all(tasks)
+        push!(log, show_number(event.count))
+        return join_texts(log, " ")
+    end
+    function run_started_later(text::String)
+        log = String[]
+        task = Task(() -> begin
+            push!(log, "runs")
+            return 9
+        end)
+        push!(log, describe(task.state))
+        yield()
+        push!(log, describe(schedule(task) === task))
+        push!(log, describe(istaskdone_here(task)))
+        push!(log, describe(fetch(task)))
+        push!(log, describe(istaskdone_here(task)))
+        push!(log, describe(fetch(schedule(Task(get_seven)))))
+        push!(log, describe(fetch(schedule(Task(get_seven), text))))
+        return join_texts(log, " ")
+    end
+    function get_seven()
+        return 7
+    end
+    function istaskdone_here(task::Task)
+        return task.state === :done || task.state === :failed
+    end
+    function run_current(text::String)
+        first = current_task()
+        inner = @async current_task()
+        found = fetch(inner)
+        other = @async (current_task() === first)
+        return combine_texts([describe(first === current_task()), describe(found === inner), describe(fetch(other)), describe(first.state)])
+    end
+    function run_yield_alone(text::String)
+        yield()
+        yield()
+        return text
+    end
+
+    # ------------------------------------------------------------------------------------------------------------------ the values
+
+    function find_number(text::String)
+        return ncodeunits(text) * 3
+    end
+    function find_answer(text::String)::Any
+        if text == ""
+            return 8
+        end
+        return "yes"
+    end
+    function run_fetch(text::String)
+        point = Point(4, 1.5)
+        tasks = [(@async find_number(text)), (@async text), (@async nothing), (@async point), (@async :word), (@async 2 + 3), (@async find_answer(text))]
+        texts = String[]
+        for task in tasks
+            push!(texts, describe(fetch(task)))
+            push!(texts, describe(task.result))
+            push!(texts, describe(task.state))
+            push!(texts, describe(task.exception))
+        end
+        return join_texts(texts, " ")
+    end
+    function run_exact(text::String)
+        half = @async 1.5
+        whole = @async find_number(text)
+        point = @async Point(ncodeunits(text), 2.5)
+        found = fetch(point)::Point
+        return show_number(Int(fetch(half)::Float64 * 2.0) + fetch(whole)::Int + found.x + Int(found.y * 2.0))
+    end
+    function run_no_value(text::String)
+        count = 0
+        task = @async begin
+            count = count + 1
+        end
+        wait(task)
+        fetch(task)
+        return show_number(count)
+    end
+    function run_fields(text::String)
+        task = @async begin
+            yield()
+            return 4
+        end
+        before = [describe(task.state), describe(task.result), describe(task.exception)]
+        yield()
+        wait(task)
+        push!(before, describe(task.state))
+        push!(before, describe(task.result))
+        push!(before, describe(task.exception))
+        return join_texts(before, " ")
+    end
+
+    # -------------------------------------------------------------------------------------------------------------- the exceptions
+
+    function divide(number::Int)
+        yield()
+        return div(10, number)
+    end
+    function run_failed(text::String)
+        log = String[]
+        task = @async divide(ncodeunits(text))
+        for round in 1:2
+            try
+                push!(log, describe(fetch(task)))
+            catch exception
+                push!(log, describe(exception))
+                if exception isa TaskFailedException
+                    push!(log, describe(exception.task === task))
+                end
+            end
+        end
+        push!(log, describe(task.state))
+        push!(log, describe(task.exception))
+        return join_texts(log, " ")
+    end
+    function run_passed_on(text::String)
+        first = @async throw(NotFound(ncodeunits(text)))
+        second = @async wait(first)
+        third = @async fetch(second)
+        try
+            wait(third)
+        catch exception
+            return combine_texts([describe(exception), describe(first.state), describe(second.state)])
+        end
+        return "no exception"
+    end
+    function run_nobody_waits(text::String)
+        task = @async throw(NotFound(1))
+        yield()
+        return describe(task.state)
+    end
+    function run_catch_in_task(text::String)
+        log = String[]
+        task = @async begin
+            try
+                divide(ncodeunits(text))
+                push!(log, "good")
+            catch exception
+                yield()
+                push!(log, describe(exception))
+            finally
+                yield()
+                push!(log, "finally")
+            end
+            return length(log)
+        end
+        other = @async begin
+            try
+                yield()
+                throw(NotFound(2))
+            catch exception
+                yield()
+                push!(log, describe(exception))
+            end
+        end
+        push!(log, describe(fetch(task)))
+        wait(other)
+        return join_texts(log, " ")
+    end
+    function run_stop(text::String)
+        log = String[]
+        condition = Base.Condition()
+        task = @async begin
+            try
+                wait(condition)
+                push!(log, "good")
+            catch exception
+                push!(log, describe(exception))
+                rethrow()
+            finally
+                push!(log, "finally")
+            end
+        end
+        kept = @async begin
+            push!(log, describe(wait(condition)))
+        end
+        yield()
+        schedule(task, InterruptException(); error = true)
+        push!(log, show_number(notify(condition, 5)))
+        try
+            wait(task)
+        catch exception
+            push!(log, describe(exception))
+        end
+        wait(kept)
+        push!(log, describe(task.state))
+        return join_texts(log, " ")
+    end
+    # A stop reaches a task in each place where it can be: before its start, in the line, and at the end of another task.
+    function run_stops(text::String)
+        log = String[]
+        never = @async push!(log, "never")
+        schedule(never, NotFound(1); error = true)
+        ready = @async begin
+            yield()
+            push!(log, "not here")
+        end
+        waits = @async wait(ready)
+        last = @async begin
+            yield()
+            yield()
+            yield()
+        end
+        blocked = @async wait(last)
+        yield()
+        schedule(ready, NotFound(2); error = true)
+        schedule(blocked, NotFound(3); error = true)
+        unused = Task(() -> 5)
+        schedule(unused, NotFound(4); error = true)
+        for task in [never, ready, waits, blocked, unused, last]
+            try
+                wait(task)
+                push!(log, "end")
+            catch exception
+                push!(log, describe(exception))
+            end
+        end
+        return join_texts(log, " ")
+    end
+    function run_wrong_use(text::String)
+        log = String[]
+        task = @async 5
+        for round in 1:2
+            try
+                schedule(task)
+            catch exception
+                push!(log, describe(exception))
+            end
+            wait(task)
+        end
+        condition = Base.Condition()
+        waiting = @async begin
+            try
+                wait(condition)
+            catch exception
+                push!(log, describe(exception))
+            end
+        end
+        yield()
+        push!(log, show_number(notify(condition, NotFound(8); error = true)))
+        wait(waiting)
+        return join_texts(log, " ")
+    end
+    function fail_wait(text::String)
+        task = @async divide(ncodeunits(text))
+        wait(task)
+        return "good"
+    end
+    function fail_chain(text::String)
+        first = @async throw(NotFound(ncodeunits(text)))
+        second = @async wait(first)
+        fetch(second)
+        return "good"
+    end
+    function fail_exact(text::String)
+        return show_number(fetch(@async text)::Int)
+    end
+
+    # ----------------------------------------------------------------------------------------------------------- the scoped values
+
+    function run_scoped(text::String)
+        log = String[]
+        tasks = Task[]
+        with(DEPTH => 1) do
+            push!(tasks, @async begin
+                push!(log, combine_texts(["a", show_number(DEPTH[])]))
+                yield()
+                with(DEPTH => DEPTH[] + 10) do
+                    push!(log, combine_texts(["b", show_number(DEPTH[])]))
+                    yield()
+                    push!(tasks, @async push!(log, combine_texts(["c", show_number(DEPTH[])])))
+                    push!(log, combine_texts(["d", show_number(DEPTH[])]))
+                end
+                push!(log, combine_texts(["e", show_number(DEPTH[])]))
+            end)
+            with(DEPTH => 2) do
+                push!(tasks, @async begin
+                    yield()
+                    push!(log, combine_texts(["f", show_number(DEPTH[])]))
+                end)
+            end
+            yield()
+            push!(log, combine_texts(["main", show_number(DEPTH[])]))
+        end
+        yield()
+        push!(log, combine_texts(["main", show_number(DEPTH[])]))
+        while length(tasks) > 0
+            wait(pop!(tasks))
+        end
+        push!(log, combine_texts(["main", show_number(DEPTH[])]))
+        return join_texts(log, " ")
+    end
+    function get_later_depth()
+        yield()
+        return DEPTH[]
+    end
+    # The task gets the scoped values where it is made, and not where it starts.
+    function run_scoped_start(text::String)
+        made = with(() -> Task(() -> DEPTH[]), DEPTH => 5)
+        with(DEPTH => 6) do
+            schedule(made)
+        end
+        inside = with(() -> (@async get_later_depth()), DEPTH => 7)
+        return combine_texts([describe(fetch(made)), describe(fetch(inside)), show_number(DEPTH[])])
+    end
+    function run_scoped_exception(text::String)
+        log = String[]
+        task = with(DEPTH => 3) do
+            return @async begin
+                try
+                    with(DEPTH => 4) do
+                        yield()
+                        divide(ncodeunits(text))
+                    end
+                    push!(log, "good")
+                catch
+                    push!(log, show_number(DEPTH[]))
+                end
+                return DEPTH[]
+            end
+        end
+        with(DEPTH => 8) do
+            push!(log, describe(fetch(task)))
+            push!(log, show_number(DEPTH[]))
+        end
+        return join_texts(log, " ")
+    end
+
+    # ----------------------------------------------------------------------------------------------------------------- the memory
+
+    function make_waste(count::Int)
+        kept = 0
+        for index in 1:count
+            kept = kept + length([index, index])
+        end
+        return kept
+    end
+    # Only the stacks and the closures of the tasks hold the arrays.
+    function add_parts(first::Int)
+        numbers = [first, first + 1]
+        make_waste(50)
+        yield()
+        others = [first * 2, first * 3]
+        make_waste(50)
+        yield()
+        return numbers[1] + numbers[2] + others[1] + others[2]
+    end
+    function run_memory(text::String)
+        tasks = Task[]
+        for index in 1:30
+            push!(tasks, @async add_parts(index))
+        end
+        GC.gc()
+        total = 0
+        for task in tasks
+            total = total + fetch(task)::Int
+        end
+        return show_number(total)
+    end
+    function run_held_value(text::String)
+        numbers = with(NUMBERS => [ncodeunits(text), 2, 3]) do
+            return @async begin
+                yield()
+                make_waste(100)
+                found = NUMBERS[]
+                if found === nothing
+                    return 0
+                end
+                return found[1] + length(found)
+            end
+        end
+        GC.gc()
+        make_waste(100)
+        return describe(fetch(numbers))
+    end
+    function run_result_lives(text::String)
+        tasks = Task[]
+        for index in 1:10
+            push!(tasks, @async [index, ncodeunits(text)])
+        end
+        yield()
+        GC.gc()
+        make_waste(200)
+        total = 0
+        for task in tasks
+            numbers = fetch(task)
+            if numbers isa Vector{Int}
+                total = total * 2 + numbers[1] + numbers[2]
+            end
+        end
+        return show_number(total)
+    end
+    """
+
+# A program that reads a text as a list of actions. Each task takes its next action from one random list, so a task that runs too early or too late changes
+# each action after it. The first task waits only with `yield`, because stock Julia hangs when all tasks wait. At the end it stops the tasks that still wait.
+const PLAY_TEXT = TASK_TEXT * """
+    mutable struct Play
+        seed::Int
+        log::Vector{String}
+        tasks::Vector{Task}
+        conditions::Vector{Base.Condition}
+    end
+    function draw!(play::Play, limit::Int)
+        play.seed = rem(play.seed * 1103515245 + 12345, 2147483648)
+        return rem(div(play.seed, 65536), limit) + 1
+    end
+    function note!(play::Play, name::Int, word::String, value)
+        push!(play.log, combine_texts([show_number(name), word, describe(value)]))
+        return
+    end
+    function start!(play::Play, is_late::Bool)
+        if length(play.tasks) >= 14
+            return
+        end
+        name = length(play.tasks) + 1
+        count = draw!(play, 6)
+        if is_late
+            push!(play.tasks, Task(() -> act_all!(play, name, count)))
+        else
+            push!(play.tasks, @async act_all!(play, name, count))
+        end
+        return
+    end
+    function act_all!(play::Play, name::Int, count::Int)
+        for index in 1:count
+            if draw!(play, 4) == 1
+                act!(play, name)
+            else
+                try
+                    act!(play, name)
+                catch exception
+                    note!(play, name, "x", exception)
+                finally
+                    if draw!(play, 6) == 1
+                        yield()
+                    end
+                    note!(play, name, "d", DEPTH[])
+                end
+            end
+        end
+        return name * 10 + DEPTH[]
+    end
+    function act!(play::Play, name::Int)
+        action = draw!(play, 18)
+        other = play.tasks[draw!(play, length(play.tasks))]
+        condition = play.conditions[draw!(play, length(play.conditions))]
+        if action <= 3
+            yield()
+        elseif action <= 5
+            note!(play, name, "n", DEPTH[])
+        elseif action <= 8
+            start!(play, action == 8)
+        elseif action == 9
+            note!(play, name, "c", wait(condition))
+        elseif action == 10
+            note!(play, name, "k", notify(condition, name; all = draw!(play, 2) == 1))
+        elseif action == 11
+            note!(play, name, "k", notify(condition, NotFound(name); all = false, error = true))
+        elseif action == 12
+            throw(NotFound(name))
+        elseif action == 13
+            with(() -> act_all!(play, name, 2), DEPTH => DEPTH[] + 1)
+        elseif other === current_task()
+            yield()
+        elseif action == 14
+            wait(other)
+            note!(play, name, "w", other.state)
+        elseif action == 15
+            note!(play, name, "f", fetch(other))
+        elseif action == 16
+            schedule(other)
+        elseif action == 17
+            note!(play, name, "t", schedule(other, NotFound(name + 100); error = true) === other)
+        else
+            make_waste(20)
+        end
+        return
+    end
+    function has_open_task(play::Play)
+        for task in play.tasks
+            if task.state === :runnable
+                return true
+            end
+        end
+        return false
+    end
+    function run_play(text::String)
+        seed = 7
+        for index in 1:ncodeunits(text)
+            seed = rem(seed * 131 + Int(codeunit(text, index)), 2147483648)
+        end
+        play = Play(seed, String[], Task[], [Base.Condition(), Base.Condition()])
+        for index in 1:4
+            start!(play, false)
+        end
+        round = 0
+        while has_open_task(play) && round < 1000
+            round = round + 1
+            yield()
+            if round > 20
+                for index in 1:length(play.tasks)
+                    task = play.tasks[index]
+                    if task.state === :runnable
+                        schedule(task, NotFound(200 + index); error = true)
+                    end
+                end
+            end
+        end
+        for task in play.tasks
+            note!(play, 0, "s", task.state)
+            note!(play, 0, "r", task.exception)
+        end
+        note!(play, 0, "rounds", round)
+        return join_texts(play.log, " ")
+    end
+    """
+
+# Stock Julia does not survive a full stack in a task.
+const FULL_STACK_TEXT = TASK_TEXT * """
+    function dig(depth::Int)::Int
+        return depth - dig(depth + 1)
+    end
+    function run_full_stack(text::String)
+        log = String[]
+        for round in 1:2
+            task = @async dig(1)
+            try
+                wait(task)
+            catch
+                push!(log, describe(task.exception isa StackOverflowError))
+            end
+            caught = @async begin
+                try
+                    return dig(1)
+                catch
+                    yield()
+                    return round
+                end
+            end
+            push!(log, describe(fetch(caught)))
+        end
+        return join_texts(log, " ")
+    end
+    """
+
+# The stacks of 20 tasks name more than 100,000 arrays.
+const DEEP_TEXT = TASK_TEXT * """
+    function add_deep(depth::Int)::Int
+        numbers = [depth, 1]
+        others = [depth, 2]
+        if depth == 0
+            yield()
+            return 0
+        end
+        found = add_deep(depth - 1)
+        return found + numbers[1] + others[2]
+    end
+    function run_deep(text::String)
+        tasks = Task[]
+        for index in 1:20
+            push!(tasks, @async add_deep(3000))
+        end
+        yield()
+        GC.gc()
+        total = 0
+        for task in tasks
+            total = total + fetch(task)::Int
+        end
+        GC.gc()
+        return show_number(total)
+    end
+    """
+
+"The random texts of the plays."
+make_seeds(count, first = 1) = ["run_play" => string(number) for number in first:first+count-1]
+
+# The first number of `/proc/self/statm` is the size of the memory of the process in pages.
+const LOST_TEXT = TASK_TEXT * """
+    const LIBC = "libc.so.6"
+    const LIBC_open_is_pure = false
+    const LIBC_read_is_pure = false
+    const LIBC_close_is_pure = false
+    function count_pages()
+        bytes = UInt8[]
+        for index in 1:100
+            push!(bytes, UInt8(0))
+        end
+        file = ccall((:open, LIBC), Int32, (Ptr{UInt8}, Int32), "/proc/self/statm", Int32(0))
+        ccall((:read, LIBC), Int, (Int32, Ptr{UInt8}, Int), file, bytes, 99)
+        ccall((:close, LIBC), Int32, (Int32,), file)
+        count = 0
+        index = 1
+        while bytes[index] != UInt8(32)
+            count = count * 10 + Int(bytes[index]) - 48
+            index = index + 1
+        end
+        return count
+    end
+    # Each task waits for a condition that only the task itself holds.
+    function lose_tasks(count::Int, references::Vector{WeakRef}, log::Vector{String})
+        for index in 1:count
+            numbers = [index, index]
+            push!(references, WeakRef(numbers))
+            @async begin
+                condition = Base.Condition()
+                try
+                    wait(condition)
+                finally
+                    push!(log, "finally")
+                end
+                push!(numbers, 1)
+            end
+        end
+        yield()
+        return count_pages()
+    end
+    function count_values(references::Vector{WeakRef})
+        count = 0
+        for reference in references
+            if reference.value !== nothing
+                count = count + 1
+            end
+        end
+        return count
+    end
+    # The memory with 200 tasks that nobody can wake, and after a search. The place of the stacks is free then.
+    function run_lost(text::String)
+        references = WeakRef[]
+        log = String[]
+        before = count_pages()
+        during = lose_tasks(200, references, log)
+        held = count_values(references)
+        make_waste(10)
+        GC.gc()
+        after = count_pages()
+        return join_texts([show_number(div(during - before, 1000)), show_number(held), show_number(Int(after - before < 20000)),
+            show_number(Int(count_values(references) < 5)), show_number(length(log))], " ")
+    end
+    # A task that the program can still wake keeps its stack over the search.
+    function run_kept(text::String)
+        condition = Base.Condition()
+        tasks = Task[]
+        for index in 1:200
+            push!(tasks, @async begin
+                numbers = [index]
+                wait(condition)
+                return numbers[1]
+            end)
+        end
+        yield()
+        GC.gc()
+        make_waste(500)
+        GC.gc()
+        notify(condition)
+        total = 0
+        for task in tasks
+            total = total + fetch(task)::Int
+        end
+        return show_number(total)
+    end
+    # More tasks one after the other than the memory has stacks for at one time.
+    function run_many(text::String)
+        total = 0
+        for index in 1:20000
+            total = total + fetch(@async index)::Int
+        end
+        return show_number(total)
+    end
+    """
+
+const WAIT_TEXT = TASK_TEXT * """
+    function fail_alone(text::String)
+        wait(Base.Condition())
+        return text
+    end
+    function wait_quietly(task::Task)
+        try
+            wait(task)
+        catch
+            return "caught"
+        finally
+            throw(NotFound(1))
+        end
+    end
+    function fail_in_circle(text::String)
+        tasks = Task[]
+        push!(tasks, @async wait(tasks[2]))
+        push!(tasks, @async wait(tasks[1]))
+        return wait_quietly(tasks[1])
+    end
+    function fail_after_others(text::String)
+        condition = Base.Condition()
+        task = @async wait(condition)
+        yield()
+        yield()
+        return describe(fetch(task))
+    end
+    """
+
+const EACH_CHECK = ("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_SEARCH_EACH_CHECKS" => "1")
+
+# Each function starts, wakes or waits for a task while a declaration is active. A task keeps the declarations of the method that makes it, but not its
+# measures.
+const DECLARED_TEXT = TEXT_FUNCTIONS * """
+    const LIBC = "libc.so.6"
+    const LIBC_getppid_is_pure = false
+    function show_number(number)
+        return make_number_text(number::Int)
+    end
+    function get_parent()
+        return Int(ccall((:getppid, LIBC), Int32, ()))
+    end
+    function get_one()
+        return 1
+    end
+    function wait_one()
+        yield()
+        return 1
+    end
+    function keep_same(action::Function)
+        declares(same_result)
+        return action()
+    end
+    function keep_reads(action::Function)
+        declares(reads_only)
+        return action()
+    end
+    function keep_writes(numbers::Vector{Int}, action::Function)
+        declares(writes, numbers)
+        return action()
+    end
+    function keep_inside(action::Function)
+        declares(no_outside_effect)
+        return action()
+    end
+    function keep_throws(action::Function)
+        declares(throws_nothing)
+        return action()
+    end
+
+    function run_same_start(text::String)
+        return show_number(keep_same(() -> fetch(@async get_one())))
+    end
+    function run_same_make(text::String)
+        return show_number(fetch(schedule(keep_same(() -> Task(get_one))::Task)))
+    end
+    function run_same_body(text::String)
+        return show_number(fetch(schedule(keep_same(() -> Task(wait_one))::Task)))
+    end
+    function run_same_yield(text::String)
+        return show_number(keep_same(() -> wait_one()))
+    end
+    function run_same_wait(text::String)
+        condition = Base.Condition()
+        @async notify(condition, 5)
+        return show_number(keep_same(() -> wait(condition)))
+    end
+    function run_reads_start(text::String)
+        return show_number(keep_reads(() -> fetch(@async get_one())))
+    end
+    function run_reads_make(text::String)
+        return show_number(fetch(schedule(keep_reads(() -> Task(get_one))::Task)))
+    end
+    function run_reads_notify(text::String)
+        return show_number(keep_reads(() -> notify(Base.Condition())))
+    end
+    function run_reads_wait(text::String)
+        task = @async get_one()
+        return show_number(keep_reads(() -> fetch(task)))
+    end
+    function run_reads_schedule(text::String)
+        task = Task(get_one)
+        return show_number(fetch(keep_reads(() -> schedule(task))::Task))
+    end
+    function run_writes_start(text::String)
+        numbers = [1]
+        return show_number(keep_writes(numbers, () -> fetch(@async get_one())))
+    end
+    function run_writes_body(text::String)
+        numbers = [1]
+        wait(schedule(keep_writes(numbers, () -> Task(() -> push!(numbers, 1)))::Task))
+        return show_number(length(numbers))
+    end
+    function run_inside_body(text::String)
+        task = keep_inside(() -> (@async get_parent()))::Task
+        return show_number(fetch(task))
+    end
+    function run_inside_wait(text::String)
+        return show_number(keep_inside(() -> fetch(@async wait_one())))
+    end
+    # The other task was made before the declaration, so it can call a C function while `keep_inside` waits.
+    function run_inside_other(text::String)
+        numbers = Int[]
+        task = @async begin
+            push!(numbers, get_parent())
+            yield()
+            push!(numbers, get_parent())
+            return length(numbers)
+        end
+        keep_inside(() -> yield())
+        return show_number(fetch(task))
+    end
+    function run_throws_body(text::String)
+        task = keep_throws(() -> (@async error("bad")))::Task
+        try
+            wait(task)
+        catch
+            return "caught"
+        end
+        return "good"
+    end
+
+    function count_steps(number::Int)::Int
+        declares(ends, measure = number)
+        yield()
+        if number == 0
+            return 0
+        end
+        return count_steps(number - 1) + 1
+    end
+    # Two tasks are in the same method, each one with its own measures.
+    function run_measure_tasks(text::String)
+        task = @async count_steps(5)
+        return combine_texts([show_number(count_steps(3)), " ", show_number(fetch(task))])
+    end
+    function start_larger(number::Int)::Task
+        declares(ends, measure = number)
+        if number > 3
+            return @async number
+        end
+        return fetch(@async start_larger(number + 1))::Task
+    end
+    function run_measure_start(text::String)
+        return show_number(fetch(start_larger(1)))
+    end
+    function call_larger(number::Int)::Int
+        declares(ends, measure = number)
+        if number > 3
+            return number
+        end
+        return call_larger(number + 1)
+    end
+    function run_measure_broken(text::String)
+        return show_number(fetch(@async call_larger(1)))
+    end
+    """
+
+"The messages about the method `f(Int)` with a body, or those of the reader."
+function find_messages(body)
+    text = "struct Own\n x::Int\nend\nconst DEPTH = ScopedValue(0)\nconst LIBC = \"libc.so.6\"\nfunction g()\n return 1\nend\nfunction h(y::Int)\n return y\nend\n" *
+           "function get_parent()\n return ccall((:getppid, LIBC), Int32, ())\nend\nfunction f(x::Int)::Int\n $body\n return 1\nend"
+    try
+        return [error.message for error in check_program(make_program(text))["f(Int)"].errors]
+    catch exception
+        exception isa ReadException || rethrow()
+        return [error.message for error in exception.errors]
+    end
+end
+
+@testset "tasks" begin
+    names = [String(m.captures[1]) for m in eachmatch(r"^function ((?:run|fail)_\w+)\(text::String\)"m, TASK_TEXT)]
+    @test length(names) > 25
+    calls = [name => argument for name in names for argument in ("", "a", "abc")]
+    @test find_differences(PLAY_TEXT, [calls; make_seeds(300)]) == []
+    @test find_differences(PLAY_TEXT, [calls; make_seeds(30)]; copy_limit = 0) == []
+    @test find_differences(PLAY_TEXT, [calls; make_seeds(30)]; safety_level = 2) == []
+    withenv(() -> (@test find_differences(PLAY_TEXT, [calls; make_seeds(30, 301)]) == []), EACH_CHECK...)
+
+    @testset "a task that nobody can wake goes away with its stack" begin
+        program = compile_program(LOST_TEXT)
+        withenv("GIULIA_SEARCH_EACH" => string(2^62)) do
+            @test [result.text for result in run_calls(program, ["run_lost" => "", "run_kept" => "", "run_many" => "", "run_lost" => ""])] ==
+                  ["416 200 1 1 0", "20100", "200010000", "416 200 1 1 0"]
+        end
+        @test [result.text for result in run_calls(program, ["run_kept" => "", "run_many" => ""])] == ["20100", "200010000"]
+    end
+
+    @testset "a run ends when each task waits for another one" begin
+        for safety_level in (1, 2)
+            results = run_calls(compile_program(WAIT_TEXT; safety_level), [name => "" for name in ("fail_alone", "fail_in_circle", "fail_after_others", "run_order")])
+            @test [(result.outcome, result.text) for result in results] == [fill((Giulia.stopped, "each task waits for another one"), 3); (Giulia.passed, "main a1 b1 a2 b2 6 5")]
+        end
+    end
+
+    @testset "the reason of a run names the exception of the task and the calls that waited there" begin
+        results = run_calls(compile_program(TASK_TEXT), ["fail_wait" => "", "fail_chain" => "ab"])
+        @test [result.text for result in results] == ["a division by zero, or the smallest number divided by -1", "NotFound(2)"]
+        @test [[slot for (slot, _) in result.waiting.calls] for result in results] ==
+              [["divide(Int)", "Closure {1, fail_wait(String)}()"], ["Closure {1, fail_chain(String)}()"]]
+    end
+
+    @testset "a search reads the values of many deep stacks" begin
+        program = compile_program(DEEP_TEXT)
+        withenv("GIULIA_SEARCH_EACH" => string(2^62), "GIULIA_CHECK_MEMORY" => "1") do
+            @test [result.text for result in run_calls(program, ["run_deep" => "", "run_deep" => ""])] == fill(string(20 * (3000 * 3001 ÷ 2 + 2 * 3000)), 2)
+        end
+    end
+
+    @testset "a full stack in a task is an exception of this task" begin
+        program = compile_program(FULL_STACK_TEXT)
+        withenv("GIULIA_SEARCH_EACH" => "1000000") do
+            @test [result.text for result in run_calls(program, ["run_full_stack" => "" for _ in 1:3])] == ["1 1 1 2", "1 1 1 2", "1 1 1 2"]
+        end
+    end
+
+    @testset "a task keeps the declarations of its maker, and not its measures" begin
+        calls = [String(m.captures[1]) => "" for m in eachmatch(r"^function (run_\w+)\(text::String\)"m, DECLARED_TEXT)]
+        @test find_differences(DECLARED_TEXT, calls; safety_level = 2) == []
+        results = Dict(name => result.text for ((name, _), result) in zip(calls, run_calls(compile_program(DECLARED_TEXT; safety_level = 2), calls)))
+        @test results["run_same_body"] == "`keep_same(Function)` declares `same_result`, and its run called the function `yield`"
+        @test results["run_reads_start"] == "`keep_reads(Function)` declares `reads_only`, and its run changed the memory of the run with `schedule`"
+        @test results["run_inside_body"] == "`keep_inside(Function)` declares `no_outside_effect`, and its run called the C function `getppid`"
+        @test startswith(results["run_measure_broken"], "`call_larger(Int)` declares `ends`, and its measure is not smaller")
+        @test [results[name] for name in ("run_same_make", "run_inside_other", "run_throws_body", "run_measure_tasks", "run_measure_start")] == ["1", "2", "caught", "3 5", "4"]
+    end
+end
+
+@testset "the errors of a task" begin
+    async_form, task_form, schedule_form, notify_form = Compiler.ASYNC_FORM, Compiler.TASK_FORM, Compiler.SCHEDULE_FORM, Compiler.NOTIFY_FORM
+    for (body, message) in (
+        "y = @async" => "`@async`: $async_form", "y = @async()" => "`@async()`: $async_form", "y = @async(g(), 1)" => "`@async(g(), 1)`: $async_form",
+        "y = @async x -1" => "`@async x -1`: $async_form", "y = Base.@async g()" => "`Base.@async g()`: $async_form", "y = @spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)",
+        "y = Threads.@spawn g()" => "`@spawn g()`: $(Compiler.SPAWN_FORM)", "y = @async h(\$x)" => "`\$x`: $(Compiler.DOLLAR_FORM)",
+        "y = @lock x g()" => "`@lock x g()`: `@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block",
+        "y = Task()" => "`Task()`: $task_form", "y = Task(g, 1)" => "`Task(g, 1)`: $task_form", "y = Task(h)" => "$task_form; h gives Typeof {h}",
+        "y = Task(5)" => "$task_form; the value gives Int", "y = Task(z -> z)" => "$task_form; the value gives Closure {1, f(Int)}",
+        "y = schedule()" => "`schedule()`: $schedule_form", "y = schedule(5)" => "schedule needs Task, the value gives Int", "y = schedule(Task(g); now = true)" => schedule_form,
+        "y = schedule(Task(g), 1; error = 5)" => "the keyword error needs Bool, the value gives Int", "yield(1)" => "`yield(1)`: `yield()` takes no value",
+        "y = current_task(1)" => "`current_task(1)`: `current_task()` takes no value", "y = Base.Condition(1)" => "`Base.Condition(1)`: `Base.Condition()` takes no value",
+        "y = Condition()" => "there is no function or struct Condition; the condition on which tasks wait is `Base.Condition`",
+        "y = notify()" => "`notify()`: `notify` needs a value", "y = notify(Base.Condition(), 1, 2)" => notify_form, "y = notify(Base.Condition(); any = true)" => notify_form,
+        "wait(x)" => "wait needs a Task or a Base.Condition, x gives Int", "wait(Own(1))" => "wait needs a Task or a Base.Condition, Own gives Own",
+        "y = fetch(x)" => "fetch needs Task, x gives Int", "y = fetch(Base.Condition())" => "fetch needs Task, Base.Condition gives Base.Condition",
+        "wait()" => "`wait()`: `wait` needs a value", "wait(@async(g()), 1)" => "`wait` needs 1 value", "y = wait" => "wait is a function of the language, which is no value; write a closure that calls it, such as `value -> wait(value)`")
+        @test (body, find_messages(body)) == (body, [message])
+    end
+    for body in ("y = @async g()", "@async begin\n g()\n end", "y = Task(g)", "y = Task(() -> h(x))", "y = schedule(Task(g), nothing; error = false)", "wait(@async g())", "y = fetch(@async g())::Int",
+                 "y = wait(Base.Condition())", "y = notify(Base.Condition(), x; all = false, error = true)", "y = current_task().state", "y = @async 1\n y.result isa Int || return 2")
+        @test (body, find_messages(body)) == (body, String[])
+    end
+end
+
+@testset "the compiler knows what a task can do" begin
+    changes(name) = "`$name` changes the memory of the run"
+    can_differ(name) = "`$name` can give another result each time"
+    no_task = "it is the call of a value, whose code the run finds"
+    for (word, body, reason) in (
+        ("ends", "@async g()", nothing), ("ends", "x > 0 && return 2\n @async f(x)", nothing), ("ends", "y = notify(Base.Condition())", nothing), ("ends", "yield()", "`yield` waits for other tasks"),
+        ("ends", "wait(@async g())", "`wait` waits for other tasks"), ("no_outside_effect", "wait(@async g())", nothing), ("no_outside_effect", "y = Task(() -> h(x))", nothing),
+        ("no_outside_effect", "@async get_parent()", "this call can have an effect outside of the program: Closure {1, f(Int)}() calls get_parent(), where `ccall((:getppid, LIBC))` " *
+                                                     "has an effect outside of the program"),
+        ("no_outside_effect", "y = Task(get_parent)", "the compiler can not say whether this call has an effect outside of the program: $no_task"),
+        ("reads_only", "y = Base.Condition()", nothing), ("reads_only", "@async g()", changes("@async")), ("reads_only", "yield()", "other tasks can change each value while `yield` waits"),
+        ("reads_only", "y = notify(Base.Condition())", changes("notify")), ("same_result", "@async g()", can_differ("@async")), ("same_result", "yield()", can_differ("yield")),
+        ("same_result", "y = current_task()", can_differ("current_task")), ("throws_nothing", "@async error(\"bad\")", nothing), ("throws_nothing", "yield()", "this can throw `Any`"))
+        @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int)` keeps `$word`, and $reason"])
+    end
+    @test find_messages("declares(reads_only)\n yield()") == ["`yield` changes the memory of the run, and the method declares `reads_only`"]
+    @test find_messages("declares(same_result)\n @async g()") == ["`@async` can give another result each time, and the method declares `same_result`"]
+end

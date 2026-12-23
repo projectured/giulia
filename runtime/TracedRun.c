@@ -219,6 +219,7 @@ static void continue_run(Side *side, Call *awaited) {
     if (side == &sides[1] && header.has_no_result && !is_alone) limit_memory(&sides[0], side);
     side->awaited = awaited;
     current = side;
+    set_stack(&side->tasks.current->stack, NULL);
     if (!_setjmp(main_place)) {
         if (side->has_started) _longjmp(side->place, 1);
         side->has_started = true;
@@ -257,8 +258,15 @@ static void make_side_machine(SideMachine *side_machine, Side *side, Program *ta
     machine.note_write = note;
     machine.names = table->names;
     machine.scoped_values = &side->scoped_values;
+    machine.tasks = &side->tasks;
     *side_machine = (SideMachine){machine, side};
     table->table[0] = (char *)side_machine;
+}
+
+// The run has the whole stack, so no function of the machine asks for the reserve.
+static void start_side_tasks(Side *side) {
+    Machine machine = {.scoped_values = &side->scoped_values, .tasks = &side->tasks};
+    start_tasks(&machine, &(CallStack){.page = side->stack, .end = side->stack + STACK_LIMIT_SIZE + STACK_SIZE});
 }
 
 // Gives a run new memory. Its calls of functions that did not change use the normal code, or the traced code too.
@@ -277,6 +285,7 @@ static void prepare_side(Side *side, const SideInput *input, bool is_all_traced)
     }
     leave_scopes(&side->scoped_values, NULL);
     side->input = input;
+    start_side_tasks(side);
     fill_table(&side->inner, input->traced_offsets, input->normal_offsets);
     if (is_all_traced) fill_table(&side->outer, input->traced_offsets, input->normal_offsets);
     else fill_table(&side->outer, input->normal_offsets, input->traced_offsets);

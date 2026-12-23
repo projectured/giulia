@@ -205,6 +205,10 @@ function run_in_julia(program_module::Module, name, argument)
         return Giulia.passed, Base.invokelatest(() -> getglobal(program_module, Symbol(name))(argument))::String, ""
     catch exception
         exception isa StackOverflowError && return Giulia.stack_full, "the stack is full", "StackOverflowError"
+        # The reason of a run names the exception inside of a task that failed.
+        while exception isa TaskFailedException
+            exception = exception.task.exception
+        end
         type = replace(repr(typeof(exception); context = :module => program_module), "Main.Program." => "")
         return Giulia.stopped, describe_in_julia(exception, program_module), type
     end

@@ -122,13 +122,13 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 108 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 116 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
-and the 106th is the list of the scoped values ([Scoped values](#scoped-values)). The others are functions of
-[Machine.c](../../../runtime/Machine.c) that the code calls through the machine:
+the 106th is the list of the scoped values ([Scoped values](#scoped-values)), and the 116th is the line of the tasks. The others are functions of
+[Machine.c](../../../runtime/Machine.c) and [Task.c](../../../runtime/Task.c) that the code calls through the machine:
 
 | Entry | What it does |
 | --- | --- |
@@ -152,6 +152,9 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
+| `make_task`, `get_current_task` | makes a task for a function; gives the task that runs |
+| `schedule_task`, `yield_task` | puts a task at the end of the line; does it with the task that runs |
+| `wait_for_task`, `wait_for_notice`, `notify_tasks` | returns when a task ended; gives the value of the `notify` that ends the wait for a condition; wakes the tasks that wait for a condition |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -445,6 +448,23 @@ value marks this slot, and an edit of the first value gives a program that runs 
 `set_scoped_value` writes the slot, the address from before and the place of its frame in the stack into the list of the changes. The end of a `with` takes the last changes back. **An exception** jumps over
 this end. So before the run continues at a handler, the machine takes back each change whose place is below the stack pointer of the handler (`leave_scopes` of
 [Machine.c](../../../runtime/Machine.c)), as it does with the records of the measures. A `with` needs no handler, so it costs no more than its changes and its call. The end of a run takes all changes back.
+
+## Tasks
+
+The code of a task is the code of a closure, so a task needs no code of its own. The compiler reads `@async value` as `schedule(Task(() -> value))`:
+
+```text
+@async f(x)                   a closure with x, make_task(table, closure, types), schedule_task(table, task, nothing, false, types)
+fetch(task)                   wait_for_task(table, task, types), and a load of the field `result` of the task
+wait(condition)               wait_for_notice(table, condition)
+Base.Condition()              an object with two empty addresses: the first and the last task that waits
+```
+
+`types` is a constant of the function with the numbers of the types that the run process makes: the task, the exceptions of the faults, and the value of `catch_backtrace()`. The run process knows no type of a
+program by itself, so each call that can make a task brings the constant.
+
+A switch between two tasks occurs only inside a function of the machine. So the code of a program keeps no value in a register over a switch but in the six registers that each call keeps, and it needs no
+instruction for the tasks where no task is used. [tasks.md](../runtime/tasks.md) has the switch and the stacks.
 
 ## The table of the calls
 

@@ -684,7 +684,7 @@ function add_in_tasks(numbers::Vector{Int})
     for number in numbers
         push!(tasks, @async begin
             yield()                          # the other tasks run now
-            total += number                  # no lock: one task never stops another one here
+            total = total + number           # no lock: one task never stops another one here
         end)
     end
     for task in tasks
@@ -783,6 +783,15 @@ A new file `runtime/Task.c` has the line, the switch and the stacks.
 
 Another task can change each object while a task waits. A test sees an effect outside of a task that it only starts, because the start already counts the body.
 
+**As built in part 2.2:**
+
+- **`ends` of a method that starts a task** is a plain yes when only the task calls the method again: the start is no call that waits. A `notify`, a `schedule` and a start change the memory of the run, so they
+  are a no for `reads_only`, and their result depends on the line, so they are a no for `same_result`.
+- **The effect of a task counts where the program makes it:** at `@async` and at `Task(f)`. A `schedule(task)` counts nothing. `Task(f)` with the name of a function, or with a value whose function only the run knows,
+  is code that the compiler does not know, so `no_outside_effect` is unknown there.
+- **No `writes` can have a wait or a start,** because no `writes` can have the memory of the run. A `requires` and a `provides` can not wait or start a task.
+- **At the safety level 2** the run checks each function of the tasks against the declarations that are active, as it does for `objectid` and `GC.gc`. A broken declaration ends the run, also in a task.
+
 ### A function that passes on what a block gives
 
 This is a gap of today, and most uses of a lock need it:
@@ -824,13 +833,28 @@ The number of the parts is fixed. Each one ends with its tests green, the docume
 
 - [x] **Part 2.1: a function passes on that a block gave no value.** **Done on 2026-12-23.** *Done when* wrappers of a call and of a `with`, in a chain and in a cycle of calls, give what stock Julia gives, and a use of the missing value
   ends the run.
-- [ ] **Part 2.2: the tasks.** The types, `@async`, the line, the switch, the stacks, the search, `schedule`, `wait`, `notify`, `fetch`, `yield`, and the exceptions of a task. *Done when* the order of random
+- [x] **Part 2.2: the tasks.** **Done on 2026-12-23** ([below](#facts-of-part-22)). The types, `@async`, the line, the switch, the stacks, the search, `schedule`, `wait`, `notify`, `fetch`, `yield`, and the exceptions of a task. *Done when* the order of random
   programs is that of stock Julia, also with a search at each check, and a task that nobody reaches gives its stack back.
 - [ ] **Part 2.3: the stop.** *Done when* a loop without calls stops at Ctrl-C with an `InterruptException` that a `catch` takes, and each rule of "The stop" has a test.
 - [ ] **Part 2.4: the time.** `sleep`, `time`, `time_ns`, and the limit of a run that sleeps. *Done when* each one has a test against stock Julia that does not depend on the load of the machine.
 - [ ] **Part 2.5: the library.** The locks, the conditions, the events, the timers and the channels. *Done when* each function gives the result, the exception and the order of stock Julia.
 - [ ] **Part 2.6: the reports, the comparison and the measures.** The report of a failed test with tasks, the rule for an instance, the comparison `tasks`, and measures 1 and 2 of section 14. *Done when* 1,000
   random programs with tasks, locks, channels and stops have the result and the order of stock Julia, and this section has the numbers.
+
+#### Facts of part 2.2
+
+- **The order:** 87 written calls and 3,000 random programs with up to 14 tasks have the order, the results and the exceptions of stock Julia, also without copies of small functions, at the safety level 2, and with a
+  search at each check. The programs use `@async`, `Task`, `schedule` with a value and with an exception, `yield`, `wait`, `fetch`, `notify` with each keyword, scoped values and `finally`.
+- **A task that nobody can wake** gives its stack back at the next search. 200 such tasks leave the process as large as before.
+- **The list of the values that the stacks name grows.** Its first form took 4 GB of addresses at the start, and an executable with a limit of 1 GB on its addresses could not start.
+- **The tests of the reader** compare the parser of Julia with 7,562 texts with a piece of the tasks, and with 15,000 random texts. Two rules came out of them: `@async x -1` has two values in Julia, and
+  `f(@async for …)` is an error there.
+- **Names:** `runtime/Task.c` and `compiler/Task.gl`. `tasks.md` is their document, and decision 169 has the reasons.
+- **Three differences from the text above:**
+  - A `wait` of the task that runs throws an `ErrorException` with the text of Julia. Julia throws a `ConcurrencyViolationError`, which the language does not have.
+  - Stock Julia does not survive a full stack in a task, so this test runs without Julia.
+  - `Base.@async value` is refused with the message of `@async`. The parser of Julia takes it.
+- **Open for part 2.6:** a task that an instance holds after its request keeps the state `:runnable`. The report of a failed test with tasks, and the measures.
 
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.

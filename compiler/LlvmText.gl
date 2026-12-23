@@ -67,6 +67,7 @@ mutable struct LlvmWriter
     result_value::String                     # and the value that the function gives
     empty_types::Vector{Int}                 # the types whose value without data is a constant in the text
     has_exception_types::Bool                # the constant with the types that `take_exception` needs is in the text
+    has_task_types::Bool                     # and the one with the types that the functions of the tasks need
     declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
     outer_declaration::String                # and the value that the word had at the start of the method
     writes_check::WritesCheck
@@ -106,7 +107,7 @@ function list_call_nodes(checker::FunctionChecker)
 end
 
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
-    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], false, "", "",
+    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], false, false, "", "",
                       make_writes_check(), String[], Node[], Int[], Int[], String[], Bool[], UInt8[], 0, false, Int[], "", "", "", "", "", "")
 end
 
@@ -1646,23 +1647,25 @@ end
 function write_machine_exception!(writer::LlvmWriter)
     if !writer.has_exception_types
         writer.has_exception_types = true
-        numbers = String[]
-        for type in (NAME_EXCEPTION + 1):LAST_EXCEPTION_TYPE
-            push!(numbers, get_type_number!(writer, type))
-        end
-        for type in [NAME_STRING, NAME_INT, NAME_FLOAT64, NAME_FLOAT32, NAME_NOTHING_TYPE]
-            push!(numbers, get_type_number!(writer, type))
-        end
-        append_text!(writer.constants, combine_texts(["@e\$0 = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [i64 "]))
-        for index in 1:length(numbers)
-            if index > 1
-                append_text!(writer.constants, ", i64 ")
-            end
-            append_text!(writer.constants, numbers[index])
-        end
-        append_text!(writer.constants, "], align 8\n")
+        write_exception_types!(writer, "@e\$0", Int[])
     end
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_TAKE_EXCEPTION), "(ptr %table, ptr @e\$0)"])
+end
+
+# Write a constant with the numbers of the types that the machine makes for an exception, and then of the types `others`.
+function write_exception_types!(writer::LlvmWriter, name::String, others::Vector{Int})
+    numbers = String[]
+    for type in (NAME_EXCEPTION + 1):LAST_EXCEPTION_TYPE
+        push!(numbers, get_type_number!(writer, type))
+    end
+    for type in [NAME_STRING, NAME_INT, NAME_FLOAT64, NAME_FLOAT32, NAME_NOTHING_TYPE]
+        push!(numbers, get_type_number!(writer, type))
+    end
+    for type in others
+        push!(numbers, get_type_number!(writer, type))
+    end
+    append_text!(writer.constants, combine_texts([name, " = private unnamed_addr constant [", make_number_text(length(numbers)), " x i64] [i64 ",
+        join_texts(numbers, ", i64 "), "], align 8\n"]))
 end
 
 # Throw an exception, which is the address of a value of an open type. Without a `catch`, the type of the exception gives the reason.
@@ -1923,6 +1926,8 @@ function write_node_value!(writer::LlvmWriter, node::Node)::String
         return write_conversion!(writer, node)
     elseif is_address_type(writer.checker.program.names, node.name)
         return write_value!(writer, node.children[1])
+    elseif node.name == NAME_TASK || node.name == NAME_CONDITION
+        return write_task_call!(writer, node)
     elseif node.name == NAME_SYMBOL
         text = write_value!(writer, node.children[1])
         note_node!(writer, node)
@@ -2235,12 +2240,14 @@ function write_typed_value!(writer::LlvmWriter, node::Node)
 end
 
 # Whether an expression is a call that can give no value. A function gives none when it has the result type `Any` and passes on the value of a call that gave
-# none. A null address then stands for the value, so only a value of an open type can be missing.
+# none. A null address then stands for the value, so only a value of an open type can be missing. A task whose function gives no value has no result.
 function can_miss_value(node::Node)
     if node.type != NAME_ANY
         return false
+    elseif node.kind == NODE_FIELD
+        return node.children[1].type == NAME_TASK
     end
-    return calls_method(node) || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && node.name == NAME_WITH
+    return calls_method(node) || node.kind == NODE_CALL && node.name == NAME_FETCH || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_CALL && node.name == NAME_WITH
 end
 
 # Stop the run when a use needs the value of a call that gives none.

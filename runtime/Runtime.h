@@ -46,8 +46,11 @@ enum { HEADER_SIZE = 8, ELEMENTS_START = 16 };
 // number and their type numbers. Then come how `===` compares two values, the number of the parts of a value that are no pointers, and the
 // place and the size of each part. Only `isa`, a call with values of open types, `===` and the walk over a tuple read what follows the places.
 // No value has the type of a description of the kind `DESCRIPTION_ABSTRACT`. `DESCRIPTION_TUPLE` is the kind of one description only, that of the
-// slot `type Tuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive.
-enum DescriptionKind { DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK };
+// slot `type Tuple`. `DESCRIPTION_WEAK` is `WeakRef`, a struct with one pointer that keeps nothing alive. `DESCRIPTION_TASK` is `Task`, a struct whose
+// stack keeps values alive too.
+enum DescriptionKind {
+    DESCRIPTION_STRUCT = 1, DESCRIPTION_ARRAY, DESCRIPTION_TEXT, DESCRIPTION_ABSTRACT, DESCRIPTION_TUPLE, DESCRIPTION_WEAK, DESCRIPTION_TASK
+};
 enum Identity { IDENTITY_ADDRESS, IDENTITY_CONTENTS };
 typedef struct {
     int64_t kind;
@@ -162,6 +165,7 @@ typedef struct WaitingCalls {
 // The numbers of a list in an answer: the count of all calls, and the slot and the place of each call that is here, in their order.
 enum { WAITING_CALL_NUMBERS = 1 + 2 * WAITING_CALL_LIMIT };
 int64_t get_call_numbers(const WaitingCalls *list, int64_t *numbers);
+void read_call_numbers(WaitingCalls *list, const int64_t *numbers);
 
 // How many words the machine has for the records of the measures. `compiler/LlvmHelper.gl` has the same number, which is a power of 2.
 #define MEASURE_GROUP_COUNT 64
@@ -194,14 +198,80 @@ typedef struct {
     const void *frame;
 } ScopedChange;
 
+enum { SCOPED_CHANGE_ROOM = 1 << 20 };  // the most changes of the first task
+
 // The scoped values of a run. The code reads the first word: the list with an address for each slot, or NULL before the first `with`. For the slot
 // `first DEPTH()` it is the address of the value that the innermost `with` gives `DEPTH`, in the form of a value of an open type. It is NULL when no
-// `with` gives it one, and for each other slot. The changes are those of each `with` that did not end yet.
+// `with` gives it one, and for each other slot. The changes are those of each `with` of the task that runs that did not end yet.
 typedef struct {
     char **values;
     ScopedChange *changes;
-    int64_t change_count;
+    int64_t change_count, change_room;
+    ScopedChange *first_changes;        // the memory for the changes of the first task, or NULL before the first `with`
 } ScopedValues;
+
+// The stack of a task. A page without access is at its end, and the reserve follows.
+typedef struct {
+    const char *page;
+    const char *limit;                  // a function of the machine starts only above it
+    const char *end;                    // the highest address
+} CallStack;
+
+// Tasks in the order in which they go on.
+typedef struct {
+    struct Task *first, *last;
+} TaskList;
+
+// Where a task waits: nowhere when it runs or was never scheduled, in the line of the tasks that can run, for a `Base.Condition`, or for the end of
+// another task.
+enum TaskWait { WAIT_NONE, WAIT_LINE, WAIT_CONDITION, WAIT_TASK };
+
+// A value of the type `Task`. `make_defined_type_tree` of `compiler/Type.gl` has the same fields. Each address is that of a value, or NULL for none.
+typedef struct Task {
+    int64_t state;                      // a symbol: `:runnable`, `:done` or `:failed`
+    char *result;                       // what the function of the task gave, or the exception that ended it
+    char *exception;                    // this exception, or `nothing`
+    char *backtrace;                    // the calls that waited at the exception
+    char *code;                         // the function, until the task ends
+    TaskList waiting;                   // the tasks that wait for the end of this one
+    struct Task *next;                  // the task after this one in the list where it waits
+    char *holder;                       // the condition or the task that has this list
+    char *given;                        // the value, or the exception, that the wait gives when it ends
+    int64_t wait;                       // an `enum TaskWait`
+    int64_t is_exception, is_ended, has_failed;
+    int64_t active_declaration, active_writes_declaration;     // those of the task that made this one
+    struct TaskRecord *record;          // NULL before the first run of the task and after its end
+} Task;
+
+// What a task has outside of the memory of the run: its stack, and the words of the machine that belong to it. A switch between two tasks saves the words
+// of the one and takes those of the other.
+typedef struct TaskRecord {
+    Task *task;                         // NULL for the first task until something asks for it
+    char *place;                        // the stack pointer where a task that does not run continues
+    CallStack stack;
+    char **table;
+    Handler base;                       // takes the exception that leaves the function of the task
+    Handler *handler;
+    int64_t active_declaration, active_writes_declaration;
+    const ThrowsRecord *active_throws;
+    const MeasureRecord *active_measures[MEASURE_GROUP_COUNT];
+    ScopedChange *changes;
+    int64_t change_count, change_room;
+    const char *const *entry_stack;
+    struct TaskRecord *before, *next;
+    int64_t first_held, held_count;     // in a search: the values that the words of the stack point into, in the list of the held values
+} TaskRecord;
+
+// The tasks of a run. The first two words are the line, a `TaskList`.
+typedef struct TaskLine {
+    Task *first, *last;
+    TaskRecord *current;
+    TaskRecord first_record;            // of the task that the run starts with
+    TaskRecord *records;                // of each other task that started and did not end
+    TaskRecord *free;                   // without a task
+    TaskRecord *ended;                  // of a task that ended and still runs its last function
+    const int64_t *types;               // the numbers of the types that `make_task_object` and an exception need, in the order of `enum ExceptionType`
+} TaskLine;
 
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
@@ -289,7 +359,17 @@ typedef struct {
     ScopedValues *scoped_values;
     void (*set_scoped_value)(char **table, int64_t slot, char *value);
     void (*leave_scoped_values)(char **table, int64_t count);
+    // The functions of the tasks use these seven. `types` has the numbers of the types that they need, in the order of `enum ExceptionType` of
+    // `Machine.c`. An address of a value is NULL when a function gave none.
+    Task *(*make_task)(char **table, char *function, const int64_t *types);
+    Task *(*get_current_task)(char **table, const int64_t *types);
+    void (*schedule_task)(char **table, Task *task, char *value, bool is_exception, const int64_t *types);
+    void (*yield_task)(char **table);
+    void (*wait_for_task)(char **table, Task *task, const int64_t *types);
+    char *(*wait_for_notice)(char **table, TaskList *condition);
+    int64_t (*notify_tasks)(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
     // Only the process uses the rest.
+    TaskLine *tasks;
     Text **names;                       // those of the program that runs, which the print reads
     char *region;
     void (*leave)(void);
@@ -321,7 +401,7 @@ typedef struct {
 enum FaultKind { FAULT_ERROR = 1, FAULT_INDEX, FAULT_DIVISION, FAULT_NUMBER, FAULT_EMPTY_ARRAY, FAULT_REQUIRES, FAULT_PROVIDES, FAULT_MEMORY,
              FAULT_C_FUNCTION, FAULT_UNKNOWN_FUNCTION, FAULT_NOT_FIXED, FAULT_FLOAT, FAULT_SQRT, FAULT_EXPONENT, FAULT_CODE_POINT, FAULT_CHARACTER,
              FAULT_TEXT_INDEX, FAULT_SYMBOL, FAULT_DECLARES, FAULT_THROWN, FAULT_TEXT_BOUNDS, FAULT_METHOD, FAULT_FLOAT_EXPONENT,
-             FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE };
+             FAULT_STACK, FAULT_CALL, FAULT_TYPE, FAULT_NO_VALUE, FAULT_WAIT };
 
 // The first number of a broken condition is the slot of the method, and the place of the condition in its part times this number. The first
 // number of a broken declaration is the slot of the method, and the place of the declaration times this number: the number of the fact, and
@@ -377,11 +457,43 @@ void check_memory(char **table);
 void report_searches(void);
 _Noreturn void stop_unknown_function(char **table);
 bool has_type_name(char **table, const char *value, const char *type_name);
-void set_stack_limit(const char *page, const char *limit);
 const Handler *throw_full_stack(const Program *program, const char *instruction, const char *const *stack);
 bool was_reference_emptied(void);
-void start_run(Program *program, const char *stack_end);
-void prepare_walk(const Program *program, const char *start_code, const char *stack_end);
+
+// The tasks (`Task.c`). `is_switching` is true while the words of the machine belong to no task, so a signal must not read the stack then.
+extern TaskLine main_tasks;
+__attribute__((visibility("hidden"))) extern const CallStack *call_stack;     // that of the task that runs; the entries of the machine read it
+extern volatile bool is_switching;
+void start_tasks(Machine *machine, const CallStack *stack);
+void find_task_values(char **table);
+void list_task_values(char **table);
+void free_lost_tasks(char **table);
+Task *make_task(char **table, char *function, const int64_t *types);
+Task *get_current_task(char **table, const int64_t *types);
+void schedule_task(char **table, Task *task, char *value, bool is_exception, const int64_t *types);
+void yield_task(char **table);
+void wait_for_task(char **table, Task *task, const int64_t *types);
+char *wait_for_notice(char **table, TaskList *condition);
+int64_t notify_tasks(char **table, TaskList *condition, char *value, bool wakes_all, bool is_exception);
+
+// What the tasks need from `Machine.c`.
+void set_stack(const CallStack *stack, const char *const *entry_stack);
+const char *const *get_entry_stack(void);
+_Noreturn void stop_in_run(char **table, int64_t kind, int64_t first, int64_t second);
+_Noreturn void throw_in_run(char **table, char *exception);
+_Noreturn void throw_error(char **table, const char *message);
+_Noreturn void throw_task_failure(char **table, Task *task);
+void check_task_use(char **table, const char *function_name, bool is_wait);
+Task *make_task_object(char **table, const int64_t *types);
+void note_task_failure(char **table, Task *task);
+char *call_function_value(char **table, char *function);
+int64_t get_named_symbol(char **table, const char *name);
+void hold_task_words(char **table, const char *const *words, int64_t count, const ScopedChange *changes, int64_t change_count);
+int64_t get_held_count(void);
+bool is_marked(const char *value);
+
+void start_run(Program *program, const CallStack *stack);
+void prepare_walk(const Program *program, const char *start_code);
 AddWaitingCalls add_waiting_calls;
 void forget_frames(void);
 void keep_region(void);

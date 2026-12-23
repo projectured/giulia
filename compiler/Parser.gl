@@ -31,6 +31,11 @@ const INDEX_FORM = "write the parts of an index with a `,` between them, as in `
 const CLOSURE_FORM = "write a function inside another one as `argument -> value`, as `function (argument)` or as `function name(argument)`, with an `end` for the last two"
 const NAMELESS_RESULT = "Julia gives a function without a name no result type; write the type behind the value, as in `return value::Type`"
 const PRODUCT_FORM = "write `*` between a number or a text and the value after it"
+const ASYNC_FORM = "write a task as `@async value` or as `@async begin … end`, with one value or one block"
+const LOCK_FORM = "`@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block"
+const SYNC_FORM = "`@sync` is not in the language yet; keep the tasks in an array, and write `wait(task)` for each one"
+const SPAWN_FORM = "`@spawn` is not in the language yet; `@async value` starts a task on the thread of the other tasks"
+const DOLLAR_FORM = "a `\$` before a value is not in the language; for an `@async`, give the value a variable of its own before it"
 const NUMBER_FORM = "write a number with decimal digits, such as `16` or `1.5`"
 
 mutable struct Parser
@@ -821,8 +826,9 @@ end
 # Whether the space before an operator ends a value in `[…]`. Julia reads `[a -b]` as two values, but `{T <:Item}` as one.
 function is_bracket_space(parser::Parser)
     token = parser.tokens[parser.place]
-    return parser.is_in_brackets && token.name != NAME_SUBTYPE && !is_adjacent(parser) && token.last + 1 == parser.tokens[parser.place + 1].first &&
-           parser.tokens[parser.place + 1].kind != TOKEN_NEW_LINE && (is_prefix_operator(token.name) || token.name == NAME_COLON)
+    # The last token of a text is no operator, so a token follows this one.
+    return parser.is_in_brackets && (is_prefix_operator(token.name) || token.name == NAME_COLON) && token.name != NAME_SUBTYPE && !is_adjacent(parser) &&
+           token.last + 1 == parser.tokens[parser.place + 1].first && parser.tokens[parser.place + 1].kind != TOKEN_NEW_LINE
 end
 
 # A value with the operators before it.
@@ -1039,10 +1045,10 @@ function parse_do!(parser::Parser)::Node
 end
 
 # What follows a value directly: the arguments of a call, the name of a field, or a bracket. Nothing follows the `end` of a construct such as
-# `function (x) … end`.
+# `function (x) … end` or `@async begin … end`.
 function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
     node = value
-    if start.kind == TOKEN_KEYWORD && is_keyword(parser.tokens[parser.place - 1], NAME_END)
+    if (start.kind == TOKEN_KEYWORD || is_sign(start, NAME_AT)) && is_keyword(parser.tokens[parser.place - 1], NAME_END)
         return node
     end
     while true
@@ -1278,16 +1284,31 @@ function is_gc_name(names::TextTable, node::Node)
     return get_text(names, node.name) == "gc" && get_text(names, node.children[1].name) == "GC"
 end
 
+# Whether a field is `Base.Condition`, whose type is one of the language. A program can have a struct `Condition` of its own.
+function is_condition_name(names::TextTable, object::Node, field::Token)
+    return object.kind == NODE_NAME && get_text(names, field.name) == "Condition" && get_text(names, object.name) == "Base"
+end
+
 function parse_field!(parser::Parser, start::Token, object::Node)::Node
     take_token!(parser)
     skip_new_lines!(parser)
     token = get_token(parser)
-    if token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE
+    if token.kind == TOKEN_NAME && is_condition_name(parser.names, object, token)
+        take_token!(parser)
+        return finish_node(parser, start, NODE_NAME, NAME_CONDITION, Node[])
+    elseif token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE
         take_token!(parser)
         return finish_node(parser, start, NODE_FIELD, token.name, [object])
     elseif is_sign(token, NAME_LEFT_PARENTHESIS)
         parse_arguments!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
+    elseif is_sign(token, NAME_AT)
+        # `Threads.@spawn value`
+        call = parse_macro_call!(parser)
+        if call.kind == NODE_CALL
+            return finish_other(parser, start, ASYNC_FORM)
+        end
+        return call
     end
     return fail!(parser, "the name of a field is missing after `.`")
 end
@@ -1338,9 +1359,9 @@ end
 # An argument after the `;` of a call or of a definition. `size = 14` and `size` have the name `size`, and the reader gives `size` the value
 # `size` in a call. `size::Int` and `size::Int = 12` are a typed name, which only a definition takes.
 function make_keyword(parser::Parser, start::Token, argument::Node)::Node
-    if argument.kind == NODE_ASSIGNMENT && argument.children[1].kind == NODE_NAME
+    if argument.kind == NODE_ASSIGNMENT && argument.children[1].kind == NODE_NAME && argument.children[1].name != NAME_CONDITION
         return finish_node(parser, start, NODE_KEYWORD, argument.children[1].name, [argument.children[2]])
-    elseif argument.kind == NODE_NAME
+    elseif argument.kind == NODE_NAME && argument.name != NAME_CONDITION
         return finish_node(parser, start, NODE_KEYWORD, argument.name, Node[])
     elseif argument.kind == NODE_ASSIGNMENT && argument.children[1].kind == NODE_TYPED_NAME
         typed = argument.children[1]
@@ -1470,8 +1491,7 @@ function parse_sign_value!(parser::Parser)::Node
         skip_statement!(parser)
         return finish_other(parser, start, NOINLINE_FORM)
     elseif start.name == NAME_AT
-        skip_statement!(parser)
-        return finish_other(parser, start, NOT_IN_LANGUAGE)
+        return parse_macro_call!(parser)
     elseif start.name == NAME_COLON
         take_token!(parser)
         if is_adjacent(parser)
@@ -1484,10 +1504,78 @@ function parse_sign_value!(parser::Parser)::Node
         take_token!(parser)
         if is_adjacent(parser) && get_token(parser).kind != TOKEN_KEYWORD
             parse_value!(parser)
-            return finish_other(parser, start, NOT_IN_LANGUAGE)
+            return finish_other(parser, start, DOLLAR_FORM)
         end
     end
     return fail!(parser, combine_texts(["a value is missing before `", get_text(parser.names, start.name), "`"]))
+end
+
+# The call of a macro of Julia. Only `@async` is in the language.
+function parse_macro_call!(parser::Parser)::Node
+    start = get_token(parser)
+    name = parser.tokens[parser.place + 1]
+    text = ""
+    if name.kind == TOKEN_NAME && name.first == start.last + 1
+        text = get_text(parser.names, name.name)
+    end
+    if text == "async"
+        return parse_async!(parser)
+    end
+    skip_statement!(parser)
+    if text == "lock"
+        return finish_other(parser, start, LOCK_FORM)
+    elseif text == "sync"
+        return finish_other(parser, start, SYNC_FORM)
+    elseif text == "spawn"
+        return finish_other(parser, start, SPAWN_FORM)
+    end
+    return finish_other(parser, start, NOT_IN_LANGUAGE)
+end
+
+# A call of `@async`, whose child is the closure without arguments that the task runs. As in Julia, a value after a space goes on to the end of its line, over
+# each `,`, also in parentheses. In parentheses directly behind the name, the value ends with them.
+function parse_async!(parser::Parser)::Node
+    start = take_token!(parser)
+    name = take_token!(parser)
+    list = finish_node(parser, start, NODE_LIST, 0, Node[])
+    next = parser.tokens[parser.place]
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+        arguments = parse_arguments!(parser)
+        if length(arguments) != 1 || arguments[1].kind == NODE_KEYWORD
+            return finish_other(parser, start, ASYNC_FORM)
+        end
+        # The closure ends before the `)`.
+        place = parser.place - 2
+        while place > 1 && parser.tokens[place].kind == TOKEN_NEW_LINE
+            place = place - 1
+        end
+        closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), make_value_block(arguments[1])])
+        closure.last = parser.tokens[place].last
+        return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
+    elseif is_statement_end(next) || is_sign(next, NAME_COMMA) || get_bracket_step(next) == -1
+        return finish_other(parser, start, ASYNC_FORM)
+    elseif is_keyword(next, NAME_FOR) && (parser.parentheses > 0 || parser.is_in_brackets)
+        # Julia reads the `for` as a part of the list in the brackets.
+        skip_statement!(parser)
+        return finish_other(parser, start, ASYNC_FORM)
+    end
+    # A space before a sign such as the one of `a -b` ends the value, as in `[a -b]`. The macro then gets two values in Julia.
+    parentheses = parser.parentheses
+    was_in_brackets = parser.is_in_brackets
+    parser.parentheses = 0
+    parser.is_in_brackets = true
+    block = make_value_block(parse_expression!(parser, true))
+    closure = finish_node(parser, start, NODE_CLOSURE, 0, [list, make_node(NODE_NONE, 0, Node[]), block])
+    has_other_value = is_bracket_space(parser)
+    if has_other_value
+        skip_statement!(parser)
+    end
+    parser.parentheses = parentheses
+    parser.is_in_brackets = was_in_brackets
+    if has_other_value
+        return finish_other(parser, start, ASYNC_FORM)
+    end
+    return finish_node(parser, start, NODE_CALL, NAME_ASYNC, [closure])
 end
 
 # A symbol, after its `:` and right before its name. Julia also reads a keyword, each operator, a number and a value in brackets after a
@@ -1764,10 +1852,10 @@ function get_letter_size(text::String, place::Int, last::Int)
     return size
 end
 
-# A value directly after a number, a text or a bracket is a product in Julia, as in `2x` and `2true`.
+# A value directly after a number, a text or a bracket is a product in Julia, as in `2x`, `2true` and `2@async f(x)`.
 function parse_product!(parser::Parser, start::Token, number::Node)::Node
     token = get_token(parser)
-    if is_adjacent(parser) && (token.kind == TOKEN_NAME || token.kind == TOKEN_TEXT || is_sign(token, NAME_LEFT_PARENTHESIS) ||
+    if is_adjacent(parser) && (token.kind == TOKEN_NAME || token.kind == TOKEN_TEXT || is_sign(token, NAME_LEFT_PARENTHESIS) || is_sign(token, NAME_AT) ||
        is_keyword(token, NAME_TRUE) || is_keyword(token, NAME_FALSE))
         parse_typed!(parser)
         return finish_other(parser, start, PRODUCT_FORM)

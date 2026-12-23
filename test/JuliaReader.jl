@@ -106,7 +106,7 @@ function describe_definition(expression)
     elseif head === :const
         check(Meta.isexpr(args[1], :(=), 2))
         name, value = args[1].args
-        is_type = value isa Symbol || Meta.isexpr(value, :curly)
+        is_type = value isa Symbol || Meta.isexpr(value, :curly) || is_condition_type(value)
         check(is_type || is_literal(value) || is_scoped_value(value))
         return join_parts("const", describe_name(name), is_type ? describe_type(value) : describe_value(value))
     elseif head === :function
@@ -243,6 +243,7 @@ function describe_typed_parts(expression)
 end
 
 function describe_type(type)
+    is_condition_type(type) && return "Base.Condition"
     type isa Symbol && return (check(!(type in (:Ptr, :Union, :Tuple, :NTuple, :nothing, :Cvoid))); get(C_TYPES, type, describe_name(type)))
     check(Meta.isexpr(type, :curly))
     type.args[1] === :Tuple && return string("Tuple{", join(map(describe_type, type.args[2:end]), ","), "}")
@@ -363,14 +364,19 @@ function describe_statement(statement)
     elseif head in (:&&, :||)
         # A guard is an `if`. Its last part is a statement, and not a value that nothing uses.
         condition, guarded = args
-        check(Meta.isexpr(guarded, (:(=), :return, :break, :continue, :&&, :||, :call, :do)))
+        check(Meta.isexpr(guarded, (:(=), :return, :break, :continue, :&&, :||, :call, :do)) || is_async(guarded))
         check(!Meta.isexpr(guarded, :call) || !(guarded.args[1] in OPERATORS))
         block = join_parts("block", describe_statement(guarded))
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
-    check(head in (:call, :do))
+    check(head in (:call, :do) || is_async(statement))
     return describe_value(statement)
 end
+
+is_async(value) = Meta.isexpr(value, :macrocall) && value.args[1] === Symbol("@async")
+
+"The type `Base.Condition`, whose name in the language has the `Base.`."
+is_condition_type(value) = value == :(Base.Condition)
 
 const OPERATORS = [:+, :-, :*, :/, :^, :<, :>, :<=, :>=, :(==), :!=, :(===), :!==, :isa, :!, :&, :|, :<<, :>>>]
 
@@ -388,12 +394,14 @@ function describe_value(value)
         return join_parts(head, map(describe_value, args)...)
     elseif head === :curly
         return describe_type(value)
+    elseif is_condition_type(value)
+        return "Base.Condition"
     elseif head === :.
         check(length(args) == 2 && args[2] isa QuoteNode && args[2].value isa Symbol && Base.isidentifier(args[2].value))
         return join_parts(".", describe_value(args[1]), args[2].value)
     elseif head === :ref
         # Only the program says whether the name in `name[]` is a type or a variable.
-        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly)) && return join_parts("empty", describe_type(args[1]))
+        length(args) == 1 && (args[1] isa Symbol || Meta.isexpr(args[1], :curly) || is_condition_type(args[1])) && return join_parts("empty", describe_type(args[1]))
         return join_parts("index", map(describe_value, args)...)
     elseif head === :vect
         check(!isempty(args))
@@ -416,8 +424,13 @@ function describe_value(value)
     elseif head === :(::)
         check(length(args) == 2)
         return join_parts("::", describe_value(args[1]), describe_type(args[2]))
+    elseif is_async(value)
+        # `@async value` holds the function `() -> value`.
+        check(length(args) == 3)
+        return join_parts("@async", describe_closure("-", [], nothing, Meta.isexpr(args[3], :block) ? args[3] : Expr(:block, args[3])))
     end
     check(head === :call)
+    is_condition_type(args[1]) && return describe_call("Base.Condition", args[2:end]; has_keywords = false)
     args[1] == :(GC.gc) && return join_parts("GC.gc", map(describe_value, args[2:end])...)
     if Meta.isexpr(args[1], :curly)
         # `Ptr{T}(address)`, `Val{:dark}()`, `Box{Int}(3)` and `new{T}(3)`.

@@ -283,6 +283,7 @@ end
 
     @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
     @test print_text(TUPLE_PROGRAM) == TUPLE_PROGRAM
+    @test print_text(TASK_PROGRAM) == TASK_PROGRAM
     # Two values or more stand without parentheses beside a tuple of places, and with them in each other place and where the line is too short.
     @test print_text("function f(p)\n(a, b) = (1, 2); (a,) = p; c = 1, 2; return a, b\nend") ==
           "function f(p)\n    a, b = 1, 2\n    (a,) = p\n    c = (1, 2)\n    return (a, b)\nend\n"
@@ -304,7 +305,7 @@ end
     end
 
     sources = [read(joinpath(CompilerInJulia.FOLDER, file * ".gl"), String) for file in CompilerInJulia.FILES]
-    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 7, different = 0)
+    @test compare_printed([WRITTEN_TEXT; LONG_TEXT; WRITTEN_CLOSURES; CLOSURE_PROGRAM; TUPLE_PROGRAM; TYPE_PARAMETER_PROGRAM; TASK_PROGRAM; LANGUAGE_PROGRAM; sources]) == (; accepted = length(sources) + 8, different = 0)
     result = compare_printed(replace(text, "|" => piece) for text in PLACES, piece in PIECES)
     @test result.different == 0
     @test result.accepted > 1000

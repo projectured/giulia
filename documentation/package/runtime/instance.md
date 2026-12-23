@@ -320,7 +320,7 @@ A build of `giulia` with `-DTEST_POINTS` stops the instance at the points that t
 - An update looks at the types of the structs, and not at the real values
   ([decision 51](../../design/architecture-decisions.md#51-an-update-looks-at-the-real-values) is planned).
 - The server keeps a row of 344 bytes for each instance that ended while a copy of it lives, or a copy of this copy.
-- An instance has one thread and no background tasks
+- An instance has one thread. A task of a request ends with its request, because an instance has no background tasks
   ([decision 60](../../design/architecture-decisions.md#60-an-instance-keeps-its-background-tasks) is planned).
 - When the copy of the holder dies after its word `KEEP`, the edit is in the branch, but the answer of the request is lost. The agent gets "a
   fault in the server: the process of the request ended with …". The number of the program in `show` tells whether the edit took effect.

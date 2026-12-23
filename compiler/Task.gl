@@ -1,0 +1,316 @@
+# The tasks of a program, which share one thread. One task runs until it waits or ends, and then the next one of the line runs.
+#
+# `@async value` is `schedule(Task(() -> value))`: its only child is the closure `() -> value`. `runtime/Task.c` has the line, the stacks and the switch, and
+# the code calls it for each function here. `wait(task)` and `yield()` give `nothing`. `wait(condition)` gives the value of the `notify`, and `fetch(task)`
+# the value of the function of the task, or no value when this function gives none. Both have the type `Any`, as in Julia.
+
+const TASK_FORM = "write `Task(f)`, where `f` is a function without arguments, as in `Task(() -> value)`"
+const SCHEDULE_FORM = "write `schedule(task)`, `schedule(task, value)` or `schedule(task, exception; error = true)`"
+const NOTIFY_FORM = "write `notify(condition)` or `notify(condition, value)`, with the keywords `all` and `error`"
+
+# Whether a name is that of a function of the tasks which takes no method of a program. `Task` and `Base.Condition` are types.
+function is_task_name(name::Int)
+    return name >= NAME_SCHEDULE && name <= NAME_ASYNC || name == NAME_TASK || name == NAME_CONDITION
+end
+
+# Whether a name is that of a function of the tasks for which a program can write methods, such as `Base.wait(event::Event)`.
+function is_wait_name(name::Int)
+    return name == NAME_WAIT || name == NAME_FETCH || name == NAME_NOTIFY
+end
+
+# What is wrong with the number of the values of a call, or "". The keywords stand after them.
+function describe_task_values(node::Node)
+    count = length(node.children) - count_keywords(node)
+    if node.name == NAME_TASK && count != 1
+        return TASK_FORM
+    elseif node.name == NAME_CONDITION && count != 0
+        return "`Base.Condition()` takes no value"
+    elseif node.name == NAME_SCHEDULE && count != 1 && count != 2
+        return SCHEDULE_FORM
+    elseif node.name == NAME_CURRENT_TASK && count != 0
+        return "`current_task()` takes no value"
+    elseif node.name == NAME_YIELD && count != 0
+        return "`yield()` takes no value"
+    end
+    return ""
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the check
+
+# The type of a call whose name `is_task_name` knows.
+function find_task_call_type!(checker::FunctionChecker, node::Node)::Int
+    types = find_argument_types!(checker, node)
+    if node.name == NAME_CONDITION
+        return NAME_CONDITION
+    elseif node.name == NAME_YIELD
+        return NAME_NOTHING_TYPE
+    elseif node.name == NAME_TASK || node.name == NAME_ASYNC
+        check_task_function!(checker, node.children[1], types[1])
+    elseif node.name == NAME_SCHEDULE
+        check_found_type!(checker, node.children[1], types[1], NAME_TASK, "schedule")
+        check_task_keywords!(checker, node, types, ["error"], SCHEDULE_FORM)
+    end
+    return NAME_TASK
+end
+
+# Check that a value is a function that takes no values. The run tests a value of an open type.
+function check_task_function!(checker::FunctionChecker, node::Node, type::Int)
+    program = checker.program
+    names = program.names
+    if type == 0
+        return
+    end
+    is_good = can_meet(program, type, NAME_FUNCTION_TYPE)
+    if is_closure_type(names, type)
+        closure = find_checked_closure(checker, type)
+        slot = closure.slot
+        if closure.type == 0
+            slot = ask_closure_slot(program, type)
+        end
+        is_good = slot == 0 || length(get_slot_types(names, slot)) == 0
+        if slot != 0 && is_good
+            # The method then counts as a caller of the closure, because its facts read those of the closure.
+            add_slot!(checker, slot)
+        end
+    elseif is_function_type(names, type)
+        is_good = has_number(list_call_counts(program, get_named_function(names, type)), 0)
+    end
+    if !is_good
+        add_check_error!(checker, node, combine_texts([TASK_FORM, "; ", describe_value(checker, node), " gives ", get_text(names, type)]))
+    end
+end
+
+# Check that each keyword of a call has one of some names and a `Bool`.
+function check_task_keywords!(checker::FunctionChecker, node::Node, types::Vector{Int}, words::Vector{String}, form::String)
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_KEYWORD
+            word = get_text(checker.program.names, child.name)
+            is_known = false
+            for known in words
+                is_known = is_known || known == word
+            end
+            if is_known
+                check_found_type!(checker, child.children[1], types[index], NAME_BOOL, combine_texts(["the keyword ", word]))
+            else
+                add_check_error!(checker, child, form)
+            end
+        end
+    end
+end
+
+# Whether the language takes a `notify` with keywords, because no method of the program accepts fewer types for its values.
+function is_language_notify(program::Program, node::Node, types::Vector{Int})
+    names = program.names
+    value_types = copy_first_types(types, length(types) - count_keywords(node))
+    if node.name != NAME_NOTIFY || has_number(types, 0)
+        return false
+    elseif !has_own_type(names, value_types)
+        return true
+    elseif value_types[1] != NAME_CONDITION
+        return false
+    end
+    return has_open_type(program, value_types) || starts_with(ask(program, ASK_SELECTION, get_slot!(names, NAME_NOTIFY, value_types)), LANGUAGE_SLOT_START)
+end
+
+# The type of a `wait`, a `fetch` or a `notify` that no method of the program takes. `types` are those of the values.
+function find_wait_type!(checker::FunctionChecker, node::Node, types::Vector{Int})::Int
+    name = get_text(checker.program.names, node.name)
+    first = node.children[1]
+    count = length(types) - count_keywords(node)
+    if node.name == NAME_NOTIFY
+        if count < 1 || count > 2
+            add_check_error!(checker, node, NOTIFY_FORM)
+        else
+            check_found_type!(checker, first, types[1], NAME_CONDITION, name)
+            check_task_keywords!(checker, node, types, ["all", "error"], NOTIFY_FORM)
+        end
+        return NAME_INT
+    elseif count != 1 || length(types) != 1
+        add_check_error!(checker, node, combine_texts(["`", name, "` needs 1 value"]))
+        return 0
+    elseif node.name == NAME_WAIT && types[1] == NAME_CONDITION
+        return NAME_ANY
+    elseif node.name == NAME_WAIT && types[1] != 0 && types[1] != NAME_TASK && !is_open_type(checker.program, types[1])
+        add_check_error!(checker, node, combine_texts(["wait needs a Task or a Base.Condition, ", describe_value(checker, first), " gives ",
+            get_text(checker.program.names, types[1])]))
+        return 0
+    end
+    check_found_type!(checker, first, types[1], NAME_TASK, name)
+    if types[1] != NAME_TASK
+        return 0
+    elseif node.name == NAME_FETCH
+        return NAME_ANY
+    end
+    return NAME_NOTHING_TYPE
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------ the facts
+
+# Whether a function of the tasks lets other tasks run before it returns.
+function is_waiting_name(name::Int)
+    return name == NAME_WAIT || name == NAME_FETCH || name == NAME_YIELD
+end
+
+# The slot of the code that a task will run, for a function with a type, or `OPEN_CALL_SLOT` when only the run finds the code.
+function find_started_slot(checker::FunctionChecker, type::Int)
+    names = checker.program.names
+    slot = 0
+    if type != 0 && is_closure_type(names, type)
+        slot = find_checked_closure(checker, type).slot
+        if slot == 0
+            slot = ask_closure_slot(checker.program, type)
+        end
+    end
+    if slot == 0
+        return get_number!(names, OPEN_CALL_SLOT)
+    end
+    return slot
+end
+
+# The steps of a call of a function of the tasks. A new task holds its function. While a task waits, another one can change each object that the method knows,
+# so nothing is known about the objects after a wait. An exception of each type can end a wait.
+function add_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
+    name = node.name
+    values = Int[]
+    for child in node.children
+        push!(values, add_value_steps!(facts, checker, get_argument(child)))
+    end
+    if name == NAME_CURRENT_TASK
+        add_step!(facts, STEP_RUN_READ, 0, name, node)
+        return 0
+    elseif name != NAME_CONDITION
+        add_step!(facts, STEP_EFFECT, 0, name, node)
+    end
+    if is_waiting_name(name)
+        add_throw!(facts, checker, NAME_ANY, node)
+        value = make_value!(facts)
+        add_step!(facts, STEP_RUN_READ, value, name, node)
+        return value
+    elseif name == NAME_SCHEDULE || name == NAME_NOTIFY
+        if length(node.children) > 1 && node.children[2].kind != NODE_KEYWORD
+            add_boxed_value!(facts, checker, node.children[2].type, NAME_ANY, node.children[2])
+        end
+        if name == NAME_NOTIFY
+            return 0
+        end
+        add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
+        return values[1]
+    end
+    value = make_value!(facts)
+    add_step!(facts, STEP_NEW, value, 0, node)
+    if name != NAME_CONDITION
+        start_step!(facts, STEP_START, 0, 0, find_started_slot(checker, node.children[1].type), node.number)
+        if values[1] != 0
+            add_step!(facts, STEP_HOLD, 0, values[1], node)
+        end
+    end
+    return value
+end
+
+# ------------------------------------------------------------------------------------------------------------------------------- the code
+
+# The address of a constant with the numbers of the types that the run process makes for a task: those of `write_exception_types!`, and then the type of the
+# task, the one of the calls that wait at its exception, and the one of the array in it.
+function write_task_types!(writer::LlvmWriter)
+    if !writer.has_task_types
+        writer.has_task_types = true
+        write_exception_types!(writer, "@k\$0", [NAME_TASK, NAME_BACKTRACE, get_vector_type(writer.checker.program.names, NAME_INT)])
+    end
+    return "ptr @k\$0"
+end
+
+# The value of the keyword with a name in a call, or `false`. `values` are those of the call.
+function find_flag_value(writer::LlvmWriter, node::Node, values::Vector{String}, word::String)
+    for index in 1:length(node.children)
+        child = node.children[index]
+        if child.kind == NODE_KEYWORD && get_text(writer.checker.program.names, child.name) == word
+            return values[index]
+        end
+    end
+    return "false"
+end
+
+# The second value of a call as a value of an open type, or `nothing`.
+function write_given_part!(writer::LlvmWriter, node::Node, values::Vector{String})
+    if length(values) < 2 || node.children[2].kind == NODE_KEYWORD
+        return write_empty_value!(writer, NAME_NOTHING_TYPE)
+    end
+    return write_converted!(writer, values[2], node.children[2].type, NAME_ANY)
+end
+
+# A call of a function of the tasks. All values come first, in the order of the text.
+function write_task_call!(writer::LlvmWriter, node::Node)::String
+    values = String[]
+    for child in node.children
+        push!(values, write_value!(writer, get_argument(child)))
+    end
+    if node.name == NAME_CONDITION
+        return write_condition!(writer)
+    elseif node.name == NAME_YIELD
+        note_node!(writer, node)
+        add_line!(writer, ["call void ", use_helper!(writer, HELPER_YIELD_TASK), "(ptr %table)"])
+        return "zeroinitializer"
+    elseif node.name == NAME_CURRENT_TASK
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_GET_CURRENT_TASK), "(ptr %table, ", write_task_types!(writer), ")"])
+    elseif node.name == NAME_TASK || node.name == NAME_ASYNC
+        action = write_converted!(writer, values[1], node.children[1].type, NAME_ANY)
+        note_node!(writer, node)
+        types = write_task_types!(writer)
+        task = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_TASK), "(ptr %table, ptr ", action, ", ", types, ")"])
+        if node.name == NAME_ASYNC
+            write_schedule!(writer, task, write_empty_value!(writer, NAME_NOTHING_TYPE), "false")
+        end
+        return task
+    elseif node.name == NAME_SCHEDULE
+        given = write_given_part!(writer, node, values)
+        note_node!(writer, node)
+        write_schedule!(writer, values[1], given, find_flag_value(writer, node, values, "error"))
+        return values[1]
+    elseif node.name == NAME_NOTIFY
+        given = write_given_part!(writer, node, values)
+        wakes_all = "true"
+        if has_keyword(writer.checker.program.names, node, "all")
+            wakes_all = find_flag_value(writer, node, values, "all")
+        end
+        note_node!(writer, node)
+        return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_NOTIFY_TASKS), "(ptr %table, ptr ", values[1], ", ptr ", given, ", i1 ", wakes_all, ", i1 ",
+            find_flag_value(writer, node, values, "error"), ")"])
+    end
+    note_node!(writer, node)
+    if node.children[1].type == NAME_CONDITION
+        return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_WAIT_FOR_NOTICE), "(ptr %table, ptr ", values[1], ")"])
+    end
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_WAIT_FOR_TASK), "(ptr %table, ptr ", values[1], ", ", write_task_types!(writer), ")"])
+    if node.name == NAME_WAIT
+        return "zeroinitializer"
+    end
+    return add_value!(writer, ["load ptr, ptr ", write_task_field_address!(writer, values[1], "result")])
+end
+
+function has_keyword(names::TextTable, node::Node, word::String)
+    for child in node.children
+        if child.kind == NODE_KEYWORD && get_text(names, child.name) == word
+            return true
+        end
+    end
+    return false
+end
+
+function write_schedule!(writer::LlvmWriter, task::String, given::String, is_exception::String)
+    add_line!(writer, ["call void ", use_helper!(writer, HELPER_SCHEDULE_TASK), "(ptr %table, ptr ", task, ", ptr ", given, ", i1 ", is_exception, ", ",
+        write_task_types!(writer), ")"])
+end
+
+function write_task_field_address!(writer::LlvmWriter, task::String, field::String)
+    layout = get_layout!(writer.checker, NAME_TASK)
+    place = find_number_place(layout.field_names, get_number!(writer.checker.program.names, field))
+    return add_value!(writer, ["getelementptr ", layout.fields_type, ", ptr ", task, ", i32 0, i32 ", make_number_text(place - 1)])
+end
+
+# `Base.Condition()`: an empty list of tasks.
+function write_condition!(writer::LlvmWriter)
+    condition = add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_MAKE_OBJECT), "(ptr %table, i64 ", get_type_number!(writer, NAME_CONDITION), ", i64 16)"])
+    add_line!(writer, ["store { ptr, ptr } zeroinitializer, ptr ", condition])
+    return condition
+end
