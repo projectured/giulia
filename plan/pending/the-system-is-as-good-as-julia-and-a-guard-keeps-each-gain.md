@@ -1096,7 +1096,7 @@ The time in turns with stock Julia: `Shapes` 5.42 to 1.77 µs, and Julia needs 1
 - **Random comparisons:** `language` 40 rounds, `memory` 24, `questions` 8, `store` 8, `executables` 8 and `builds` 8, with no difference. `language` and `memory` take one of the two forms by chance for each
   program, and `questions` compares the kept answers of both.
 - **Test files:** LanguageTest, QuestionTest, BuildTest, NewServerTest, InstanceTest, ProgramRunTest, ExplanationTest, TestRunTest, SeedTest, OperationServerTest, MeasureProgramTest, NamesTest and
-  DocumentationTest pass. The complete run waits for the land.
+  DocumentationTest pass. All test files pass on the joined branch (section 22.7), and it is on `main` since ec5593f2.
 
 ## 22. Round 3: the limit of the search follows the live values
 
