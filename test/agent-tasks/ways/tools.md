@@ -72,7 +72,7 @@ END
 - `store/giulia test main` gives the results of all tests. `store/giulia explain main test_name` says why a test does not pass: the first call that gives another
   result than in the last program where the test passed.
 - `store/giulia start main work` starts an instance with the name `work`, which keeps variables as a REPL does. `store/giulia evaluate work 'shop = make_sample_shop()'` runs code in
-  it, and the answer has the value. For code with many lines, write `store/giulia evaluate work - <<'END'`. The code stops after 10 s, or
+  it, and the answer has the value, and under `output` what the code printed. For code with many lines, write `store/giulia evaluate work - <<'END'`. The code stops after 10 s, or
   after 60 s with `--time 60` at the end of the command.
 - After an edit, `store/giulia update work` gives the instance the new program. The variables stay. It is refused when a variable holds a value of a struct that changed.
 
@@ -83,9 +83,11 @@ The language is a part of Julia, so not all of Julia works. Write the code as th
 - Write `function` … `end` with `return`. An `if` gives no value, and there is no `a ? b : c`. Write `x = x + 1` and not `x += 1`, and `rem(x, y)` and not `x % y`.
 - These work as in Julia: tuples and `a, b = pair`, keywords and default values, closures, `try` … `catch` … `finally`, `throw` and `error`, and values in a text, as `"$name: $(count + 1)"` or
   `string(name, ": ", count + 1)`. Give an argument of a closure its type: `(x::Int) -> x + 1`.
+- `print(a, b)` and `println(a, b)` write numbers, texts, characters, symbols, `true`, `false` and `nothing`, and no struct or array. The field `output` of `evaluate` and of `explain` has the text. A
+  test can print, but the answers of `set` and `test` do not show the text. A `requires` or a `provides` can not print.
 - There are no dictionaries, tuples with names, comprehensions, broadcasts, macros and type parameters. A constant is a number, a `Bool`, a character, a symbol or a text.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. There is no `isempty`, `append!`, `sum`, `any`, `map`, `in`,
-  `max`, `abs`, `join`, `parse` and `println`. A loop is `for value in values` or `for index in 1:length(values)`.
+  `max`, `abs`, `join` and `parse`. A loop is `for value in values` or `for index in 1:length(values)`.
 - The program has its own functions for texts in `text.gl`, such as `join_texts` and `make_number_text`.
 - A function that calls itself needs a written result type: `function count(x::Int)::Int`.
 - A comment above a definition is its documentation.

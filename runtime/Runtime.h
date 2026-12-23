@@ -242,6 +242,9 @@ typedef struct {
     int64_t kind, word;
 } TextPart;
 
+// Takes the text of one `print` of a program.
+typedef void TakeOutput(const char *bytes, int64_t size);
+
 // What the code of a program needs from its process. `Machine.c` and `compiler/LlvmHelper.gl` describe it.
 typedef struct {
     char *next, *end;                   // the free part of the region
@@ -285,6 +288,7 @@ typedef struct {
     // the fact times `CONDITION_PLACE_UNIT`. At the safety level 2, the code of a method that declares one of them and of a test writes the word
     // at its start and writes the old value back at its end, and the code of a C function without the pure declaration ends the run when the
     // word is not 0. `objectid` of a value that can change and a read of the value of a `WeakRef` end the run when the fact is `FACT_SAME_RESULT`.
+    // A test that declares nothing about its effect can print, so its word is this number below 0.
     int64_t active_declaration;
     // The same for the declaration of what a method changes, `reads_only` or `writes`. `GC.gc`, `fix_address!`, `free_address!` and `objectid`
     // of a value that can change end the run when the word is not 0.
@@ -349,9 +353,15 @@ typedef struct {
     // The code of a method that declares `makes_nothing` uses this one, at the safety level 2, at its start and at each end. It gives the bytes that the run
     // took for its values until now. A search for free memory does not change the number.
     int64_t (*count_memory)(char **table);
-    // `unsafe_string` uses the last one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
+    // `unsafe_string` uses the next one. It gives a text with `count` bytes at an address of C, or without a count with those before the first byte 0.
     Text *(*copy_c_text)(char **table, const char *address, bool has_count, int64_t count, int64_t type);
+    // The entries 119 to 135 are empty.
+    void *empty_entries[17];
+    // `print` and `println` use the last one. It gives the texts of the parts, which it changes, and a line end after them to `take_output`. It ends the run
+    // when `active_declaration` is above 0.
+    void (*print_parts)(char **table, TextPart *parts, int64_t count, int64_t has_line_end);
     // Only the process uses the rest.
+    TakeOutput *take_output;            // what the process does with the text of a print, or NULL when it goes nowhere
     Text **names;                       // those of the program that runs, which the print reads
     Text **field_names;
     char *region;
@@ -443,6 +453,7 @@ void set_c_address_bit(char *value);
 void leave_scopes(ScopedValues *scoped, const Handler *handler);
 void prepare_memory(size_t size, void (*leave)(void));
 void prepare_pages(size_t size, void (*leave)(void));
+void set_output(TakeOutput *take_output);
 void move_array(char **table, Array *array, int64_t size);
 void check_memory(char **table);
 void report_searches(void);
@@ -480,6 +491,17 @@ const Fault *get_fault(void);
 // The reason of the last fault for a process that has no names of the program: a broken condition names the slot of its method and the place
 // of the condition.
 const char *get_fault_reason(int64_t *size);
+
+// What the programs of a request printed, for its answer: the bytes of the whole text, its first bytes, and the last ones of the rest, which go around in
+// their part.
+enum { OUTPUT_START = 5050, OUTPUT_END = 4950 };
+typedef struct {
+    int64_t size;
+    char start[OUTPUT_START], end[OUTPUT_END];
+} KeptOutput;
+void keep_output(KeptOutput *output, const char *bytes, int64_t size);
+// Copies the kept bytes after the start in their order, and gives their count.
+int64_t copy_output_end(const KeptOutput *output, char *bytes);
 
 void run_tests(const char *code_path);
 void run_functions(const char *code_path);

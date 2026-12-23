@@ -640,7 +640,7 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 return sum_sources(sources)
             end
             """
-        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        broken = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
         mktempdir() do folder
             with_new_server(folder) do send
                 send("set", "main"; input = program)

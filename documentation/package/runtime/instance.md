@@ -53,6 +53,21 @@ and the request, and a second request waits for the first one.
 
 A request holds no definition. A new function or struct goes into the branch with `set`, and `update` gives it to the instance.
 
+## What a request prints
+
+The field `output` of the answer has the text of each `print` and `println` of the request, also of the functions that it calls:
+
+```json
+{"outcome": "passed", "output": "line 1\nline 2\n", "value": "2", …}
+```
+
+- **A request that prints nothing** has no field `output`.
+- **A request that stops, crashes or runs too long** has the field too. The instance keeps the text in memory that it shares with its backup, so the backup sends it
+  when the process of the request ended.
+- **The bound** is that of a value: a text of more than 10,000 bytes shows its first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes.
+- **The text is that of the program.** No name in it gets another form, and a byte that starts no UTF-8 character becomes U+FFFD, because the answer is JSON.
+- **A test shows its output in a request,** such as `giulia evaluate work 'test_steps()'`. The answers of `set` and `test` do not show it, because a kept result has none.
+
 ## A request takes effect completely, or not at all
 
 Before the code runs, the instance makes a copy of itself, the *backup*, which waits on a pipe
@@ -306,6 +321,7 @@ An instance with `--no-backup` answers `0` to `DROP`, and keeps the variables th
 | the memory | one region with at most 4 GB |
 | the processor time of a request, with the print of its value | 10 s, or 1 to 3600 s with `evaluate --time` |
 | the value in an answer | the whole print up to 10,000 bytes; else its first 5,000 bytes, ` ⋯ n bytes ⋯ ` and its last 4,950 bytes. The server cuts the print after it shows the names of now |
+| the output in an answer | as the value |
 | the print that the instance sends | its first and its last 55,022 bytes, with the long numbers of things, and how often it wrote each name of a type |
 | requests that wait for one instance | 8 connections |
 | the life | until `stop`, until the branch is deleted, until the server stops, or one hour after the last request (`GIULIA_INSTANCE_PAUSE`). A copy has no such hour |

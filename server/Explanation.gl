@@ -59,15 +59,23 @@ function answer_explanation(store::Store, holder::Holder, branch::String, refere
         write_key!(writer, "passed_in")
         append_text!(writer.bytes, "null")
         write_run!(writer, bound, report)
-        close_object!(writer)
-        return make_shown_answer(show_names(bound, make_text(writer.bytes)))
+        return end_explanation(writer, show_names(bound, make_text(writer.bytes)), report)
     end
     report = compare_runs(store, get_text(names, test), result, [make_traced_program(passed.bound, passed.result.used), new_program])
     write_number_field!(writer, "passed_in", passed.number)
     write_difference!(writer, new_program, report)
     write_run!(writer, bound, report)
+    return end_explanation(writer, write_stored_names(passed.bound, write_names(bound, make_text(writer.bytes))), report)
+end
+
+# The answer of an explanation from its text with the names that the agent sees. The output comes after it, because it is a text of the program and not one with
+# names.
+function end_explanation(writer::JsonWriter, shown::String, report::RunReport)
+    writer.bytes = UInt8[]
+    append_text!(writer.bytes, shown)
+    write_output_field!(writer, report.output)
     close_object!(writer)
-    return make_shown_answer(write_stored_names(passed.bound, write_names(bound, make_text(writer.bytes))))
+    return make_shown_answer(make_text(writer.bytes))
 end
 
 function make_shown_answer(text::String)
@@ -321,6 +329,7 @@ struct RunReport
     difference_calls::CallList
     fault_calls::CallList
     last_calls::CallList
+    output::ProgramOutput                    # what the test printed in the new program
 end
 
 # Run a test in the program where it fails, which is the last one, and side by side in the one where it passed, when there is one.
@@ -334,11 +343,12 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     normal = String[]
     changed = String[]
     moved = list_moved_supertypes(programs)
+    reads_data = length(moved) > 0 || has_asked_data(programs)
     for slot in programs[1].slots
         if is_used_in_each(programs, slot)
-            if has_same_work(programs, ASK_CODE, slot, moved)
+            if has_same_work(programs, ASK_CODE, slot, moved, reads_data)
                 push!(normal, slot)
-            elseif !has_same_work(programs, ASK_TRACED_CODE, slot, moved)
+            elseif !has_same_work(programs, ASK_TRACED_CODE, slot, moved, reads_data)
                 push!(changed, slot)
             end
         end
@@ -405,8 +415,14 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     if result.outcome == OUTCOME_FAILED
         has_no_result = 0
     end
+    # The run of a test that can print goes on to its end for the text.
+    summary = read_summary(find_question_text!(new_program.bound.program, ASK_SUMMARY, get_slot_name(new_program, test)))
+    can_print = 1
+    if summary.values[FACT_NO_OUTSIDE_EFFECT] == FACT_YES
+        can_print = 0
+    end
     bytes = UInt8[]
-    for word in [largest, length(programs), first_caller, test_number, SLOWNESS * TEST_TIME_LIMIT, new_time, has_no_result]
+    for word in [largest, length(programs), first_caller, test_number, SLOWNESS * TEST_TIME_LIMIT, new_time, has_no_result, can_print]
         append_word!(bytes, word)
     end
     append_bytes!(bytes, request)
@@ -425,7 +441,11 @@ function compare_runs(store::Store, test::String, result::TestResult, programs::
     new_value = read_answer_text!(reader)
     difference_calls = read_calls!(reader, new_program.bound.program)
     fault_calls = read_calls!(reader, new_program.bound.program)
-    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, read_calls!(reader, new_program.bound.program))
+    last_calls = read_calls!(reader, new_program.bound.program)
+    output_size = read_answer_word!(reader)
+    output_start = read_answer_text!(reader)
+    output = ProgramOutput(output_size, output_start, read_answer_text!(reader))
+    return RunReport(state, fault, place, old_value, new_value, difference_calls, fault_calls, last_calls, output)
 end
 
 function has_one_value(values::Vector{Int})
@@ -435,6 +455,18 @@ function has_one_value(values::Vector{Int})
         end
     end
     return true
+end
+
+# Whether the runs can ask `hasmethod`, or find a field by its name.
+function has_asked_data(programs::Vector{TracedProgram})
+    for program in programs
+        for slot in program.data
+            if starts_with(slot, HAS_SLOT_START) || starts_with(slot, FIELD_SLOT_START)
+                return true
+            end
+        end
+    end
+    return false
 end
 
 # The slots `type X` of the abstract types that are above a type of the runs in one program and not in another one.
@@ -476,18 +508,21 @@ end
 # Whether a slot does the same work in each program: its code of a kind is the same, and so are the data that this code reads. These are the block of methods
 # of a slot `select f(T)`, each block `has f(T)`, the field that a use finds by its name, and the supertypes of a value. Code that reads supertypes names the
 # abstract type that it looks for. The normal code of a function also names the data of the functions whose copies it holds. `moved` has the slots of
-# `list_moved_supertypes`. Only a request that writes can call this.
-function has_same_work(programs::Vector{TracedProgram}, kind::Int, slot::String, moved::Vector{String})::Bool
+# `list_moved_supertypes`. `reads_data` says whether some supertype moved or the runs can ask for data: without it, no code must be read. Only a request that
+# writes can call this.
+function has_same_work(programs::Vector{TracedProgram}, kind::Int, slot::String, moved::Vector{String}, reads_data::Bool)::Bool
     if !has_same_code(programs, kind, slot)
         return false
     elseif starts_with(slot, SELECT_SLOT_START)
         methods = combine_texts([METHODS_SLOT_START, get_text_part(slot, ncodeunits(SELECT_SLOT_START) + 1, ncodeunits(slot))])
-        return has_same_work(programs, ASK_CODE, methods, moved)
+        return has_same_work(programs, ASK_CODE, methods, moved, reads_data)
+    elseif !reads_data
+        return true
     end
     program = programs[1].bound.program
     for called in read_code(program, ask(program, kind, get_slot_name(programs[1], slot))).slots
         text = get_text(program.names, called)
-        if has_text(moved, text) || starts_with(text, HAS_SLOT_START) && text != slot && !has_same_work(programs, ASK_CODE, text, moved) ||
+        if has_text(moved, text) || starts_with(text, HAS_SLOT_START) && text != slot && !has_same_work(programs, ASK_CODE, text, moved, reads_data) ||
                 starts_with(text, FIELD_SLOT_START) && !finds_same_field(programs, program.names, called)
             return false
         end
@@ -687,7 +722,7 @@ function write_traced_program!(bytes::Vector{UInt8}, programs::Vector{TracedProg
             end
         end
     end
-    append_slot_names!(bytes, make_run_names(program, data, data_numbers, has_field_slot(names, data)))
+    append_slot_names!(bytes, make_run_names(program, data, data_numbers, false))
 end
 
 # The number of the slot `type X` of a type. The 8 bytes before a value of an open type hold it.

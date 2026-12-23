@@ -2053,8 +2053,8 @@ read_marks(folder) = [parse(Int, found[1]) for found in eachmatch(r"_mark\(\)\n 
         with_effect = "function read_source(source::Parent)\n    return Int(ccall((:getppid, LIBC), Int32, ())) * 0 + source.scale\nend"
         declared = "function test_sources()\n    declares(outside_effect)\n    sources = make_sources()\n" *
                    "    return read_source(sources[1]) + read_source(sources[2]) == 7\nend"
-        of_test = "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the C function `getppid`"
-        of_method = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the C function `getppid`"
+        of_test = "the test `test_sources()` has no effect outside of the program unless it declares `outside_effect`, and its run called the function `getppid`"
+        of_method = "`sum_sources(Vector{Source})` declares `no_outside_effect`, and its run called the function `getppid`"
         # The reason of each test that stopped.
         list_reasons(answer) = Dict(found[1] => found[2] for found in eachmatch(r"\"test\": \"([^\"]+)\", \"outcome\": \"stopped\", \"reason\": \"([^\"]*)\"", answer))
         ask_all(ask) = chomp.([ask("set", "main"; input = program), ask("test", "main"), ask("set", "main"; input = with_effect), ask("test", "main"),

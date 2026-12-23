@@ -140,7 +140,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 118 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 136 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -156,6 +156,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `move_bytes` | for `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes: each element goes to the place of the one before it. It is `memmove` of the C library |
 | `make_text` | gives a text with the bytes of an array |
 | `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
+| `print_parts` | gives the text of some values to the output of the process ([A text from values](#a-text-from-values)) |
 | `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
 | `compare` | says whether two rows of bytes are equal |
 | `find_c_function` | gives the address of a C function, or ends the run |
@@ -265,12 +266,14 @@ At the safety level 2, the run checks the declarations `no_outside_effect` and `
 ([decision 122](../../design/architecture-decisions.md#122-a-method-declares-that-it-has-no-effect-outside-of-the-program-and-a-test-declares-it-without-a-statement),
 [decision 140](../../design/architecture-decisions.md#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)).
 The word `active_declaration` of the machine holds the slot of the method whose declaration is active, with the number of the fact times
-`CONDITION_PLACE_UNIT`, or 0.
+`CONDITION_PLACE_UNIT`, or 0. For a test without a `declares`, it is this number below 0, because such a test can print
+([decision 173](../../design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test)). A test never takes the place of the declaration of a method that is active.
 
 | Code | What it does with the word |
 | --- | --- |
 | a method that declares `no_outside_effect` or `same_result`, and a test that does not declare `outside_effect` | `write_declaration_start!` keeps the old value at the start and writes the slot of the method with the number of its fact. The word of an active `same_result` stays when the method declares only `no_outside_effect`, because `same_result` is the stronger one. `write_end!` writes the old value back at each end, after the checks of the `provides`. |
 | a C function without the pure declaration | `write_declaration_check` reads the word before the code asks for the address of the function. When the word is not 0, the run ends with the fault `FAULT_DECLARES`: the word, and the address of the name of the C function. |
+| `print` and `println` | `print_parts` of the machine reads the word after the code computed the values. When it is above 0, the run ends with the same fault, and nothing goes to the output. |
 | `unsafe_store!` | `@check_effect` reads this word and the word `active_writes_declaration` ([The memory of C](#the-memory-of-c)) |
 | `unsafe_load` | `@check_read` looks in this word for the number of `same_result` |
 | `objectid` of a value that can change, `unsafe_string` | `check_same_result` of the machine ends the run with the same fault when the word has the number of `same_result` |
@@ -476,6 +479,8 @@ of the machine, which computes the size, takes the memory and writes the bytes.
   difference.
 - **`join_parts` writes the text of a number** into its own frame, and with more than 16 parts into memory of the C library. It uses `write_float_text` of
   [FloatText.c](../../../runtime/FloatText.c) for a float, as the print of an answer does.
+- **A `print` or a `println` writes the same row** and calls `print_parts`, with a word that says if a new line follows. The entry makes the text in memory of the C library, so a print
+  makes no value and starts no search. It gives the whole text in one call to the function that `set_output` of the process named. A process without this function drops the text.
 
 ## Arguments
 

@@ -398,6 +398,7 @@ _Noreturn static void end_run(char **table, int64_t kind, int64_t first, int64_t
 // Throws the exception of a fault. Without a handler, and for a fault that is no exception, the run ends.
 _Noreturn static void stop(char **table, int64_t kind, int64_t first, int64_t second) {
     Machine *machine = get_machine(table);
+    if (kind == FAULT_DECLARES && first < 0) first = -first;            // the word of a test
     if (kind == FAULT_METHOD && second) stop_selection(table, second, -1, -1);
     if (kind == FAULT_CALL) {
         write_call_reason(table, first, second);
@@ -793,7 +794,7 @@ static int64_t write_digits(char *bytes, uint64_t value) {
 }
 
 // Writes the text of a value that is no text, as `string` of Julia gives it, and returns its size. The text has at most `PART_SIZE` bytes.
-enum { PART_SIZE = 32, SMALL_PART_COUNT = 16 };
+enum { PART_SIZE = 32, SMALL_PART_COUNT = 16, SMALL_LINE_SIZE = 512 };
 static int64_t write_part(char *bytes, const TextPart *part) {
     int64_t size = 0;
     if (part->kind == PART_FLOAT64 || part->kind == PART_FLOAT32) {
@@ -818,33 +819,59 @@ static int64_t write_part(char *bytes, const TextPart *part) {
     return size + write_digits(bytes + size, rest);
 }
 
-// Gives one text with the texts of the parts. The parts lie in the frame of the caller, so the search for free memory sees their texts there. A part that
-// is no text becomes the size and the address of its text.
-static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t type) {
-    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE), *next = written;
+// Writes the texts of the parts that are no text, and gives the size of the texts of all parts. A part that is no text becomes the size and the address of
+// its text.
+static int64_t write_parts(TextPart *parts, int64_t count, char *written) {
     int64_t size = 0;
     for (TextPart *part = parts; part < parts + count; part++) {
         if (part->kind == PART_TEXT) {
             size += ((const Text *)part->word)->count;
         } else {
-            part->kind = write_part(next, part);
-            part->word = (int64_t)next;
-            next += part->kind;
+            part->kind = write_part(written, part);
+            part->word = (int64_t)written;
+            written += part->kind;
             size += part->kind;
         }
     }
-    Text *text = (Text *)make_object(table, type, sizeof *text + size + 1);
-    text->count = size;
-    char *bytes = text->bytes;
+    return size;
+}
+
+// Copies the texts of the parts after `write_parts`, one after the other. Gives the address after the last one.
+static char *copy_parts(char *bytes, const TextPart *parts, int64_t count) {
     for (const TextPart *part = parts; part < parts + count; part++) {
         const Text *value = (const Text *)part->word;
         int64_t part_size = part->kind == PART_TEXT ? value->count : part->kind;
         memcpy(bytes, part->kind == PART_TEXT ? value->bytes : (const char *)part->word, part_size);
         bytes += part_size;
     }
-    *bytes = 0;
+    return bytes;
+}
+
+// Gives one text with the texts of the parts. The parts lie in the frame of the caller, so the search for free memory sees their texts there.
+static Text *join_parts(char **table, TextPart *parts, int64_t count, int64_t type) {
+    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE);
+    int64_t size = write_parts(parts, count, written);
+    Text *text = (Text *)make_object(table, type, sizeof *text + size + 1);
+    text->count = size;
+    *copy_parts(text->bytes, parts, count) = 0;
     if (written != small) free(written);
     return text;
+}
+
+// Gives the texts of the parts to the process in one piece, so the outputs of two processes in one file have whole lines. The run process takes the text of a
+// test, so a print is no effect outside of the program there: only the declaration of a method, whose word is above 0, ends the run.
+static void print_parts(char **table, TextPart *parts, int64_t count, int64_t has_line_end) {
+    const Machine *run = get_machine(table);
+    if (run->active_declaration > 0) stop(table, FAULT_DECLARES, run->active_declaration, (int64_t)(has_line_end ? "println" : "print"));
+    if (!run->take_output) return;
+    char small[SMALL_PART_COUNT * PART_SIZE], *written = count <= SMALL_PART_COUNT ? small : reallocate(NULL, count * PART_SIZE);
+    int64_t size = write_parts(parts, count, written) + has_line_end;
+    char line[SMALL_LINE_SIZE], *bytes = size <= SMALL_LINE_SIZE ? line : reallocate(NULL, size);
+    char *end = copy_parts(bytes, parts, count);
+    if (has_line_end) *end = '\n';
+    if (size > 0) run->take_output(bytes, size);
+    if (bytes != line) free(bytes);
+    if (written != small) free(written);
 }
 
 // A method that declares `same_result` gives no value of this run, and none of the memory of C. So `objectid` of a value that can change and `unsafe_string`
@@ -2101,6 +2128,7 @@ MAKE_ENTRY(copy_array, "");
 MAKE_ENTRY(make_undefined_array, "");
 MAKE_ENTRY(make_text, "");
 MAKE_ENTRY(join_parts, "");
+MAKE_ENTRY(print_parts, "");
 MAKE_ENTRY(copy_c_text, "");
 MAKE_OPEN_ENTRY(find_c_function, "");
 MAKE_ENTRY(fix_address, "");
@@ -2166,6 +2194,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .take_named_part = enter_take_named_part,
                      .count_memory = enter_count_memory,
                      .copy_c_text = enter_copy_c_text,
+                     .print_parts = enter_print_parts,
                      .region = region, .leave = leave};
 }
 
@@ -2964,6 +2993,9 @@ void check_memory(char **table) {
 
 // Copies of the process keep what this function does.
 void prepare_memory(size_t size, void (*leave)(void)) { machine = make_machine(size, leave); }
+
+// Gives the text of each `print` of the next runs to a function of the process.
+void set_output(TakeOutput *take_output) { machine.take_output = take_output; }
 
 // The number in the text of a variable of the environment, or 0 without one. It is not `atoll`: with `_GNU_SOURCE`, the headers of the C library 2.38
 // make it `__isoc23_strtoll`, and an executable then does not start with an older C library.

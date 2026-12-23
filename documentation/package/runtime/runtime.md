@@ -32,6 +32,22 @@ answers or the request. So the forms that answer through the output move the ans
 `take_answer_file` in [Process.c](../../../runtime/Process.c) gives the new number and points the standard output to `/dev/null`. The copy
 that runs a test closes the new number. A test and an instance also have an empty standard input. The text that a test writes is lost.
 
+### The output of a program
+
+`print` and `println` do not use the standard output of the process. The entry `print_parts` of the machine gives each text to the function that the form named with `set_output`:
+
+| Form | What the function does with the text |
+| --- | --- |
+| `run-tests`, `run-functions` | the form names no function, so the text goes nowhere |
+| `compare-test-runs` | keeps the start and the end of the text of the run in the program of now ([fault-report.md](fault-report.md)) |
+| `run-instance` | keeps the start and the end of the text of the request ([instance.md](instance.md#what-a-request-prints)) |
+| `run` | prints a line for the text ([below](#a-program-that-runs)) |
+| an executable | writes the text to the standard output ([executable.md](executable.md#the-output)) |
+
+`KeptOutput` of [Runtime.h](../../../runtime/Runtime.h) holds the first 5,050 bytes and the last 4,950 bytes, in memory that a copy of the process shares. So a program can print
+without end, and the text of a run that crashed is still there. The server cuts a text of more than 10,000 bytes as it cuts the value of a request
+(`write_output_field!` in [ProgramOutput.gl](../../../server/ProgramOutput.gl)).
+
 ## The client
 
 The client finds the socket of the server beside its own file. It sends the arguments of the command line, and it prints the answer
@@ -222,6 +238,7 @@ of JSON for each of these events:
 {"program": 2, "changed": ["advance(State)", "make_state()", "wrap(Int)"]}
 {"step": 0, "state": {"position": 0, "speed": 2}}
 {"step": 1, "state": {"position": 2, "speed": 2}}
+{"step": 2, "output": "wrap 4\n"}                            the program printed this text in the step 2
 {"program": 3, "changed": ["wrap(Int)"]}                     it took an edit; an empty list is an edit that it does not use
 {"program": 4, "refused": "State, or a struct in it, changed; the program runs with the old one"}
 {"step": 2, "fault": "stack_full"}                           it waits for an edit, and then it does step 2 again
@@ -279,6 +296,7 @@ file `giulia` there is different. [build-guide.md](../../guide/build-guide.md) h
 | [Samples.c](../../../runtime/Samples.c), [Samples.h](../../../runtime/Samples.h), [ProfileRun.c](../../../runtime/ProfileRun.c) | `giulia run-profile`: the samples of a run, and the runs of a function for its profile |
 | [Machine.c](../../../runtime/Machine.c) | what the code of a program needs from its process: the region of memory, arrays and texts, C functions, the table of selections, `===` of two values of open types, and a way to end the run with a fault as data; the pages, the search for free memory, and the check of the memory |
 | [TestRun.c](../../../runtime/TestRun.c) | `giulia run-tests`: runs each test in a copy of the process, gives the fault of a stopped test as data: its kind, two numbers, a text and the calls that waited, and the rows that each test added to the table of selections |
+| [Output.c](../../../runtime/Output.c) | keeps the first 5,050 and the last 4,950 bytes of what a program prints, for the answers of `evaluate` and `explain` |
 | [FunctionRun.c](../../../runtime/FunctionRun.c) | `giulia run-functions`: runs functions that get a text and give a text, for the tests of the compiler |
 | [TracedRun.c](../../../runtime/TracedRun.c), [TracedRun.h](../../../runtime/TracedRun.h), [Comparison.c](../../../runtime/Comparison.c) | `giulia compare-test-runs`: runs a test in two programs side by side, and finds the first call that gives something else |
 | [ProgramRun.c](../../../runtime/ProgramRun.c) | runs a program, and takes its edits between two steps |
