@@ -81,7 +81,7 @@ function, or one that calls it.
 An agent asks the program, changes it, and controls the instances that run it, with few commands. It can use the same functions in its own code. Text is always a fallback, also
 for the whole program: print, edit, parse. A request takes effect completely, or not at all. The owner decided this on 2026-12-17. The queries, the edits by text, and the
 results of the tests in the answer of an edit are built as commands. The instances and the functions in code are built in the server in the language, by steps 4, 5 and 6 of
-[the plan of the tools](../../plan/pending/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
+[the plan of the tools](../../plan/done/the-tools-of-an-agent-are-functions.md). [The tools of an agent](../design/agent-tools.md) says how the parts fit together.
 
 ### GR-OWN-CYCLE
 
@@ -181,6 +181,8 @@ to run Julia programs." The compatibility goes one way: "We don't want giulia pr
   ([decision 101](../design/architecture-decisions.md#101-a-call-with-exact-types-gets-its-method-from-the-compiler)). A call with a value of an open type
   selects its method when the program runs, and stops with a fault where Julia gives a `MethodError`
   ([decision 106](../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)).
+  The use of a field of such a value finds the field by its name when the program runs, and gives the `FieldError` of Julia for a value without it
+  ([decision 53](../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)).
   For example, a search does not move a value whose address C saw, because Julia never moves a value
   ([decision 96](../design/architecture-decisions.md#96-a-value-whose-address-c-saw-does-not-move)).
 

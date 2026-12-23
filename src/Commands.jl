@@ -90,8 +90,10 @@ const USAGE = """
                                                 program that runs needs
       giulia write-seed <branch> <folder>       write the machine code of the server that the program of a branch is,
                                                 for each x86-64 processor, as the seed of a clone into a folder
-      giulia build <branch> <function> <file>   write a file that runs a function, such as `count_words(Vector{String})`,
-                                                with the arguments of its command line, on each x86-64 processor
+      giulia build <branch> <function> <file> [--small]
+                                                write a file that runs a function, such as `count_words(Vector{String})`,
+                                                with the arguments of its command line, on each x86-64 processor; with
+                                                --small, it is smaller and has no names for a debugger
 
     <program> is the number of the program in which you read the names and the text; each answer has this number.
     When the branch has a newer program, the edit is merged into it. When another agent changed the same part of a
@@ -103,8 +105,8 @@ const USAGE = """
     lists them with their numbers, such as wrap₄₁₂. A definition with a number in the input of set is this thing,
     also when the name before the number is a new one.
     In the input of set, a line such as `# group motion.gl` says the group of the definitions below it.
-    An answer of a query, of an edit and of test has at most 10,000 characters of entries, and says how many entries
-    it left out. With --all, it has each one.
+    An answer of a query, of an edit, of merge and of test has at most 10,000 characters of entries, and says how
+    many entries it left out. With --all, it has each one.
     """
 
 """
@@ -171,7 +173,7 @@ function answer_command!(server::Server, arguments::Vector{String}, input::Strin
         return answer_collect!(server)
     elseif command == "write-seed" && length(parameters) == 2
         throw(RequestException("only the server in the language writes a seed"))
-    elseif command == "build" && length(parameters) == 3
+    elseif command == "build" && length(filter(!=("--small"), parameters)) == 3
         throw(RequestException("only the server in the language builds an executable"))
     elseif command in ("start", "evaluate", "copy-instance", "exchange-instances", "update", "forget", "stop", "instances")
         throw(RequestException("only the server in the language has instances"))

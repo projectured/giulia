@@ -27,7 +27,7 @@ constant or a group. Each thing has a number that never changes, and up to eight
 
 A name is stored one time. The content of each thing that uses `wrap` holds the number of `wrap`, and not its name. Three things follow:
 
-- A new name changes one part of one thing. It compiles nothing and runs no test.
+- A new name changes one part of one thing. It compiles nothing. Only a test that finds a field by its name can need a new run after it.
 - A use never means another thing because someone added a thing with the same name.
 - A question such as "where is this used?" reads the numbers, and finds no comment and no part of a longer word.
 

@@ -1734,6 +1734,15 @@ function fail_unknown_keyword(text::String)
     return show_row(make_items()[find_digit(text)]; depth = 3)
 end
 
+# The text of the exception names the types of the union.
+function take_kinds(item::Int; part::Union{Tag,Vector{Mixed},Nothing_In_It,Nothing,Mixed,UInt8})
+    return "taken"
+end
+
+function fail_union_keyword(text::String)
+    return take_kinds(1; part = make_items()[find_digit(text)])
+end
+
 function find_digit(text::String)
     return Int(codeunit(text, 1)) - 48
 end
@@ -2206,6 +2215,116 @@ function run_equal_fallbacks(text::String)
              [[1], [2, 3]] == [[1], [2, 3]], [[1], [2, 3]] == [[1], [2, 4]], [colors] == [others], [true] == [true], ['a'] == ['b'], [:a] == [:a],
              [1] == 1, 1 == [1], [1] != "a", colors == 1, Color(1, 1) != [1]]
     return describe_flags(flags)
+end
+
+# Two kinds of numbers in one operation give the type of Julia, and a comparison compares the exact values.
+function run_two_numbers(text::String)
+    whole = 7
+    small = Int8(-3)
+    large = UInt64(7)
+    types = [typeof(whole + small) === Int, typeof(whole - large) === UInt64, typeof(whole * 1.5f0) === Float32, typeof(1.5f0 / 2.5) === Float64, typeof(div(small, large)) === Int,
+             typeof(rem(large, small)) === UInt64, typeof(true + true) === Int, typeof(small ^ 2) === Int8, typeof(true << 1) === Int, typeof('a' + small) === Char,
+             typeof('b' - 'a') === Int, typeof(sqrt(small * small)) === Float64, typeof([1, 2.5]) === Vector{Float64}, typeof([true, small]) === Vector{Int8}]
+    flags = [2 ^ 53 + 1 == 2.0 ^ 53, 2 ^ 53 == 2.0 ^ 53, -1 < large, small >= large, 1 == 1.0, true == 1, 'a' == 97, 1 === 1.0, isless(1, 1.5), isless(0, -0.0), isless(-0.0, 0), isless(1, NaN),
+             whole < NaN, [1, 2] == [1.0, 2.0], [1] != [1.5], (1, 2.0) == (1.0, 2), [[1]] == [[1.0]]]
+    numbers = [1.5 + 1, whole / small, rem(7.5, 2), div(-7, 2.0), sqrt(9), true * 2.5, 1 - 0.5f0]
+    texts = [describe_flags(types), describe_flags(flags), describe(whole + small), describe(small - large), describe(div(small, UInt8(2))), describe(whole >>> UInt8(1)), describe('a' + 1 == 'b')]
+    for number in numbers
+        push!(texts, describe(number))
+    end
+    return join_texts(texts, " ")
+end
+
+# A place with a type changes a number, a `Bool` and a `Char` into its type: a field, an element, and a written result.
+mutable struct Measured
+    width::Float64
+    count::Int8
+    limit::Union{Nothing,Float64}
+    letter::Char
+end
+
+function get_width(number::Int)::Float64
+    return number
+end
+
+function describe(measured::Measured)
+    limit = measured.limit
+    shown = "nothing"
+    if limit isa Float64
+        shown = describe(limit)
+    end
+    return join_texts([describe(measured.width), describe(measured.count), shown, describe(Int(measured.letter))], ",")
+end
+
+function run_placed_numbers(text::String)
+    measured = Measured(3, 2.0, true, 98)
+    texts = [describe(measured)]
+    measured.width = 'a'
+    measured.count = UInt64(5)
+    measured.limit = 1.5f0
+    push!(texts, describe(measured))
+    measured.limit = nothing
+    measured.letter = UInt8(97) + 1
+    push!(texts, describe(measured))
+    sizes = Float64[1, true, 'a']
+    push!(sizes, 2)
+    sizes[UInt8(1)] = 5
+    for size in sizes
+        push!(texts, describe(size))
+    end
+    for number in [1, 2.5, UInt8(3)]
+        push!(texts, describe(number))
+    end
+    colors = Color[Color(1, 2), Color(3, 4)]
+    numbers = Vector{Int}[[1], [2, 3]]
+    values = Any[1, "a", 2.5]
+    push!(texts, describe(length(colors) + length(numbers[2]) + length(values)))
+    push!(texts, describe(get_width(4)))
+    return join_texts(texts, " ")
+end
+
+# The number changes before the index is checked and before the array grows, and a constructor computes all values before it changes the first one.
+function fail_placed_number!(numbers::Vector{Int}, text::String)
+    if text == "index"
+        numbers[9] = 1.5
+    elseif text == "grow"
+        push!(numbers, 1.5)
+    elseif text == "field"
+        Measured(1, 200, nothing, 'a')
+    elseif text == "order"
+        Measured(1, 200, nothing, 97 + length(push_number!(numbers)))
+    elseif text == "letter"
+        Measured(String(copy([UInt8(255)]))[1], 1, 1, 'a')
+    elseif text == "code"
+        Measured(1, 1, 1, 4_000_000)
+    elseif text == "large"
+        numbers[1] = reinterpret(UInt64, -1)
+    elseif text == "flag"
+        [true][1] = 2
+    elseif text == "rest"
+        numbers[1] = rem(numbers[1], false)
+    elseif text == "far"
+        numbers[1] = numbers[UInt8(4)]
+    end
+end
+
+function push_number!(numbers::Vector{Int})
+    push!(numbers, 1)
+    return numbers
+end
+
+function run_wrong_numbers(text::String)
+    texts = String[]
+    for name in ["index", "grow", "field", "order", "letter", "code", "large", "flag", "rest", "far"]
+        numbers = [1, 2, 3]
+        try
+            fail_placed_number!(numbers, name)
+        catch exception
+            push!(texts, describe_exception(exception))
+        end
+        push!(texts, describe(numbers))
+    end
+    return join_texts(texts, "; ")
 end
 
 # The order of two values comes from `isless`, or from an own `<`.
@@ -2694,6 +2813,155 @@ end
 # A fault of the language throws the exception of Julia. `cause_fault` has each fault, with values that the compiler does not know, and
 # `describe_exception` gives the type and the fields of the exception that a `catch` takes.
 
+# ------------------------------------------------------------------------------------------- the fields that a run finds by their names
+
+abstract type Fruit end
+
+struct Core
+    count::Int
+    is_hard::Bool
+end
+
+struct Apple <: Fruit
+    is_ripe::Bool
+    size::Int
+    name::String
+    seeds::Vector{Int}
+    core::Core
+    owner::Nothing
+end
+
+# The same names at other places and with other types.
+mutable struct Pear <: Fruit
+    name::String
+    core::Core
+    size::Int8
+    owner::Union{Nothing,Fruit}
+    weight::Float64
+end
+
+mutable struct Cherry <: Fruit
+    size::Float32
+    core::Core
+    name::Symbol
+    owner::Any
+    weight::Float64
+end
+
+struct Seed <: Fruit
+end
+
+function make_fruit(kind::Int)::Fruit
+    kind == 1 && return Apple(true, 70, "apple", [1, 2, 3], Core(5, false), nothing)
+    kind == 2 && return Pear("pear", Core(6, true), Int8(80), nothing, 1.5)
+    kind == 3 && return Cherry(2.5f0, Core(1, true), :cherry, "a text", 0.25)
+    return Seed()
+end
+
+function describe_part(value)::String
+    if value isa Int
+        return describe(value)
+    elseif value isa Int8
+        return combine_texts(["small ", describe(value)])
+    elseif value isa Float32
+        return describe(value)
+    elseif value isa String
+        return value
+    elseif value isa Symbol
+        value === :cherry && return "the symbol cherry"
+        return "another symbol"
+    elseif value isa Fruit
+        return combine_texts(["fruit ", describe_part(value.name)])
+    elseif value === nothing
+        return "nothing"
+    end
+    return "another part"
+end
+
+# All fields with the name `core` have one type, so the function reads the value itself. A field with two types gives a value of the type `Any`.
+function describe_fruit(fruit::Fruit)
+    core = fruit.core
+    return join_texts([describe_part(fruit.name), describe_part(fruit.size), describe(core.count), describe(fruit.core.is_hard), describe_part(fruit.owner)], " ")
+end
+
+function run_open_fields(text::String)
+    texts = String[]
+    for round in 1:2
+        for kind in 1:3
+            push!(texts, describe_fruit(make_fruit(kind)))
+        end
+    end
+    apple = make_fruit(1)
+    push!(texts, describe(apple.seeds))
+    push!(texts, describe(apple.is_ripe))
+    return join_texts(texts, "; ")
+end
+
+# A union with one struct knows its field, and the run looks only whether the value is of this struct.
+function find_pear(size::Int)::Union{Nothing,Pear}
+    size < 0 && return nothing
+    return Pear("found", Core(size, false), Int8(size), nothing, 2.0)
+end
+
+function read_flag(value::Union{Int,Bool,Core})
+    return value.is_hard
+end
+
+function run_union_fields(text::String)
+    pear = find_pear(7)
+    pear.size = Int8(9)
+    pear.owner = make_fruit(1)
+    pear.core = Core(8, true)
+    return join_texts([describe_part(pear.size), describe_part(pear.name), describe_part(pear.owner), describe(pear.core.count), describe(read_flag(Core(1, true)))], "; ")
+end
+
+function note_step!(steps::Vector{Int}, step::Int, fruit::Fruit)::Fruit
+    push!(steps, step)
+    return fruit
+end
+
+function note_size!(steps::Vector{Int}, step::Int, size)::Any
+    push!(steps, step)
+    return size
+end
+
+function change_fruit!(fruit::Fruit, name, size)
+    steps = Int[]
+    note_step!(steps, 1, fruit).name = name
+    note_step!(steps, 2, fruit).size = note_size!(steps, 3, size)
+    fruit.weight = fruit.weight + 1.0
+    fruit.core = Core(11, false)
+    fruit.owner = fruit
+    text = combine_texts([describe_fruit(fruit), " ", describe(steps), " ", describe(fruit.weight)])
+    fruit.owner = nothing
+    return combine_texts([text, " ", describe_part(fruit.owner)])
+end
+
+function run_open_field_writes(text::String)
+    return join_texts([change_fruit!(make_fruit(2), "green", Int8(3)), change_fruit!(make_fruit(3), :red, 4.5f0)], "; ")
+end
+
+# The value keeps the types of its field, also when the search for free memory moves the values.
+function run_many_open_fields(text::String)
+    fruits = Fruit[]
+    for index in 1:300
+        push!(fruits, make_fruit(rem(index, 3) + 1))
+    end
+    total = 0
+    for fruit in fruits
+        name = fruit.name
+        if name isa String
+            total = total + ncodeunits(name)
+        end
+        size = fruit.size
+        if size isa Int
+            total = total + size
+        end
+        total = total + fruit.core.count
+    end
+    return describe(total)
+end
+
 struct Caught <: Exception
     value::Any
 end
@@ -2774,6 +3042,19 @@ function cause_fault(text::String)::Any
         return text[4]
     elseif text == "character"
         return text[count + 1]
+    elseif text == "field"
+        return make_fruit(count - 5).core
+    elseif text == "open field"
+        return make_fruit(count - 10).name
+    elseif text == "other field"
+        return make_fruit(count - 10).is_ripe
+    elseif text == "new field"
+        fruit = make_fruit(count - 9)
+        fruit.name = text
+    elseif text == "union field"
+        return find_pear(count - 20).size
+    elseif text == "new union field"
+        find_pear(count - 20).size = Int8(1)
     elseif text == "divide"
         return div(count, count - 6)
     elseif text == "rem"
@@ -2873,6 +3154,13 @@ function describe_exception(exception::Any)
         push!(texts, describe(exception.index))
     elseif exception isa DivideError
         push!(texts, "DivideError")
+    elseif exception isa FieldError
+        push!(texts, "FieldError")
+        exception.type === typeof(Seed()) && push!(texts, "Seed")
+        exception.type === typeof(nothing) && push!(texts, "Nothing")
+        exception.field === :core && push!(texts, "core")
+        exception.field === :name && push!(texts, "name")
+        exception.field === :size && push!(texts, "size")
     elseif exception isa StackOverflowError
         push!(texts, "StackOverflowError")
     elseif exception isa InexactError
@@ -2882,6 +3170,7 @@ function describe_exception(exception::Any)
         exception.func === :Int64 && push!(texts, "Int64")
         exception.func === :Int32 && push!(texts, "Int32")
         exception.func === :UInt8 && push!(texts, "UInt8")
+        exception.func === :Bool && push!(texts, "Bool")
     elseif exception isa DomainError
         push!(texts, "DomainError")
         push!(texts, exception.msg)
@@ -3012,6 +3301,8 @@ function make_exception(text::String)::Any
         return ArgumentError("the argument")
     elseif text == "keyword"
         return UndefKeywordError(:factor)
+    elseif text == "field"
+        return FieldError(typeof(Seed()), :size)
     end
     return ErrorException(text)
 end
@@ -3067,6 +3358,103 @@ function run_fault_in_loop(text::String)
         end
     end
     return join_texts([describe(total), describe(count)], ",")
+end
+
+# ------------------------------------------------------------------------------------------------------------------- texts with values
+
+# Each kind of value, in a text and as an argument of `string`, and each value of the language with a name.
+function run_text_of_values(text::String)
+    number = ncodeunits(text) - 7
+    small = Int8(-128)
+    flag = number < 0
+    symbol = Symbol(text)
+    lines = String[]
+    push!(lines, "$text|$number|$(number * 2)|$small|$(UInt8(200))|$(Int16(-300))|$(UInt16(65535))|$(Int32(-5))|$(UInt32(7))|$(UInt64(9))")
+    push!(lines, "$flag|$(!flag)|$symbol|$(:push!)|$('é')|$('\n')|$(Char(0))|$nothing|$LIMIT|$NEGATIVE|$IS_ON|$GREETING|$EMPTY_TEXT")
+    push!(lines, "$(1.5)$(1.5f0)$(-0.0)$(1.0e16)$(1.0f10)$Inf$NaN32$(-Inf32)$(5.0e-324)$(123456.0)$(0.0001)")
+    push!(lines, string(text, number, small, flag, symbol, 'x', 2.5, nothing, LIMIT))
+    push!(lines, string())
+    push!(lines, string("", ""))
+    push!(lines, string(text))
+    push!(lines, "$text")
+    push!(lines, "$(string())$("")")
+    push!(lines, string(symbol))
+    push!(lines, "$(9223372036854775807)$(-9223372036854775808)")
+    return join_texts(lines, "\n")
+end
+
+# A text in the code of a text, also with the signs that end a text or its code.
+function run_text_in_text(text::String)
+    count = ncodeunits(text)
+    inner = "<$("[$count$("($(count + 1))")]")>"
+    signs = "$(')')$("\"")$("a)")$(ncodeunits(")(\""))\$$count\\"
+    lines = "$count
+$(count +
+  1)
+"
+    return "$inner$signs$lines"
+end
+
+# The values have their order, and each one has its own place while the next ones make texts too.
+function add_letter!(log::Vector{UInt8}, letter::Int)
+    push!(log, UInt8(letter))
+    return "$(letter)$(length(log))"
+end
+
+function run_order_in_text(text::String)
+    log = UInt8[]
+    first = "$(add_letter!(log, 97)) $("$(add_letter!(log, 98))-$(add_letter!(log, 99))") $(add_letter!(log, 100))"
+    second = string(add_letter!(log, 101), string(add_letter!(log, 102), 1), add_letter!(log, 103))
+    return "$first|$second|$(String(copy(log)))"
+end
+
+# More numbers than the run process keeps in its frame.
+function run_long_text(text::String)
+    a = ncodeunits(text)
+    b = 1.25
+    return "$a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $a $b $text"
+end
+
+function run_texts_in_loop(text::String)
+    line = ""
+    for index in 1:300
+        line = "$line$(rem(index, 10))"
+        if rem(index, 60) == 0
+            line = "$line $index\n"
+        end
+    end
+    return line
+end
+
+# An exception in a value leaves no text.
+function run_text_in_try(text::String)
+    numbers = [1, 2]
+    line = "none"
+    for index in 1:3
+        try
+            line = "$line $(numbers[index])$(div(6, 3 - index))"
+        catch exception
+            line = "$line ($index $(exception isa BoundsError)$(exception isa DivideError))"
+        end
+    end
+    return line
+end
+
+function fail_in_text(text::String)
+    error("no text $(1 + 1) $text")
+end
+
+# Two texts with the same bytes are the same value.
+function run_same_texts(text::String)
+    number = 12
+    return "$("$number" == "12")$("$number" === string(1, 2))$(objectid("$number") == objectid("12"))$(ncodeunits("$(number)é"))$("$(number)é"[3])"
+end
+
+# Only the text in work holds the elements that `popfirst!` took out of the arrays, while the program makes the next part.
+function run_text_of_queue(text::String)
+    names = [string(text, 1), string(text, 2), string(text, 3)]
+    bytes = [UInt8(7), UInt8(8), UInt8(9)]
+    return "$(popfirst!(names)) $(popfirst!(bytes)) $(string(popfirst!(names), popfirst!(bytes))) $(popfirst!(names))$(length(names))$(popfirst!(bytes))"
 end
 
 # A value with a number, a next one, which can make a ring, and the weak references of its readers. A search can start at each new value, so a

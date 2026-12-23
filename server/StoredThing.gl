@@ -23,18 +23,30 @@ function read_line_version(store::Store, line::ProgramLine, thing::Int, part::In
     return 0
 end
 
+# The text of this version, or "" when the program has no such part.
+function read_line_text(store::Store, line::ProgramLine, thing::Int, part::Int)
+    version = read_line_version(store, line, thing, part)
+    if version == 0
+        return ""
+    elseif part == PART_SHORT_NUMBER
+        return make_number_text(version)
+    end
+    return read_text(store, version)
+end
+
 # The newest versions of the side parts of a thing that count in the program, each or 0: the `requires`, the `provides`, the `declares` and the `keeps`.
 # One query gives them all, because each thing that comes to the memory needs them. The key of the table has this order.
-function read_side_versions(link::ProgramStore, thing::Int)
+function read_side_versions(store::Store, line::ProgramLine, thing::Int)
     versions = make_zeros(PART_KEEPS - PART_REQUIRES + 1)
-    statement = prepare_query!(link.store, QUERY_SIDE_VERSIONS, "SELECT part, program, line, version FROM changes WHERE thing = ? AND part >= ?
+    statement = prepare_query!(store, QUERY_SIDE_VERSIONS, "SELECT part, program, line, version FROM changes WHERE thing = ? AND part BETWEEN ? AND ?
                                ORDER BY part DESC, program DESC")
     bind_number!(statement, 1, thing)
     bind_number!(statement, 2, PART_REQUIRES)
+    bind_number!(statement, 3, PART_KEEPS)
     found_part = 0
     while next_row!(statement)
         part = read_number_column(statement, 1)
-        if part != found_part && is_in_line(link.program_line, read_number_column(statement, 3), read_number_column(statement, 2))
+        if part != found_part && is_in_line(line, read_number_column(statement, 3), read_number_column(statement, 2))
             versions[part - PART_REQUIRES + 1] = read_number_column(statement, 4)
             found_part = part
         end
@@ -43,12 +55,12 @@ function read_side_versions(link::ProgramStore, thing::Int)
 end
 
 # The text of a side part with one of these versions, or "".
-function read_side_text(link::ProgramStore, versions::Vector{Int}, part::Int)
+function read_side_text(store::Store, versions::Vector{Int}, part::Int)
     version = versions[part - PART_REQUIRES + 1]
     if version == 0
         return ""
     end
-    return read_text(link.store, version)
+    return read_text(store, version)
 end
 
 # Whether the stored line of a function says more than its name, as `has_function_text` says it of a thing.
@@ -113,16 +125,16 @@ function read_thing!(bound::BoundProgram, index::Int, stored::StoredThing)
     end
     content = read_version(link, stored.number, PART_CONTENT)
     if content != 0
-        versions = read_side_versions(link, stored.number)
+        versions = read_side_versions(link.store, link.program_line, stored.number)
         thing.content = read_text(link.store, content)
         stored.content = thing.content
-        thing.requires = read_side_text(link, versions, PART_REQUIRES)
+        thing.requires = read_side_text(link.store, versions, PART_REQUIRES)
         stored.requires = thing.requires
-        thing.provides = read_side_text(link, versions, PART_PROVIDES)
+        thing.provides = read_side_text(link.store, versions, PART_PROVIDES)
         stored.provides = thing.provides
-        thing.declares = read_side_text(link, versions, PART_DECLARES)
+        thing.declares = read_side_text(link.store, versions, PART_DECLARES)
         stored.declares = thing.declares
-        thing.keeps = read_side_text(link, versions, PART_KEEPS)
+        thing.keeps = read_side_text(link.store, versions, PART_KEEPS)
         stored.keeps = thing.keeps
         read_links!(bound, thing, content, versions)
     else
@@ -313,6 +325,8 @@ function load_named_things!(bound::BoundProgram, name::Int)
         thing = load_thing!(bound, index)
         if thing.name == name && has_global_name(thing)
             push!(entry.things, index)
+        elseif thing.name == name
+            push!(entry.others, index)
         end
     end
     for index in load_old_users!(bound, number)

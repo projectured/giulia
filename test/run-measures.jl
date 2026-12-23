@@ -598,7 +598,7 @@ read_branch_program(folder, branch) = something(match(r"^# program (\d+)", last(
 read_program(answer) = parse(Int, match(r"\"program\": (\d+)", answer)[1])
 read_compiled(answer) = parse(Int, match(r"\"compiled\": (\d+)", answer)[1])
 
-# The instances: the limits of `plan/pending/the-tools-of-an-agent-are-functions.md`.
+# The instances: the limits of `plan/done/the-tools-of-an-agent-are-functions.md`.
 
 "Send code to an instance, and return the answer. A request that does not pass does not measure what it must."
 function evaluate_code(folder, instance, code)
@@ -775,6 +775,8 @@ function measure_executables()
             push!(results, MeasureResult("the compiler as a file, against the code of the tests", round(median(file_times) / median(test_times); digits = 3)))
         end
         push!(results, MeasureResult("the highest minor version of the C library 2 that `giulia` needs", find_highest_glibc(get_runtime_path())))
+        send_checked(folder, "build", "zero", "give_zero()", zero, "--small")
+        push!(results, MeasureResult("the size of a file that only gives a number, with `--small`", filesize(zero)))
         return results
     end
 end

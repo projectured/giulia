@@ -14,13 +14,19 @@ const FUNCTION_KEEPS_FORM = "write the restrictions of a function as `keeps(area
 const KEEPS_FORM = "write the restrictions of a method as `keeps(Algorithm, ends)`, with words of the language and names of sets"
 const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(no_outside_effect, exact_types)`, with words of the language and names of other sets"
 const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`, where the value is a number, `true`, `false`, a character, a symbol, a text or `nothing`"
-const CHARACTER_FORM = "a character has the form `'a'`, with one letter, or with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`"
+const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
 const SYMBOL_FORM = "a symbol has the form `:name`, where the name is no keyword, or `Symbol(text)`"
-const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in values`, as `for (name, other) in values`, or with `while`"
+const LOOP_FORM = "write a loop as `for name in first:last`, as `for name in first:step:last`, as `for name in values`, as `for (name, other) in values`, or with `while`"
 const REST_FORM = "`...` in a tuple is not in the language yet; write each part, as in `(a, b)`"
-const NAMED_TUPLE_FORM = "a tuple with names is not in the language yet; write its values, as in `(3, 4)`, or a struct"
+const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(width = 3, height = 4)`, or is a variable, as in `(; width, height)`"
+const NAMES_FROM_VALUE_FORM = "`...` and `=>` in a tuple with names are not in the language yet; write each part, as in `(width = 3, height = 4)`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
-const TEXT_FORM = "a text has the form `\"…\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"` and `\\\$` as the only signs that start with `\\`"
+const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"`, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
+const LONG_TEXT_FORM = "a text in `\"\"\"…\"\"\"` holds no value: write `\\\$` for the sign, or write the text in `\"…\"`"
+const TEXT_VALUE_FORM = "write `\\\$` for the sign, or `\$name` or `\$(value)` for a value"
+const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit, a `!` or a sign such as `→` follows the name directly"
+const TEXT_CODE_FORM = "`\$(…)` holds one value"
+const TEXT_COMMENT_FORM = "write the comment outside of the text"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
 const TYPE_PARAMETER_FORM = "write a type parameter as `T`, or as `T<:Item` with the type above it"
 const WHERE_OF_METHOD = "only a method that starts with `function` has a `where`; a function inside it sees the type parameters of the method"
@@ -28,7 +34,7 @@ const WHERE_OF_TYPE = "a type has no `where` of its own: write the `where` behin
 const BRACES_OF_METHOD = "a method of a type in braces, as `function Box{T}(value) where {T}`, is not in the language; write a method of `Box`, or a function with another name"
 const NOINLINE_FORM = "write `@noinline` right before the `function` of a method, in the same line"
 const METHOD_FORM = "write a method of a function of the language as `function Base.length(argument::Type)`, and a method of an operator as `function Base.:(==)(argument::Type, other::Type)`"
-const INDEX_FORM = "write the parts of an index with a `,` between them, as in `table[row, column]`"
+const INDEX_FORM = "write the parts of an index with a `,` between them, as in `table[row, column]`, and an array with the type of its elements as `T[]` or as `T[a, b]`"
 const CLOSURE_FORM = "write a function inside another one as `argument -> value`, as `function (argument)` or as `function name(argument)`, with an `end` for the last two"
 const NAMELESS_RESULT = "Julia gives a function without a name no result type; write the type behind the value, as in `return value::Type`"
 const PRODUCT_FORM = "write `*` between a number or a text and the value after it"
@@ -777,6 +783,7 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
     start = get_token(parser)
     left = parse_prefix!(parser)
     is_comparison = false
+    is_range = false
     while true
         token = get_token(parser)
         rank = get_rank(token.name)
@@ -812,10 +819,14 @@ function parse_operation!(parser::Parser, lowest::Int)::Node
             left = finish_other(parser, start, NOT_IN_LANGUAGE)
         elseif rank == RANK_COMPARISON && is_comparison
             left = finish_other(parser, start, "compare two values at a time")
+        elseif token.name == NAME_COLON && is_range
+            # `first:step:last` is one range, and a `:` after it starts another one.
+            left = finish_node(parser, start, NODE_CALL, NAME_COLON, [left.children[1], left.children[2], right])
         else
             left = finish_node(parser, start, NODE_CALL, token.name, [left, right])
         end
         is_comparison = rank == RANK_COMPARISON
+        is_range = token.name == NAME_COLON && length(left.children) == 2
     end
 end
 
@@ -854,7 +865,7 @@ function parse_prefix!(parser::Parser)::Node
         # `+(a, b)` is a call, and `-(a)` is the operator before a value in parentheses.
         place = parser.place
         arguments = parse_arguments!(parser)
-        if length(arguments) != 1 || arguments[1].kind == NODE_OTHER || has_last_comma(parser) || !is_prefix_operator(start.name)
+        if length(arguments) != 1 || arguments[1].kind == NODE_OTHER || arguments[1].kind == NODE_KEYWORD || has_last_comma(parser) || !is_prefix_operator(start.name)
             return parse_suffixes!(parser, start, finish_node(parser, start, NODE_CALL, start.name, arguments))
         end
         if !parser.has_fault
@@ -879,7 +890,7 @@ function parse_prefix!(parser::Parser)::Node
             parser.place = place
             if is_list && is_closure
                 return fail!(parser, "write a closure after an operator in parentheses, as in `!(() -> x)`")
-            elseif is_list && !has_kind(arguments, NODE_KEYWORD)
+            elseif is_list || has_kind(arguments, NODE_KEYWORD)
                 return fail!(parser, "no space stands between an operator and the values of its call, as in `-(a, b)`")
             end
         end
@@ -1043,7 +1054,7 @@ end
 # `function (x) … end`.
 function parse_suffixes!(parser::Parser, start::Token, value::Node)::Node
     node = value
-    if start.kind == TOKEN_KEYWORD && is_keyword(parser.tokens[parser.place - 1], NAME_END)
+    if start.kind == TOKEN_KEYWORD && node.kind != NODE_LAST_INDEX && is_keyword(parser.tokens[parser.place - 1], NAME_END)
         return node
     end
     while true
@@ -1149,8 +1160,8 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
     return is_list
 end
 
-# What follows a value in `[…]`: the parts of an index. A name without a part is the empty array `T[]` here, because only the reader knows the
-# variables.
+# What follows a value in `[…]`: the parts of an index, or the elements of an array after their type. A name without a part is the empty array `T[]` here. Only
+# the reader knows the variables, and only the checker knows the types of the program.
 function parse_index!(parser::Parser, start::Token, object::Node)::Node
     values = Node[]
     was_in_index = parser.is_in_index
@@ -1376,12 +1387,12 @@ function parse_value!(parser::Parser)::Node
         return parse_product!(parser, start, make_float(parser, start))
     elseif start.kind == TOKEN_TEXT
         take_token!(parser)
+        # The look at the next token goes over new lines in parentheses, so the node comes before it.
+        value = make_quoted_node(parser, start)
         if is_adjacent(parser) && get_token(parser).kind == TOKEN_KEYWORD
             return fail!(parser, "a space is missing after this text")
-        elseif get_byte(parser.text, start.first) == 39
-            return parse_product!(parser, start, make_character_node(parser, start))
         end
-        return parse_product!(parser, start, make_text_node(parser, start))
+        return parse_product!(parser, start, value)
     elseif start.kind == TOKEN_KEYWORD
         return parse_keyword_value!(parser)
     elseif start.kind == TOKEN_SIGN
@@ -1405,9 +1416,12 @@ function parse_keyword_value!(parser::Parser)::Node
         return parse_jump!(parser, NODE_BREAK)
     elseif start.name == NAME_CONTINUE
         return parse_jump!(parser, NODE_CONTINUE)
-    elseif parser.is_in_index && (start.name == NAME_END || start.name == NAME_BEGIN)
+    elseif parser.is_in_index && start.name == NAME_END
         take_token!(parser)
-        return finish_other(parser, start, "write the index itself, such as `length(values)` for `end`")
+        return finish_node(parser, start, NODE_LAST_INDEX, 0, Node[])
+    elseif parser.is_in_index && start.name == NAME_BEGIN
+        take_token!(parser)
+        return finish_other(parser, start, "write the index itself: `1` for `begin`")
     elseif is_block_start(parser) && start.name != NAME_DO
         context = enter_construct!(parser)
         node = parse_construct!(parser)
@@ -1470,6 +1484,8 @@ function parse_sign_value!(parser::Parser)::Node
     elseif is_noinline(parser)
         skip_statement!(parser)
         return finish_other(parser, start, NOINLINE_FORM)
+    elseif is_named_tuple_type_start(parser)
+        return parse_named_tuple_type!(parser)
     elseif start.name == NAME_AT
         skip_statement!(parser)
         return finish_other(parser, start, NOT_IN_LANGUAGE)
@@ -1569,15 +1585,17 @@ function parse_parentheses!(parser::Parser)::Node
         if !is_tuple
             node = parts[1]
         elseif has_kind(parts, NODE_ASSIGNMENT)
-            node = finish_other(parser, start, NAMED_TUPLE_FORM)
+            node = finish_named_tuple(parser, start, parts, false)
         else
             node = finish_node(parser, start, NODE_TUPLE, 0, parts)
         end
+    elseif is_sign(token, NAME_SEMICOLON) && length(parts) == 0
+        node = parse_named_parts!(parser, start)
     elseif is_sign(token, NAME_SEMICOLON) || is_sign(token, NAME_DOTS) || is_keyword(token, NAME_FOR)
         message = NOT_IN_LANGUAGE
         if is_sign(token, NAME_DOTS)
             message = REST_FORM
-        elseif is_sign(token, NAME_SEMICOLON) && (length(parts) == 0 || is_tuple)
+        elseif is_sign(token, NAME_SEMICOLON) && is_tuple
             message = NAMED_TUPLE_FORM
         end
         skip_bracket!(parser)
@@ -1589,6 +1607,78 @@ function parse_parentheses!(parser::Parser)::Node
     parser.is_in_question = was_in_question
     parser.is_in_brackets = was_in_brackets
     return node
+end
+
+# The rest of `(; width, height = 4)`, from the `;` on.
+function parse_named_parts!(parser::Parser, start::Token)::Node
+    take_token!(parser)
+    parts = Node[]
+    has_next = !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS) && !is_sign(get_token(parser), NAME_SEMICOLON)
+    while has_next
+        push!(parts, parse_expression!(parser, false))
+        has_next = is_sign(get_token(parser), NAME_COMMA)
+        if has_next
+            take_token!(parser)
+            has_next = !is_sign(get_token(parser), NAME_RIGHT_PARENTHESIS)
+        end
+    end
+    token = get_token(parser)
+    if is_sign(token, NAME_RIGHT_PARENTHESIS)
+        take_token!(parser)
+        return finish_named_tuple(parser, start, parts, true)
+    elseif is_sign(token, NAME_SEMICOLON) || is_sign(token, NAME_DOTS) || is_keyword(token, NAME_FOR)
+        message = NAMED_TUPLE_FORM
+        if is_sign(token, NAME_DOTS)
+            message = NAMES_FROM_VALUE_FORM
+        end
+        skip_bracket!(parser)
+        return finish_other(parser, start, message)
+    end
+    return fail!(parser, "`)` is missing")
+end
+
+# A tuple with names. Behind a `;`, a variable `width` is the part `width`, and a field `size.width` is too.
+function finish_named_tuple(parser::Parser, start::Token, parts::Vector{Node}, is_behind_sign::Bool)::Node
+    named = Node[]
+    for part in parts
+        name = part.name
+        values = [part]
+        if part.kind == NODE_ASSIGNMENT && part.children[1].kind == NODE_NAME
+            name = part.children[1].name
+            values = [part.children[2]]
+        elseif is_behind_sign && part.kind == NODE_NAME
+            values = Node[]
+        elseif is_behind_sign && part.kind == NODE_CALL && part.name == NAME_PAIR
+            return finish_other(parser, start, NAMES_FROM_VALUE_FORM)
+        elseif !is_behind_sign || part.kind != NODE_FIELD
+            return finish_other(parser, start, NAMED_TUPLE_FORM)
+        end
+        push!(named, Node(NODE_KEYWORD, name, values, part.first, part.last, part.line, 0, 0, 0))
+    end
+    return finish_node(parser, start, NODE_NAMED_TUPLE, 0, named)
+end
+
+# Whether `@NamedTuple{` is here, with no space in it.
+function is_named_tuple_type_start(parser::Parser)
+    start = parser.tokens[parser.place]
+    if !is_sign(start, NAME_AT) || parser.place + 2 > length(parser.tokens)
+        return false
+    end
+    name = parser.tokens[parser.place + 1]
+    brace = parser.tokens[parser.place + 2]
+    return name.kind == TOKEN_NAME && name.name == NAME_NAMED_TUPLE && name.first == start.last + 1 && is_sign(brace, NAME_LEFT_BRACE) && brace.first == name.last + 1
+end
+
+# The type `@NamedTuple{width::Int, height::Int}`. Its parts are in a list of their own, because `NamedTuple{...}` without the `@` has other parts.
+function parse_named_tuple_type!(parser::Parser)::Node
+    start = take_token!(parser)
+    take_token!(parser)
+    brace = get_token(parser)
+    parts = Node[]
+    if !parse_list!(parser, parts, NAME_RIGHT_BRACE, true)
+        return finish_other(parser, start, NOT_IN_LANGUAGE)
+    end
+    return finish_node(parser, start, NODE_PARAMETERS, NAME_NAMED_TUPLE, [finish_node(parser, brace, NODE_LIST, 0, parts)])
 end
 
 # The integer that ends before the next token. A sign can be before its digits.
@@ -1625,35 +1715,208 @@ function make_float(parser::Parser, start::Token)
     return node
 end
 
+# The character or the text in quotes that a token holds.
+function make_quoted_node(parser::Parser, token::Token)
+    if get_byte(parser.text, token.first) == 39
+        return make_character_node(parser, token)
+    end
+    return make_text_node(parser, token)
+end
+
 # The text in quotes that a token holds.
-function make_text_node(parser::Parser, token::Token)
-    bytes = UInt8[]
-    if !read_quoted_text!(parser.text, token.first, token.last, bytes)
+function make_text_node(parser::Parser, token::Token)::Node
+    if get_byte(parser.text, token.first) != 34
         return finish_other(parser, token, TEXT_FORM)
+    end
+    text = parser.text
+    place = token.first + 1
+    last = token.last
+    is_long = is_long_text(text, token.first, last)
+    if is_long
+        text = get_written_text(text, token.first, last)
+        place = 4
+        last = ncodeunits(text) - 2
+        if get_byte(text, 4) == 10
+            place = 5
+        end
+    end
+    bytes = UInt8[]
+    stop = read_quoted_text!(text, place, last, bytes)
+    if stop == 0
+        return finish_other(parser, token, TEXT_FORM)
+    elseif stop < last && is_long
+        return finish_other(parser, token, LONG_TEXT_FORM)
+    elseif stop < last
+        return parse_joined_text!(parser, token)
     end
     return finish_node(parser, token, NODE_TEXT, get_number!(parser.names, make_text(bytes)), Node[])
 end
 
-# Read the text in the quotes from `first` to `last`. Return whether it has a form of the language.
-function read_quoted_text!(text::String, first::Int, last::Int, bytes::Vector{UInt8})
-    if get_byte(text, first) != 34 || last >= first + 5 && get_byte(text, first + 1) == 34 && get_byte(text, first + 2) == 34
-        return false
+# A text with values in it, such as `"$name: $(a + b)"`. The lexer goes over the text, and reads the tokens of the code in it.
+function parse_joined_text!(parser::Parser, token::Token)::Node
+    lexer = Lexer(parser.text, parser.names, Token[], Token[], token.first + 1, token.line)
+    parts = Node[]
+    while !parser.has_fault
+        first = lexer.place
+        line = lexer.line
+        bytes = UInt8[]
+        stop = read_quoted_text!(parser.text, first, token.last, bytes)
+        if stop == 0
+            return finish_other(parser, token, TEXT_FORM)
+        end
+        push!(parts, Node(NODE_TEXT, get_number!(parser.names, make_text(bytes)), Node[], first, stop - 1, line, 0, 0, 0))
+        while lexer.place < stop
+            skip_byte!(lexer)
+        end
+        if stop == token.last
+            return finish_node(parser, token, NODE_JOINED_TEXT, 0, parts)
+        end
+        push!(parts, parse_text_value!(parser, lexer))
     end
-    place = first + 1
+    return make_node(NODE_NONE, 0, Node[])
+end
+
+# The value of a text at the `$` where the lexer stands: a name, or code in parentheses.
+function parse_text_value!(parser::Parser, lexer::Lexer)::Node
+    first = lexer.place
+    line = lexer.line
+    lexer.place = first + 1
+    if peek(lexer, 0) == 40
+        return parse_text_code!(parser, read_code_tokens!(lexer))
+    elseif !is_name_start(peek(lexer, 0))
+        return Node(NODE_OTHER, get_number!(parser.names, TEXT_VALUE_FORM), Node[], first, first, line, 0, 0, 0)
+    end
+    last = find_name_end(parser.text, first + 1)
+    lexer.place = last + 1
+    name = get_number!(parser.names, get_text_part(parser.text, first + 1, last))
+    if name <= LAST_KEYWORD || name == NAME_IN || name == NAME_ISA || name == NAME_WHERE
+        return Node(NODE_OTHER, get_number!(parser.names, TEXT_VALUE_FORM), Node[], first, last, line, 0, 0, 0)
+    elseif continues_name(peek(lexer, 0)) && !(peek(lexer, 0) == 33 && peek(lexer, 1) == 61)
+        return Node(NODE_OTHER, get_number!(parser.names, TEXT_NAME_FORM), Node[], first, last, line, 0, 0, 0)
+    end
+    return Node(NODE_NAME, name, Node[], first + 1, last, line, 0, 0, 0)
+end
+
+# Whether Julia can read a byte after a name as a part of the name. A byte from 128 on belongs to a letter that no name of the language has.
+function continues_name(byte::Int)
+    return byte >= 128 || byte == 33 || is_name_start(byte) || is_digit(byte)
+end
+
+# The value of the code in the parentheses of a text. The code has a parser of its own, and a fault in it is a fault of the whole text.
+function parse_text_code!(parser::Parser, code::Lexer)::Node
+    inner = make_parser(parser.text, parser.names, code.tokens)
+    start = take_token!(inner)
+    inner.parentheses = 1
+    inner.is_in_index = parser.is_in_index
+    if length(code.comments) > 0
+        inner.place = length(code.tokens)
+        return finish_other(inner, start, TEXT_COMMENT_FORM)
+    elseif is_sign(get_token(inner), NAME_RIGHT_PARENTHESIS)
+        take_token!(inner)
+        return finish_other(inner, start, TEXT_CODE_FORM)
+    end
+    value = parse_expression!(inner, false)
+    if inner.has_fault
+        parser.has_fault = true
+        parser.fault_place = parser.place
+        parser.fault_line = inner.fault_line
+        parser.fault_message = inner.fault_message
+        parser.place = length(parser.tokens)
+    elseif !is_sign(get_token(inner), NAME_RIGHT_PARENTHESIS)
+        inner.place = length(code.tokens)
+        return finish_other(inner, start, TEXT_CODE_FORM)
+    end
+    return value
+end
+
+# Whether the text in the quotes from `first` to `last` is in `"""…"""`.
+function is_long_text(text::String, first::Int, last::Int)
+    return last >= first + 5 && get_byte(text, first + 1) == 34 && get_byte(text, first + 2) == 34
+end
+
+# The number of the spaces and tabs that all lines after the first one of a `"""…"""` start with, or -1 without such a line. As in Julia, a line with
+# no byte does not count for this, but the line of the last quotes always counts.
+function count_common_spaces(text::String, first::Int, last::Int)
+    common = -1
+    common_place = 0
+    for place in (first + 3):(last - 3)
+        if get_byte(text, place) == 10 && get_byte(text, place + 1) != 10
+            size = count_line_spaces(text, place + 1)
+            if common == -1
+                common = size
+                common_place = place + 1
+            end
+            shared = 0
+            while shared < common && shared < size && get_byte(text, common_place + shared) == get_byte(text, place + 1 + shared)
+                shared = shared + 1
+            end
+            common = shared
+        end
+    end
+    return common
+end
+
+# The text from `first` to `last` with its quotes, as it is written. The lines of `"""…"""` lose their common spaces (`count_common_spaces`).
+function get_written_text(text::String, first::Int, last::Int)
+    if !is_long_text(text, first, last)
+        return get_text_part(text, first, last)
+    end
+    common = count_common_spaces(text, first, last)
+    bytes = UInt8[]
+    place = first
+    while place <= last
+        byte = get_byte(text, place)
+        append_byte!(bytes, byte)
+        place = place + 1
+        if byte == 10
+            size = count_line_spaces(text, place)
+            if size > common
+                size = common
+            end
+            place = place + size
+        end
+    end
+    return make_text(bytes)
+end
+
+# The number of the spaces and tabs from a place on.
+function count_line_spaces(text::String, first::Int)
+    place = first
+    while peek_byte(text, place) == 32 || peek_byte(text, place) == 9
+        place = place + 1
+    end
+    return place - first
+end
+
+# Read a text in quotes from `first` to the next `$`, or to the quote at `last`. Return the place where it stops, or 0 for a sign that the language does
+# not have in a text.
+function read_quoted_text!(text::String, first::Int, last::Int, bytes::Vector{UInt8})
+    place = first
     while place < last
         byte = get_byte(text, place)
         if byte == 92
             place = place + 1
-            byte = find_escaped_byte(get_byte(text, place))
-            if byte == 0
-                return false
+            letter = get_byte(text, place)
+            byte = find_escaped_byte(letter)
+            digits = count_number_digits(text, place)
+            if byte == 0 && digits == 0
+                return 0
+            elseif byte == 0
+                number = read_hex_text(text, place + 1, place + digits)
+                if number == 0 || !append_numbered_letter!(bytes, letter, number)
+                    return 0
+                end
+                place = place + digits + 1
+                continue
             end
-        elseif byte == 36 || byte < 32 && byte != 10 && byte != 9 || byte == 127
-            return false
+        elseif byte == 36
+            return place
+        elseif byte < 32 && byte != 10 && byte != 9 || byte == 127
+            return 0
         elseif byte >= 128
             size = get_letter_size(text, place, last - 1)
             if size == 0
-                return false
+                return 0
             end
             for distance in 1:(size - 1)
                 append_byte!(bytes, byte)
@@ -1664,7 +1927,7 @@ function read_quoted_text!(text::String, first::Int, last::Int, bytes::Vector{UI
         append_byte!(bytes, byte)
         place = place + 1
     end
-    return true
+    return last
 end
 
 # The character in quotes that a token holds. Its name is its 32 bits: the bytes of the letter in UTF-8, from the highest byte.
@@ -1689,7 +1952,10 @@ function read_quoted_character(text::String, first::Int, last::Int)
         if letter == 39
             byte = 39
         end
-        if byte == 0 || place + 2 != last
+        digits = count_number_digits(text, place + 1)
+        if byte == 0 && digits > 0 && place + 2 + digits == last
+            return read_numbered_character(letter, read_hex_text(text, place + 2, place + 1 + digits))
+        elseif byte == 0 || place + 2 != last
             return -1
         end
         return byte << 24
@@ -1708,6 +1974,82 @@ function read_quoted_character(text::String, first::Int, last::Int)
         bits = bits << 8
         if index <= size
             bits = bits | get_byte(text, place + index - 1)
+        end
+    end
+    return bits
+end
+
+# How many digits with the base 16 follow the letter at `place`, which is after a `\`: at most 2 after `x`, 4 after `u` and 8 after `U`.
+function count_number_digits(text::String, place::Int)
+    letter = get_byte(text, place)
+    most = 0
+    if letter == 120
+        most = 2
+    elseif letter == 117
+        most = 4
+    elseif letter == 85
+        most = 8
+    end
+    count = 0
+    while count < most && read_digit_value(peek_byte(text, place + 1 + count)) >= 0
+        count = count + 1
+    end
+    return count
+end
+
+# The value of a digit with the base 16, or -1 for each other byte.
+function read_digit_value(byte::Int)
+    if byte >= 48 && byte <= 57
+        return byte - 48
+    elseif byte >= 97 && byte <= 102
+        return byte - 87
+    elseif byte >= 65 && byte <= 70
+        return byte - 55
+    end
+    return -1
+end
+
+function read_hex_text(text::String, first::Int, last::Int)
+    number = 0
+    for place in first:last
+        number = 16 * number + read_digit_value(get_byte(text, place))
+    end
+    return number
+end
+
+# Append what `\x`, `\u` or `\U` with a number means: `\x` gives one byte, and the others give the letter with this number in UTF-8. Return whether
+# a letter has the number.
+function append_numbered_letter!(bytes::Vector{UInt8}, letter::Int, number::Int)
+    if letter == 120 || number < 128
+        append_byte!(bytes, number)
+        return true
+    elseif number > 1114111 || number >= 55296 && number <= 57343
+        return false
+    elseif number < 2048
+        append_byte!(bytes, 192 | number >>> 6)
+    elseif number < 65536
+        append_byte!(bytes, 224 | number >>> 12)
+        append_byte!(bytes, 128 | number >>> 6 & 63)
+    else
+        append_byte!(bytes, 240 | number >>> 18)
+        append_byte!(bytes, 128 | number >>> 12 & 63)
+        append_byte!(bytes, 128 | number >>> 6 & 63)
+    end
+    append_byte!(bytes, 128 | number & 63)
+    return true
+end
+
+# The bits of the character with a number after `\x`, `\u` or `\U`, or -1 when no letter has the number.
+function read_numbered_character(letter::Int, number::Int)
+    bytes = UInt8[]
+    if !append_numbered_letter!(bytes, letter, number)
+        return -1
+    end
+    bits = 0
+    for index in 1:4
+        bits = bits << 8
+        if index <= length(bytes)
+            bits = bits | Int(bytes[index])
         end
     end
     return bits
@@ -1768,7 +2110,7 @@ end
 # A value directly after a number, a text or a bracket is a product in Julia, as in `2x` and `2true`.
 function parse_product!(parser::Parser, start::Token, number::Node)::Node
     token = get_token(parser)
-    if is_adjacent(parser) && (token.kind == TOKEN_NAME || token.kind == TOKEN_TEXT || is_sign(token, NAME_LEFT_PARENTHESIS) ||
+    if is_adjacent(parser) && (token.kind == TOKEN_NAME || token.kind == TOKEN_TEXT || is_sign(token, NAME_LEFT_PARENTHESIS) || is_sign(token, NAME_AT) ||
        is_keyword(token, NAME_TRUE) || is_keyword(token, NAME_FALSE))
         parse_typed!(parser)
         return finish_other(parser, start, PRODUCT_FORM)
@@ -1932,7 +2274,7 @@ function parse_language_name!(parser::Parser)
     token = take_token!(parser)
     if token.kind == TOKEN_NAME
         return token.name
-    elseif !is_sign(token, NAME_COLON)
+    elseif !is_sign(token, NAME_COLON) || !is_adjacent(parser)
         return 0
     end
     token = take_token!(parser)

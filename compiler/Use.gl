@@ -216,7 +216,7 @@ function collect_block_uses!(uses::Vector{Use}, names::TextTable, node::Node, va
         end
         return
     elseif node.kind == NODE_CALL && has_braces(names, node.name)
-        # Such as `Box{Int}(3)`.
+        # Such as `Box{Int}(3)` and `Vector{Item}(undef, 3)`.
         add_type_uses!(uses, names, node, variables)
     elseif node.kind == NODE_C_CALL
         collect_block_uses!(uses, names, node.children[1], variables)

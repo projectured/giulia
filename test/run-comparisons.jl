@@ -16,6 +16,8 @@
 #   printer    60 programs and 1,260 other layouts: the printed text gives the same tree and the same comments again
 #   language   20 programs that use the whole language give the results of stock Julia, and the compiler selects the method that `which`
 #              of stock Julia gives
+#   numbers    60 operations and places with two types of numbers: each one gives the bits and the type of stock Julia for 10,000 pairs of numbers, with
+#              the limits of each type among them
 #   scopes     20 programs with scoped values, exceptions and closures give the results of stock Julia
 #   library    1,250 calls of each function of the folder `library`, and 10 programs as `language` that call them too: Giulia, stock Julia with the
 #              same code, and the functions of stock Julia give the same results
@@ -33,6 +35,8 @@
 #   texts      60 edits: the whole text of a program changes nothing, and a changed text gives the program of this text
 #   servers    300 commands: the server in the language gives the answers of the server in Julia
 #   store      300 commands as `servers`: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one
+#   forms      300 commands as `store`, and the server starts often on computed tables of another version: it makes them again, equal to those before and to a
+#              slow reading of all programs
 #   instances  15 requests to an instance, with edits, crashes and kills: the variables and the branch are both from before or both from after the request, the values are those of the Julia REPL, and an edit by code is `set`
 #   small-merges 60 steps in the server in the language: edits, merges of single functions with each option and full merges give the program and the report that a plain model says, with a slow
 #              search for the start of each merge; small merges and then a full one give the program of one full merge; and a server that collects
@@ -65,6 +69,7 @@ const COMPARISONS = Dict(
     "reader" => (; helper = "LanguageComparison", short = 32, night = 1000, compare = random -> compare_random_texts(random, 1000)),
     "printer" => (; helper = "LanguageComparison", short = 40, night = 1400, compare = random -> compare_random_prints(random, 60)),
     "language" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_language_programs(random, 20)),
+    "numbers" => (; helper = "NumberComparison", short = 24, night = 1000, compare = random -> compare_random_numbers(random, 60, 10_000)),
     "scopes" => (; helper = "ScopedComparison", short = 24, night = 900, compare = random -> compare_scoped_programs(random, 20)),
     "library" => (; helper = "LibraryComparison", short = 16, night = 1000, compare = random -> compare_library(random, 1250, 10)),
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
@@ -78,6 +83,7 @@ const COMPARISONS = Dict(
     "servers" => (; helper = "ServerComparison", short = 8, night = 400, compare = random -> compare_servers(random, 300)),
     "instances" => (; helper = "InstanceComparison", short = 8, night = 300, compare = random -> compare_instances(random, 15)),
     "store" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true)),
+    "forms" => (; helper = "ServerComparison", short = 8, night = 300, compare = random -> compare_servers(random, 300; check_store = true, spoils_tables = true)),
     "small-merges" => (; helper = "SmallMergeComparison", short = 40, night = 1100, compare = random -> compare_small_merges(random, 60)),
     "kills" => (; helper = "HolderKills", short = 8, night = 300, compare = random -> compare_kills(random, 8)),
     "exchange" => (; helper = "ExchangeComparison", short = 32, night = 1100, compare = random -> compare_exchanges(random, 60)),
@@ -93,8 +99,11 @@ const START_OF_PROCESS = "--rounds"
 const IS_PROCESS = first(ARGS, 1) == [START_OF_PROCESS]
 # Julia never frees the modules that a round makes, so a process ends after at most this many rounds.
 const ROUNDS_OF_A_PROCESS = 5
-# A round of these kinds has a server with the whole compiler, and it tests changed compilers. Its process takes up to 5.2 GB.
-find_process_count(kind::String) = find_process_count(kind in ("reports", "harmless") ? 5 * MEMORY_OF_A_PROCESS : MEMORY_OF_A_PROCESS)
+# The memory of a process of these kinds, in GB, because it is much more than that of the other ones. A round of `reports` and `harmless` has a server with
+# the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, and the memory of the program that a round
+# edits grows with each edit. With this number, a runner of GitHub has three processes.
+const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 5, "questions" => 3.75)
+find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 
 "Do a round, and say what it counted. A round that throws found a difference."
 function run_round(compare, seed)
@@ -107,6 +116,9 @@ function run_round(compare, seed)
     print_result(seed, join(("$name=$count" for (name, count) in pairs(counts)), ' '))
 end
 
+"How many processes the system ended, as it does when the memory is full. The last try of a job ends in another way, or it is the third one."
+count_ended_processes(results) = sum(result -> result.tries - 1 + (result.fault == ENDED_BY_SYSTEM), results)
+
 """
 Run the rounds with some seeds in many processes. Print the seed of each round with a difference, for the first one also what it printed,
 and for each other one the file with what it printed. Return whether there is none.
@@ -115,7 +127,9 @@ function run_comparison(kind, seeds; process_count, limits...)
     counts, different_seeds = Dict{String,Int}(), String[]
     make_command(some_seeds) = `$(make_julia_command()) $(@__FILE__) $START_OF_PROCESS $kind $some_seeds`
     piece_count = min(ROUNDS_OF_A_PROCESS, cld(length(seeds), process_count))
-    time = @elapsed run_pieces(make_command, seeds; piece_count, process_count, limits...) do (; name, text, fault, places, output)
+    least_free_memory = Sys.free_memory()
+    timer = Timer(_ -> least_free_memory = min(least_free_memory, Sys.free_memory()), 0; interval = 0.1)
+    time = @elapsed process_results = run_pieces(make_command, seeds; piece_count, process_count, limits...) do (; name, text, fault, places, output)
         round_counts = Dict(name => parse(Int, count) for (name, count) in split.(split(text), '='))
         mergewith!(+, counts, round_counts)
         isempty(fault) && all(name -> get(round_counts, name, 0) == 0, ("different", "faults")) && return
@@ -129,9 +143,12 @@ function run_comparison(kind, seeds; process_count, limits...)
         end
         push!(different_seeds, name)
     end
+    close(timer)
     println(kind, ": ", length(seeds), " rounds, ", isempty(different_seeds) ? "no difference" : "$(length(different_seeds)) with a difference", ", ",
             round(time; digits = 1), " s")
     println("  ", join(("$name $(counts[name])" for name in sort!(collect(keys(counts)))), ", "))
+    println("  memory: up to ", maximum(result -> result.memory, process_results) ÷ 2^20, " MB in a process, ", min(process_count, cld(length(seeds), piece_count)),
+            " processes at the same time, at least ", least_free_memory ÷ 2^20, " MB free, the system ended ", count_ended_processes(process_results), " processes")
     return isempty(different_seeds)
 end
 

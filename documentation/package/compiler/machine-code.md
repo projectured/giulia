@@ -11,7 +11,8 @@ in a test, in a program that runs, in the server in the language and in an execu
 Each function gets the address of the **program table** as a hidden first argument:
 
 - The entry of slot `n` is the address of its function, at `table + 8n`.
-- The mark of slot `n` is the byte at `table - n`. A function writes 1 there when it starts.
+- The mark of slot `n` is the byte at `table - n`. A function writes 1 there when it starts. What reads the abstract types above the type of a value, such as
+  `value isa Shape`, writes 1 into the mark of the slot of this type.
 - A call loads the address from the entry of the slot.
 
 A block starts at a multiple of 64 bytes in the code file. The 8 bytes before it hold the size of its code, and
@@ -36,7 +37,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
 - **Descriptions.** The entry of the slot of a type is its description: the kind, the size of a value or of one element, the place of each pointer in it,
   the abstract types above it, how `===` compares two values of the type, the place and the size of each part of a value that is no pointer, and for the type of a function the list of its calls
   ([decision 108](../../design/architecture-decisions.md#108--with-two-values-of-open-types-compares-them-by-the-descriptions-of-their-types)). A struct that can not change lies inside another value, so it adds its places and its parts to those of the value. Its own description is that
-  of its box. An abstract type and `Any` have the kind 4, and no value has it. `WeakRef` has the kind 6, because the search for free
+  of its box. An abstract type has the kind 4. A union and `Any` have the kind 7, and the types of a union stand in the place of the abstract types. No value has one of these
+  two kinds. `WeakRef` has the kind 6, because the search for free
   memory does not follow its pointer ([memory.md](../runtime/memory.md#weak-references)). Its description ends with the type number of `Nothing`, which the search writes for an empty reference. The compiler writes a description as a constant in a text for
   LLVM, so its block is made in the same way as the block of a C function. The search for free memory reads the descriptions up to the places. `isa` and a
   call with values of open types read the abstract types, and `===` with two values of open types reads the parts ([decision 90](../../design/architecture-decisions.md#90-the-slot-of-a-type-holds-the-description-of-the-type)).
@@ -57,6 +59,17 @@ machine. So a block has the same bytes in each process, and its key can be the h
   A part that is a text, an array, a struct that can change or a tuple is an address. No part has an open type, because the form holds the type that the value has. The slot `type Tuple` has a
   description of its own kind, which says only this form, so a new list of types makes nothing that stays in the process. The code makes an open tuple when it knows the type of each part, and
   else `make_tuple` of the machine does. `isa` compares the count and then the types of the parts. `find_part` and `take_part` read a part whose place depends on a type that only the run knows.
+- **Tuples with names.** The code of a tuple with names is that of its parts. The names are only in its type. In a place of an open type, the first word is the number of the slot `type NamedTuple`, and the
+  first part is a symbol with all names ([decision 164](../../design/architecture-decisions.md#164-a-tuple-with-names-has-the-type-of-julia)):
+
+  ```
+  type NamedTuple | 3 | Symbol, Int, String | :width,height | 3 | "a"
+  ```
+
+  So the search, `===`, `objectid` and `isa` read the names as they read a part. `(;)` has the count 0. A part of a written type such as `@NamedTuple{a::Any}` has the number of this open type, because
+  `typeof` gives it, and its value is an address with the number of its own type before it. The slot is also the abstract type `NamedTuple`, so `isa NamedTuple` and a method with this type
+  only read the number. In a field or in an array, a tuple with names has no word with its type: the description of its type has the names as a text, for the print and for `objectid`. It also says
+  whether only the run knows the type of a part, because the print of `(a = item,)` shows no type, and the print of a value of `@NamedTuple{a}` does.
 - **Calls with values of open types.** `width(item)` with `item::Item` calls the slot `select width(Item)`. Its code gives the run process the type
   at each place, and calls the entry `open width(M)` or `boxed width(M)` that the run process gives, with each argument as one pointer. The block
   `methods width(Item)` lists the methods that can fit, the types that each accepts, and which one accepts fewer types than which other one
@@ -85,7 +98,8 @@ machine. So a block has the same bytes in each process, and its key can be the h
   code of `function f(a::Int) b = 2; return f(a, b) end`, which the compiler makes from the definition. The call in it selects its method as
   each other call does, so the method with the fewest types wins, as in Julia. No caller holds a copy of it, so a new default value changes
   only this code.
-- **The methods of the language.** `a + b` of two `Int` is an instruction in the code of the caller. `a != b` of two structs has the made slot
+- **The methods of the language.** `a + b` of two numbers is one or more instructions in the code of the caller, with the change of each number into the type of the result before them
+  ([decision 165](../../design/architecture-decisions.md#165-the-compiler-changes-a-number-where-julia-does-and-a-comparison-compares-exact-values)). `a != b` of two structs has the made slot
   `language !=(Color, Color)`, whose tree is `return !(a == b)`. So have the other fallbacks of Julia, `==` of two arrays or of two tuples, and `isless` of two numbers
   ([LanguageMethod.gl](../../../compiler/LanguageMethod.gl),
   [decision 143](../../design/architecture-decisions.md#143-an-operation-is-a-call-of-a-function-and-a-program-writes-methods-of-it-for-its-structs)).
@@ -121,7 +135,7 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 109 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 116 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
@@ -136,6 +150,8 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `grow`, `copy` | gives an array room for more elements; gives a new array with the same elements |
 | `move_bytes` | for `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes: each element goes to the place of the one before it. It is `memmove` of the C library |
 | `make_text` | gives a text with the bytes of an array |
+| `join_parts` | gives one text with the texts of some values ([A text from values](#a-text-from-values)) |
+| `make_undefined_array` | gives an array with a count of elements without a value ([below](#elements-without-a-value)) |
 | `compare` | says whether two rows of bytes are equal |
 | `find_c_function` | gives the address of a C function, or ends the run |
 | `start_call`, `end_call`, `note_write` | only in the code for a traced run ([fault-report.md](../runtime/fault-report.md)) |
@@ -143,7 +159,9 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `note_c_address` | for a `ccall` with the address of a text or of the elements of an array |
 | `compute_object_number` | for `objectid` of a value that can change |
 | `select_method`, `is_same_value`, `has_method` | for a call with values of open types, for `===` of two values of open types, and for `hasmethod` with `typeof` of such a value |
+| `find_field`, `read_field`, `write_field` | for a field of a value of an open type ([A field that the run finds](#a-field-that-the-run-finds)) |
 | `compute_float_power`, `compute_single_power`, `compute_whole_power` | for `^` of a `Float64`, of a `Float32` and of a whole number, but for the exponents 0, 1, 2, 3, -1 and -2 written as numbers |
+| `compute_float_rest` | for `rem` of two floats, also when one of them was a whole number |
 | `find_symbol` | gives the symbol of a text: the address of its record in the table of symbols of the process ([Symbols](#symbols)) |
 | `arrive_at_check` | after a check that took the number of the checks below 0 |
 | `compute_open_object_id` | for `objectid` of a value of an open type |
@@ -152,6 +170,7 @@ and the 106th is the list of the scoped values ([Scoped values](#scoped-values))
 | `throw` | continues the run at the handler of the last `try` that waits, or ends the run; it never returns |
 | `rethrow`, `make_backtrace` | throws an exception again with the calls that waited at its first throw; gives the value of `catch_backtrace()` |
 | `set_scoped_value`, `leave_scoped_values` | gives a scoped value a new value at the start of a `with`; takes the last changes back at its end |
+| `take_named_part` | gives the part of an open tuple with a name as a value of an open type, or ends the run: for `options.width` with `options::NamedTuple`, and for `getfield` with a name that is a value |
 
 The head of [LlvmHelper.gl](../../../compiler/LlvmHelper.gl) has the list with the arguments. The reasons of the end of a run have the same
 numbers in `LlvmHelper.gl` and in `Machine.c`.
@@ -159,6 +178,21 @@ numbers in `LlvmHelper.gl` and in `Machine.c`.
 A function with a large frame touches each page of the frame. So a full stack always reaches the page without access at its end, and the signal handler
 throws a `StackOverflowError` ([runtime.md](../runtime/runtime.md#a-full-stack)). No function keeps a frame pointer, because it costs up to 14 % more instructions in
 a program with many small calls. [The table of the calls](#the-table-of-the-calls) says where the frame of a function ends. The code calls no function of the C library by itself, because it can hold no address.
+
+## A field that the run finds
+
+The code of `item.size` for a value of an open type gives the machine the number of the slot `field size` and the value
+([decision 53](../../design/architecture-decisions.md#53-an-open-use-of-a-field-keeps-its-name)). The block of this slot is one empty number: only the number of the slot has a
+meaning. The run process keeps the name of the field for it ([runtime.md](../runtime/runtime.md#the-fields-that-a-run-finds)).
+
+| Entry | When the code calls it |
+| --- | --- |
+| `find_field` | All fields with this name have one exact type. The entry gives the address of the field in the value, and the code reads it as for a known struct. |
+| `read_field` | The fields have more than one type. The entry gives a value of an open type, and makes a box for a number or a struct that lies inside the value, and an open tuple for a tuple. |
+| `write_field` | For `item.size = value`. The code gives the new value as one of an open type, and the machine compares its type with the type of the field. For a tuple, it compares the types of the parts, and puts each part into its place. |
+
+For a use that holds the number of a field, with an object of `Union{Nothing,Label}`, the code tests the type of the value itself. It calls `find_field` only for a value of
+another type, with the slot `field ~k3f9a2m7qd`, and the machine then throws the `FieldError`.
 
 ## The entries of the machine
 
@@ -347,11 +381,28 @@ of Julia 1.14. They do not call the machine:
 | `read_character` | `text[index]`: the check of the index, the end of the run for an index in the middle of a character, and the character at the index |
 | `next_character` | one step of `for character in text`: the character at a byte and its count of bytes |
 | `read_continued` | the bytes that continue a character, as `iterate_continued` of Julia reads them |
-| `is_character_start` | whether a byte starts a character, as `thisind` of Julia says |
+| `find_character_start` | the first byte of the character that holds a byte, as `thisind` of Julia says |
+| `find_last_character` | `text[end]`: the first byte of the last character, or 0 for an empty text, as `lastindex` of Julia says |
 
 `llvm.ctlz.i32` and `llvm.cttz.i32` count the bits, as `leading_ones` and `trailing_zeros` do in Julia. A character in the code of a
 function is an `i32` constant. The type of LLVM of a whole number and of a character comes from its count of bits. A chain of tests that
 gives a text for each type becomes a table of the addresses of the texts in LLVM, and a block has no section for such a table.
+
+## Elements without a value
+
+`Vector{T}(undef, count)` is an array whose bytes are 0. For a number, this is the value 0. A text, a symbol, a type, an array, a struct that can change and a value of an open type are an
+address, and the address 0 means that the element has no value. For a struct that can not change, the first field that is such an address tells it. An array of a union with
+`Nothing` and types that hold only numbers gets the address of `nothing` in each element instead.
+
+A read of an element whose type has such an address checks it: `values[index]`, `pop!`, `popfirst!` and each pass of a `for` over the array. An element of another type has no check. The check is
+one comparison and one jump that the processor predicts. It costs 2.1 % more bytes of machine code for the compiler itself, and 6.6 % more instructions for a program
+that does little else than to read structs from an array ([decision 153](../../design/architecture-decisions.md#153-an-element-without-a-value-is-the-address-0-and-each-read-of-an-address-checks-it)). A search for free memory, the print, the comparison of two runs and the
+content of an argument know the address 0 too.
+
+## A loop with a step
+
+`for i in first:step:last` counts its passes from 0 to the count of the last pass, which is `(last - first) ÷ step` as a number without a sign. The value of a pass is `first + pass * step`. So no
+addition goes over the largest `Int`, and the loop has the same head as one with the step 1.
 
 ## Symbols
 
@@ -363,6 +414,21 @@ as a copy keeps the table, and a traced run holds both programs in one process, 
 gives it to the entry `find_symbol` of the machine at each evaluation. The code keeps no symbol for a later evaluation, because a block has
 no section that the code can write. `Symbol(text)` calls the same function. A text with the byte 0 ends the run. `objectid` of a symbol
 is the hash of its text, so it is the same in each process.
+
+## A text from values
+
+The code of `"$name: $count"` and of `string(name, ": ", count)` is the same. It puts a row of parts into the frame of the function. A part has two words: the kind of the value, and
+its 8 bytes. A text and a symbol have the kind `PART_TEXT` and their address. Then the code calls the entry `join_parts`
+of the machine, which computes the size, takes the memory and writes the bytes.
+
+- **The function reserves the row one time,** at its start, with room for the longest text of the method. A value is computed before its part is written, so a text in the code of another
+  text can use the same row.
+- **A search for free memory in the call** sees the texts of the row, because it reads each word of the stack
+  ([memory.md](../runtime/memory.md)). A symbol has its text at the start of its record, which never moves.
+- **An empty text between two values** gets no part. `string(text)` and `"$text"` of one text are that text itself, because no program can see the
+  difference.
+- **`join_parts` writes the text of a number** into its own frame, and with more than 16 parts into memory of the C library. It uses `write_float_text` of
+  [FloatText.c](../../../runtime/FloatText.c) for a float, as the print of an answer does.
 
 ## Arguments
 
@@ -481,8 +547,9 @@ and no fault that has a list lies there, but a full stack does. Then the outcome
 
 [WaitingCalls.c](../../../runtime/WaitingCalls.c) does the walk ([runtime.md](../runtime/runtime.md#the-calls-that-waited)).
 
-A function must not have a frame of a size that the program computes. Then LLVM needs a frame pointer, and the server refuses the block. So each `alloca` of the text
-stands at the start of the function, before the first call.
+A function must not have a frame of a size that the program computes. Then LLVM needs a frame pointer. The table then does not know the frame, or the server refuses the block. So each `alloca` of the text
+stands at the start of the function, before the first call. LLVM also needs a frame pointer for a frame with an alignment of its own, which it takes when it keeps a register of 32 or 64 bytes
+over a call. The attribute `"no-realign-stack"` of each function forbids this. LLVM then reads and writes such a register at an address without this alignment.
 
 ## The code for two machines
 

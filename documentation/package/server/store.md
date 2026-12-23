@@ -4,7 +4,8 @@
 
 A store is a folder that holds the programs of a project: a SQLite database, the machine code, and the command `giulia` of this store. This
 document says what the folder holds, what each table of the database is, and what `collect` deletes. The two servers write two forms of the
-database. A server refuses a store with another form, because there is no way yet to change an old store into the new form.
+database. The server in the language keeps all that somebody made in a store of another version of it, and computes the rest again
+([The two kinds of tables](#the-two-kinds-of-tables)).
 
 ## The folder of a store
 
@@ -35,7 +36,8 @@ database. A server refuses a store with another form, because there is no way ye
   calls ([machine-code.md](../compiler/machine-code.md#the-table-of-the-calls)). The size in the store counts the code and the table, and the hash all three. When a server opens the store, it removes each block
   whose bytes do not have their hash. The compiler makes such a block again.
 - **A result of a test** holds for one set of slots that ran, with the keys of the code in these slots. The set also has a name `selected f(M)` for
-  each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key
+  each method that a call with values of open types selected, with the answer of `ASK_SELECTION` for `f(M)` as its key, and a name `type Box` for each type whose
+  abstract types the run read, with the key of its description
   ([decision 107](../../design/architecture-decisions.md#107-the-record-of-a-test-names-each-method-that-a-call-with-values-of-open-types-selected)).
   A test that gives two outcomes with one code can have two such sets. In the server in the language, `giulia test --again` leaves only the result of its own run.
 - **The store keeps no history** of who edited what ([decision 33](../../design/architecture-decisions.md#33-the-store-keeps-no-history)). Git
@@ -62,23 +64,40 @@ memory, and not in the store.
 
 ## The store of the server in the language
 
-The form has the number 107, and 22 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
+The database has 23 tables ([Store.gl](../../../server/Store.gl)). It keeps all answers of the compiler
 ([decision 69](../../design/architecture-decisions.md#69-the-store-keeps-all-answers-of-the-compiler)), because each request is a process of its
 own and has no memory of the request before it.
 
 Each text of this store has a number, and equal texts have the same one: names, contents, places and answers. A name in a row is the number of
 its text. A thing is the number of its long number. The number of a question is the number of its name, times 64, plus its kind.
 
+### The two kinds of tables
+
+**Somebody made the data of 8 tables.** Their form only grows: a new version of Giulia can add a table or a part of a thing, and it never changes
+or removes one.
+
 | Table | What a row is |
 | --- | --- |
 | `texts` | each text, with its number |
-| `slots` | the number in the program table for a slot |
-| `programs` | a program; `parent` is the program that its changes count from |
-| `origins` | each program that a program was made from: its parent, and for a merge also the other one. `definition` is the one thing for which the entry counts, or 0 for all of them ([The graph of each definition](#the-graph-of-each-definition)). |
-| `branches` | the program of each branch |
+| `programs` | a program; `parent` is the program that its changes count from, and it has a smaller number |
+| `origins` | each program that a program was made from: its parent, and for a merge also the other one. `definition` is the one thing for which the entry counts, or 0 for all of them ([The graph of each definition](#the-graph-of-each-definition)). An origin can have a larger number than its program, because a copy from another store can say later what a program was made from. |
+| `branches` | the program of each branch. The number of a branch is never used for another one, also when it goes away. |
+| `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away |
 | `saves` | the hash of the files of each program that `save` wrote or that `load` read |
 | `commits` | the program of each commit of git that `load` read, for one folder of its repository |
-| `changes` | the version of a part of a thing from a program on: the number of a text, or a short number; 0 takes the part away |
+| `kept` | a program that `collect` must keep for another reason than a branch or git, and this reason as a text. No command of today writes a row. A new table that names a program also gives it a row here, so an older server keeps the program too. |
+
+- **A new table never names a text by its number.** It holds the text, because most rows of `texts` are answers of the compiler, and those go with the
+  computed tables.
+- **A part has a number from 1 to 255.** `collect` keeps also a part that this server does not know.
+- **Three values are computed and stay for ever:** the hash of a text, the line of a program, and the long number of a group, which comes from its name.
+  [StoreFormTest.jl](../../../test/StoreFormTest.jl) has some of them, so their functions can not change.
+
+**The system computed the data of the other 15 tables,** and it can compute them again. So a new version can change their form.
+
+| Table | What a row is |
+| --- | --- |
+| `slots` | the number in the program table for a slot |
 | `contents` | what a content says, with a row for each set of side parts (`requires`, `provides`, `declares`, `keeps`) that it has: its kind, its slot, the function of a method, the things that it uses, the fields of a struct, the names that no thing had, and whether it has a use of a field without a number |
 | `users` | which thing used another one, or a name, in any program |
 | `places` | the key that a thing had in a group in any program |
@@ -94,6 +113,19 @@ its text. A thing is the number of its long number. The number of a question is 
 | `results` | one such set, the codes, and the outcome. The first code is the text of the maker, which has no processor, or that of the machine when C got or gave a float ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). The others are the codes in the slots. |
 | `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. So a request reads the file of a library again only when its size or its time changed. |
 
+**The computed tables have a number,** which the store keeps in `user_version` of SQLite. It is 31 bits of the hash of their text in `Store.gl` and of
+each constant whose value is in a row or in the code file, such as the kind of a question. When a server starts and finds another number, it does this in one transaction
+([ComputedTables.gl](../../../server/ComputedTables.gl)):
+
+1. It drops each computed table and each index, and makes its own.
+2. It deletes each text that no row of `changes` and `origins` names. These were the answers of the other compiler.
+3. It writes `contents`, `users` and two of the `lists` from the text of each definition, and `places` from the table `changes`. A request needs these before
+   the compiler answers something.
+4. It takes a new code file, because a process of the server before can still use the old one.
+
+Everything else comes with the requests: a program without a check gets one when a request opens it, and a function gets its machine code when a test reaches it.
+So the first run of the tests after this is slow. A store without the table `kept` is from a version before this rule, and the server refuses it.
+
 **Lines.** A program or a check stands in a line: each one of a line was made from the one before. A row with the number and the line of its
 program holds in another program of the same line, and the newest of these rows holds. So a request finds the version of a part with one query,
 without a walk through the parents ([ProgramStore.gl](../../../server/ProgramStore.gl)).
@@ -103,7 +135,8 @@ the WAL mode of SQLite, and only the keeper brings the log into the database. An
 one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)).
 
 **The proof of the store.** The random comparison `store` checks two rules after each command: the compiler makes no answer that its search
-finds in the store, and a new store gives each answer of the kept one ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
+finds in the store, and a new store gives each answer of the kept one. The comparison `forms` also spoils the computed tables at each start of the server, and
+compares the new ones with those before ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 
 ## The graph of each definition
 
@@ -120,7 +153,7 @@ origins:   program | origin | definition
 - **The programs make a graph for each definition:** it has each entry for all definitions, and the entries for this one.
 - **Each question about all edits of a program reads only the entries for all definitions:** whether a merge has nothing to bring, whether an edit
   names a program of its branch, and where `explain` looks for a test that passed.
-- **One loop finds the start of a merge in each graph.** It goes over the programs behind both sides, from the newest one to the oldest one, and has one bit
+- **One loop finds the start of a merge in each graph.** It goes over the programs behind both sides, each one before its origins, and has one bit
   for each of 64 graphs ([OriginGraph.gl](../../../server/OriginGraph.gl)). A definition that no entry names has the graph with the entries for all.
 - **`collect` changes no start of a merge.** It keeps each program from which the merge of a definition can start. When the program of an entry goes away, the
   entry names the nearest programs behind it that stay, in the graph of its definition.
@@ -129,12 +162,12 @@ origins:   program | origin | definition
 
 | What | What stays |
 | --- | --- |
-| programs | the program of each branch, the program of each instance, each program that git has, and each program from which a merge of two of these can start, in the graph of each definition. The changes of a program that goes are joined with those of the next one. |
+| programs | the program of each branch, the program of each instance, each program that git has, each program in the table `kept`, and each program from which a merge of two of these can start, in the graph of each definition. The changes of a program that goes are joined with those of the next one. |
 | contents | those of these programs |
 | machine code | the code of each function in the program of a branch or of an instance, and of each C function and the description of each type that it needs, for each machine; the code that calls a test or the start function of an executable; and all code that a process can call |
 | results | each result that holds for a test of a branch |
 
-The number of a slot and the number of a program are never used for another one.
+The number of a program is never used for another one. The number of a slot goes only with all computed tables, and then all machine code goes too.
 
 `collect` asks each instance for its program before its transaction. An instance that runs a request does not answer, so `collect` is refused until
 the request ends.
@@ -165,12 +198,14 @@ these edits, the log of SQLite beside the database has 49.9 MB more. The numbers
 | [Store.gl](../../../server/Store.gl), [Database.gl](../../../server/Database.gl) | the tables of the store of the server in the language, and the texts in it; a thin layer over the SQLite library |
 | [ProgramStore.gl](../../../server/ProgramStore.gl), [StoredThing.gl](../../../server/StoredThing.gl), [StoredQuestion.gl](../../../server/StoredQuestion.gl) | a program in the store as the compiler uses it; its things; its questions |
 | [StoreWrite.gl](../../../server/StoreWrite.gl) | writes an edited program into the store, as one change, with the answers of the slots with keywords and of default values that its functions call |
+| [ComputedTables.gl](../../../server/ComputedTables.gl) | makes the computed tables of a store, in a new store and after another version of Giulia |
 | [OriginGraph.gl](../../../server/OriginGraph.gl) | the graph of the programs for each definition: where a merge starts, and which programs `collect` keeps |
 | [Collect.gl](../../../server/Collect.gl) | `collect` in the server in the language |
 
 ## Limits of today
 
-- A store has no way from one form to the next one. A new form needs a new folder, and `giulia load` brings the programs from git.
-  [A plan](../../../plan/pending/a-store-takes-a-new-version-of-giulia.md) gives it one.
+- A store that a clone made keeps the server that it has. A newer version needs a new folder, and `giulia load` brings the programs from git.
+  [A plan](../../../plan/pending/a-store-takes-a-new-version-of-giulia.md) gives it a word for a new server. The same plan says what an older server
+  does with a table or a part that it does not know.
 - Nobody calls `collect` but an agent. In the server in Julia, the code file does not become smaller.
 - `collect` deletes programs, so a report of a fault can find only an older program where the test passed, or none.

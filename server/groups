@@ -16,7 +16,9 @@ compiler/Question.gl
 compiler/Layout.gl
 compiler/Subtype.gl
 compiler/Tuple.gl
+compiler/NamedTuple.gl
 compiler/Selection.gl
+compiler/OpenField.gl
 compiler/Keyword.gl
 compiler/Closure.gl
 compiler/LanguageMethod.gl
@@ -81,6 +83,7 @@ server/FactsAnswer.gl
 server/SaveAnswer.gl
 server/LoadAnswer.gl
 server/Collect.gl
+server/ComputedTables.gl
 server/Seed.gl
 server/Build.gl
 server/BranchAnswer.gl
