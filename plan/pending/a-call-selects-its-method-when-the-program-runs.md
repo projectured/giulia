@@ -2278,7 +2278,8 @@ kinds gives 280 G instructions. So the branch `struct-conditions`, which lands b
 
 **The order of the last lands,** from the session "Giulia coordinator" on 2026-12-23: open-operations, tests-cost, function-restrictions, struct-conditions with the seed, and then this branch. The last merge is the
 commit of struct-conditions; the one of function-restrictions can come before it. At the last merge, `CheckedProgramTest` and `FaultsTest` go into `FILES_ONLY_ON_GITHUB` of `test/TestFiles.jl`, each one with a row
-in the testing guide, "The files that only GitHub runs". The coordinator gave this as a word of the owner; the request for the land names it, so that the owner can confirm it.
+in the testing guide, "The files that only GitHub runs". The owner decided it for this branch in [the plan of the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md). They need about 6 % of
+the budget.
 
 **The seeds of `KeptAnswerTest`** are 3041 and 3053. With the random methods of this branch, the two rounds of the base (3031 and 3036) had only 6 functions that keep their set. Both compilers give the same count for
 the same 96 programs, so this is chance: the 50 programs of one round are nearly the same. After the last merge the counts are others again, and another pair of seeds can be necessary.
@@ -2363,6 +2364,29 @@ takes the tuple. This is a decision of the assistant.
 **A fault that the random values of part 3 found,** on 2026-12-23: a call by a name for a type of the language, such as `Numbers()` for `const Numbers = Vector{Int}`, stopped the compiler, because the reader knows the
 forms of such a call only by the written name. The checker now refuses each such call with a message. *Decisions of the assistant:* `Bin{String}` is `Slot{Int,String}` for `const Bin = Slot{Int}`, as in Julia, and
 `Low{Int}` for `const Low = Slot{<:Item}` is an error, because the language then needs a rule for the limit.
+
+**The faults that the random rounds before the land found,** in the night to 2026-12-24. Each one is corrected, and each repair of the compiler or the server has a test that failed before it:
+
+- **A wrong set of a function did not block its methods with type parameters.** With an error in the line `keeps(f, SET)`, an exact code of `f` counted as right, and the servers disagreed about it.
+  `write_general_function` gives such a method the error of the line as its obstacle.
+- **After a load, a field in a method of a type in braces did not find its struct,** as in `Box{Int}(place::Place)`. So a rename of the field left the use in the method with the old name.
+- **The place of the error "calls itself" depended on the questions asked before,** when the run can not select the method of the call that closes the circle. The place is now always this call.
+- **A gap of `main`: a holder did not see an answer that another branch stored,** and computed it again. A holder now reads the records of a question again in a later turn. The cost is inside the noise of the
+  measures: 0.53 % for the largest row, which varies by 3 % in one run.
+- **A fault of the helper of the random merges:** it took two methods of a type in braces for the same one.
+
+**A union with a type parameter can not be a limit,** as `S<:Union{Nothing,T}` or `Vector{<:Union{Nothing,T}}`. The round 8011 of `type-parameters` found that stock Julia 1.14.0-beta2.37 contradicts itself there
+for a type that leaves its braces open, such as `Vector`:
+
+| A call of a method with `S<:Union{Nothing,T}` for a type `Vector{Vector}` | Julia | The compiler before |
+|---|---|---|
+| `f(::Vector{S}) where {T, S<:Union{Nothing,T}}`: no argument says what `T` is | no method | the method |
+| `f(::Vector{T}, ::Vector{S})`, where `T` is `Any` | the method | no method |
+| `f(::Vector{T}, ::Vector{S})`, where `T` is `Vector` | no method | no method |
+
+An accepted program must give the result of Julia, so the reader refuses such a limit, and its message names the form to write. `Vector{Union{Nothing,T}}`, `S<:T` and `S<:Union{Nothing,Vector{T}}` stay, and about 1,000
+calls of 15 forms have no other difference. The source of the editor has no limit of the refused form. This is a decision of the assistant. *The other way,* which only the owner can choose: accept the difference by name.
+*Rejected:* the exact rule of Julia. The slot of such a method then needs a form of its own, and the general code of part 3 the same rule again.
 
 **The form of `KeptAnswerTest`** is that of `struct-conditions`: eight rounds of 10 edits, numbers 7501 to 7508, and a round starts with a program. A call that selects its method takes `reads_only` from the set of its function there, so the run does not check the condition of a struct after it.
 
