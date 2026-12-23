@@ -122,7 +122,11 @@ const PRINT_PROGRAM = """
         # A test that reaches a C function has the error of before, also when it prints first.
         @test errors_of("function test_f()\n println(1)\n return read_source(Parent(3)) == 3\nend") |> only |> last |> contains("read_source(Parent)")
         @test errors_of("function test_f()\n println(1)\n return show_lines(1, 2) == 2\nend") == []
-        @test errors_of("function test_f()\n declares(outside_effect)\n println(1)\n return true\nend") == []
+        # A statement that the test does not need gets a warning.
+        declared = PRINT_PROGRAM * "function test_f()\n declares(outside_effect)\n println(1)\n return true\nend"
+        @test find_errors(ask_about(declared)) == []
+        @test [warning.message for warning in check_program(make_program(declared))["test_f()"].warnings] ==
+              ["the compiler finds only a print, which each test can have, so this `declares` is not needed"]
     end
 
     @testset "at level 2, a print in a call that selects its method breaks the declaration of a method, and not that of a test" begin

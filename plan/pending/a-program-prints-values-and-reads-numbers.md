@@ -267,6 +267,24 @@ also need a new seed.
 - [ ] **Step 3: `print` and `println`.** Section 5.2.
   *Done when* each row of the two tables of section 5.2 has a test with the real server; a request that crashes shows its output; and the output of an executable equals that of stock
   Julia for the same program.
+  *Built on 2026-12-23,* for the values of P2. On that day the owner decided that tuples stay out of this step. The new seed and the run of all tests on it are open.
+  [Decision 173](../../documentation/design/architecture-decisions.md#173-a-print-is-an-effect-of-a-method-and-not-of-a-test) has the design, and
+  [PrintTest.jl](../../test/PrintTest.jl) the tests. These points were open in section 5.2, and the work on the step decided them:
+
+  | Question | Decision |
+  |---|---|
+  | How does the summary of a method tell the two effects apart? | The facts `no_outside_effect` and `same_result` have one more value, `FACT_ONLY_PRINTS`. It is a no, but the check of a test accepts it. |
+  | What does a method with `declares(same_result)` get for a print? | The same error as with `no_outside_effect`, because `same_result` includes that fact. |
+  | How does the run at level 2 know whether a test or a method declared the word? | The word of a test is below 0. A print stops the run only at a word above 0. |
+  | Are `println()` and `print()` without a value allowed? | Yes, as in Julia. Both are statements, and a use of their value is an error. |
+  | Where does the field stand in an answer? | After `outcome` in `evaluate`, and last in `explain`. A program that prints nothing has no such field. |
+  | What does `explain` show when the comparison of the two runs stops early? | The run of the program of now goes to its end after the report, so the text is that of the whole test. It does so only for a test that can print. |
+  | Does `explain` show the output of a test that passes? | No, because it runs nothing then. `giulia evaluate <name> 'test_steps()'` shows it. |
+  | What does a full output do when the pipe does not wait? | The executable waits with `poll`, and loses nothing. |
+  | What does a test with `declares(outside_effect)` that only prints get? | A warning that the `declares` is not needed. |
+
+  The random programs of the comparisons print too: `executables` compares the output of a file with that of stock Julia, `instances` the field `output`, and `conditions` the
+  declarations that a print breaks.
 - [ ] **Step 4: `parse` and `tryparse`, and the proof.** Section 5.4.
   *Done when* 10,000 random texts for each type, half of them wrong, give the number, the exception with the same `msg`, or the `nothing` of stock Julia; and the program of section 1 comes into
   the repository as `test/HanoiProgram.gl`. Its executable gives the output of stock Julia for 1 to 10 disks. The report of the step has the measures of section 7.
