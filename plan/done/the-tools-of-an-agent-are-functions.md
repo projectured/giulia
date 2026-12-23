@@ -1641,6 +1641,8 @@ edit of the probe that breaks 550 tests now gives an answer of 5.2 KB in place o
   for themselves and `left_out` was one number, so an answer could have two fields with this name. Now these lists share the first half with the changes and the faults, `left_out` names each
   list, and `--all` gives all entries. The numbers `with_used` and `still_open` come after the lists.
 - **A short problem of a test has `call_count`** in place of the calls that waited, which `main` added to the answer, also a proposal of the assistant.
+- **A fault that another session found after the land,** on 2026-12-23: the client read an input only when `-` was the last word, so `merge … - --all` lost its text and gave the conflict
+  again without an error. The branch `input-before-all` corrects it, with a test that sends the text through the client in each order of the words.
 
 **Step 2, the generator,** is done on 2026-12-22: [LargeProgram.jl](../../test/LargeProgram.jl), with the table [areas.txt](../../test/agent-tasks/areas.txt) and the text of the
 functions in [area-parts.txt](../../test/agent-tasks/area-parts.txt). All 2,914 tests pass in stock Julia and in Giulia, and Giulia finds no error. The sizes are near those of decision 1:
