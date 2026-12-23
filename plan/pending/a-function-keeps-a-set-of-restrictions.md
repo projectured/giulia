@@ -446,3 +446,33 @@ so each caller keeps its answer. Without `ends` in the set, the call is unknown 
   Four places did not know the line of a function: the errors in the answer of an edit, the merge of a set with an open name, the tests that wait for a method behind a call that
   selects, and the named definitions of a small merge. Stock Julia reads the line as `function area end`.
 - [ ] **Part 5:** the proof: the comparisons `questions` and `conditions` give sets to functions; the measures, the documents and the seed.
+  - [x] *The comparisons.* The random texts give functions sets, so eleven kinds of comparisons test them. The rounds had no difference at the end: `questions` 5 rounds, with 1,152
+    facts of calls that select their method; `merges` 20 rounds, with 2,789 merges; `conditions` 3 rounds, with 52 sets of functions; `queries` 60 rounds; and `binder`,
+    `loads`, `texts`, `servers`, `store`, `exchange` and `small-merges`.
+  - [x] *One fault that they found.* One branch deletes a function, and the other one changes its set. The conflict showed the line `function area end` without its set, so an agent that took this
+    side lost the set. Now the conflict shows the whole line, and MergeTest has the case.
+  - [x] *One message.* A condition that calls a function through a selection did not say why the call can not end. Now the message names the word that the function can keep: "the function
+    `area` can keep `ends` too".
+  - [x] *The documents:* the language reference, the design documents, and [decision 167](../../documentation/design/architecture-decisions.md).
+  - [x] *The cost, with a trial seed that is not in git.* Measured on 2026-12-23 at 882b3152 against `main` a5459ec6 on the same machine, and two times for the rows of the compiler. The
+    source of the compiler has 1.2 % more functions, and this gives most of the rows. A program without a set pays for one more input of each function.
+
+    | Row | Against `main` | Against the record |
+    |---|---|---|
+    | the largest memory of the compiler for its own source | +5.1 % | +4.4 % |
+    | the store after an edit of 10,000 functions | +2.2 % | +2.1 % |
+    | the `set` of an edit in the program of the compiler | +0.9 % | +3.0 % |
+    | the instructions of `CompilerRounds` | +1.8 % | +1.8 % |
+    | the `load` of 10,000 functions into an empty store | +1.5 % | +1.7 % |
+    | the first build of the compiler | +1.3 % | +1.1 % |
+    | the machine code of the compiler | +1.1 % | +1.6 % |
+    | the `load` of one more commit | -4.5 % | -4.5 % |
+
+    The largest memory moves in jumps, because a search for free memory starts after each 256 MB. For one and the same source, the compiler of `main` and the one of this branch need
+    the same: 381.9 MB and 382.9 MB.
+  - [ ] *The seed and the records,* after the last merge of `main`. The branch lands after the 13 branches that wait before it.
+
+**Done when, with its tests.** "a new method that breaks the set of its function gets the error and no caller is checked again, and a cycle through such a call does not keep `ends`": both are in
+QuestionTest.
+
+**What stays outside.** A method with keywords can not have a `keeps` of its own yet. The set of its function holds for it.
