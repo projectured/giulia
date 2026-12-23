@@ -2105,3 +2105,12 @@ programs against the model.
 - **The test of the kept answers has eight rounds of 10 edits, and a round starts with one of its programs.** Each merge changes the random programs, and three times the counts of the cases or the memory did not fit any
   more. Before, the first edits of a round worked on an empty program. Now each eight rounds that follow each other in a measure of 20 rounds have all cases. The memory of one round of the 20 was over the limit of
   3,500 MB, and the eight rounds of the test need 3,209 MB. A Julia process with the compiler needs 2,400 MB of this before the first question.
+
+**The cost in the exact measures (2026-12-23).** The share of step 9 is the difference between an exact run of this branch and one of `function-restrictions` abce2b39, which it holds.
+
+- **13 rows are more than 2 % worse.** Most of them follow the source of the compiler, which has 3.5 % more lines: the first build (+5.1 %), a build without an edit (+4.3 %) and after one (+3.9 %), the machine code (+5.1 %)
+  and the size (+4.6 %) of the compiler as a file, and the functions of the first build (1,967 to 2,044).
+- **The largest row is the compiler as a file, which compiles its own source: +10.3 %.** Both compilers on both sources show its three parts: the larger source needs 3.9 % more instructions, and the changed compiler 0.7 %
+  more on the same source. The rest is one more search for free memory, because the run crosses the limit at which the next search starts. The largest memory is 3.0 % smaller for the same reason.
+- **Trials with wrong code:** 17 faults, one after another, each make `StructCheckTest` fail. Two of them are new: a check before an operation of the language, and a call that selects its method and does not take `reads_only`
+  from the set of its function.
