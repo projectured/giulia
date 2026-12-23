@@ -188,7 +188,13 @@ read_group(path) = parse(Int, read(path * ".group", String))
 
     @testset "the parts of the files have each file one time" begin
         @test select_part(["a", "b", "c", "d", "e"], "2/3") == ["b", "e"] && select_part(TEST_FILES, "1/1") == TEST_FILES
-        @test sort!(reduce(vcat, [select_part(TEST_FILES, "$number/3") for number in 1:3])) == sort(TEST_FILES)
+        @test sort!(reduce(vcat, [choose_files(String[], "$number/3") for number in 1:3])) == sort(TEST_FILES)
+    end
+
+    @testset "a run without a name and a part leaves some files to GitHub" begin
+        @test choose_files(String[], "") == LOCAL_FILES && issetequal([LOCAL_FILES; FILES_ONLY_ON_GITHUB], TEST_FILES)
+        @test length(LOCAL_FILES) + length(FILES_ONLY_ON_GITHUB) == length(TEST_FILES)
+        @test choose_files(["CloneTest", "NamesTest"], "") == ["CloneTest", "NamesTest"] && choose_files(["CloneTest", "NamesTest"], "2/2") == ["NamesTest"]
     end
 
     @testset "the command finds the files that use the server" begin
@@ -207,6 +213,9 @@ read_group(path) = parse(Int, read(path * ".group", String))
                is_over = false)
         @test describe_budget(make_results([0.5, 0.3, 0.25])) ==
               (; share = "105.0 %", lines = ["the test files are over the budget. The files with the largest cost: File1 50.0 %, File2 30.0 %, File3 25.0 %"], is_over = true)
+        # The files that only GitHub runs do not count, and the run says the share of all files too.
+        @test describe_budget([make_results([0.4, 0.3]); make_result("CloneTest", BUDGET ÷ 2)]) ==
+              (; share = "70.0 %", lines = ["with the files that only GitHub runs: 120.0 % of the budget"], is_over = false)
         @test describe_budget([make_result("File1", 10^9), make_result("File2", nothing)]) ==
               (; share = nothing, lines = ["this machine can not count instructions, so the command checks no budget"], is_over = false)
         small = run_job(Job("small", `true`); time_limit = 10, memory_limit = 2^30, instruction_limit = 10^9)
