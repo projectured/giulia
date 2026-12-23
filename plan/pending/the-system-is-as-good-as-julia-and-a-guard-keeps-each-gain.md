@@ -1169,3 +1169,6 @@ for free memory. The compiler of `small-forms` and the new one, each with the so
 | of this branch | 383,464 kB | 393,964 kB |
 
 Each of these runs has 5 searches. With 60 more small functions in the old source, both compilers need 376 MB. So the number follows the text that the compiler reads, and the new compiler needs 0.1 % more for the same text.
+
+**The owner, 2026-12-23,** approved a limit for three rows of this land, against the records of `main` just before it: the largest memory of the compiler 8 % more, the memory of the work of `CompilerRounds` 8 % more, and the seed in
+git 3 % more. The land asks again when a row is over its limit, or when another row is more than 2 % worse than before.
