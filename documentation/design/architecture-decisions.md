@@ -3289,7 +3289,7 @@ end
   its method has no copies.
 - **What it costs:** less than 1 ns for a read, in a `with` or without one, and about 6 ns for a `with` with one value, which stock Julia needs 7 to 22 ns and 16 ns for. A function without a scoped value has the same code as before.
 - **What differs from stock Julia:** `ScopedValue{Float64}(1)`, two pairs with one name, and a `with` without a pair are errors.
-- **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia and both servers, the comparison `scopes` with random programs
+- **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
 ## Open decisions
