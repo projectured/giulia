@@ -196,11 +196,14 @@ is_broken_condition(message) = startswith(message, "the caller broke `") || occu
 """
 Whether the message of an error in stock Julia is the reason of a run that broke a declaration: it reached a C function while a declaration
 `no_outside_effect` was active, it reached another result while a `same_result` was active, it changed what a declaration `reads_only` or `writes` keeps, or the measure of a declaration `ends` was
-below 0 or did not get smaller, or an exception left a method whose declaration does not name it.
+below 0 or did not get smaller, an exception left a method whose declaration does not name it, or a method that declares `makes_nothing` made a value.
 """
 is_broken_declaration(message) =
     occursin(", and its run called the function `", message) || is_broken_result(message) || is_broken_writes(message) || is_broken_measure(message) || is_broken_loop(message) ||
-    is_broken_throws(message)
+    is_broken_throws(message) || is_broken_makes(message)
+
+"Whether the message is the reason of a run in which a method that declares `makes_nothing` made a value. Stock Julia has no such error."
+is_broken_makes(message) = endswith(message, "` declares `makes_nothing`, and its run made a value")
 
 "Whether the message of an error in stock Julia is the reason of a run in which an exception left a method whose declaration does not name its type."
 is_broken_throws(message) = occursin("`, and its run threw `", message)

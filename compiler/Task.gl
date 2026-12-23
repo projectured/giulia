@@ -20,9 +20,10 @@ function is_task_name(name::Int)
     return name >= NAME_SCHEDULE && name <= NAME_ASYNC || name >= NAME_SLEEP && name <= NAME_ERRORMONITOR || name == NAME_TASK || name == NAME_CONDITION
 end
 
-# Whether a function of the tasks or of the clock has an effect outside of the program.
+# Whether a function of the language has an effect outside of the program: a C function without the pure declaration, a write of the memory of C, `sleep` and
+# the clock, and a task that writes to the standard error.
 function has_effect_outside(name::Int)
-    return name == NAME_SLEEP || name == NAME_TIME || name == NAME_TIME_NS || name == NAME_ERRORMONITOR
+    return name == NAME_CCALL || name == NAME_UNSAFE_STORE || name == NAME_SLEEP || name == NAME_TIME || name == NAME_TIME_NS || name == NAME_ERRORMONITOR
 end
 
 # Whether a name is that of a function of the tasks for which a program can write methods, such as `Base.wait(event::Event)`.
@@ -212,7 +213,8 @@ function find_started_slot(checker::FunctionChecker, type::Int)
 end
 
 # The steps of a call of a function of the tasks. A new task holds its function. While a task waits, another one can change each object that the method knows,
-# so nothing is known about the objects after a wait. An exception of each type can end a wait.
+# so nothing is known about the objects after a wait. An exception of each type can end a wait. A task that can run is in a line of the run process, and a task
+# gets the value of a `schedule` or of a `notify`, so both keep an object of the method.
 function add_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node)::Int
     name = node.name
     values = Int[]
@@ -221,42 +223,76 @@ function add_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node
     end
     if name == NAME_CURRENT_TASK || name == NAME_IS_EMPTY
         add_step!(facts, STEP_RUN_READ, 0, name, node)
-        return 0
     elseif name != NAME_CONDITION
         add_step!(facts, STEP_EFFECT, 0, name, node)
     end
-    if name == NAME_TIME || name == NAME_TIME_NS
-        return 0
+    if name == NAME_CURRENT_TASK
+        # The run makes the task of the program at the first ask, and gives it again at each other one.
+        add_make!(facts, checker, name, node)
+        return get_constant_value!(facts, node)
     elseif name == NAME_ERRORMONITOR
         return values[1]
     elseif name == NAME_ADD_WAITER
         add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
+        keep_in_task!(facts, values[2], node)
         return 0
-    end
-    if is_waiting_name(name)
+    elseif is_waiting_name(name)
         add_throw!(facts, checker, NAME_ANY, node)
+        add_make!(facts, checker, name, node)
         value = make_value!(facts)
         add_step!(facts, STEP_RUN_READ, value, name, node)
         return value
     elseif name == NAME_SCHEDULE || name == NAME_NOTIFY
-        if length(node.children) > 1 && node.children[2].kind != NODE_KEYWORD
-            add_boxed_value!(facts, checker, node.children[2].type, NAME_ANY, node.children[2])
-        end
-        if name == NAME_NOTIFY
-            return 0
-        end
-        add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
-        return values[1]
+        return add_wake_steps!(facts, checker, node, values)
+    elseif name == NAME_TASK || name == NAME_ASYNC || name == NAME_CONDITION
+        return add_new_task_steps!(facts, checker, node, values)
     end
-    value = make_value!(facts)
-    add_step!(facts, STEP_NEW, value, 0, node)
-    if name != NAME_CONDITION
-        start_step!(facts, STEP_START, 0, 0, find_started_slot(checker, node.children[1].type), node.number)
-        if values[1] != 0
-            add_step!(facts, STEP_HOLD, 0, values[1], node)
-        end
+    return 0
+end
+
+# A task, or the line of the tasks that can run, holds the objects of a value after the call. The value 0 has none.
+function keep_in_task!(facts::LocalFacts, value::Int, node::Node)
+    if value != 0
+        add_step!(facts, STEP_KEEP, KEEPER_TASK, value, node)
     end
-    return value
+end
+
+# `schedule` lets a task run, and `notify` those that wait for a condition, which holds them until then. Both can give a value to a task.
+function add_wake_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, values::Vector{Int})::Int
+    woken = values[1]
+    if node.name == NAME_NOTIFY && woken != 0
+        woken = make_value!(facts)
+        add_step!(facts, STEP_LOAD, woken, values[1], node)
+    end
+    keep_in_task!(facts, woken, node)
+    if length(node.children) > 1 && node.children[2].kind != NODE_KEYWORD
+        keep_in_task!(facts, place_value!(facts, checker, values[2], node.children[2].type, NAME_ANY, node.children[2]), node)
+    end
+    if node.name == NAME_NOTIFY
+        return 0
+    end
+    add_throw!(facts, checker, NAME_ERROR_EXCEPTION, node)
+    return values[1]
+end
+
+# `Task(f)`, `@async value` and `Base.Condition()` make a value. The function of a task is in a place of an open type.
+function add_new_task_steps!(facts::LocalFacts, checker::FunctionChecker, node::Node, values::Vector{Int})::Int
+    if node.name == NAME_CONDITION
+        add_make!(facts, checker, NAME_CONDITION, node)
+        return add_new_value!(facts, 0, node)
+    end
+    type = node.children[1].type
+    add_make!(facts, checker, NAME_TASK, node)
+    task = add_new_value!(facts, 0, node)
+    start_step!(facts, STEP_START, 0, 0, find_started_slot(checker, type), node.number)
+    held = place_value!(facts, checker, values[1], type, NAME_ANY, node.children[1])
+    if held != 0
+        add_step!(facts, STEP_HOLD, task, held, node)
+    end
+    if node.name == NAME_ASYNC
+        keep_in_task!(facts, task, node)
+    end
+    return task
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- the code

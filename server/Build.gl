@@ -187,6 +187,9 @@ function make_condition_table(bound::BoundProgram, slots::Vector{Int}, slot_numb
         if tree.kind == NODE_FUNCTION && has_active_throws(program, tree)
             push!(active, FACT_THROWS_NOTHING)
         end
+        if tree.kind == NODE_FUNCTION && has_active_makes(program, tree)
+            push!(active, FACT_MAKES_NOTHING)
+        end
         for declared in active
             definition = show_definition(bound, find_code_thing(bound, slot))
             reason = show_names(bound, describe_broken_declaration(program, definition, get_text(names, method), declared, ""))
@@ -326,7 +329,7 @@ function list_libraries(program::Program, slots::Vector{Int})
     names = program.names
     libraries = String[]
     for slot in slots
-        if is_c_slot(names, slot)
+        if is_c_slot(names, slot) && !is_memory_slot(slot)
             library = ask_tree(program, get_number!(names, get_c_library(names, slot)))
             if is_library_constant(library)
                 name = get_text(names, library.children[1].name)

@@ -1,6 +1,6 @@
 using Giulia: get_branch_state!, open_server, write_json
 
-load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "OpenValueProgram", "RandomProgram", "ServerUse")
+load_helpers("AddressState", "Example", "GitUse", "JuliaComparison", "NamedProgram", "OpenValueProgram", "RandomProgram", "ServerUse")
 
 @testset "server" begin
     @testset "the commands give the table of the plan" begin
@@ -412,6 +412,14 @@ load_helpers("Example", "GitUse", "JuliaComparison", "NamedProgram", "OpenValueP
                 answer = ask_server(server, "test", "main").text
                 @test startswith(answer, "{\"passed\": 2, \"problems\": []") && endswith(answer, "\"ran\": $ran}\n")
             end
+        end
+    end
+
+    @testset "a test that uses the memory of C runs each time" begin
+        with_server() do server
+            set_without_tests(server, "main", C_MEMORY_PROGRAM)
+            @test startswith(ask_server(server, "test", "main").text, "{\"passed\": 5, \"problems\": [], ")
+            @test ask_server(server, "test", "main").text == C_MEMORY_ANSWER
         end
     end
 

@@ -950,6 +950,21 @@ Facts of the merge with `giulia profile`, 2026-12-23:
 - The description of a task has the places of `state`, `result` and `exception`, and says that a print shows the first one. A use such as `value.result`, where only the run knows that `value` is a task, reads them there.
 - `test/ProfileTest.jl` has a program with switches, a sleep and a task that fails, and checks the list of the calls after each of its instructions. `StepSamples.c` keeps the calls of each task apart.
 
+Facts of the merge with the memory of C (`c-memory` 146768eb) and the facts about memory, 2026-12-23. The answers of the facts are a proposal of the assistant:
+
+| The method | `makes_nothing` | `keeps_nothing` | `fresh_result` |
+|---|---|---|---|
+| `Task(f)` | no | as the rest, and the task holds what `f` holds | the task is fresh |
+| `@async f(job)` | no | no: a task keeps `job` | no: the line of the tasks holds the new task |
+| `schedule(task, job)`, `notify(condition, job)` | as the rest | no: a task keeps `job`, and the line keeps the task | as the rest |
+| waits | no | unknown | unknown |
+
+- **A task is a second keeper beside C.** The line of the tasks that can run holds a task that no argument reaches. Without this keeper, a caller could take the memory of `job` back while a task still reads it. The
+  step that keeps an object now names its keeper, `KEEPER_C` or `KEEPER_TASK`.
+- **A wait counts as a step that makes values,** because the other tasks run in it, and the check at the safety level 2 counts all bytes that the run took.
+- **The function of a task lies in a place of an open type,** so a closure there gets a box. The facts name the task first, because it is the first value that the method makes.
+- The machine has 132 entries, and those of the tasks are 119 to 132. The helpers of the tasks are 73 to 84, and `FAULT_WAIT` is 33.
+
 **Not in part 2:** `@spawn`, `Threads.Atomic` and the pools (step 5), the fixed order with turns and the clock of a test (step 3), data, files and programs in the list of waits (step 4), and `task_local_storage`,
 whose five uses in the editor become scoped values.
 

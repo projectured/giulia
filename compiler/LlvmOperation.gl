@@ -670,6 +670,8 @@ end
 function write_language_call!(writer::LlvmWriter, node::Node)
     if node.name == NAME_XOR
         return write_operation!(writer, node, "xor ")
+    elseif is_memory_slot(node.name)
+        return write_memory_call!(writer, node)
     elseif node.name == NAME_DIV || node.name == NAME_REM
         return write_division!(writer, node)
     elseif node.name == NAME_LENGTH
@@ -1132,12 +1134,7 @@ const PART_BOOL = 6
 # `"$a: $b"` and `string(a, b)`. The run process joins the texts of the parts, which lie in `%parts`: for each one its kind and 8 bytes. All values
 # have their places before the first part is there, because a value can be such a text too. The text of one text is this text.
 function write_joined_text!(writer::LlvmWriter, node::Node)::String
-    parts = Node[]
-    for child in node.children
-        if child.kind != NODE_TEXT || get_text(writer.checker.program.names, child.name) != ""
-            push!(parts, child)
-        end
-    end
+    parts = list_joined_parts(writer.checker.program.names, node)
     if length(parts) == 0
         return write_constant_text!(writer, "")
     elseif length(parts) == 1 && parts[1].type == NAME_STRING
@@ -1156,6 +1153,17 @@ function write_joined_text!(writer::LlvmWriter, node::Node)::String
     note_node!(writer, node)
     return add_value!(writer, ["call ptr ", use_helper!(writer, HELPER_JOIN_PARTS), "(ptr %table, ptr %parts, i64 ", make_number_text(length(parts)), ", i64 ",
         get_type_number!(writer, NAME_STRING), ")"])
+end
+
+# The parts of a joined text, without each written text that is empty.
+function list_joined_parts(names::TextTable, node::Node)
+    parts = Node[]
+    for child in node.children
+        if child.kind != NODE_TEXT || get_text(names, child.name) != ""
+            push!(parts, child)
+        end
+    end
+    return parts
 end
 
 function get_part_kind(type::Int)

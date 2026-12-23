@@ -1,6 +1,6 @@
 # Closures, functions as values, the call of a value, and the type of a value, compared with stock Julia, also where a run ends with an error.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("KeptObjects", "LanguageRun", "LanguageText")
 
 const CLOSURE_TEXT = TEXT_FUNCTIONS * """
     abstract type Shape end
@@ -945,10 +945,23 @@ const OPERATION_TEXT = TEXT_FUNCTIONS * """
     end
     """
 
+const OPERATION_CALLS = [name => argument for name in ("run_compare", "run_sum", "run_actions", "run_short") for argument in ("", "abc")]
+
 @testset "closures with the own methods of an operation" begin
-    calls = [name => argument for name in ("run_compare", "run_sum", "run_actions", "run_short") for argument in ("", "abc")]
     for copy_limit in (Compiler.COPY_LIMIT, 0)
-        @test find_differences(OPERATION_TEXT, calls; copy_limit) == []
+        @test find_differences(OPERATION_TEXT, OPERATION_CALLS; copy_limit) == []
+    end
+end
+
+@testset "a method with closures makes and keeps only what its summary says" begin
+    for (text, calls, least) in ((CLOSURE_TEXT, make_value_slots(), 15), (OPERATION_TEXT, OPERATION_CALLS, 8))
+        program = ask_about(text)
+        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), slot -> is_open_result(program, slot))
+        declared_text, declared = declare_made_nothing(program, text)
+        @test find_differences(declared_text, calls; safety_level = 2, change = add_kept_check) == []
+        @test unique(check.faults) == []
+        @test find_memory_differences(program) == []
+        @test declared >= least && sum(values(check.calls)) >= 5 * least
     end
 end
 

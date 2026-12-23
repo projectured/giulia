@@ -1836,11 +1836,19 @@ end
 
 - **Why an argument and its parts are two objects:** a method that adds an element to a new array that holds an argument changes the array, not the
   argument. With one object for an argument and its parts, such a call changed each object that the argument reaches.
+- **The new values of each step are one object.** Each array, struct and `copy` that the body makes has an object of its own, and so have the new values
+  that a call gives or leaves in its arguments. So a write of one new array is no write of another one. The array of each pass of a loop is
+  made by the same step, so these arrays are one object.
+- **Two arguments can be one object,** because a caller can give one value two times, or a value and a part of it. So what a method puts into one
+  argument, a read of each other argument can give. An argument that can hold no other object, such as an array of numbers, gets nothing.
+- **A text is an object** that a result or a new value can hold, because it needs memory. No write changes a text, so it is never one of the changed
+  objects. A written text is a part of the program, and no object.
 - **The reach of an edit:** a new body gives its method new local facts. Each summary that read them solves again, and each condition whose summary
   changed gets its check again. A summary with the same answer stops the way, so a new body that writes nothing more reaches no condition.
 - **Rejected:** rule 1 of the plan, which refuses each write, also of a value that the function made.
-- **Cost:** only the check of a method with a condition asks a summary. A summary knows 31 arguments, and the object of the 31st argument is also
-  the object of each argument after it, which is less exact, and never wrong.
+- **Cost:** only the check of a method with a condition asks a summary. An object is one bit of a number. A summary knows 31 arguments, and the object of
+  the 31st argument is also the object of each argument after it. The last bit is the object of each step that has no other one. This is less
+  exact, and never wrong. Of the 1,425 methods of the compiler, four need more bits than the 63.
 - **Shown by:** "a condition only reads" in [CheckerTest.jl](../../test/CheckerTest.jl), with each form of a write and of an effect, and "an edit
   that lets a function write reaches only the conditions that can call it" in [QuestionTest.jl](../../test/QuestionTest.jl).
 
@@ -2774,7 +2782,8 @@ the plan, which the owner approved on 2026-12-22. The other points are proposals
   the type. `Int(address)` gives its bits without a check. `===` of addresses of two types is always `false`, and the checker refuses it with the way around it.
 - **Why only from C:** the store keeps the result of a test that reached no C function without the pure declaration. An own array has another address in each
   run. So `pointer(values)` could give such a test another result each time, and the store would keep the first one. With this rule, the record of a test
-  needs no new part.
+  needs no new part. A test can still make an address from `C_NULL` and a number, so a read of the memory has a mark of its own
+  ([decision 147](#147-a-read-of-the-memory-of-c-is-one-instruction-and-its-function-counts-as-a-c-function)).
 - **Why the names of C are only names:** Julia has one type with two names too. Each part of the compiler that compares two types then knows one of them.
 - **Rejected:** `pointer(values)` and `Ptr{T}(n)`, for the reason above. Also rejected: a type `Ptr` without a target, because `unsafe_load` needs the type of the
   value. Also rejected: a mark at a struct that C knows, because the layout of a plain struct is that of C already. Also rejected: a struct by value in a call
@@ -3028,8 +3037,8 @@ end
   depends on the load of the machine.
 - **A limit:** the measure of a method says nothing about a `while` in it. A `while` takes a measure of its own
   ([decision 139](#139-a-while-has-a-measure-of-its-own-at-the-start-of-its-body)). **A second limit:** the fact of a call that selects its method when the program
-  runs is unknown, so a condition calls no method with such a call. **A third limit:** all objects that a method made are one object for the
-  compiler. So a `for` over an array that the method made is unknown when its body changes another array that the method made.
+  runs is unknown, so a condition calls no method with such a call. **A third limit:** the compiler knows an array by the
+  step that made it. So a `for` is unknown when its body changes another array of the same step, and when both arrays come from outside of the method.
 - **Cost:** of the 1,334 methods of the compiler, 389 are known to end. The rule refuses none of the conditions of the compiler and of the
   server. The facts of all methods of the compiler take 0.52 times the time of one check of the program. A call of a small method with a measure
   takes about 1 ns more at the level 2: 1.4 to 2.6 times the time of the level 0 in three programs, by
@@ -3322,6 +3331,38 @@ of the night in its step 6. The land on GitHub is **built** in steps 1 to 4 of [
   land needs about 5 minutes, and a land behind a red one needs two runs. A fault that only this machine shows is found after the land.
 - **Shown by:** [WorkersTest.jl](../../test/WorkersTest.jl) for the count, [LandTest.jl](../../test/LandTest.jl) for the queue and the check of each day, and sections 14 to 16 of
   the first plan and 11 to 13 of the second one for the measures.
+
+## 147. A read of the memory of C is one instruction, and its function counts as a C function
+
+**Built** in step 3 of [the plan of the window](../../plan/pending/a-program-opens-a-window.md) ([CMemory.gl](../../compiler/CMemory.gl),
+[LlvmText.gl](../../compiler/LlvmText.gl), [Summary.gl](../../compiler/Summary.gl), [Machine.c](../../runtime/Machine.c)). **Proposal** 5 of the plan, which the owner
+approved on 2026-12-22, and proposals of the assistant in the work on the step.
+
+- **The functions** are those of Julia: `unsafe_load`, `unsafe_store!` and `unsafe_string`, with the place and the count as the last argument.
+- **No check.** A read or a write is one instruction. A wrong address ends the run as `crashed`. Only `unsafe_string` looks at its address: the null address
+  throws the `ArgumentError` of Julia.
+- **The null address** is an address as each other one for LLVM, by the attribute `null_pointer_is_valid` of each function that uses the memory of C. Without it, LLVM takes a
+  read or a write there for code that never runs: it can remove the test before it, and the run then goes on with a wrong result.
+- **The slot.** Each function has a slot with its name, such as `unsafe_load`. It counts as the slot of a C function without the pure declaration, so the server keeps no result of a test
+  that reached it.
+- **Why a slot:** the store does not see what lies in the memory of C. [Decision 128](#128-an-address-comes-only-from-c-and-ptrt-is-a-type-as-vectort-is) says that an
+  address comes from C, but `C_NULL + 8` is an address that no C function gave, and a pure C function can give one too. A test could read memory with it, and
+  the store would keep its result. The mark is an exact rule for each such case, and the record of a test needs no new part.
+- **Where the mark is:** at the start of the function that uses the memory. A mark at each read is a write in a loop, and LLVM then makes no vector instructions. So a test that
+  reached the function and not the read runs each time too, which costs only time.
+- **The facts:** a read changes nothing and is no effect outside. A write is both an effect outside and a change of the memory of the run, because C can have the address of a value
+  of the program. A read can give another value each time, so it is a no of `same_result`, and a write is one too, as each effect outside
+  ([decision 140](#140-a-method-declares-that-it-gives-the-same-result-each-time-and-the-run-ends-at-the-first-step-that-can-give-another-one)). At the safety level 2, each write
+  reads the words of the active declarations, and each read looks for an active `same_result`. `unsafe_string` makes a new text, so it is a no of `makes_nothing`, and its result
+  is fresh. `unsafe_load` and `unsafe_store!` copy plain values, so they make no value and keep no object
+  ([decision 160](#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)).
+- **Rejected:** a check of the address before each read. Only the kernel knows which memory is there, so each read would need a call of the system, and a wrong address inside
+  of this memory would still pass. Also rejected: the slot of each C function that gave the address as the reason, because the numbers of an address have no such mark.
+- **Cost:** a test that reads the memory of C runs with each `test`, also when it gives the same each time.
+- **Shown by:** "a program and C exchange random plain structs" of [LanguageTest.jl](../../test/LanguageTest.jl), in which a C library, the program and stock Julia
+  agree about 1,000 structs of 25 types; "a run that reads or writes the memory of C marks it, and a wrong address ends it" and "a run at level 2 ends when a method that declares reaches a
+  write of the memory of C" there; "a run at level 2 ends when a method that declares `same_result` reads the memory of C" there; and "a test that uses the memory of C runs each time" of [ServerTest.jl](../../test/ServerTest.jl) and
+  [NewServerTest.jl](../../test/NewServerTest.jl).
 
 ## 148. The form of the data that somebody made only grows
 
@@ -3634,6 +3675,70 @@ end
 - **Shown by:** [ScopedValueTest.jl](../../test/ScopedValueTest.jl) with stock Julia, [ScopedValueServerTest.jl](../../test/ScopedValueServerTest.jl) with both servers, the comparison `scopes` with random programs
   ([ScopedComparison.jl](../../test/ScopedComparison.jl)), and [scoped-value-measures.jl](../../probe/scoped-value-measures.jl).
 
+## 160. A summary says whether a call makes a value, and what keeps an object of an argument
+
+**Built in [Summary.gl](../../compiler/Summary.gl), [FactsAnswer.gl](../../server/FactsAnswer.gl), [LlvmText.gl](../../compiler/LlvmText.gl) and
+[Machine.c](../../runtime/Machine.c)** by step 7 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The two facts, and an object for each
+step that makes a value: the owner, 2026-12-19 and 2026-12-22. The rest: a proposal.** The memory of a value can go back early only when nothing holds the
+value any more, so a caller must know what a call keeps.
+
+```julia
+function add_total!(totals::Vector{Int}, items::Vector{Int})            # makes a value, because `push!` can grow the array; keeps nothing
+    push!(totals, length(items))
+end
+
+function add_group!(groups::Vector{Vector{Int}}, group::Vector{Int})    # `groups` keeps `group`
+    push!(groups, group)
+end
+```
+
+- **"Makes nothing" is a no when a step takes memory for a value:** an array, a struct that can change, `copy`, `push!`, a text or a symbol that is made, a
+  value of an exact type in a place of an open type, which gets a box, the exception that a `catch` gets, `objectid` of a value that can change, and
+  `fix_address!`. A struct that can not change is a part of its place, and a written text is a part of the program. Neither of them needs memory.
+- **A use of a field by its name makes a value only when the run needs a box for it:** the run process gives the value of the field as a value of an open type, so a number in the field gets a
+  box, and an array does not. A new value for such a field gets its box too. A part of a tuple with names that the run finds by its name always counts, because the tuple goes to the run process
+  as a value of an open type.
+- **A closure needs no memory, but each variable that it shares with its method does:** the variable lies in a box ([decision 20](#20-a-closure-is-named-by-its-place)). A closure
+  is a struct that can not change, so it only needs a box in a place of the type `Function`. A closure that puts an argument into a shared variable lets the box
+  keep it, and nothing more when the box goes away with the call. For the call of a value whose code the run finds, both facts are unknown.
+- **A tuple needs no memory, but some of its places do:** it is a part of its place, as a struct that can not change. In a place of an open type it lies in memory. A part of
+  an exact type gets a box in a place such as `Tuple{Int,Any}`, also when a tuple comes out of an open place into this one. And `pair[index]` with an index that only the
+  run knows, or a loop over a tuple, puts a tuple whose parts have more than one type into memory.
+- **"Keeps nothing" is a no with its data:** for each argument and for C, the objects of the arguments that it can hold after the call, and those of the
+  result. An argument that keeps its own parts, as in a swap of two fields, keeps nothing new. C keeps the address of each value that a C function
+  without the pure declaration gets, and of a value of `fix_address!`.
+- **A call puts into its arguments only what the summary says.** Before, each changed object of a call could hold everything that the call reaches. When the
+  objects of the called method come from its declaration, this is still so, and "keeps nothing" is unknown.
+- **Both facts speak about a call that comes back.** An exception that leaves the call can hold each object that the call reaches: a `BoundsError` holds
+  the array. **Rejected: an exception as a keeper.** Then each method that reads an element of an argument keeps the argument.
+- **A value that only an exception needs does not count:** in a block whose last statement throws, no statement after the last `return`, `break` or `continue` comes
+  back. So `error("there is no field " * name)` after a loop that returns the field leaves the fact as it is. A `try` with a `catch` makes a value in each case, the
+  exception.
+- **`declares(makes_nothing)` counts where the compiler can not say,** as in decision 122: a computed no is an error at the first step that can make a value,
+  and a computed yes gives a warning. The compiler can not say it for a call that selects its method when the program runs. "Keeps nothing" has no word in a
+  `declares`, because its check needs a search of the memory at each end of a call.
+- **Both facts are words of a `keeps`,** as each fact ([decision 154](#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). The run needs no check there, because the
+  compiler shows the fact.
+- **A step stands where the value goes to its place.** The value of a `with` gets its box in the method with the `with`. The first value of a scoped value is the result of a method of its own, so
+  a read that needs a box for it is a call of this method.
+- **At level 2, the run compares the bytes that it took before the method and at each end of it.** So the values of the conditions count, and an exception
+  that leaves the method has no check. The number only grows, so a search for free memory in the method changes nothing. The reason is "`read_size(Shape)`
+  declares `makes_nothing`, and its run made a value". **Rejected: a stop at the first value,** because the method can still end by an exception, and then
+  the declaration is not broken. **Rejected: the place `next` of the room alone,** because a search moves it without a new value.
+- **A yes that needs the declaration of a called method rests on a promise,** as for each other fact
+  ([decision 154](#154-a-method-keeps-a-set-of-restrictions-and-each-caller-can-rely-on-it)). A use of the memory trusts only a yes without a promise: a wrong declaration must never free
+  a value that lives.
+- **Stock Julia has no check,** because it makes other values than the language.
+- **Two facts and not one,** because `add_total!` has a no and a yes. A value in the stack needs the second fact, and the limit of the memory of a
+  call needs the first one.
+- **Shown by:** "a run at level 2 ends when a method that declares `makes_nothing` made a value and comes back" in
+  [LanguageTest.jl](../../test/LanguageTest.jl), "a method makes no value when no step of it takes memory for one" and "a method keeps nothing when nothing new holds an object of an argument
+  after a call" in [QuestionTest.jl](../../test/QuestionTest.jl), and `explain --facts` in [NewServerTest.jl](../../test/NewServerTest.jl). In the comparison
+  `language`, each method of a random program that makes nothing declares it, so a run ends when the compiler was wrong. Stock Julia compares, after each call of a method,
+  what the result and the objects of the arguments hold with the summary of the method. And the fact "makes nothing" of each method must be that of its machine code: no
+  step that comes back takes memory in a method with a yes, and a step takes memory in a method with a no ([KeptObjects.jl](../../test/KeptObjects.jl)).
+
 ## 161. An executable calls the methods of a value of an open type without the run process
 
 **Built in [SelectionCode.gl](../../compiler/SelectionCode.gl)** by a round of step 7 of
@@ -3848,11 +3953,55 @@ push!(log, "b")                      # with `wait(first)` after it, the log is a
   the first one, and the second one makes a task wait before it runs. **Rejected: a count of the waiting tasks in each lock,** because a stop changes the list without the lock, and then another task gets the lock than in Julia.
 - **The compiler knows the functions of the tasks,** because a wait lets other code run. So the facts of a method name the wait as their cause. **Rejected: C functions with a declaration,** because no declaration
   says that other tasks run.
+- **A task keeps an object, as C does.** The line of the tasks that can run holds a task that no argument reaches, and a task holds the value that a `schedule` or a `notify` gives it. So `keeps_nothing` is a no for a
+  method that starts or wakes a task, and the result of `@async` is not fresh. A wait counts as a step that makes values, because the other tasks run in it. **Rejected: an unknown,** because the step that gives
+  the value away is known.
 - **The report of a failed test compares a call also where it gives way to another task,** because that task sees what the call did until then. The tasks that can run, with the values that they get, are a part of
   this comparison. **Rejected: only the end of a call counts,** because a value that another task took out in the meantime is no longer there at the end, and the report would then name no function.
 - **What differs from stock Julia:** `$` in an `@async`, `@lock`, `@sync` and `@spawn` are errors with a message, and a block without `return` gives no value.
 - **Shown by:** [TaskTest.jl](../../test/TaskTest.jl) and [TaskLibraryTest.jl](../../test/TaskLibraryTest.jl), with random programs in the order of stock Julia, also with a search at each check, and the comparison
   `tasks` ([TaskComparison.jl](../../test/TaskComparison.jl)) with random texts of programs and with the reports of random edits.
+
+## 170. A summary says whether the result of a call is new, and whether only the caller has it
+
+**Built in [Summary.gl](../../compiler/Summary.gl) and [FactsAnswer.gl](../../server/FactsAnswer.gl)** by step 8 of
+[the summary of a method holds its facts](../../plan/pending/the-summary-of-a-method-holds-its-facts.md). **The fact, and that no declaration gives it: the owner, 2026-12-19. The rest: a
+proposal.** A caller can free the result of a call only when it has the only reference to it.
+
+```julia
+function copy_items(items::Vector{Int})::Vector{Int}          # fresh
+    return copy(items)
+end
+
+function add_item!(list::List, name::String)::Item            # not fresh: `list` holds the item too
+    item = Item(name)
+    push!(list.items, item)
+    return item
+end
+
+function get_name(kind::Int)::String                          # not fresh: each call gives the same written text
+    return "item"
+end
+```
+
+- **The fact is about each object that the place of the result refers to.** A tuple and a struct that can not change lie in their place, so they stand for their parts: `(copy(items), 1)` is fresh, and
+  `(items, 1)` is not. In a place of an open type, such a value lies in a box, and the box is then the object. **Rejected: the fact about the tuple alone.** It is always a yes, and says nothing
+  about the arrays in it.
+- **What an object of the result holds is no part of the fact.** "Keeps nothing" says it ([decision 160](#160-a-summary-says-whether-a-call-makes-a-value-and-what-keeps-an-object-of-an-argument)). So a
+  copy of a list of old items is fresh.
+- **A result that is no object is a yes,** because the caller has nothing to free. So `Union{Item,Nothing}` can be fresh.
+- **A no has a step that shows it:** the result can be an object from before the call or a part of the program, or something that lives after the call can hold it: an argument, C, or another object of
+  the result. A value that a `catch` gets can be each object of the method, because the steps do not follow a thrown value.
+- **An unknown says that the compiler can not tell two values apart.** One step of a loop makes many nodes, and they are one object of the summary. So the summary can not say whether a node holds itself
+  or an earlier one. `(items, items)` is unknown too: one step can give two arrays or one array two times. **Rejected: a no,** because the values can be different ones in the run.
+- **The new values of a call are three objects:** the result, the new values in it when it is a part of its place, and all others. The summary of the called method says which of them the call needs, so
+  most calls have none or one. **Rejected: one object for all,** because then the result of each call that makes two values could hold itself, and no caller could be fresh. A caller can not tell the
+  values that a call puts into an argument from those in its result, so about ten methods of the parser of the compiler get a careful no.
+- **No declaration gives the fact, and no fact of a declaration leads to a yes.** `declares(fresh_result)` is an error, and `keeps(fresh_result)` asks the compiler to show it. When the summary of a called method comes from `declares(reads_only)`, each new value
+  that the call reaches is unknown. A wrong declaration can stop a run at level 2, but it must never free a value that lives.
+- **Shown by:** "a result is fresh when each object that it gives is new, and when nothing else holds one of them" in [QuestionTest.jl](../../test/QuestionTest.jl), and `explain --facts` in
+  [NewServerTest.jl](../../test/NewServerTest.jl). In the comparison `language`, stock Julia checks each fresh result after its call: no object of it is an old one or a written text, and no object that
+  the arguments and the result reach holds it ([KeptObjects.jl](../../test/KeptObjects.jl)).
 
 ## 171. A small build leaves out the names for a debugger
 
@@ -3875,6 +4024,7 @@ giulia build main 'give_zero()' zero --small      135,259 bytes
 - **Cost:** `gdb` shows `?? ()` in the place of each C function of the run process, such as `enter_function ()`.
 - **Shown by:** "a build with --small leaves out the names for a debugger, and its file runs as the one without it" in [BuildTest.jl](../../test/BuildTest.jl), and the
   row "the size of a file that only gives a number, with `--small`" of [record.tsv](../../measure/record.tsv).
+
 
 ## Open decisions
 

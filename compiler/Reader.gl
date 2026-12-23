@@ -1730,6 +1730,8 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         if length(node.children) > 1
             add_code_error!(reader.reading, node, "`GC.gc` needs 0 or 1 values")
         end
+    elseif is_memory_slot(node.name)
+        check_memory_call!(reader, node, name)
     elseif is_task_name(node.name)
         message = describe_task_values(node)
         if message != ""
@@ -1739,6 +1741,19 @@ function check_called_name!(reader::PathReader, node::Node, name::String)
         add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs ", make_number_text(count), " values"]))
     elseif node.name > NAME_POINTER && node.name <= LAST_TYPE && node.name != NAME_VAL
         add_code_error!(reader.reading, node, NOT_IN_LANGUAGE)
+    end
+end
+
+# A function for the memory of C has one value more than it needs when a place or a count is there.
+function check_memory_call!(reader::PathReader, node::Node, name::String)
+    count = 1
+    values = "1 or 2"
+    if node.name == NAME_UNSAFE_STORE
+        count = 2
+        values = "2 or 3"
+    end
+    if length(node.children) != count && length(node.children) != count + 1
+        add_code_error!(reader.reading, node, combine_texts(["`", name, "` needs ", values, " values"]))
     end
 end
 

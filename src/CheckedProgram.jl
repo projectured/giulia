@@ -61,7 +61,7 @@ compute_key(text::String) = bytes2hex(sha256(join((BLOCK_SOURCE, get_llvm_versio
 "The text for LLVM of the function in a slot, and the slots whose numbers it needs. `kind` says which code of the function."
 function get_llvm_text(questions::Questions, slot::String, kind::Int = Compiler.ASK_CODE)
     (; program) = questions
-    is_c_slot(slot) && update_library!(questions, slot)
+    is_c_slot(slot) && !(slot in MEMORY_SLOTS) && update_library!(questions, slot)
     number = Compiler.get_question!(program, kind, Compiler.get_number!(program.names, slot))
     Compiler.find_answer!(program, number)
     code = Compiler.read_code(program, program.answers.texts[program.questions[number].answer])

@@ -2017,10 +2017,93 @@ end
         ("same_result", "y = time_ns()", can_differ("time_ns")), ("reads_only", "y = time()", nothing), ("reads_only", "sleep(1)", "other tasks can change each value while `sleep` waits"),
         ("throws_nothing", "y = time()", nothing), ("throws_nothing", "sleep(1)", "this can throw `Any`"), ("reads_only", "y = Base.Condition()", nothing), ("reads_only", "@async g()", changes("@async")), ("reads_only", "yield()", "other tasks can change each value while `yield` waits"),
         ("reads_only", "y = notify(Base.Condition())", changes("notify")), ("same_result", "@async g()", can_differ("@async")), ("same_result", "yield()", can_differ("yield")),
-        ("same_result", "y = current_task()", can_differ("current_task")), ("throws_nothing", "@async error(\"bad\")", nothing), ("throws_nothing", "yield()", "this can throw `Any`"))
+        ("same_result", "y = current_task()", can_differ("current_task")), ("throws_nothing", "@async error(\"bad\")", nothing), ("throws_nothing", "yield()", "this can throw `Any`"),
+        ("makes_nothing", "yield()", "other tasks can make values while `yield` waits"), ("makes_nothing", "y = Base.Condition()", "this makes a value of the type `Base.Condition`"),
+        ("makes_nothing", "@async g()", "this makes a value of the type `Task`"), ("makes_nothing", "y = current_task()", "`current_task` takes memory"), ("makes_nothing", "y = time()", nothing))
         @test (word, body, find_messages("keeps($word)\n $body")) == (word, body, reason === nothing ? [] : ["`f(Int)` keeps `$word`, and $reason"])
     end
     @test find_messages("declares(reads_only)\n yield()") == ["`yield` changes the memory of the run, and the method declares `reads_only`"]
     @test find_messages("requires(time() > 1.0)\n g()") == ["a `requires` only reads, `time` has an effect outside of the program"]
     @test find_messages("declares(same_result)\n @async g()") == ["`@async` can give another result each time, and the method declares `same_result`"]
+end
+
+const KEPT_BY_TASKS = """
+    mutable struct Job
+        name::String
+    end
+    function make_task(job::Job)::Task
+        return Task(() -> job)
+    end
+    function run_job(job::Job)::Task
+        return @async job
+    end
+    function plan!(task::Task, job::Job)::Nothing
+        schedule(task, job)
+        return nothing
+    end
+    function wake!(condition::Base.Condition, job::Job)::Nothing
+        notify(condition, job)
+        return nothing
+    end
+    function wake_all!(condition::Base.Condition)::Nothing
+        notify(condition)
+        return nothing
+    end
+    function follow!(task::Task, waiter::Task)::Nothing
+        Base._wait2(task, waiter)
+        return nothing
+    end
+    function call_plan!(task::Task, job::Job)::Nothing
+        return plan!(task, job)
+    end
+    function make_condition()::Base.Condition
+        return Base.Condition()
+    end
+    function make_lost_task()::Task
+        return Task(() -> 1)
+    end
+    function get_task()::Task
+        return current_task()
+    end
+    function wait_long(job::Job)::Vector{Int}
+        items = [1]
+        yield()
+        return items
+    end
+    """
+
+@testset "the compiler knows what a task can keep" begin
+    program = ask_about(KEPT_BY_TASKS)
+    yes, no, unknown = Compiler.FACT_YES, Compiler.FACT_NO, Compiler.FACT_UNKNOWN
+    first, second, first_parts, new_values, task = 1, 2, 1 << 31, 1 << 62, Compiler.KEEPER_TASK
+    get_slot(name) = only(slot for slot in get_slots(program) if startswith(slot, "$name("))
+    function describe_cause(slot, fact)
+        summary = Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot))
+        number = Compiler.get_number!(program.names, slot)
+        step = Compiler.find_cause_step(program, number, summary.causes[fact])
+        return step.kind == 0 ? "" : Compiler.describe_cause_step(program, number, step, fact, false)
+    end
+    function read_keep(name)
+        answer = get_answer(program, Compiler.ASK_KEEPS_NOTHING, get_slot(name))
+        keepers = Compiler.read_fact_keepers(answer)
+        return Compiler.read_fact_value(answer), [keepers[index] => keepers[index + 1] for index in 1:2:length(keepers)], describe_cause(get_slot(name), Compiler.FACT_KEEPS_NOTHING)
+    end
+    read_fresh(name) = (Compiler.read_fact_value(get_answer(program, Compiler.ASK_FRESH_RESULT, get_slot(name))), describe_cause(get_slot(name), Compiler.FACT_FRESH_RESULT))
+    keeps(name) = "a task can keep what `$name` gives it"
+    @test read_keep("make_task") == (no, [], "the result can be or hold an object of an argument")
+    # The new task holds the job through its closure, so what keeps the task also reaches the parts of the job.
+    @test read_keep("run_job") == (no, [task => first | first_parts | new_values], keeps("@async"))
+    @test read_keep("plan!") == (no, [task => first | second], keeps("schedule"))
+    @test read_keep("call_plan!") == (no, [task => first | second], "calls plan!(Task, Job)")
+    @test read_keep("wake!") == (no, [task => second | first_parts], keeps("notify"))
+    @test read_keep("wake_all!") == (no, [task => first_parts], keeps("notify"))
+    @test read_keep("follow!") == (no, [task => second], keeps("Base._wait2"))
+    @test read_keep("make_condition") == read_keep("make_lost_task") == (yes, [], "")
+    # A task that can run is in a line, so the result of `@async` has another holder. The run gives the task of the program again at each ask.
+    @test read_fresh("make_task") == read_fresh("make_lost_task") == read_fresh("make_condition") == (yes, "")
+    @test read_fresh("run_job") == (no, keeps("@async"))
+    @test read_fresh("get_task") == (no, "the result can be a value that existed before the call")
+    # Another task can change each value while a method waits.
+    @test read_fresh("wait_long") == (unknown, "other tasks can change each value while `yield` waits")
+    @test read_keep("wait_long")[1] == unknown
 end

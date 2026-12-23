@@ -243,6 +243,7 @@ function describe_in_julia(exception, program_module::Module)
     exception isa ArgumentError && startswith(exception.msg, "step cannot be") && return "the step of the loop is 0"
     exception isa ArgumentError && startswith(exception.msg, "invalid GenericMemory size") && return "the count of a new array "
     exception isa UndefRefError && return "the program reads an element "
+    exception isa ArgumentError && startswith(exception.msg, "cannot convert NULL") && return "`unsafe_string` of the null address"
     # The message reads the functions of the program, which are newer than the world of a test set.
     exception isa TypeError && exception.func === :typeassert && return "the value has the type "
     exception isa MethodError && return occursin("ambiguous", Base.invokelatest(sprint, showerror, exception)) ? "the call " : "no method fits"
@@ -273,8 +274,11 @@ function define_struct_prints(program_module::Module)
     end
 end
 
-"Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler."
-function define_in_julia(text::String; known = nothing, is_interpreted = false)
+"""
+Define a program in a new module of Julia. `known` is a module whose functions the program can call. To interpret saves the time of the compiler.
+`change` can give a definition other checks.
+"""
+function define_in_julia(text::String; known = nothing, is_interpreted = false, change = identity)
     program_module = add_language_functions!(Module(:Program))
     is_interpreted && Core.eval(program_module, :(Base.Experimental.@compiler_options compile = min optimize = 0 infer = false))
     if known !== nothing
@@ -282,7 +286,7 @@ function define_in_julia(text::String; known = nothing, is_interpreted = false)
             Core.eval(program_module, :(const $name = $(getglobal(known, name))))
         end
     end
-    foreach(expression -> Core.eval(program_module, add_condition_checks(expression)), Meta.parseall(text).args)
+    foreach(expression -> Core.eval(program_module, change(add_condition_checks(expression))), Meta.parseall(text).args)
     define_struct_prints(program_module)
     return program_module
 end
@@ -323,15 +327,15 @@ is_same((outcome, text, exception), result::CallResult) =
 Compile a program and compare each call with stock Julia. Return the calls that differ. `known` holds the functions of `known_text`,
 which belongs to the program. A call that reaches a limit of its run is not compared, because Julia has no such limits.
 """
-function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, settings...)
-    return find_differences(compile_program(known_text * text; settings...), text, calls; known, is_interpreted, time_limit)
+function find_differences(text::String, calls; known_text = "", known = nothing, is_interpreted = false, time_limit = 10.0, change = identity, settings...)
+    return find_differences(compile_program(known_text * text; settings...), text, calls; known, is_interpreted, time_limit, change)
 end
 
 "The same for a program that is compiled already. `text` is its text for stock Julia."
-function find_differences(program::CompiledProgram, text::String, calls; known = nothing, is_interpreted = false, time_limit = 10.0)
+function find_differences(program::CompiledProgram, text::String, calls; known = nothing, is_interpreted = false, time_limit = 10.0, change = identity)
     results = run_calls(program, calls; time_limit)
-    is_kept = known === nothing && !is_interpreted
-    program_module = is_kept ? get!(() -> define_in_julia(text), JULIA_PROGRAMS, text) : define_in_julia(text; known, is_interpreted)
+    is_kept = known === nothing && !is_interpreted && change === identity
+    program_module = is_kept ? get!(() -> define_in_julia(text), JULIA_PROGRAMS, text) : define_in_julia(text; known, is_interpreted, change)
     return [(call, expected, result) for (call, result) in zip(calls, results) if !has_reached_limit(result)
             for expected in (run_in_julia(program_module, call...),) if !is_same(expected, result)]
 end

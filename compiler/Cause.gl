@@ -3,8 +3,8 @@
 
 # The step of a method that is the cause of a fact: its kind, its node, and a name: the called method of a call, the C function or the
 # function of the language of a `STEP_EFFECT`, the slot of a scoped value or the type of a `STEP_RUN_READ`, the type of the exception of a `STEP_THROW`,
-# the call, the type or the function of a step whose cost depends on a type of the run, and of a `STEP_STORE` the function that writes, or 0 for an
-# assignment.
+# the call, the type or the function of a step whose cost depends on a type of the run, the type or the function of a step that makes a value, and of a
+# `STEP_STORE` the function that writes, or 0 for an assignment.
 struct CauseStep
     kind::Int                                # 0 when the method has no such step
     definition::Int                          # the definition whose text has the node, or 0 when the compiler makes the code of the method
@@ -38,13 +38,13 @@ function find_cause_step(program::Program, slot::Int, step::Int)::CauseStep
     kind = facts.kinds[step]
     definition = find_code_definition(program, slot)
     name = 0
-    if has_method_step(kind) || kind >= STEP_SELECT
+    if has_method_step(kind) || is_open_step(kind)
         name = facts.slots[step]
     elseif (kind == STEP_EFFECT || kind == STEP_RUN_READ) && facts.slots[step] != 0
         name = facts.slots[step]
     elseif kind == STEP_EFFECT || kind == STEP_RUN_READ || kind == STEP_OPEN_READ
         name = facts.sources[step]
-    elseif kind == STEP_THROW
+    elseif kind == STEP_THROW || is_make_step(kind)
         name = get_number!(program.names, facts.fields[step])
     elseif definition != 0
         node = find_node(ask_tree(program, slot), facts.nodes[step])
@@ -119,19 +119,39 @@ function make_step_part(program::Program, slot::Int, fact::Int, step::Int, is_pr
     if cause.kind == STEP_WHILE && is_measured
         text = "a `while` ends by its measure"
     end
-    return CausePart(slot, cause, text, has_method_step(cause.kind) || cause.kind == STEP_THROW)
+    is_about_method = has_method_step(cause.kind) || cause.kind == STEP_THROW || is_make_step(cause.kind) && !is_language_function(cause.name)
+    return CausePart(slot, cause, text, is_about_method)
 end
 
 # The method that a part of a way calls, when the way goes on there. A call inside of a cycle of calls is the cause itself, when the fact is that the
-# method ends, and so is a call whose method can throw only before its body.
+# method ends, and so is a call whose method can throw only before its body, and a call that itself does what the fact says no about.
 function find_next_method(program::Program, slot::Int, fact::Int, part::CausePart)
     called = part.step.name
     if !has_method_step(part.step.kind) || is_open_call(program.names, part.step) || fact == FACT_ENDS && is_in_cycle_of(program, slot, called)
         return 0
-    elseif fact == FACT_THROWS_NOTHING && throws_only_at_start(program, called)
+    elseif fact == FACT_THROWS_NOTHING && throws_only_at_start(program, called) || is_cause_itself(program, slot, fact, called)
         return 0
     end
     return called
+end
+
+# Whether a call is the cause because of what it does with the values of its caller, and not because of what the fact says about its method. It can put one
+# argument of the caller into another one with a method that only moves the parts of one argument, and it can put the result of the caller into another value.
+function is_cause_itself(program::Program, slot::Int, fact::Int, called::Int)
+    if fact != FACT_KEEPS_NOTHING && fact != FACT_FRESH_RESULT
+        return false
+    end
+    text = ask(program, ASK_SUMMARY, slot)
+    called_text = ask(program, ASK_SUMMARY, called)
+    if program.needed != 0
+        return false
+    end
+    called_summary = read_summary(called_text)
+    value = called_summary.values[fact]
+    if fact == FACT_FRESH_RESULT
+        value = called_summary.new_result
+    end
+    return value != read_summary(text).values[fact]
 end
 
 # Whether a step is the call of a value whose code the run finds. No method is behind it, so it is the last step of a way.
@@ -167,6 +187,8 @@ function describe_declared_value(program::Program, slot::Int, fact::Int, value::
         word = THROWS_WORD
     elseif fact == FACT_THROWS_NOTHING
         word = THROWS_NOTHING_WORD
+    elseif fact == FACT_MAKES_NOTHING
+        word = MAKES_NOTHING_WORD
     elseif fact == FACT_READS_ONLY && value == FACT_DECLARED_NO
         word = WRITES_WORD
     elseif fact == FACT_READS_ONLY
@@ -201,6 +223,8 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["calls ", name, ", which is in the same cycle of calls"])
     elseif is_call_step(kind) && !is_promise && fact == FACT_THROWS_NOTHING && throws_only_at_start(program, cause.name)
         return combine_texts(["calls ", name, ", which can throw before its body, as for a broken `requires`"])
+    elseif is_call_step(kind) && fact == FACT_FRESH_RESULT && is_cause_itself(program, slot, fact, cause.name)
+        return combine_texts(["calls ", name, ", and another value can hold the result after it"])
     elseif is_call_step(kind)
         return combine_texts(["calls ", name])
     elseif kind == STEP_WHILE
@@ -213,14 +237,31 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["`", name, "` waits for other tasks"])
     elseif kind == STEP_RUN_READ && fact != FACT_SAME_RESULT && is_waiting_name(cause.name)
         return combine_texts(["other tasks can change each value while `", name, "` waits"])
+    elseif kind == STEP_EFFECT && cause.name == NAME_UNSAFE_STORE
+        return describe_no_step(names, cause.name, FACT_NO_OUTSIDE_EFFECT)
     elseif kind == STEP_EFFECT && fact == FACT_ENDS
         return combine_texts(["`", name, "` can wait for the outside"])
+    elseif is_make_step(kind)
+        return describe_make(names, kind, cause.name)
     elseif kind == STEP_RUN_READ && fact != FACT_SAME_RESULT
         return combine_texts(["`", get_text(names, get_shown_method(names, cause.name)), "` gives an object that the compiler does not know"])
     elseif kind == STEP_RUN_READ || kind == STEP_OPEN_READ || kind == STEP_EFFECT && (fact == FACT_SAME_RESULT || fact == FACT_NO_OUTSIDE_EFFECT)
         return describe_no_step(names, cause.name, fact)
     elseif kind == STEP_THROW
         return combine_texts(["can throw `", name, "`"])
+    elseif kind == STEP_KEEP && (is_task_name(cause.name) || is_wait_name(cause.name))
+        return combine_texts(["a task can keep what `", name, "` gives it"])
+    elseif kind == STEP_KEEP
+        return "C can keep an address"
+    elseif fact == FACT_FRESH_RESULT
+        return describe_result_step(program, slot, kind)
+    elseif kind == STEP_RETURN
+        return "the result can be or hold an object of an argument"
+    elseif kind == STEP_STORE && fact == FACT_KEEPS_NOTHING
+        if cause.name != 0
+            return combine_texts(["`", name, "` puts a value into an argument"])
+        end
+        return "an assignment puts a value into an argument"
     elseif kind == STEP_RETHROW
         return "`rethrow()` throws an exception of its `try` again"
     elseif kind == STEP_EFFECT
@@ -243,4 +284,21 @@ function describe_cause_step(program::Program, slot::Int, cause::CauseStep, fact
         return combine_texts(["`", name, "` works with a type that only the run knows"])
     end
     return "a step of its code"
+end
+
+# What a step of a method, which is no call, does against a fresh result.
+function describe_result_step(program::Program, slot::Int, kind::Int)
+    is_unknown = false
+    text = ask(program, ASK_SUMMARY, slot)
+    if program.needed == 0
+        is_unknown = read_summary(text).values[FACT_FRESH_RESULT] == FACT_UNKNOWN
+    end
+    if is_unknown && kind == STEP_HOLD
+        return "the result can hold one object at two places"
+    elseif is_unknown
+        return "the compiler can not tell the result from another value that the method made"
+    elseif kind == STEP_RETURN
+        return "the result can be a value that existed before the call"
+    end
+    return "another value can hold the result after the call"
 end

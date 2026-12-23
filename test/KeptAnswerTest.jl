@@ -18,6 +18,9 @@ load_helpers("QuestionComparison")
     @test counts.ended >= 20 && counts.not_ended >= 20 && counts.declared_ends >= counts.loop_ends + 10 && counts.loop_ends >= 5
     # The fact "throws nothing" has a yes, and a yes and a no that come from `throws_nothing` and from `throws`.
     @test counts.throw_nothing >= 100 && counts.declared_nothing >= 10 && counts.declared_throws >= 10
+    # The fact "makes nothing" has a yes, a no, and a yes that comes from `makes_nothing`. The fact "keeps nothing" has a yes and a no.
+    @test counts.make_nothing >= 100 && counts.make_values >= 30 && counts.declared_makes >= 10
+    @test counts.keep_nothing >= 100 && counts.keep_objects >= 20
     # Some functions keep their set and others break it, and the rule says so as the facts do. The code of a function with exact types selects no
     # method and puts no value into a box, and each step that the compiler finds in the function itself is in its code.
     @test counts.kept >= 20 && counts.broken >= 20 && counts.exact >= 100 && counts.open_steps >= 20
