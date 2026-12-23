@@ -1031,9 +1031,11 @@ const STATE = "struct State\n position::Int\n speed::Int\nend\n"
         end
         all_words = "no_outside_effect, reads_only, ends, same_result, throws_nothing, exact_types, makes_nothing, keeps_nothing, fresh_result"
         @test find_check_errors(head(all_words) * method("f", " keeps(Small)\n", " total = 0\n for item in items\n  total = total + item\n end\n return total + count")) == Dict()
-        # A text with values in it keeps each restriction, and a value in it can break one.
+        # A text with values in it is a new value, so it keeps each other restriction. A value in it can break one.
         for body in ("\"\$count: \$(count + 1)\"", "string(count, 'a', count > 1)")
-            @test find_check_errors(head(all_words) * method("f", " keeps(Small)\n", " return ncodeunits($body)")) == Dict()
+            @test find_check_errors(head("makes_nothing") * method("f", " keeps(Small)\n", " return ncodeunits($body)")) ==
+                  Dict("f$types" => [(3, "`f$types` keeps `makes_nothing` of `Small`, and this makes a value of the type `String`")])
+            @test find_check_errors(head(replace(all_words, "makes_nothing, " => "")) * method("f", " keeps(Small)\n", " return ncodeunits($body)")) == Dict()
         end
         for body in ("\"\$(items[1])\"", "string(items[1])")
             @test find_check_errors(head("throws_nothing") * method("f", " keeps(throws_nothing)\n", " return ncodeunits($body)")) ==
