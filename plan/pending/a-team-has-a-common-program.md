@@ -630,3 +630,6 @@ median of 20 moves. **The load of the machine was 13, and the job had 4 processo
 - [x] **Part 1:** the tables, the settings, the lock, the list, the commits, `--message`, and the answers.
 - [x] **Part 2:** `giulia branches`, the start of a server, and `delete-branch`.
 - [x] **Part 3:** the tests, the random comparison `git-moves` with kills, the first measure of the time, the documents and [decision 156](../../documentation/design/architecture-decisions.md#156-a-git-branch-follows-a-branch-of-the-store).
+
+`GitBranchTest` uses 1.1 % of the budget of all test files, and about 0.6 % of that is the build of the server, which `main` does not count. Its second store, which reads the whole
+history of git, is one of the server in the language too: a store in the test process compiled the reader of git in Julia, and the file then used about 1.6 %.

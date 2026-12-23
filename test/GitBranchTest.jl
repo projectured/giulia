@@ -63,8 +63,8 @@ end
                     @test read_program(ask("load", joinpath(clone, SETTING), "old", entry.commit)) == entry.program
                     ask("delete-branch", "old")
                 end
-                with_server() do server
-                    @test contains(ask_server(server, "load", joinpath(clone, SETTING), "main").text, "\"commits\": 12, \"errors\": []")
+                with_new_server(mkdir(joinpath(dirname(followed.folder), "other"))) do send_other
+                    @test contains(ask_good(send_other, "load", joinpath(clone, SETTING), "main"), "\"commits\": 12, \"errors\": []")
                 end
                 @test contains(git(followed.repository, "fsck", "--strict", "--full"), r"\A\z|dangling")
             end

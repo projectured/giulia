@@ -218,9 +218,9 @@ function check_history(round)
     contains(git(followed.repository, "fsck", "--strict", "--full"), r"error|missing|broken") && error("the repository has a fault")
     # A new store reads the whole history, also the commits of the other writers.
     git(clone, "checkout", "-q", "-f", "origin/main")
-    with_server() do server
-        answer = ask_server(server, "load", joinpath(clone, "program"), "main")
-        answer.is_good && !contains(answer.text, "\"skipped\"") || error("a new store can not load the history: $(answer.text)")
-        read_program_files(server) == filter(((name, _),) -> name != Giulia.HASH_FILE, read_commit_files(followed, "main")) || error("a new store has another program")
+    with_new_server(mkdir(joinpath(dirname(followed.folder), "other"))) do send_other
+        code, answer = send_other("load", joinpath(clone, "program"), "main")
+        code == 0 && !contains(answer, "\"skipped\"") || error("a new store can not load the history: $answer")
+        read_saved_files(send_other, "main") == read_commit_files(followed, "main") || error("a new store has another program")
     end
 end
