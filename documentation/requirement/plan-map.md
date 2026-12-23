@@ -3,9 +3,9 @@
 > **Kind:** what · **For:** user, developer · **Status:** current · **Stands on:** [delivery-roadmap.md](delivery-roadmap.md), [the-roadmap.md](../../plan/pending/the-roadmap.md)
 
 This document shows how far each plan is, which steps are in work, which steps can start now, and which step needs which other step. It has the
-state of 2026-12-23, 16:45. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
+state of 2026-12-23, 16:59. [The state of the plans](delivery-roadmap.md) says what each plan gave, and a plan holds its steps and its reasons.
 
-The 27 open plans in [plan/pending/](../../plan/pending/) have 156 steps: 63 are done and on `main`, and 93 are open. The port of the editor is a
+The 27 open plans in [plan/pending/](../../plan/pending/) have 156 steps: 66 are done and on `main`, and 90 are open. The port of the editor is a
 plan of another repository, with 6 more steps. The 11 plans in [plan/done/](../../plan/done/) are not in the pictures.
 
 ## The progress of each plan
@@ -146,11 +146,8 @@ those of `main`.
 | on `main` | C3, parts 5 and 6 of 6 | Parts 1 to 4 are done: `try`, `catch`, `finally` and `throw`, an exception for each fault of Julia and for a broken condition, a `StackOverflowError` for a full stack, and the list of the calls that waited. Parts 5 and 6, the report of a fault with exceptions and the proof, come after the JSON editor. |
 | `open-operations` | Operations 5 | Step 4 is on `main`: an operation with two kinds of numbers, such as `1 + 2.5`. Step 5, operations with types that only the run knows, is built on the branch, and its tests run. |
 | on `main` | Measures 5 | Steps 1 to 4 and the guard of step 5 are on `main`, and the two gains of speed that this work found. The proof of step 5 is in work: ten changes with a known cost, which the guard must find. |
-| `allocation-facts` | Facts 7 | Done: a summary says whether a call makes a value, and whether something keeps an argument. Each step that makes a value has an object of its own. It lands next. |
-| `fresh-result` | Facts 8 | Done: a summary says whether the result of a method is new, with no other reference to it. It holds `allocation-facts`, and both land together. |
-| `struct-conditions` | Facts 9 | In work: a struct can have a condition that each of its values keeps, such as `list.count <= length(list.items)`. It is built on `fresh-result`. |
+| `struct-conditions` | Facts 9 | Steps 7 and 8 are on `main`: a summary says whether a call makes a value, whether something keeps an argument, and whether the result is new. Step 9 is in work: a struct can have a condition that each of its values keeps, such as `list.count <= length(list.items)`. |
 | `function-restrictions` | Restrictions 2 | Done: a set on a function, so that each method of the function keeps it, and a call that selects its method when the program runs can rely on it. It lands after `c-memory`. |
-| `c-memory` | Window 3 | Done: `unsafe_load`, `unsafe_store!` and `unsafe_string`, and the plain structs. The last tests run before the land. |
 | `print-values-merge` | Print 3 | Step 2 is on `main`: texts with values in them, such as `"$name"`, and the option `--small` of `giulia build` for release versions. Step 3, `print` and `println`, is built on the branch, and its tests run. |
 | `small-merge-proof` | Small merge 5 | Step 4 is on `main`: the file `origins` in git, so that a clone knows from where each definition came. Step 5, the proof and the measures, is in work. Its measure of the time of a merge needs a quiet machine and runs on 2026-12-24. |
 | `branch-tests` | Team 3 | In work: a branch says with a setting which tests must pass before it moves, and the store keeps to it. |

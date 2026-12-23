@@ -107,6 +107,7 @@ The language is a part of Julia, so not all of Julia works. An error names the f
 - The top level holds only structs, abstract types, functions and constants. A constant is a number, a `Bool`, a character, a symbol or a text, and no computed value.
 - These work as in Julia: tuples and `a, b = pair`, tuples with names, keywords and default values, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
   `error`, and `1.5 + 1`.
+- A struct can be a function, as in Julia: with `function (limit::AtLeast)(value::Int)` … `end`, `limit(5)` calls this method. A command names it `"(::AtLeast)(Int)"`.
 - There are no dictionaries, comprehensions, broadcasts, macros, type parameters, modules and `using`.
 - Arrays have `T[]`, `[a, b]`, `values[index]`, `values[end]`, `length`, `push!`, `pop!`, `popfirst!` and `copy`, and no `values[2:end]`. A loop is `for value in values`,
   `for index in 1:length(values)` or `while`. There is no `append!`, `sum`, `any`, `map`, `in`, `sort` and `enumerate`.
