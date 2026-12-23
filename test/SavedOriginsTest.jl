@@ -137,6 +137,17 @@ end
             load(2, "bob"), ask(2, "branch", "own", "bob"), ask(2, "set", "own"; input = make_text("size", 2)), commit(2, "own"; start = "bob")
             @test read_file("own", "origins") == read_file("bob", "origins")
         end
+        with_shared_branches(2) do ask, commit, load, read_file, folder
+            ask(1, "set", "main"; input = START), commit(1, "main")
+            foreach(branch -> ask(1, "branch", branch, "main"), ("alice", "bob"))
+            ask(1, "set", "alice"; input = make_text("size", 2)), commit(1, "alice")
+            ask(1, "delete", "bob", "wrap"), ask(1, "merge", "alice", "bob"), commit(1, "bob", "alice")
+            # Bob has all edits of Alice, so a definition that comes back from her gets no line. It did not move in the other store either.
+            ask(1, "merge", "alice", "bob", "--only", "wrap", "--replace"), commit(1, "bob")
+            @test read_file("bob", "origins") == ""
+            load(2, "bob"), load(2, "alice")
+            @test contains(ask(2, "compare", "alice", "bob"), "\"changes\": []")
+        end
     end
 
     @testset "two programs with the same files" begin

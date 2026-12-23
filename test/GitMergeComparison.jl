@@ -190,7 +190,7 @@ function make_git_steps!(counts, random, step_count, servers, single, repository
                 groups = [Symbol(found[1]) for found in eachmatch(r"\{\"slot\": \"(f\d+)\.gl\", \"part\": \"content\"", answer)]
                 counts[:groups] += length(groups)
                 input *= join((texts[name] for name in slots if !(name in groups)), "\n")
-                removed = [word for name in groups for word in (name in slots ? ("$name", "$name.gl") : ("$name.gl",))]
+                removed = [word for name in groups for word in (name in slots ? (make_reference(name), "$name.gl") : ("$name.gl",))]
                 answer = ask_both(target, "merge", source.name, target.name, removed..., words..., "-"; input)
             end
             contains(answer, "\"program\"") && !contains(answer, "\"conflicts\"") || fail("the merge of $(source.name) into $(target.name) with $words gives $answer")

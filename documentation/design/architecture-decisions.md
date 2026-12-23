@@ -3285,8 +3285,10 @@ git. Each line names a definition and the hash of the files of a program that it
   that brings this program gives the entry its place. **Rejected:** a refusal of the load, because the other branch can come later.
 - **The order in the store is not the order of the origins,** because a program that comes later can be the origin of an older one. So each loop over the graph takes its order from
   the entries, and not from the numbers of the programs.
-- **A place comes with its definition.** The files have no keys of places. So a load takes the key of a definition from the program of its line. Otherwise, the next
-  merge sees a definition that moved.
+- **A place comes with its definition.** The files have no keys of places. So a load takes the key of a definition from the program of its line. A definition that comes
+  back without a line gets the key that it had in the newest program behind the commit. Otherwise, the next merge sees a definition that moved.
+- **The parents of a commit come first.** One load reads the commit of a line before the commit that has this line. But when a child of a commit has the files that a line of this
+  commit names, the parent still comes first, and the entry waits.
 - **Two programs with equal files are one program for git,** such as those before and after a change that went back. An entry can then name the other one of the two. It has the
   same texts, but it can have other origins, so the next merge can start from another program.
 - **Only the server in the language** has the file. The server in Julia refuses such a commit, as the plan says in its proposal 12.

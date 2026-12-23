@@ -64,7 +64,7 @@ git add -A && git commit
 - **Only the files that differ are read.** Then the compiler prints the new program, and compares its files with those of the commit. When another file differs, because a name in it
   means another thing now, the load reads this file too. So each load ends with equal files, or it is refused.
 - **A thing that did not move keeps its place.** The files have only the order. The load keeps the keys of the longest list of things in the right order, and the others get new
-  ones.
+  ones. A thing that comes back after it was deleted gets the key that it had before.
 - **A branch loses no edit.** It gets the program of the commit only when this has all edits of the branch. Otherwise the load is refused, and the agent loads the commit into another
   branch.
 - **A commit whose files do not fit to `hash`** has no program, because somebody changed them by hand. The answer lists it under `skipped`, and the commits behind it are still good.

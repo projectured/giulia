@@ -669,11 +669,13 @@ reasons, and [git.md](../../documentation/package/server/git.md#where-a-definiti
 | 2 | **The sweep takes its order from the origins, and not from the numbers.** The plan had this for step 6. | A load can bring the program of an entry after the program that has the entry. |
 | 3 | **A deleted definition has its long number in the line.** | The file `numbers` has no line for it, and a later merge must know that the deletion came from the source. |
 | 4 | **A definition gets the key of its place from the program of its line.** | The files have no keys of places. With a random key, the definition looks moved, and a merge in the other clone gives another answer. |
-| 5 | **A load reads the commit of a line before the commit that has the line,** when it reads both. | Row 4 needs the program of the line. The order of `git rev-list` does not know the lines. |
+| 5 | **A load reads the commit of a line before the commit that has the line,** when it reads both. The parents of a commit still come first. | Row 4 needs the program of the line. The order of `git rev-list` does not know the lines. A child of a commit can have the files that a line of this commit names, and in the first form, this child then lost its parents. |
 | 6 | **A line that a parent has too makes no new entry.** | The entry of the parent is behind the program already. |
 | 7 | **"Git has a program" means that a `save` wrote it or a `load` read it.** | The store does not see what a person commits. |
 | 8 | **The file has no title line, and one space between the two words.** | It is a file for programs, as `numbers`. |
 | 9 | **A file `origins` that no save writes is no program,** as for each other file. | A save of the loaded program must give the same files. |
+| 10 | **A definition that comes back without a line gets the place that it had in the newest program behind the commit.** | `--only wrap --replace` can bring back a definition from a branch whose edits are all merged. It gets no line, because the commits already name this branch. |
+| 11 | **`save` looks for the entries only when the store has one for a single definition.** | With 10,000 programs, the search needs 8.5 ms in SQLite, and a whole `save` of 10,000 functions needs 27 ms. The check needs 0.15 ms. |
 
 **What stays open, as limits** ([git.md](../../documentation/package/server/git.md#limits-of-today)):
 
