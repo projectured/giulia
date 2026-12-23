@@ -317,7 +317,7 @@ static RARE void write_fault(char **table, int64_t kind, int64_t first, int64_t 
         set_fault(sprintf(fault_text, "the byte %" PRId64 " of the text is in the middle of a character", first));
         break;
     case FAULT_SYMBOL: set_fault(sprintf(fault_text, "the text of a symbol has a byte 0")); break;
-    case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` of an array without elements")); break;
+    case FAULT_EMPTY_ARRAY: set_fault(sprintf(fault_text, "`pop!` or `popfirst!` of an array without elements")); break;
     case FAULT_REQUIRES: break;
     case FAULT_PROVIDES:
         print_result(table, second);
@@ -654,6 +654,21 @@ static char *make_elements(char **table, int32_t array_type, int64_t room, int64
     return (char *)(block + 2);
 }
 
+// The number of the elements that `popfirst!` dropped before the first element of an array. The 8 bytes before this element hold it as a
+// negative number, or the room of the block when the array starts at the start of its block.
+static int64_t get_dropped(const Array *array) {
+    int64_t word = ((const int64_t *)array->elements)[-1];
+    return word < 0 ? -word : 0;
+}
+
+// The block of an array, as a value: it starts with the room of the block, and the elements follow. Almost no array drops an element, so its way
+// has no multiplication.
+static char *get_block(const Array *array, int64_t size) {
+    int64_t dropped = get_dropped(array);
+    if (__builtin_expect(dropped > 0, 0)) return array->elements - dropped * size - 8;
+    return array->elements - 8;
+}
+
 static void set_room(Array *array, int64_t room) {
     array->room = room;
     ((int64_t *)array->elements)[-1] = room;
@@ -670,8 +685,28 @@ void move_array(char **table, Array *array, int64_t size) {
     array->room = room;
 }
 
-// Does the same, but an array at the end of the used memory stays in its place when the room has space.
+// Does the same for an array that dropped elements. When it dropped as many as it has, the elements move to the start of their block, and the places of
+// the dropped ones are room again. This costs one move for each `popfirst!` at most. The search reads the whole block, so when an element has a
+// pointer, the old places of the elements get 0. Those of the dropped ones hold no pointer.
+__attribute__((noinline)) static void grow_after_drops(char **table, Array *array, int64_t size) {
+    int64_t dropped = get_dropped(array);
+    if (dropped < array->count) {
+        move_array(table, array, size);
+        return;
+    }
+    char *start = array->elements - dropped * size;
+    memcpy(start, array->elements, array->count * size);
+    if (((const TypeDescription *)table[get_type(array)])->place_count > 0) memset(array->elements, 0, array->count * size);
+    array->elements = start;
+    array->room += dropped;
+}
+
+// Gives the array more room as `move_array`, but an array at the end of the used memory stays in its place when the room has space.
 static void grow_array(char **table, Array *array, int64_t size) {
+    if (__builtin_expect(get_dropped(array) > 0, 0)) {
+        grow_after_drops(table, array, size);
+        return;
+    }
     Machine *machine = get_machine(table);
     int64_t room = get_larger_room(array), added = round_size(room * size) - round_size(array->room * size);
     if (array->room == 0 || array->elements + round_size(array->room * size) != machine->next || added > machine->end - machine->next) {
@@ -1799,6 +1834,7 @@ Machine make_machine(size_t size, void (*leave)(void)) {
                      .make_tuple = enter_make_tuple, .find_part = enter_find_part, .take_part = enter_take_part,
                      .thrown_calls = &thrown_calls, .rethrow = enter_rethrow, .make_backtrace = enter_make_backtrace,
                      .scoped_values = &main_scoped_values, .set_scoped_value = enter_set_scoped_value, .leave_scoped_values = enter_leave_scoped_values,
+                     .move_bytes = memmove,
                      .make_task = enter_make_task, .get_current_task = enter_get_current_task, .schedule_task = enter_schedule_task, .yield_task = enter_yield_task,
                      .wait_for_task = enter_wait_for_task, .wait_for_notice = enter_wait_for_notice, .notify_tasks = enter_notify_tasks,
                      .sleep_task = enter_sleep_task, .read_time = enter_read_time, .read_clock = enter_read_clock,
@@ -2002,6 +2038,11 @@ static __attribute__((noinline)) void find_held_values(char **table) {
     list_task_values(table);
 }
 
+// The block of an array when it lies in the pages, or NULL. The 8 bytes before the first element are always in the block.
+static char *find_block(const Array *array, const TypeDescription *description) {
+    return is_value_in_pages(array->elements - 8) ? get_block(array, description->size) : NULL;
+}
+
 static void add_work(char *value) {
     if (mark_value(value)) memory.work[memory.work_count++] = value;
 }
@@ -2011,8 +2052,8 @@ static void add_work(char *value) {
 static void fix_pages(char *value, const TypeDescription *description) {
     memory.pages[find_page(value - HEADER_SIZE)].is_fixed = true;
     if (description->kind == DESCRIPTION_ARRAY) {
-        char *block = ((Array *)value)->elements - 8;
-        if (is_value_in_pages(block)) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
+        char *block = find_block((const Array *)value, description);
+        if (block) memory.pages[find_page(block - HEADER_SIZE)].is_fixed = true;
     }
 }
 
@@ -2145,8 +2186,8 @@ static void follow_values(char **table) {
         } else if (description->kind == DESCRIPTION_WEAK) {
             note_weak_reference(value, description, is_shared);
         } else if (description->kind == DESCRIPTION_ARRAY) {
-            char *elements = ((const Array *)value)->elements;
-            if (is_value_in_pages(elements - 8)) add_followed_value(elements - 8, is_shared);
+            char *block = find_block((const Array *)value, description);
+            if (block) add_followed_value(block, is_shared);
         } else if (description->kind == DESCRIPTION_TUPLE) {
             follow_tuple(table, value, is_shared);
         }
@@ -2302,9 +2343,10 @@ static void correct_value(char **table, char *value) {
     } else if (has_fields(description)) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
+        // The old block keeps its contents until its page is free, so the number of the dropped elements is still there.
         Array *array = (Array *)value;
-        char *block = get_moved(array->elements - 8);
-        if (block != array->elements - 8) array->elements = block + 8;
+        char *block = find_block(array, description), *moved = block ? get_moved(block) : NULL;
+        if (moved != block) array->elements = moved + (array->elements - block);
     } else if (description->kind == DESCRIPTION_TUPLE) {
         correct_tuple(table, value);
     }
@@ -2561,10 +2603,10 @@ static void check_value(char **table, char *value, uint64_t *starts) {
         count = 1;
     } else if (description->kind == DESCRIPTION_ARRAY) {
         const Array *array = (const Array *)value;
-        const char *elements = array->elements;
-        if (!is_value_in_pages(elements - 8) || !has_bit(starts, (elements - 8 - memory.region) / 8) || get_type(elements - 8) != -type || array->count > array->room ||
-            ((const int64_t *)elements)[-1] != array->room) {
-            snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)elements);
+        const char *block = find_block(array, description);
+        if (!block || !is_value_in_pages(block) || !has_bit(starts, (block - memory.region) / 8) || get_type(block) != -type || array->count > array->room ||
+            *(const int64_t *)block != get_dropped(array) + array->room) {
+            snprintf(message, sizeof message, "the array at %p does not fit its elements at %p", (void *)value, (void *)array->elements);
             fail(message);
         }
     } else if (description->kind == DESCRIPTION_TUPLE) {

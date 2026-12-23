@@ -122,13 +122,13 @@ Texts and other constants lie in the block, after the code.
 
 ## The machine
 
-The machine of a process holds 122 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
+The machine of a process holds 123 entries. The first two are the room, the 25th is the number of the checks, the 28th and the 29th are the
 declarations that are active in the run ([The declaration that is active](#the-declaration-that-is-active)), the 31st is the handler of the last
 `try` that waits, and the 33rd is the exception of the last throw ([Exceptions](#exceptions)). The next 64 are the records of the newest
 measures ([The measure of a method](#the-measure-of-a-method)), the 99th is the record of the newest declaration of exceptions
 ([The exceptions that leave a method](#the-exceptions-that-leave-a-method)), the 103rd is the list of the calls that waited at the last throw,
-the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 121st is the line of the tasks,
-and the 122nd is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
+the 106th is the list of the scoped values ([Scoped values](#scoped-values)), the 122nd is the line of the tasks,
+and the 123rd is the number of the blocks that delay a stop ([Exceptions](#exceptions)). The others are functions of
 [Machine.c](../../../runtime/Machine.c) and [Task.c](../../../runtime/Task.c) that the code calls through the machine:
 
 | Entry | What it does |
@@ -136,6 +136,7 @@ and the 122nd is the number of the blocks that delay a stop ([Exceptions](#excep
 | `stop` | ends the run with a reason; it never returns |
 | `allocate` | gives memory when the room is too small, or ends the run |
 | `grow`, `copy` | gives an array room for more elements; gives a new array with the same elements |
+| `move_bytes` | for `popfirst!` of an array whose elements have a size that is no multiple of 8 bytes: each element goes to the place of the one before it. It is `memmove` of the C library |
 | `make_text` | gives a text with the bytes of an array |
 | `compare` | says whether two rows of bytes are equal |
 | `find_c_function` | gives the address of a C function, or ends the run |
@@ -179,7 +180,7 @@ enter_grow_array:
 ```
 
 So a function of the machine never stops in the middle of its work, and a call of it costs three instructions more: one write, one comparison and one jump. The functions of the machine call
-each other without the entry. `compare` needs no entry, because `memcmp` of the C library uses no stack. The process of a traced run sets no limit.
+each other without the entry. `compare` and `move_bytes` need no entry, because `memcmp` and `memmove` of the C library use no stack. The process of a traced run sets no limit.
 
 ## The checks
 

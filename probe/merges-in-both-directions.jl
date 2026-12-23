@@ -137,7 +137,7 @@ function exchange!(world::GitPrograms)
 end
 
 function merge_theirs!(world::GitPrograms, agent, resolutions)
-    answer_merge!(world.servers[agent], world.theirs[agent], world.branches[agent], resolutions)
+    answer_merge!(world.servers[agent], world.theirs[agent], world.branches[agent], resolutions, typemax(Int))
     commit!(world, agent, [world.commits[agent], world.their_commits[agent]])
 end
 

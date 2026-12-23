@@ -213,15 +213,6 @@ function pushfirst!(items::Vector{T}, item::X) where {T,X}
     return insert!(items, 1, item)
 end
 
-function popfirst!(items::Vector{T}) where {T}
-    if length(items) == 0
-        throw(ArgumentError("the list is empty"))
-    end
-    item = items[1]
-    delete_items!(items, 1, 1)
-    return item
-end
-
 function deleteat!(items::Vector{T}, index::Int) where {T}
     if index < 1 || index > length(items)
         throw(BoundsError(items, index))
@@ -238,9 +229,15 @@ function deleteat!(items::Vector{T}, places::UnitRange{Int}) where {T}
     return delete_items!(items, places.start, places.stop)
 end
 
-# Remove the items from one place to another one, which the list has.
+# Remove the items from one place to another one, which the list has. `popfirst!` moves no item, so it removes the first items when fewer go than stay.
 function delete_items!(items::Vector{T}, from::Int, to::Int) where {T}
     count = to - from + 1
+    if from == 1 && 2 * count <= length(items)
+        for place in 1:count
+            popfirst!(items)
+        end
+        return items
+    end
     for place in to + 1:length(items)
         items[place - count] = items[place]
     end

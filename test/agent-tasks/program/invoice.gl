@@ -1,0 +1,53 @@
+# The letters to a customer.
+
+const PAYMENT_DAYS = 14
+
+const REMINDER_FEE = 500                     # cents
+
+function get_due_date(order::Order)
+    return add_days(order.day, PAYMENT_DAYS)
+end
+
+function is_late(order::Order, today::Date)
+    return order.state === :open && is_before(get_due_date(order), today)
+end
+
+function make_amount_row(name::String, amount::Int)
+    return join_texts([pad_right(name, 36), pad_left(format_money(amount), 14)], "")
+end
+
+function make_invoice_line(line::OrderLine, catalog::Catalog)
+    item = get_item(catalog, line.code)
+    name = join_texts([make_number_text(line.count), " x ", item.name], "")
+    return make_amount_row(name, compute_line_total(line))
+end
+
+function make_invoice(order::Order, customer::Customer, catalog::Catalog)
+    lines = [join_texts(["Invoice ", make_number_text(order.number)], "")]
+    push!(lines, show_customer(customer))
+    push!(lines, join_texts(["Order of ", show_date(order.day), ", please pay until ", show_date(get_due_date(order))], ""))
+    for line in order.lines
+        push!(lines, make_invoice_line(line, catalog))
+    end
+    discount = compute_discount(order, customer)
+    if discount > 0
+        push!(lines, make_amount_row("Discount", -discount))
+    end
+    push!(lines, make_amount_row("Tax", compute_tax(order, customer, catalog)))
+    push!(lines, make_amount_row("Shipping", compute_shipping(order, customer, catalog)))
+    push!(lines, make_amount_row("Total", compute_total(order, customer, catalog)))
+    return join_texts(lines, "\n")
+end
+
+function make_reminder(order::Order, customer::Customer, catalog::Catalog, today::Date)
+    if !is_late(order, today)
+        error(join_texts(["the order ", make_number_text(order.number), " is not late"], ""))
+    end
+    days = count_days(get_due_date(order), today)
+    lines = [join_texts(["Dear ", customer.name, ","], "")]
+    push!(lines, join_texts(["your invoice ", make_number_text(order.number), " is ", make_number_text(days), " days late."], ""))
+    push!(lines, make_amount_row("Invoice", compute_total(order, customer, catalog)))
+    push!(lines, make_amount_row("Fee", REMINDER_FEE))
+    push!(lines, make_amount_row("Total", compute_total(order, customer, catalog) + REMINDER_FEE))
+    return join_texts(lines, "\n")
+end

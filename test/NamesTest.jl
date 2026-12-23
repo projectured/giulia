@@ -7,7 +7,7 @@ const SIGN_TEXTS = Dict(
     "DECLARE" => "::", "ARROW" => "->", "DOTS" => "...", "DOT" => ".", "NOT" => "!", "QUOTE_SIGN" => "'", "DOLLAR" => "\$", "AT" => "@",
     "LEFT_PARENTHESIS" => "(", "RIGHT_PARENTHESIS" => ")", "LEFT_BRACKET" => "[", "RIGHT_BRACKET" => "]", "LEFT_BRACE" => "{", "RIGHT_BRACE" => "}",
     "COMMA" => ",", "SEMICOLON" => ";", "TILDE" => "~", "BAR" => "|", "GREATER" => ">", "GREATER_EQUAL" => ">=", "LESS_EQUAL" => "<=",
-    "NOT_EQUAL" => "!=", "SHIFT_LEFT" => "<<", "SHIFT_RIGHT" => ">>>", "PUSH" => "push!", "SETINDEX" => "setindex!", "POP" => "pop!", "FIX_ADDRESS" => "fix_address!", "FREE_ADDRESS" => "free_address!", "GC" => "GC.gc", "POINTER" => "Ptr{UInt8}",
+    "NOT_EQUAL" => "!=", "SHIFT_LEFT" => "<<", "SHIFT_RIGHT" => ">>>", "PUSH" => "push!", "SETINDEX" => "setindex!", "POP" => "pop!", "POPFIRST" => "popfirst!", "FIX_ADDRESS" => "fix_address!", "FREE_ADDRESS" => "free_address!", "GC" => "GC.gc", "POINTER" => "Ptr{UInt8}",
     "UINT8" => "UInt8", "UINT16" => "UInt16", "UINT32" => "UInt32", "UINT64" => "UInt64", "NOTHING_TYPE" => "Nothing", "NTUPLE" => "NTuple", "DATA_TYPE" => "DataType", "TYPE_TYPE" => "Type",
     "ERROR_EXCEPTION" => "ErrorException", "BOUNDS_ERROR" => "BoundsError", "STRING_INDEX_ERROR" => "StringIndexError", "DIVIDE_ERROR" => "DivideError", "STACK_OVERFLOW_ERROR" => "StackOverflowError",
     "INEXACT_ERROR" => "InexactError", "DOMAIN_ERROR" => "DomainError", "ARGUMENT_ERROR" => "ArgumentError", "METHOD_ERROR" => "MethodError",

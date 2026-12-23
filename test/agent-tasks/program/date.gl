@@ -1,0 +1,92 @@
+# Days of the calendar.
+
+struct Date
+    year::Int
+    month::Int
+    day::Int
+end
+
+function is_leap_year(year::Int)
+    if rem(year, 100) == 0
+        return rem(year, 400) == 0
+    end
+    return rem(year, 4) == 0
+end
+
+function get_month_length(year::Int, month::Int)
+    if month == 2
+        if is_leap_year(year)
+            return 29
+        end
+        return 28
+    elseif month == 4 || month == 6 || month == 9 || month == 11
+        return 30
+    end
+    return 31
+end
+
+function is_valid_date(date::Date)
+    if date.month < 1 || date.month > 12
+        return false
+    end
+    return date.day >= 1 && date.day <= get_month_length(date.year, date.month)
+end
+
+# The number of the month, counted from the year 0.
+function get_month_number(date::Date)
+    return 12 * date.year + date.month
+end
+
+function is_same_date(first::Date, second::Date)
+    return first.year == second.year && first.month == second.month && first.day == second.day
+end
+
+function is_before(first::Date, second::Date)
+    if get_month_number(first) != get_month_number(second)
+        return get_month_number(first) < get_month_number(second)
+    end
+    return first.day < second.day
+end
+
+function add_days(date::Date, count::Int)
+    year = date.year
+    month = date.month
+    day = date.day + count
+    while day > get_month_length(year, month)
+        day = day - get_month_length(year, month)
+        month = month + 1
+        if month > 12
+            month = 1
+            year = year + 1
+        end
+    end
+    return Date(year, month, day)
+end
+
+# The days from a date to a later one.
+function count_days(first::Date, last::Date)
+    count = 0
+    date = first
+    while is_before(date, last)
+        date = add_days(date, 1)
+        count = count + 1
+    end
+    return count
+end
+
+# Read a date such as `2026-03-09`.
+function parse_date(text::String)
+    parts = split_text(text, '-')
+    if length(parts) != 3
+        error(join_texts(["`", text, "` is no date, write it as `2026-03-09`"], ""))
+    end
+    date = Date(parse_number(parts[1]), parse_number(parts[2]), parse_number(parts[3]))
+    if !is_valid_date(date)
+        error(join_texts(["the calendar has no day ", text], ""))
+    end
+    return date
+end
+
+function show_date(date::Date)
+    return join_texts([make_number_text(date.year), make_two_digits(date.month), make_two_digits(date.day)], "-")
+end
