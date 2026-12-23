@@ -387,12 +387,12 @@ function get_slot_types(names::TextTable, slot::Int)
     return types
 end
 
-# The place of the type in a part of the text of a slot: after the `::` of a keyword, or the first place. A type has a `:` only in braces, as in
-# `Val{:dark}` and in the slot of a closure.
+# The place of the type in a part of the text of a slot: after the `::` of a keyword, or the first place. A type has a `::` only in braces, as in the
+# slot of a closure. The type `#1<:Item` has a `:` of its own.
 function find_type_start(text::String, first::Int, last::Int)
     for index in first:last
         byte = get_byte(text, index)
-        if byte == 58
+        if byte == 58 && index < last && get_byte(text, index + 1) == 58
             return index + 2
         elseif byte == 123
             return first
