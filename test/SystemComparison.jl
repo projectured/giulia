@@ -27,7 +27,8 @@ const MAXIMUM_CALL_COUNT, MAXIMUM_STACK_SIZE = 1_000_000, 4_000_000
 """
 The outcome of some tests in stock Julia, each with the slots of the functions that ran. A test that calls too deep or
 too often has the outcome "no end". A test has the outcome "stopped" when no method or constructor fits a call, or two without a winner, when a value does not have the
-field that a use finds by its name, when a write finds a field of a struct that can not change, or when a value does not fit into the type of a field.
+field that a use finds by its name, when a write finds a field of a struct that can not change, when a value does not fit into the type of a field, or when a condition gets a
+value that is no `Bool`.
 """
 function run_tests_in_julia(program, tests)
     used_slots, call_count, stack_address = Set{String}(), Ref(0), get_stack_address()
@@ -48,7 +49,7 @@ function run_tests_in_julia(program, tests)
                         # These stop the run, as in the language.
                         is_stop = exception isa Union{MethodError,FieldError,InexactError} ||
                                   exception isa ErrorException && startswith(exception.msg, "setfield!: immutable struct") ||
-                                  exception isa TypeError && exception.func === :setfield!
+                                  exception isa TypeError && exception.func in (:setfield!, :if)
                         is_stop ? "stopped" : exception isa NoEndException ? "no end" : rethrow()
                     end
                     (outcome, copy(used_slots))

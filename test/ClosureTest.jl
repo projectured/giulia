@@ -956,7 +956,7 @@ end
 @testset "a method with closures makes and keeps only what its summary says" begin
     for (text, calls, least) in ((CLOSURE_TEXT, make_value_slots(), 15), (OPERATION_TEXT, OPERATION_CALLS, 8))
         program = ask_about(text)
-        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), slot -> is_open_result(program, slot))
+        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), (slot, result) -> list_result_objects(program, slot, result))
         declared_text, declared = declare_made_nothing(program, text)
         @test find_differences(declared_text, calls; safety_level = 2, change = add_kept_check) == []
         @test unique(check.faults) == []

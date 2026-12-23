@@ -1037,9 +1037,16 @@ const MEMORY_OF_TUPLES = TUPLE_FUNCTIONS * """
         end
         return count
     end
+    # The part with names lies in a box, which is a new object. The box holds a text of the program.
+    function name_parts(first, second)::NamedTuple
+        return (; first, second)
+    end
+    function widen_named(value::Int)::Tuple{NamedTuple,Int}
+        return (name_parts([value], "written"), value)
+    end
     function run_all(text::String)
         size = ncodeunits(text) + 1
-        count = read_tested(hide((size, 2))) + read_exact(hide((size, 2))) + widen(size)[1] + widen_text(text)[1] + count_changed([1, 2, size])
+        count = read_tested(hide((size, 2))) + read_exact(hide((size, 2))) + widen(size)[1] + widen_text(text)[1] + widen_named(size)[2] + count_changed([1, 2, size])
         count = count + count_changed_parts([(size, text), (3, text)]) + choose(limit(size, 3)) + count_mixed()
         return show((count, choose_mixed(limit(size, 2))))
     end
@@ -1049,7 +1056,7 @@ const MEMORY_OF_TUPLES = TUPLE_FUNCTIONS * """
     declared_methods = 0
     for text in (KNOWN_TUPLES, TUPLES_AND_OTHERS, OPEN_TUPLES, MEMORY_OF_TUPLES)
         program = ask_about(text)
-        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), slot -> is_open_result(program, slot))
+        check = start_kept_check!(slot -> Compiler.read_summary(get_answer(program, Compiler.ASK_SUMMARY, slot)), (slot, result) -> list_result_objects(program, slot, result))
         declared_text, declared = declare_made_nothing(program, text)
         @test find_differences(declared_text, make_calls(text); safety_level = 2, change = add_kept_check) == []
         @test unique(check.faults) == []
