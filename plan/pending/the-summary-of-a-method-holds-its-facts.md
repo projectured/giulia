@@ -1877,3 +1877,5 @@ shows `fresh_result` with its cause. The statement `declares(fresh_result)` is a
   an open type of its nodes makes nothing.
 - **A part of a tuple with names that the run finds by its name always counts,** because the tuple goes to the run process as a value of an open type.
 - **`exact types` and the memory facts still share `place_value!`,** so the checks of `measures` for a value that changes its type of number stand beside it.
+- **A fault of this merge, corrected:** the compiler had a new number for `makes_nothing`, and `runtime/Runtime.h` kept the old one, so `giulia run` gave the wrong reason for a broken `makes_nothing`.
+  `NamesTest` now compares each constant that `Runtime.h` and the compiler share, and `ProgramRunTest` runs such a program.
