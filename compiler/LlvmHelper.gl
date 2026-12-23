@@ -1,6 +1,6 @@
 # The functions in LLVM that the code of a function can call. Each block of code has its own copy of those that it uses.
 #
-# They work with the machine of the process, whose address is at the start of the program table. The machine holds 133 entries:
+# They work with the machine of the process, whose address is at the start of the program table. The machine holds 136 entries:
 #   1, 2   the free part of the memory: its next byte and its end
 #   3      stop(table, fault, first, second)             ends the run; it never returns
 #   4      allocate(table, size)                         gives memory when the free part is too small, or ends the run
@@ -119,7 +119,7 @@
 # `try`, `finally` and `disable_sigint` use the next one:
 #   132    stop_delays                                   in how many `finally` blocks and calls of `disable_sigint` the task is, so that a stop waits
 # `print` and `println` use the last one:
-#   133    print_parts(table, parts, count, has_line_end)   gives the texts of the `count` values at `parts` to the output of the process, with a line
+#   136    print_parts(table, parts, count, has_line_end)   gives the texts of the `count` values at `parts` to the output of the process, with a line
 #                                                        end after them when `has_line_end` is 1. It ends the run when `active_declaration` is above 0
 # `runtime/Machine.c` and `runtime/Task.c` have these functions.
 #
@@ -290,8 +290,8 @@ const HELPER_READ_TIME = 81
 const HELPER_READ_CLOCK = 82
 const HELPER_ADD_WAITER = 83
 const HELPER_MONITOR_TASK = 84
-const HELPER_PRINT_PARTS = 85
-const HELPER_COUNT = 85
+const HELPER_PRINT_PARTS = 88                 # the numbers 85 to 87 are empty
+const HELPER_COUNT = 88
 
 function get_helper_name(helper::Int)
     names = ["@stop", "@check", "@check_index", "@allocate", "@make_object", "@make_array", "@add_element", "@get_last_place", "@copy_array", "@make_text",
@@ -306,7 +306,7 @@ function get_helper_name(helper::Int)
              "@make_undefined_array", "@compute_float_rest", "@find_field", "@read_field", "@write_field", "@take_named_part",
              "@count_memory", "@check_effect", "@check_read", "@copy_c_text",
              "@make_task", "@get_current_task", "@schedule_task", "@yield_task", "@wait_for_task", "@wait_for_notice", "@notify_tasks", "@sleep_task",
-             "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "@print_parts"]
+             "@read_time", "@read_clock", "@add_waiter", "@monitor_task", "", "", "", "@print_parts"]
     return names[helper]
 end
 
@@ -511,7 +511,7 @@ function write_helper(helper::Int)::String
     elseif helper >= HELPER_MAKE_TASK && helper <= HELPER_MONITOR_TASK
         return write_task_helper(helper)
     elseif helper == HELPER_PRINT_PARTS
-        return combine_texts(["define internal void @print_parts(ptr %table, ptr %parts, i64 %count, i64 %has_line_end) alwaysinline #0 {\n", read_machine(133),
+        return combine_texts(["define internal void @print_parts(ptr %table, ptr %parts, i64 %count, i64 %has_line_end) alwaysinline #0 {\n", read_machine(136),
             "  call void %f(ptr %table, ptr %parts, i64 %count, i64 %has_line_end)\n  ret void\n}\n"])
     end
     return write_trace_helper(helper)

@@ -454,6 +454,8 @@ typedef struct {
     // How many `finally` blocks and calls of `disable_sigint` the task that runs is in. A stop by a person waits while it is not 0. The code of a `try`
     // keeps the number at its start and writes it back when it takes an exception.
     int64_t stop_delays;
+    // The entries 133 to 135 are empty.
+    void *empty_entries[3];
     // `print` and `println` use the last one. It gives the texts of the parts, which it changes, and a line end after them to `take_output`. It ends the run
     // when `active_declaration` is above 0.
     void (*print_parts)(char **table, TextPart *parts, int64_t count, int64_t has_line_end);
