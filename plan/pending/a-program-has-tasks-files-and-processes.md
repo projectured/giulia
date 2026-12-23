@@ -673,7 +673,7 @@ counted none. The count stayed the same with the rule that a function that calls
 
 ## 20. The tasks on one thread: part 2 of step 2
 
-**Status: a design of 2026-12-23, which waits for the approval of the owner.** The points below are proposals of the assistant, except where they name the owner.
+**Status: the owner approved the design on 2026-12-23,** with its six parts. The points below are proposals of the assistant inside of it, except where they name the owner.
 
 Part 2 gives a program tasks that share one thread. One task runs until it waits or ends, and then the next one runs:
 
