@@ -1173,6 +1173,12 @@ Each of these runs has 5 searches. With 60 more small functions in the old sourc
 **The owner, 2026-12-23,** approved a limit for three rows of this land, against the records of `main` just before it: the largest memory of the compiler 8 % more, the memory of the work of `CompilerRounds` 8 % more, and the seed in
 git 3 % more. The land asks again when a row is over its limit, or when another row is more than 2 % worse than before.
 
+**The exact run of the land,** on fad9ff86 with all branches before this one: the largest memory of the compiler is 0.7 % more, the memory of `CompilerRounds` 1.6 %, the seed 1.3 % and `giulia` 2.5 %. So all are inside the limits.
+**The owner, 2026-12-23,** accepted two more rows:
+
+- A round of `GrownArray` needs 3.3 % more instructions, 560,016 to 578,246. The earlier first search costs this: with a first search after 256 MB, the row is at 560,855. The program uses 75 % less memory.
+- A rename of a function with 1,000 callers needs 11 % more than its record. This land does not change it: six runs before it have the mean 2,259,751, and six runs with it 2,244,276. The row moves by about 4 % between runs.
+
 ### 22.6 The first profile of the programs
 
 **The owner** asked for a profile of the programs of the measures on 2026-12-23. `giulia profile` ran each of the eleven programs with the code of the tests, about 1,000 samples each.

@@ -444,10 +444,15 @@ function list_type_questions(generator, make_value_part)
     return questions
 end
 
-"Whether `===` compares two values of an exact type: the compiler compares no struct with a field of an open type."
-function has_identity(generator, type)
-    is_tuple(type) && return all(part -> is_open(part) || has_identity(generator, part), get_parts(type))
-    return !has_open_field(generator, type)
+"""
+Whether `===` compares two values of a tuple type or of a part of one: the compiler compares no struct with a field of an open type. A program can write a
+value of a struct in a part of an open type, and then the compiler knows its type. So each type below an open one counts.
+"""
+function has_identity(generator, type, seen = Set{String}())
+    type in seen && return true
+    push!(seen, type)
+    parts = is_tuple(type) ? get_parts(type) : is_open(type) ? list_types_below(generator, type) : return !has_open_field(generator, type)
+    return all(part -> has_identity(generator, part, seen), parts)
 end
 
 "Questions about tuples whose types the compiler knows: `==`, `===`, `isa` and `typeof`."
