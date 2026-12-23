@@ -272,6 +272,14 @@ end
     @test print_text(written) == written
     @test print_text("function f(c::Counter) declares( writes,c ,Counter.total ) ; return 1 end") ==
           "function f(c::Counter)\n    declares(writes, c, Counter.total)\n    return 1\nend\n"
+    # A `keeps` is a statement after the declarations, with its comments, and a set of restrictions is the value of a constant.
+    kept = "# the smaller language\nconst Algorithm = restrictions(no_outside_effect, ends) # of a sort\nconst Query = restrictions(Algorithm, reads_only)\n\n" *
+           "function f(a::Int)\n    declares(pure)\n    # why\n    keeps(Query, ends)                       # both\n    return a\nend\n"
+    @test print_text(kept) == kept
+    @test print_text("const A=restrictions( ends,reads_only ); function f(a::Int) keeps( A,ends ) ; return a end") ==
+          "const A = restrictions(ends, reads_only)\n\nfunction f(a::Int)\n    keeps(A, ends)\n    return a\nend\n"
+    long = join(("SetOfRestrictions$index" for index in 1:9), ", ")
+    @test all(line -> length(line) <= 160, split(print_text("const A = restrictions($long)\nfunction f()\n keeps($long)\n return 1\nend"), '\n'))
 
     @test print_text(CLOSURE_PROGRAM) == CLOSURE_PROGRAM
     @test print_text(TUPLE_PROGRAM) == TUPLE_PROGRAM

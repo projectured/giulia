@@ -40,7 +40,8 @@ const ASK_SAME_RESULT = 33                   # the fact that the method in a slo
 const ASK_THROWS_NOTHING = 34                # the fact that no exception leaves the method in a slot, and the types of those that can
 const ASK_CLOSURE = 35                       # the slot of the code of the closure with a type, and its layout, or "" for a closure in code that never runs
 const ASK_CALL_NODES = 36                    # the number of the expression of each call in the text for LLVM of the function in a slot, one in each line
-const KIND_COUNT = 36
+const ASK_EXACT_TYPES = 37                   # the fact that the method in a slot has no step whose cost depends on a type that only the run knows
+const KIND_COUNT = 37
 
 # The methods of a program are in groups, so that an edit of one method reads and writes the methods of its group, and not those of the program.
 const METHOD_GROUP_COUNT = 256               # a power of 2
@@ -125,7 +126,7 @@ end
 # other: the computation stops, and `find_answer!` continues with the question that it needs.
 function is_in_chain(kind::Int)
     return kind >= ASK_RESULT_TYPE && kind <= ASK_CODE || kind >= ASK_LOCAL_FACTS && kind <= ASK_BODY || kind >= ASK_CALLS && kind <= ASK_NO_OUTSIDE_EFFECT || kind == ASK_GROUP_CALLS ||
-           kind >= ASK_ENDS && kind <= ASK_CLOSURE
+           kind >= ASK_ENDS && kind <= ASK_CLOSURE || kind == ASK_EXACT_TYPES
 end
 
 function is_input(kind::Int)
@@ -212,13 +213,19 @@ end
 function ask_each(program::Program, kind::Int, names::Vector{Int})
     texts = String[]
     for name in names
-        needed = program.needed
-        push!(texts, ask(program, kind, name))
-        if needed != 0 && !has_known_answer(program, kind, name)
-            push!(program.also_needed, get_question!(program, kind, name))
-        end
+        push!(texts, ask_also(program, kind, name))
     end
     return texts
+end
+
+# Ask one of some questions that a computation reads together. When an answer before it is missing too, `program.also_needed` gets this question.
+function ask_also(program::Program, kind::Int, name::Int)
+    needed = program.needed
+    text = ask(program, kind, name)
+    if needed != 0 && !has_known_answer(program, kind, name)
+        push!(program.also_needed, get_question!(program, kind, name))
+    end
+    return text
 end
 
 # Whether the text of an answer is in the memory.
@@ -785,7 +792,7 @@ function get_layer(kind::Int)
     if kind == ASK_CYCLES
         return 2
     elseif kind >= ASK_FUNCTION && kind <= ASK_TRACED_CODE || kind == ASK_REQUEST || kind == ASK_SUMMARY || kind >= ASK_CYCLE && kind <= ASK_NO_OUTSIDE_EFFECT ||
-           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES
+           kind >= ASK_ENDS && kind <= ASK_THROWS_NOTHING || kind == ASK_CALL_NODES || kind == ASK_EXACT_TYPES
         return 3
     end
     return 1
@@ -909,18 +916,13 @@ function compute_text(program::Program, kind::Int, name::Int)::String
         return compute_local_facts(program, name)
     elseif kind == ASK_SUMMARY
         return compute_summary(program, name)
-    elseif kind == ASK_READS_ONLY
-        return compute_fact(program, FACT_READS_ONLY, name)
-    elseif kind == ASK_NO_OUTSIDE_EFFECT
-        return compute_fact(program, FACT_NO_OUTSIDE_EFFECT, name)
-    elseif kind == ASK_ENDS
-        return compute_fact(program, FACT_ENDS, name)
-    elseif kind == ASK_SAME_RESULT
-        return compute_fact(program, FACT_SAME_RESULT, name)
-    elseif kind == ASK_THROWS_NOTHING
-        return compute_fact(program, FACT_THROWS_NOTHING, name)
     elseif kind == ASK_CLOSURE
         return compute_closure(program, name)
+    end
+    for fact in 1:FACT_COUNT
+        if kind == get_fact_question(fact)
+            return compute_fact(program, fact, name)
+        end
     end
     error("there is no such question")
 end

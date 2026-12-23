@@ -319,6 +319,10 @@ function print_simple_statement!(printer::Printer, node::Node)
         print_condition!(printer, node)
     elseif node.kind == NODE_DECLARES
         print_declaration!(printer, node)
+    elseif node.kind == NODE_KEEPS
+        print!(printer, "keeps(")
+        print_list!(printer, node.children, 1, 1)
+        print!(printer, ")")
     else
         print_value!(printer, node, false, 0)
     end
@@ -724,6 +728,10 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         end
     elseif node.kind == NODE_TEXT
         print_quoted_text!(printer, get_text(printer.names, node.name))
+    elseif node.kind == NODE_RESTRICTIONS
+        print!(printer, "restrictions(")
+        print_list!(printer, node.children, 1, rest + 1)
+        print!(printer, ")")
     elseif node.kind == NODE_FIELD
         name = get_printed_name(printer.names, node.name)
         object = node.children[1]

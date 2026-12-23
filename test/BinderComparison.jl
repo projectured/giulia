@@ -96,7 +96,10 @@ function make_random_text(random, checked)
     # A comment belongs to the definition below it. A function without a method can have one too.
     rand(random) < 0.1 && return "# Note $(rand(random, 1:3)).\n" * (rand(random) < 0.3 ? "function $(make_name("function", 0.1)) end" : make_random_text(random, checked))
     choice = rand(random, 1:8)
-    choice == 1 && return "const $(make_name("constant", 0.1)) = $(rand(random) < 0.1 ? make_braces_type() : rand(random, 0:9))"
+    # A constant is a number, a type or a set of restrictions, which holds words of the language and other constants.
+    make_restrictions() = join((rand(random) < 0.5 ? rand(random, ("ends", "reads_only")) : make_name("constant") for _ in 1:rand(random, 1:2)), ", ")
+    make_constant_value(choice) = choice < 0.1 ? make_braces_type() : choice < 0.6 ? rand(random, 0:9) : "restrictions($(make_restrictions()))"
+    choice == 1 && return "const $(make_name("constant", 0.1)) = $(make_constant_value(rand(random)))"
     choice == 8 && return "abstract type $(make_name("abstract", 0.1))$(make_parameter("")) end"
     if choice <= 3
         name = make_name("struct", 0.1)
@@ -133,6 +136,7 @@ function make_random_text(random, checked)
         values = join(", $(make_word(name)) = $(make_value(1))" for name in shuffle(random, ["bound", "measure"])[1:rand(random, fact == "ends" ? (0:2) : (0, 0, 0, 1))])
         return "$note declares($(make_word(fact))$places$values)\n"
     end
+    make_kept() = rand(random) < 0.8 ? "" : (rand(random) < 0.2 ? " # Language $(rand(random, 1:3)).\n" : "") * " keeps($(make_restrictions()))\n"
     # A `while` can start with a `declares`, which is a part of the body. Its names of values are no names of things.
     make_loop() = rand(random) < 0.8 ? "" : " while $(make_value(1)) > 0\n  declares(ends, $(make_word("measure")) = $(make_value(1)))\n  break\n end\n"
     # An argument or a variable can have the name of a thing. A test of the type of the argument narrows it.
@@ -145,7 +149,7 @@ function make_random_text(random, checked)
         head = "$(write_method_name(name, first.(OWN_METHODS)))($argument::$first_type$other)$parameters"
     end
     test = rand(random) < 0.2 ? " if $argument isa $(rand(random) < 0.1 ? make_braces_type() : make_name("struct"))\n  return $(make_value(1))\n end\n" : ""
-    return "function $head\n" * make_condition("requires") * make_condition("provides") * make_declaration() *
+    return "function $head\n" * make_condition("requires") * make_condition("provides") * make_declaration() * make_kept() *
            " $variable = $(make_value(1))\n$(make_loop())$test return $(make_value(2))\nend"
 end
 
