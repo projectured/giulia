@@ -16,7 +16,7 @@ only what is on the branch `main`. Each part has documents of its own in [packag
 | the program `giulia` | [runtime/](../../runtime/) | C | the client of an agent, the process of each run, and the process that loads the server in the language | [runtime.md](../package/runtime/runtime.md) |
 | the Julia package | [src/](../../src/) | Julia | the first runner of the compiler, and a second server for the tests and the comparisons | [julia-package.md](../package/julia/julia-package.md) |
 
-Five more folders belong to the system:
+Seven more folders belong to the system:
 
 | Folder | What it holds |
 | --- | --- |
@@ -24,6 +24,7 @@ Five more folders belong to the system:
 | [library/](../../library/) | the library: a program of Giulia with functions of Julia, such as `startswith` and `clamp`, which each program can take ([library.md](../package/library/library.md)) |
 | [tools/](../../tools/) | the tools of an agent: a program of Giulia that each instance runs with the program of its branch, so code can read and change the program ([agent-tools.md](agent-tools.md#code-that-changes-the-program)) |
 | [test/](../../test/) | the tests, the random comparisons, the faults and the measures ([testing-guide.md](../guide/testing-guide.md)) |
+| [example/](../../example/) | the program of the quick start on [the front page](../../README.md#quick-start) |
 | [probe/](../../probe/) | small scripts that measured a claim of a plan before the work on it |
 | [measure/](../../measure/) | the programs of the measure, which Giulia and stock Julia run from the same text ([the plan of the measures](../../plan/pending/the-system-is-as-good-as-julia-and-a-guard-keeps-each-gain.md#6-the-programs-of-the-measure)) |
 

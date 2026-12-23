@@ -161,6 +161,8 @@ read_group(path) = parse(Int, read(path * ".group", String))
             path = joinpath(folder, "pieces.jl")
             write(path, """
                 include($(repr(joinpath(@__DIR__, "Workers.jl"))))
+                # The command looks at the memory of a process after 0.1 s, and later on a full machine, so no process ends before that.
+                sleep(0.5)
                 for piece in ARGS
                     println("this is ", piece)
                     piece == "2" && unsafe_store!(Ptr{Int}(8), 1)

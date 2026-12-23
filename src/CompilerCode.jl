@@ -26,7 +26,7 @@ machine code that this function made. The code runs on each processor, because t
 function compile_compiler(compiler::Module, source::String)
     program = compiler.make_program()
     reading = compiler.read_definitions(source, program.names)
-    isempty(reading.error_lines) || throw(ReadException(map(CodeError, reading.error_lines, reading.error_messages)))
+    isempty(reading.error_lines) || error("the source of the compiler has errors:", ("\n  line $line: $message" for (line, message) in zip(reading.error_lines, reading.error_messages))...)
     texts = Dict(definition.slot => compiler.get_read_definition_text(reading, index) for (index, definition) in enumerate(reading.definitions))
     foreach(definition -> compiler.set_definition!(program, definition.slot, texts[definition.slot]), reading.definitions)
     compiler.update_program!(program)

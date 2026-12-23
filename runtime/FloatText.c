@@ -9,7 +9,7 @@
 
 typedef unsigned __int128 uint128;
 
-enum { DOUBLE_INVERSE_COUNT = 292, DOUBLE_POWER_COUNT = 326, SINGLE_INVERSE_COUNT = 31, SINGLE_POWER_COUNT = 48 };
+enum { DOUBLE_INVERSE_COUNT = 1 - LEAST_POWER_OF_FIVE, DOUBLE_POWER_COUNT = 326, SINGLE_INVERSE_COUNT = 31, SINGLE_POWER_COUNT = 48 };
 enum { DOUBLE_POWER_BITS = 121, DOUBLE_INVERSE_BITS = 122, SINGLE_POWER_BITS = 61, SINGLE_INVERSE_BITS = 59 };
 
 // `floor(2^k / 5^i) + 1` with `k = pow5bits(i) - 1 + inverse bits`, and `floor(5^i / 2^k)` with `k = pow5bits(i) - power bits`.
@@ -102,6 +102,12 @@ static void make_tables(void) {
             carry = value >> 32;
         }
     }
+}
+
+// The 64 highest bits of 5^exponent. `NumberText.c` reads a float with them.
+uint64_t get_power_of_five(int64_t exponent) {
+    pthread_once(&tables_once, make_tables);
+    return exponent < 0 ? (uint64_t)(double_inverses[-exponent] >> (DOUBLE_INVERSE_BITS - 64)) : (uint64_t)(double_powers[exponent] >> (DOUBLE_POWER_BITS - 64));
 }
 
 static int64_t get_log10_of_power_of_two(int64_t e) { return (e * 78913) >> 18; }

@@ -184,6 +184,11 @@ function is_statement_end(token::Token)
     return token.kind == TOKEN_NEW_LINE || token.kind == TOKEN_END_OF_TEXT || is_sign(token, NAME_SEMICOLON) || is_block_end(token)
 end
 
+# Whether a token ends a value, so that an operator before it has no value behind it.
+function is_value_end(token::Token)
+    return is_statement_end(token) || is_sign(token, NAME_COMMA) || is_sign(token, NAME_RIGHT_PARENTHESIS) || is_sign(token, NAME_RIGHT_BRACKET)
+end
+
 # Whether a token ends a block of statements.
 function is_block_end(token::Token)
     return token.kind == TOKEN_END_OF_TEXT ||
@@ -869,7 +874,10 @@ function parse_prefix!(parser::Parser)::Node
     end
     take_token!(parser)
     next = get_token(parser)
-    if start.name == NAME_MINUS || start.name == NAME_PLUS
+    if is_method_operator(start.name) && is_value_end(next)
+        # `+` alone is the function, as in `reduce(+, items)`.
+        return finish_node(parser, start, NODE_NAME, start.name, Node[])
+    elseif start.name == NAME_MINUS || start.name == NAME_PLUS
         if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER) && is_adjacent(parser) && !is_sign(peek_token(parser), NAME_POWER)
             take_token!(parser)
             if next.kind == TOKEN_OTHER_NUMBER
@@ -1147,8 +1155,8 @@ function parse_call!(parser::Parser, start::Token, called::Node)::Node
     return finish_node(parser, start, kind, name, values)
 end
 
-# Read the values in the `[…]` or `{…}` that starts here. Return whether they are a list with a `,` between two values. In braces directly behind a name, a
-# space or a new line ends no value, as in parentheses.
+# Read the values in the `[…]` or `{…}` that starts here. Return whether they are a list with a `,` between two values. In braces directly behind a name and
+# after the first `,`, a space or a new line ends no value, as in parentheses: Julia reads `[a -b]` as two values, and `[a, b -c]` as `[a, b - c]`.
 function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_behind_name::Bool)::Bool
     take_token!(parser)
     was_in_question = parser.is_in_question
@@ -1166,6 +1174,8 @@ function parse_list!(parser::Parser, values::Vector{Node}, end_name::Int, is_beh
         push!(values, parse_expression!(parser, false))
         skip_new_lines!(parser)
         if is_sign(get_token(parser), NAME_COMMA)
+            parser.is_in_brackets = false
+            parser.parentheses = 1
             take_token!(parser)
             skip_new_lines!(parser)
         else

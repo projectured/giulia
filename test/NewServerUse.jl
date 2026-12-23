@@ -45,6 +45,12 @@ function run_store_query(folder, query, values...)
     end
 end
 
+"The parts that things got with a program: the long number of the thing, the part, and its version, or `nothing` when the thing lost it."
+read_new_parts(folder, number) = Set(run_store_query(folder, """
+    SELECT (SELECT text FROM texts WHERE number = thing), part,
+           CASE WHEN version = 0 THEN NULL WHEN part = ? THEN CAST(version AS TEXT) ELSE (SELECT text FROM texts WHERE number = version) END
+    FROM changes WHERE program = ?""", Giulia.PART_SHORT_NUMBER, number))
+
 "The processes under a process: the number, the depth, the parent, the command line and the name of each one. A holder has the name `holder`."
 function list_process_tree(process_id, depth = 1)
     found = NamedTuple{(:id, :depth, :parent, :command, :name),Tuple{Int,Int,Int,String,String}}[]

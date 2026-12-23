@@ -313,6 +313,14 @@ in_function(body) = "function f(a::Int, b::Bool)\n$body\nend"
         @test is_rejected(in_function("return \"\$(c = c)\""), 2, "gives no value")
         @test is_rejected(in_function("y = \"a \$x\"\nx = 1\nreturn y"), 2, "before it has a value")
         @test isempty(find_read_errors(in_function("return -a")))
+        # An operator alone is a value: at the end of a line and before a `,`, a `)` or a `]`.
+        @test isempty(find_read_errors(in_function("add = +\nitems = Any[-, !]\nreturn f(<, a) + f(a, ==) + add(1, 2) + (*)(a, 2) + f(a; by = >>>)")))
+        for (statement, message) in ("x = f(===, a)" => "a value is missing before `===`", "x = f(&&, a)" => "a value is missing before `&&`", "x = // " => "a value is missing before `//`",
+                                     "x = f(; +)" => "write a keyword of a call as", "x = (; +)" => "is an operator, so it can not be a name", "(+, x) = (1, 2)" => "is an operator, so it can not be a name",
+                                     "x = (-, a) -> a" => "is an operator, so it can not be a name", "x = hasmethod(+, Tuple{Int})" => "a function as a value")
+            @test is_rejected(in_function("$statement\nreturn 1"), 2, message)
+        end
+        @test is_rejected("function g(+)\n return 1\nend", 1, "is an operator, so it can not be a name") && is_rejected("const ADD = +", 1, "write a constant as")
         # An index has any number of parts, and `a[]` of a variable is an index without a part.
         @test isempty(find_read_errors(in_function("a[1, 2] = a[]\na[] = 1\nx = Int[]\nreturn f(a)[] + a[1, b, a]")))
         @test isempty(find_read_errors(in_function("return 1.5 + .5 + 1. + 1e3 + 1_000.5 + -2.5e-3 + 1.5f0 / Inf - NaN32 + a ^ 2")))

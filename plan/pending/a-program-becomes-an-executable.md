@@ -747,7 +747,7 @@ tables for a stack of the C functions, also from a core file. They are in a part
 useful for release versions". So a build without the option keeps the names of the C functions of the run process in each file, and a build with the
 option leaves them out. A probe with `--strip-all` in the link of the small run process made each executable 12 to 16 KB smaller, about 10 % of the
 smallest one. The option is `giulia build --small`. The owner said on 2026-12-23: "start the --small option when step 2 is on main". This is step 2 of
-[the plan of the texts with values](a-program-prints-values-and-reads-numbers.md).
+[the plan of the texts with values](../done/a-program-prints-values-and-reads-numbers.md).
 
 **Done on 2026-12-23** ([decision 171](../../documentation/design/architecture-decisions.md#171-a-small-build-leaves-out-the-names-for-a-debugger)). The build cuts its own copy of
 the run process, as the first way above, but it keeps the headers of the loaded sections: `gdb` stops with an internal error on a file without them. `give_zero` has 135,259 bytes with the option, and 151,643 without it: 16,384 bytes less. The normal file

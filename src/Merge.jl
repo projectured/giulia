@@ -109,7 +109,10 @@ function merge_edit(old::Program, edit::EditedProgram, target::CheckedProgram, t
     return EditedProgram(edited.program, edited.changes, edit.given)
 end
 
-"Merge in the memory of the compiler. Return the things that the source changed, and the program."
+"""
+Merge in the memory of the compiler. Return the things that the source changed, and the program. An open name can have got its thing in the source by a name that
+only the target changed. This is no edit, so the merge also gets the things that have two names.
+"""
 function merge_things(bases::Vector{Program}, source::Program, target::CheckedProgram, target_number::Int, is_request::Bool, resolutions::Resolutions, seed::UInt64,
                       last_number::Ref{Int})
     # The merge also needs what the target does not have, because the source can use it.
@@ -117,7 +120,8 @@ function merge_things(bases::Vector{Program}, source::Program, target::CheckedPr
         version = get_version(source, thing, part)
         version != get_version(target.program, thing, part) && (get_version(target.program, thing, part) === nothing || any(base -> get_version(base, thing, part) != version, bases))
     end
-    things = sort!(filter!(is_needed, collect(find_changed_things(target.program, source))))
+    has_other_name(thing) = haskey(source.names, thing) && get(target.program.names, thing, source.names[thing]) != source.names[thing]
+    things = sort!(filter!(thing -> is_needed(thing) || has_other_name(thing), collect(find_changed_things(target.program, source))))
     versions = String[get_version_text(side, thing, part) for thing in things for side in (source, bases...) for part in PARTS]
     edited = edit_program(target, seed, last_number) do bound
         conflicts = Compiler.merge_things!(bound, things, versions, length(bases), is_request, resolutions.removed, remove_head(resolutions.text))
@@ -126,7 +130,7 @@ function merge_things(bases::Vector{Program}, source::Program, target::CheckedPr
         return MergeException(target_number, sort!([MergeConflict(conflict.slot, conflict.part, show(conflict.source), show(conflict.target)) for conflict in conflicts];
                                                    by = conflict -> (conflict.slot, conflict.part)))
     end
-    return things, edited
+    return filter(is_needed, things), edited
 end
 
 "The version of a part as the compiler has it, where the text \"\" is no part, and a content is its text."

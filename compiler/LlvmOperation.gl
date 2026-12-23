@@ -441,9 +441,11 @@ function write_exact_identity!(writer::LlvmWriter, left::String, right::String, 
     return result
 end
 
-# `&&` and `||` compute their second value only when the first one does not decide.
+# `&&` and `||` compute their second value only when the first one does not decide. The result has an open type when the second value has one.
 function write_choice!(writer::LlvmWriter, node::Node)
-    left = write_value!(writer, node.children[1])
+    checker = writer.checker
+    left = write_test!(writer, node.children[1])
+    is_open = is_open_type(checker.program, node.type)
     number = make_label_number!(writer)
     left_label = writer.label
     if node.name == NAME_AND
@@ -453,10 +455,15 @@ function write_choice!(writer::LlvmWriter, node::Node)
     end
     add_label!(writer, "right", number)
     right = write_value!(writer, node.children[2])
+    if is_open
+        right = write_converted!(writer, right, node.children[2].type, node.type)
+        # The left value decides, so it is known.
+        left = write_box!(writer, get_flag_text(node.name == NAME_OR), NAME_BOOL)
+    end
     right_label = writer.label
     add_line!(writer, ["br label %end", number])
     add_label!(writer, "end", number)
-    return add_value!(writer, ["phi i1 [ ", left, ", %", left_label, " ], [ ", right, ", %", right_label, " ]"])
+    return add_value!(writer, ["phi ", get_llvm_type!(checker, node.type), " [ ", left, ", %", left_label, " ], [ ", right, ", %", right_label, " ]"])
 end
 
 # A shift works on 64 bits, and the rest of the bits goes away after it. A negative distance shifts to the other side. A shift of a `Bool` gives an `Int`.
@@ -725,6 +732,8 @@ function write_language_call!(writer::LlvmWriter, node::Node)
         return write_joined_text!(writer, node)
     elseif is_print_name(node.name)
         return write_print!(writer, node)
+    elseif is_parse_name(node.name)
+        return write_parse!(writer, node)
     elseif node.name == NAME_REINTERPRET
         value = write_value!(writer, node.children[2])
         return add_value!(writer, ["bitcast ", get_value_type(writer, node.children[2]), " ", value, " to ", get_value_type(writer, node)])
@@ -1159,6 +1168,31 @@ function write_print!(writer::LlvmWriter, node::Node)::String
     add_line!(writer, ["call void ", use_helper!(writer, HELPER_PRINT_PARTS), "(ptr %table, ptr ", parts, ", i64 ", make_number_text(length(node.children)), ", i64 ",
         make_number_text(node.name - NAME_PRINT), ")"])
     return "zeroinitializer"
+end
+
+# `parse(T, text)` and `tryparse(T, text)`: the run process writes the bytes of the number to the start of `%parts`. `parse` ends the run when the text has no
+# such number, and `tryparse` gives `nothing`.
+function write_parse!(writer::LlvmWriter, node::Node)::String
+    type = node.children[1].name
+    text = write_value!(writer, node.children[2])
+    note_node!(writer, node)
+    is_found = add_value!(writer, ["call i1 ", use_helper!(writer, HELPER_PARSE_NUMBER), "(ptr %table, ptr ", text, ", i64 ", make_number_text(get_part_kind(type)), ", i64 ",
+        make_number_text(count_number_bits(type)), ", i1 ", get_flag_text(node.name == NAME_TRYPARSE), ", ptr %parts)"])
+    if node.name == NAME_PARSE
+        return add_value!(writer, ["load ", get_plain_llvm_type(type), ", ptr %parts"])
+    end
+    number = make_label_number!(writer)
+    add_line!(writer, ["br i1 ", is_found, ", label %number", number, ", label %no_number", number])
+    add_label!(writer, "number", number)
+    found = write_box!(writer, add_value!(writer, ["load ", get_plain_llvm_type(type), ", ptr %parts"]), type)
+    found_label = writer.label
+    add_line!(writer, ["br label %end", number])
+    add_label!(writer, "no_number", number)
+    missed = write_box!(writer, "zeroinitializer", NAME_NOTHING_TYPE)
+    missed_label = writer.label
+    add_line!(writer, ["br label %end", number])
+    add_label!(writer, "end", number)
+    return add_value!(writer, ["phi ptr [ ", found, ", %", found_label, " ], [ ", missed, ", %", missed_label, " ]"])
 end
 
 # Compute the values of a text, and then put each one with its kind into `%parts`, which the start of the function makes. A value can use `%parts` for a text
