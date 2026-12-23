@@ -604,6 +604,20 @@ end
         end
     end
 
+    @testset "a struct that a whole text leaves out is the function of its methods, as in the server in Julia" begin
+        program = "# group first.gl\n\nstruct Row\n    a::Int\nend\n\nconst A = 1\n\n# group more.gl\n\nfunction Row(a::Bool)\n    return 1\nend\n"
+        # The last text has the struct again, but its thing is a function now.
+        requests = [["set", "main", "--whole"] => program, ["set", "main", "first.gl", "--whole"] => "const A = 1\n", ["show", "main", "--numbers"] => "",
+                    ["set", "main", "first.gl"] => "struct Row\n    a::Int\nend\n"]
+        julia_answers = with_server(server -> [chomp(ask_server(server, arguments...; input).text) for (arguments, input) in requests])
+        @test contains(julia_answers[2], """{"slot": "Row", "change": "changed\"""") && contains(julia_answers[3], "function Row₃(a::Bool)")
+        mktempdir() do folder
+            with_new_server(folder) do send
+                @test [chomp(last(send(arguments...; input))) for (arguments, input) in requests] == julia_answers
+            end
+        end
+    end
+
     @testset "a method of a struct runs again only the tests whose selection it changes" begin
         program = """
             struct Box

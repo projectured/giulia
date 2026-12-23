@@ -205,7 +205,7 @@ An agent can change this text and send it back. What `set` does with it depends 
 | a name that gets another kind, such as a constant that becomes a function | is refused | the old thing is deleted |
 
 - **With a group,** the text is about this group only, and has no line of a group. `show main motion.gl` prints such a text. With `--whole`, the other groups do not change, and a function
-  stays when it has a method in one of them.
+  stays when it has a method in one of them. A struct that the text leaves out is then the function of these methods, and the answer names it with `changed`.
 - **A whole text is refused** when it is empty, or when it is a whole program without the line of a group. So a lost text deletes no program. The line of a group with nothing below it empties this group.
 - **The numbers.** `show --numbers` prints the form of the files in git. A definition in such a text that has another name is still the same thing, with the same uses.
   Without its number, it is a new thing, and the old one is deleted.

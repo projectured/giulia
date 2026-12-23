@@ -1442,7 +1442,8 @@ before. The branches `conditions` and `proof-of-the-tools` change the same files
        comparison counts this as `unclear`, and the documents say the limit.
     4. *A method that loses the name of its struct* (`texts`, 3 of 200 rounds). This fault is on `main` too, as an open fault of
        [the plan of the short tests](../done/the-tests-stay-short-and-github-does-the-heavy-work.md), and the owner approved a land with it open. Its cause: the whole text of a group removes a
-       struct, and a method of the struct stands in another group.
+       struct, and a method of the struct stands in another group. Corrected on 2026-12-23: the struct is a function then, as after a load. Test: "a method of
+       a struct" of `WholeTextTest.jl`.
   - **The merges before the land** (2026-12-22). `main` came in at 90ec3dc, dad8fde, d106fcb, ec9aaac, 865bb0e and 4465401: the reports of the exceptions, the short
     tests, the proof of the holder, the small merge and the measures. The seed is new, with 2,408 functions. The last checks found three more things:
     1. *The obstacle of a default constructor.* When a struct has an error, a call of its default constructor that selects its method when the program runs gave

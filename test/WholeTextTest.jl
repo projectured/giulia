@@ -129,7 +129,7 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             number = find_number(server, "State")
             numbered = replace(show("--numbers"), r"struct State[₀-₉]*\n.*?\nend\n\n"s => "")
             without = replace(text, r"struct State\n.*?\nend\n\n"s => "")
-            set_whole(without)
+            @test "changed State" in set_whole(without)
             @test show() == without && length(Giulia.find_things(get_checked_program(server.store, "main"), "State")) == 1
             @test find_number(server, "State") == number && set_whole(numbered) == []
         end
@@ -151,6 +151,23 @@ find_changes(answer) = contains(answer, "\"changes\"") ? sort!(["$(match[2]) $(h
             @test read_numbers("function") == [first_struct]
             ask("set", "main", "--whole"; input = replace(show("--numbers"), Regex("struct Row$first_struct\\n.*?\\nend\\n\\n", "s") => ""))
             @test read_numbers("struct") == [second_struct] && read_numbers("function") == [first_struct]
+        end
+        # The text of one group leaves the struct out, and methods of it stay in other groups. Nothing uses the struct, so only its methods have its name.
+        with_two_groups() do server, ask, show
+            set_whole(text, group...) = find_changes(ask("set", "main", group..., "--whole"; input = text))
+            row, others = "function Row(a::Bool)\n    return 1\nend\n", "# group others.gl\n\nfunction Row(a::String)\n    return 2\nend\n"
+            rest = "# group more.gl\n\nconst B = 1\n\n$row\n$others"
+            text = "# group first.gl\n\nstruct Row\n    a::Int\nend\n\nconst A = 1\n\n$rest"
+            set_whole(text)
+            number = find_number(server, "Row")
+            @test set_whole("const A = 1", "first.gl") == ["changed Row"]
+            @test show() == "# group first.gl\n\nconst A = 1\n\n$rest" && drop_numbers(show("--numbers")) == show()
+            @test find_number(server, "Row") == number && set_whole(show()) == [] && set_whole(show("--numbers")) == []
+            # A name keeps its kind in an edit, so the struct comes back only in a text that has its methods too. Without the last method, the function goes away.
+            @test contains(set_whole("struct Row$number\n    a::Int\nend", "first.gl"), "is a function, and the text has a struct with this name")
+            @test "added Row" in set_whole(text) && show() == text
+            set_whole("const A = 1", "first.gl"), set_whole("const B = 1", "more.gl"), set_whole("const C = 1", "others.gl")
+            @test isempty(Giulia.find_things(get_checked_program(server.store, "main"), "Row"))
         end
         # A method that makes the value with `new` stands inside its struct, and a whole text without it deletes it.
         with_two_groups() do server, ask, show
